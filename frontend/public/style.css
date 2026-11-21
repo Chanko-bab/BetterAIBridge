@@ -896,3 +896,66 @@ body[data-theme="dark"] .badge.new { background: rgba(200, 140, 40, .18); color:
 body[data-theme="dark"] .empty-state { border-color: var(--line); color: var(--muted); }
 body[data-theme="dark"] .wizard-card .wizard-actions { background: rgba(22, 31, 43, .94); }
 body[data-theme="dark"] .kv-grid div { border-color: var(--line); }
+
+/* ---------- 详情面板：旧版「智能体现在」三列卡片 ---------- */
+.detail-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+}
+.detail-card {
+    background: rgba(255, 255, 255, .55);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 14px 13px;
+    min-width: 0;
+}
+.detail-card h3 {
+    margin: 0 0 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--muted);
+}
+.card-value { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gate-row { margin: 2px 0; font-size: 12px; }
+.gate-row.on { color: #1a9d5b; }
+.gate-row.off { color: var(--muted); }
+.emo-card { grid-column: span 2; grid-row: span 2; }
+.emo-now { margin: 2px 0 12px; }
+.emo-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.emo-col h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.meter-row {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 44px;
+    gap: 8px;
+    align-items: center;
+    margin: 5px 0;
+    font-size: 12px;
+}
+.meter-name { color: var(--muted); }
+.meter-val { text-align: right; font-variant-numeric: tabular-nums; }
+.meter { position: relative; height: 8px; border-radius: 999px; background: rgba(31, 45, 70, .10); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 999px; background: #9aa7b4; }
+.meter.b1 i { background: #8fb9d9; }
+.meter.b2 i { background: #5b95c9; }
+.meter.b3 i { background: #d98b3f; }
+.meter.b4 i { background: #c2402f; }
+.meter.dim i { background: #9aa7b4; }
+.meter-row.calm { margin-top: 14px; }
+.meter.reason { height: 10px; }
+.meter.reason i { background: linear-gradient(90deg, #7fa6cc, #5b95c9); }
+.drives-card { grid-row: span 2; }
+.self-card { grid-column: 1 / -1; }
+.self-text { margin: 0; font-size: 13px; line-height: 1.75; white-space: pre-wrap; }
+
+body[data-theme="dark"] .detail-card { background: rgba(30, 41, 55, .72); }
+body[data-theme="dark"] .meter { background: rgba(255, 255, 255, .10); }
+body[data-theme="dark"] .meter.reason i { background: linear-gradient(90deg, #6f9cc9, #8fb9d9); }
+
+@media (max-width: 900px) {
+    .detail-grid { grid-template-columns: 1fr 1fr; }
+    .emo-card { grid-column: span 2; grid-row: auto; }
+    .drives-card { grid-row: auto; }
+}

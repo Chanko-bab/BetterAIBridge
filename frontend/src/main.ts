@@ -1479,7 +1479,6 @@ async function renderAgent() {
         await loadHub();
     };
 
-    const fmtSigned = (v: number) => `${v > 0 ? "+" : ""}${(Math.round(v * 10) / 10).toFixed(1)}`;
     const fmtBytes = (n: number) => {
         if (!n) return "0 B";
         if (n < 1024) return `${n} B`;
@@ -1493,7 +1492,6 @@ async function renderAgent() {
             return null;
         }
     };
-    const emotionKeys = ["joy", "love", "pride", "anger", "anxiety", "fear", "sadness", "shame", "disgust", "envy", "surprise", "confusion"];
 
     // The details sheet is the "看现在" surface: it reads state and never
     // writes it. Nothing shown here is ever fed back into a prompt.
@@ -1518,21 +1516,53 @@ async function renderAgent() {
         ]);
         const names = (emo?.names as Record<string, string>) || {};
         const values = (emo?.values as Record<string, number>) || {};
+        const levels = (emo?.levels as Record<string, number>) || {};
         // 对外只给旧版的刻度：5000 以下映射到 -10…0，以上映射到 0…100。
         const showEmotion = (raw: number): number => {
             const out = raw >= 5000 ? (raw - 5000) / 50 : (raw - 5000) / 500;
             return Math.round(out * 10) / 10;
         };
-        const chipHtml = emotionKeys.map((key) => {
-            const raw = Number(values[key] ?? 0);
-            return `<div class="mood-chip${raw >= 6000 ? " hot" : ""}"><span>${esc(names[key] || key)}</span><b>${fmtSigned(showEmotion(raw))}</b></div>`;
-        }).join("");
+        const fmtVal = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+        const pct = (v: number, min: number, max: number): number =>
+            Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100));
+        const basicKeys = ["joy", "sadness", "anger", "fear", "disgust", "surprise"];
+        const compoundKeys = ["love", "pride", "anxiety", "shame", "envy", "confusion"];
+        const meter = (key: string, label: string): string => {
+            const v = showEmotion(Number(values[key] ?? 0));
+            const band = Math.max(0, Math.min(4, Number(levels[key] ?? 0)));
+            const dim = v < 0 ? " dim" : "";
+            return `<div class="meter-row"><span class="meter-name">${esc(label)}</span><span class="meter b${band}${dim}"><i style="width:${pct(v, -10, 100).toFixed(1)}%"></i></span><b class="meter-val">${fmtVal(v)}</b></div>`;
+        };
 
         const stats = (mem?.stats as Record<string, any>) || {};
         const digest = typeof mem?.digest === "string" ? (mem.digest as string).trim() : "";
         const reason = Math.round(Number(emo?.reason ?? 0));
         const reasonHome = Math.round(Number(emo?.reasonHome ?? 0));
+        const style = String(emo?.style || "");
+        const started = Boolean(emo?.started);
         const keyState = cfg?.hasKey ? (cfg?.keyHint ? `已保存（${esc(String(cfg.keyHint))}）` : "已保存") : "未填写";
+        const kernelPort = runtime?.kernelPort ? Number(runtime.kernelPort) : 0;
+        const online = Boolean(kernelPort) && String(runtime?.kernelState || "") !== "离线";
+        const model = String(cfg?.model || runtime?.kernelModel || "未设置");
+
+        const top = [...basicKeys, ...compoundKeys]
+            .map((key) => ({ key, v: showEmotion(Number(values[key] ?? 0)) }))
+            .filter((item) => item.v >= 20)
+            .sort((a, b) => b.v - a.v);
+        const head = style ? `性格「${esc(style)}」` : "";
+        let emoNow = "";
+        if (!started) {
+            emoNow = "还没开始——人格配好、说第一句话之后，这几栏才开始动。";
+        } else if (top.length) {
+            const list = top.slice(0, 3).map((item) => `${esc(names[item.key] || item.key)}（${fmtVal(item.v)}）`).join("、");
+            emoNow = (head ? head + "　·　" : "") + "现在最明显：" + list;
+        } else {
+            emoNow = (head ? head + "　·　" : "") + "现在没什么特别强的情绪。";
+        }
+
+        const gateClass = online ? "on" : "off";
+        const gateText = online ? "在线" : "离线";
+        const reasonWidth = pct(reason, -100, 100).toFixed(1);
 
         const sheet = overlay.querySelector(".detail-sheet") as HTMLElement;
         sheet.innerHTML = `
@@ -1543,40 +1573,53 @@ async function renderAgent() {
                 </div>
                 <button class="btn ghost" id="detail-close">关闭</button>
             </div>
-            <div class="detail-section">
-                <h3>情绪</h3>
-                <div class="mood-grid">${chipHtml || `<div class="muted">还没有情绪读数。</div>`}</div>
-                <p class="detail-note">理智 ${fmtSigned(reason)}（性格基线 ${fmtSigned(reasonHome)}）${emo?.reasonBand ? " · " + esc(String(emo.reasonBand)) : ""}</p>
-            </div>
-            <div class="detail-section">
-                <h3>连接</h3>
-                <div class="kv-grid">
-                    <div><span>模型</span><b>${esc(String(cfg?.model || runtime?.kernelModel || "未设置"))}</b></div>
-                    <div><span>Base URL</span><b class="path-cell">${esc(String(cfg?.baseUrl || "未设置"))}</b></div>
-                    <div><span>API Key</span><b>${keyState}</b></div>
-                    <div><span>内核</span><b>${runtime?.kernelPort ? `端口 ${runtime.kernelPort} · ${esc(runtime.kernelState || "在线")}` : "未启动"}</b></div>
-                </div>
-            </div>
-            <div class="detail-section">
-                <h3>记忆</h3>
-                <div class="kv-grid">
-                    <div><span>文件</span><b>${Number(stats.files || 0)} 天</b></div>
-                    <div><span>大小</span><b>${fmtBytes(Number(stats.bytes || 0))}</b></div>
-                    <div><span>条数</span><b>${Number(stats.lines || 0)} 行</b></div>
-                    <div><span>范围</span><b>${esc(String(stats.oldestDay || "—"))} → ${esc(String(stats.newestDay || "—"))}</b></div>
-                </div>
-                <p class="detail-note">${digest ? "最新摘要：\n" + esc(digest.slice(0, 400)) : "还没有摘要；记忆满 450 KB 后由小脑整理一次。"}</p>
-            </div>
-            <div class="detail-section">
-                <h3>资料</h3>
-                <div class="kv-grid">
-                    <div><span>名字</span><b>${esc(name)}</b></div>
-                    <div><span>目录名</span><b>${esc(slug)}</b></div>
-                    <div><span>关系</span><b>${esc(agent?.relation || "陌生")}</b></div>
-                    <div><span>版本</span><b>${esc(runtime?.version || "")}</b></div>
-                    <div><span>数据根</span><b class="path-cell">${esc(runtime?.dataRoot || agent?.dataRoot || "")}</b></div>
-                    <div><span>Go</span><b>${esc(runtime?.goVersion || "")}</b></div>
-                </div>
+            <div class="detail-grid">
+                <section class="detail-card">
+                    <h3>门</h3>
+                    <p class="gate-row ${gateClass}">内核 ${kernelPort || "—"}　${gateText}</p>
+                    <p class="gate-row off">语音 未接入</p>
+                </section>
+                <section class="detail-card">
+                    <h3>记忆</h3>
+                    <p class="card-value">${Number(stats.files || 0)} 天</p>
+                    <p class="detail-sub">${Number(stats.lines || 0)} 行 · ${fmtBytes(Number(stats.bytes || 0))}</p>
+                    <p class="detail-sub">${esc(String(stats.oldestDay || "—"))} → ${esc(String(stats.newestDay || "—"))}</p>
+                </section>
+                <section class="detail-card">
+                    <h3>内核</h3>
+                    <p class="card-value">${kernelPort ? `端口 ${kernelPort}` : "未启动"}</p>
+                    <p class="detail-sub">${esc(String(runtime?.kernelState || "—"))} · ${esc(model)}</p>
+                    <p class="detail-sub">Key ${keyState}</p>
+                </section>
+                <section class="detail-card emo-card">
+                    <h3>情绪（6 基础 · 6 复合 · 理智）</h3>
+                    <p class="detail-sub emo-now">${emoNow}</p>
+                    <div class="emo-cols">
+                        <div class="emo-col">
+                            <h4>基础</h4>
+                            ${basicKeys.map((key) => meter(key, names[key] || key)).join("")}
+                        </div>
+                        <div class="emo-col">
+                            <h4>复合</h4>
+                            ${compoundKeys.map((key) => meter(key, names[key] || key)).join("")}
+                        </div>
+                    </div>
+                    <div class="meter-row calm">
+                        <span class="meter-name">理智</span>
+                        <span class="meter reason"><i style="width:${reasonWidth}%"></i></span>
+                        <b class="meter-val">${reason > 0 ? "+" + reason : reason}</b>
+                    </div>
+                    <p class="detail-sub">基线 ${reasonHome > 0 ? "+" + reasonHome : reasonHome}${emo?.reasonBand ? " · " + esc(String(emo.reasonBand)) : ""}</p>
+                </section>
+                <section class="detail-card drives-card">
+                    <h3>现在想干什么</h3>
+                    <p class="detail-sub">驱动模块还没接上——这一栏先空着。</p>
+                </section>
+                <section class="detail-card self-card">
+                    <h3>自我档案</h3>
+                    <p class="self-text">${digest ? "最新摘要：\n" + esc(digest.slice(0, 600)) : "她还没写过自己的近况。记忆满 450 KB 后，小脑会整理一次摘要，这里就会显示。"}</p>
+                    <p class="detail-sub">能力证据 · 经历 · 账本：未接入</p>
+                </section>
             </div>
         `;
         sheet.querySelector("#detail-close")!.addEventListener("click", close);
