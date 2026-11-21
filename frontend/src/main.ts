@@ -24,6 +24,18 @@ type RuntimeInfo = {
     agentRoot?: string;
     version: string;
     goVersion: string;
+    kernelPort?: number;
+    kernelState?: string;
+    kernelModel?: string;
+    kernelHasKey?: boolean;
+};
+
+type AboutInfo = {
+    version: string;
+    dataRoot: string;
+    installDir: string;
+    installed: boolean;
+    running?: string[];
 };
 
 type ModuleView = {
@@ -257,9 +269,9 @@ function renderSelector() {
 }
 
 async function openAbout() {
-    let info: { version: string; dataRoot: string; installDir: string; installed: boolean; running?: string[] } | null = null;
+    let info: AboutInfo | null = null;
     try {
-        info = await AppService.About() as unknown as typeof info;
+        info = await AppService.About() as unknown as AboutInfo;
     } catch (err) {
         toast(String(err));
         return;
@@ -391,6 +403,7 @@ function renderCreate() {
         apiKey: "", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
         userNickname: "", name: "", gender: "女", selfName: "我", relation: "陌生",
         userTitle: "", age: "", height: "", weight: "", likes: "", supplement: "",
+        personality: "",
         style: "温柔共情", customStyle: "", voice: "zh-CN-XiaoxiaoNeural",
     };
     let step = 0;
@@ -770,7 +783,7 @@ const PAGES = [
 
 type ChatMessage = { who: "agent" | "user"; text: string };
 type HistoryTurn = { role: string; content: string; at: string };
-type ChatReply = { text: string; mode: string };
+type ChatReply = { text: string; mode: string; segments?: string[] };
 type LLMConfig = { baseUrl: string; model: string; hasKey: boolean; keyHint: string };
 
 async function renderAgent() {
@@ -966,7 +979,14 @@ async function renderAgent() {
             paint();
             try {
                 const reply = await AppService.SendChat(value) as ChatReply;
-                messages.push({who: "agent", text: reply.text});
+                const segments = reply.segments && reply.segments.length ? reply.segments : [reply.text];
+                for (let i = 0; i < segments.length; i += 1) {
+                    messages.push({who: "agent", text: segments[i]});
+                    paint();
+                    if (i < segments.length - 1) {
+                        await new Promise((resolve) => setTimeout(resolve, 260));
+                    }
+                }
             } catch (err) {
                 messages.push({who: "agent", text: `内核出错：${String(err)}`});
             } finally {

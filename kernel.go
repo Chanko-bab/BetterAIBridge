@@ -54,8 +54,9 @@ type LLMConfigView struct {
 
 // ChatReply is the small result the chat page needs.
 type ChatReply struct {
-	Text string `json:"text"`
-	Mode string `json:"mode"`
+	Text     string   `json:"text"`
+	Mode     string   `json:"mode"`
+	Segments []string `json:"segments,omitempty"`
 }
 
 // ChatMessage is one persisted turn. It is exported because Wails bindings
@@ -407,7 +408,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		reply := fmt.Sprintf("我是%s。Go 内核已经接上了，但还没配 API Key；刚才这句我先记在本机：%s", k.name, text)
 		k.appendAssistantWith(replyFunc, reply, window.Label)
 		k.maybeDigest()
-		return ChatReply{Text: reply, Mode: "local"}, nil
+		return ChatReply{Text: reply, Mode: "local", Segments: splitReply(reply)}, nil
 	}
 
 	reply, err := callChatCompletion(ctx, cfg, prompt.System, history)
@@ -416,7 +417,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	}
 	k.appendAssistantWith(replyFunc, reply, window.Label)
 	k.maybeDigest()
-	return ChatReply{Text: reply, Mode: "llm"}, nil
+	return ChatReply{Text: reply, Mode: "llm", Segments: splitReply(reply)}, nil
 }
 
 // record is the single entry point into the hub and the memory gate. The hub

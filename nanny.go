@@ -236,13 +236,24 @@ func (s *AppService) CreateAgentFromDraft(req CreateDraft, persona string) (Agen
 	if err := validateDraft(req); err != nil {
 		return AgentView{}, err
 	}
+	// The wizard no longer asks for a separate "personality" text box: the
+	// style preset (or the custom text) is the base, so reuse it when the
+	// caller did not fill the legacy field.
+	personality := strings.TrimSpace(req.Personality)
+	if personality == "" {
+		if style := strings.TrimSpace(req.Style); style != "" && style != "自定义" {
+			personality = style
+		} else {
+			personality = strings.TrimSpace(req.CustomStyle)
+		}
+	}
 	a := Agent{
 		Name:         strings.TrimSpace(req.Name),
 		Gender:       strings.TrimSpace(req.Gender),
 		SelfName:     strings.TrimSpace(req.SelfName),
 		UserTitle:    strings.TrimSpace(req.UserTitle),
 		Relation:     strings.TrimSpace(req.Relation),
-		Personality:  strings.TrimSpace(req.Personality),
+		Personality:  personality,
 		Age:          strings.TrimSpace(req.Age),
 		Height:       strings.TrimSpace(req.Height),
 		Weight:       strings.TrimSpace(req.Weight),

@@ -1,4 +1,4 @@
-#define MyAppName "BetterAIBridge"
+﻿#define MyAppName "BetterAIBridge"
 #ifndef MyAppVersion
 #define MyAppVersion "0.7.0"
 #endif
@@ -126,8 +126,12 @@ begin
     Target := ShortcutTarget(Desk);
     if (Target <> '') and (CompareText(Target, AppExe) <> 0) then
     begin
-      Result := 'The desktop shortcut "{#MyShortcutName}.lnk" already exists,' + #13#10 +
-        'and it points somewhere else:' + #13#10 + #13#10 + Target + #13#10 + #13#10;
+      Result := '快捷方式冲突，安装已取消。' + #13#10 + #13#10 +
+        '桌面上已经有一个「{#MyShortcutName}.lnk」，但它指向别处：' + #13#10 + #13#10 +
+        Target + #13#10 + #13#10 +
+        '它属于另一份 BetterAIBridge（旧的 0.6.x，或另一个安装目录）。' + #13#10 +
+        '为了不覆盖旧版、也不并排放两套，安装程序不会继续。' + #13#10 + #13#10 +
+        '请先重命名或删除那个快捷方式，再运行安装程序。';
       Exit;
     end;
   end;
@@ -137,8 +141,12 @@ begin
   begin
     Target := ShortcutTarget(Desk);
     if LooksLikeOldInstall(Target) then
-      Result := 'An old BetterAIBridge 0.6.x launcher is still on the desktop:' + #13#10 + #13#10 +
-        Target + #13#10 + #13#10;
+      Result := '发现旧版快捷方式，安装已取消。' + #13#10 + #13#10 +
+        '桌面上还有一个旧版（Python 0.6.x）的入口：' + #13#10 + #13#10 +
+        Target + #13#10 + #13#10 +
+        '新版本会把快捷方式改名为「{#MyShortcutName}.lnk」，不会覆盖它。' + #13#10 +
+        '两份程序并排放着容易点错，数据也可能装到两个地方。' + #13#10 + #13#10 +
+        '请先重命名或删除那个旧快捷方式（旧程序本体可以留着），再运行安装程序。';
   end;
 end;
 
@@ -149,11 +157,7 @@ begin
   Conflict := LauncherConflictMessage;
   if Conflict <> '' then
   begin
-    MsgBox(Conflict +
-      'That launcher belongs to a different copy (the old 0.6.x install, or another folder).' + #13#10 +
-      'Setup will not overwrite it and will not install a second copy side by side.' + #13#10 + #13#10 +
-      'Remove or rename the old shortcut, then run Setup again.',
-      mbCriticalError, MB_OK);
+    MsgBox(Conflict, mbCriticalError, MB_OK);
     Result := False;
     Exit;
   end;
@@ -161,9 +165,9 @@ begin
   Result := True;
   if not WebView2Installed then
   begin
-    if MsgBox('Microsoft WebView2 Runtime was not found.' + #13#10 +
-      'BetterAIBridge needs it to display its windows.' + #13#10 + #13#10 +
-      'Install WebView2 first, then run Setup again. Continue anyway?',
+    if MsgBox('没有找到 Microsoft WebView2 运行时。' + #13#10 +
+      'BetterAIBridge 需要它来显示窗口。' + #13#10 + #13#10 +
+      '建议先安装 WebView2，再运行安装程序。仍要继续吗？',
       mbConfirmation, MB_YESNO) = IDNO then
       Result := False;
   end;
@@ -175,8 +179,10 @@ begin
   begin
     if Pos('/suppressmsgboxes', Lowercase(GetCmdTail)) = 0 then
     begin
-      if MsgBox('Delete all agent data in %LOCALAPPDATA%\BetterAIBridgeNext?' + #13#10 +
-        'Choose No to keep your agents and chat history.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      if MsgBox('要一并删除所有智能体的数据吗？' + #13#10 + #13#10 +
+        '位置：%LOCALAPPDATA%\BetterAIBridgeNext' + #13#10 +
+        '选「否」会保留智能体、记忆与聊天记录，只卸载程序。',
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         DelTree(ExpandConstant('{localappdata}\BetterAIBridgeNext'), True, True, True);
     end;
   end;

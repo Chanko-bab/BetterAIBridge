@@ -136,3 +136,10 @@
 - 冷却 10 分钟，`importance=3` 可绕过；`TakeNotices` 把情绪引擎的台词转成 hub 事件后清空。
 - 日志页新增「事件流（只读）」卡与「只看写记忆的」开关；CLI `--hub-stats <slug> [--days N]`。
 - 验收：`hub_v2_test.go` 12 例 + 旧测试改到「相遇事件恰好一条且 write」；`go test .` 全绿；exe 14,490,624 B / 2026-11-21 16:19:57。
+## 8. M10：分段发送、类型门禁与安装器中文（已完成）
+
+- `reply.go`：`splitReply` 42 字/段、最多 3 段、`〖…〗` 不劈开、句末优先、短尾并回；`ChatReply.Segments` 只影响显示，记忆与 hub 仍存整段原文。
+- 前端按段渲染（段间 260ms），避免一屏一大段。
+- `tsconfig.json` 改为 TS 4.9 可跑的配置；`npx tsc --noEmit` 作为门禁。修 `AboutInfo`、`RuntimeInfo`、`CreateDraft.personality` 三处类型缺口，并修正向导不填性格时人格存空的问题。
+- `packaging/installer.iss`：冲突/WebView2/卸载提示全中文，一律取消安装；文件改 UTF-8 BOM。
+- 验收：`go test .` 4.025s、`tsc --noEmit` 0、ISCC 3.344s；Setup 6,693,956 B / zip 6,089,014 B。

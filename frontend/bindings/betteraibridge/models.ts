@@ -55,6 +55,7 @@ export interface ChatMessage {
 export interface ChatReply {
     "text": string;
     "mode": string;
+    "segments"?: string[] | null;
 }
 
 /**
