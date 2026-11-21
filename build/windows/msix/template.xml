@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MsixPackagingToolTemplate
+    xmlns="http://schemas.microsoft.com/msix/packaging/msixpackagingtool/template/2022">
+    <Settings
+        AllowTelemetry="false"
+        ApplyACLsToPackageFiles="true"
+        GenerateCommandLineFile="true"
+        AllowPromptForPassword="false">
+    </Settings>
+    <Installer
+        Path="betteraibridge.exe"
+        Arguments=""
+        InstallLocation="C:\Program Files\My Company\BetterAIBridge">
+    </Installer>
+    <PackageInformation
+        PackageName="BetterAIBridge"
+        PackageDisplayName="BetterAIBridge"
+        PublisherName="CN=My Company"
+        PublisherDisplayName="My Company"
+        Version="0.7.0.0"
+        PackageDescription="A BetterAIBridge application">
+        <Capabilities>
+            <Capability Name="runFullTrust" />
+            
+        </Capabilities>
+        <Applications>
+            <Application
+                Id="io.github.chanko.bab"
+                Description="A BetterAIBridge application"
+                DisplayName="BetterAIBridge"
+                ExecutableName="betteraibridge.exe"
+                EntryPoint="Windows.FullTrustApplication">
+                
+            </Application>
+        </Applications>
+        <Resources>
+            <Resource Language="en-us" />
+        </Resources>
+        <Dependencies>
+            <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+        </Dependencies>
+        <Properties>
+            <Framework>false</Framework>
+            <DisplayName>BetterAIBridge</DisplayName>
+            <PublisherDisplayName>My Company</PublisherDisplayName>
+            <Description>A BetterAIBridge application</Description>
+            <Logo>Assets\AppIcon.png</Logo>
+        </Properties>
+    </PackageInformation>
+    <SaveLocation PackagePath="betteraibridge.msix" />
+    <PackageIntegrity>
+        <CertificatePath></CertificatePath>
+    </PackageIntegrity>
+</MsixPackagingToolTemplate>

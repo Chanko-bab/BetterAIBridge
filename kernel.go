@@ -1,0 +1,759 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	kernelEngine  = "go"
+	kernelVersion = "0.1.0"
+)
+
+// KernelConfig is deliberately the same shape as the old Python BAB
+// llm.json so an existing agent directory keeps working.
+type KernelConfig struct {
+	APIKey     string `json:"api_key"`
+	BaseURL    string `json:"base_url"`
+	Model      string `json:"model"`
+	SmallModel string `json:"small_model,omitempty"`
+	EntityName string `json:"entity_name"`
+}
+
+// KernelStatus is shown in the control panel and is safe to expose to the
+// renderer: it never includes the API key.
+type KernelStatus struct {
+	State   string `json:"state"`
+	Port    int    `json:"port"`
+	Engine  string `json:"engine"`
+	Version string `json:"version"`
+	Model   string `json:"model"`
+	HasKey  bool   `json:"hasKey"`
+	Agent   string `json:"agent"`
+	Uptime  int    `json:"uptimeSeconds"`
+}
+
+// LLMConfigView is safe to return to the renderer: it never includes the key.
+type LLMConfigView struct {
+	BaseURL string `json:"baseUrl"`
+	Model   string `json:"model"`
+	HasKey  bool   `json:"hasKey"`
+	KeyHint string `json:"keyHint"`
+}
+
+// ChatReply is the small result the chat page needs.
+type ChatReply struct {
+	Text string `json:"text"`
+	Mode string `json:"mode"`
+}
+
+// ChatMessage is one persisted turn. It is exported because Wails bindings
+// cannot expose unexported model types to the renderer.
+type ChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+	At      string `json:"at"`
+}
+
+type Kernel struct {
+	dataRoot string
+	agentDir string
+	slug     string
+	name     string
+
+	mu          sync.Mutex
+	config      KernelConfig
+	system      string
+	history     []ChatMessage
+	historyPath string
+	started     time.Time
+	port        int
+	server      *http.Server
+	listener    net.Listener
+	chatMu      sync.Mutex
+
+	agent   Agent
+	emotion *EmotionEngine
+	hub     *Hub
+	mem     *MemStore
+	small   *SmallBrain
+}
+
+// NewKernel loads the agent's llm.json and persona. It does not start a
+// listener yet; Start does that so callers can decide when the panel is ready.
+func NewKernel(st *Store, slug string) (*Kernel, error) {
+	agentDir := st.AgentDir(slug)
+	agent := Agent{Slug: slug, Name: slug}
+	if a, err := st.Get(slug); err == nil {
+		agent = a
+	}
+	name := agent.Name
+	if strings.TrimSpace(name) == "" {
+		name = slug
+	}
+	emotion, err := NewEmotionEngine(agentDir, agent.Style)
+	if err != nil {
+		return nil, fmt.Errorf("情绪引擎: %w", err)
+	}
+	k := &Kernel{
+		dataRoot:    st.Root,
+		agentDir:    agentDir,
+		slug:        slug,
+		name:        name,
+		config:      readKernelConfig(agentDir),
+		system:      readPersona(agentDir),
+		historyPath: filepath.Join(agentDir, "entity", "state", "chat.jsonl"),
+		started:     time.Now(),
+		agent:       agent,
+		emotion:     emotion,
+		hub:         NewHub(agentDir),
+		mem:         NewMemStore(agentDir),
+		small:       NewSmallBrain(agentDir),
+	}
+	k.loadHistory()
+	return k, nil
+}
+
+func readKernelConfig(agentDir string) KernelConfig {
+	var c KernelConfig
+	path := filepath.Join(agentDir, "entity", "config", "llm.json")
+	b, err := os.ReadFile(path)
+	if err == nil {
+		b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
+		_ = json.Unmarshal(b, &c)
+	}
+	// Environment overrides are useful for tests and for a portable build.
+	if v := strings.TrimSpace(os.Getenv("BAB_API_KEY")); v != "" {
+		c.APIKey = v
+	}
+	if v := strings.TrimSpace(os.Getenv("BAB_BASE_URL")); v != "" {
+		c.BaseURL = v
+	}
+	if v := strings.TrimSpace(os.Getenv("BAB_MODEL")); v != "" {
+		c.Model = v
+	}
+	if v := strings.TrimSpace(os.Getenv("BAB_SMALL_MODEL")); v != "" {
+		c.SmallModel = v
+	}
+	if strings.TrimSpace(c.BaseURL) == "" {
+		c.BaseURL = "https://api.openai.com/v1"
+	}
+	if strings.TrimSpace(c.Model) == "" {
+		c.Model = "gpt-4o-mini"
+	}
+	return c
+}
+
+func readPersona(agentDir string) string {
+	path := filepath.Join(agentDir, "entity", "persona", "persona.md")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	s := strings.TrimSpace(string(b))
+	if len([]rune(s)) > 4000 {
+		s = string([]rune(s)[:4000])
+	}
+	return s
+}
+
+func (k *Kernel) loadHistory() {
+	b, err := os.ReadFile(k.historyPath)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var m ChatMessage
+		if json.Unmarshal([]byte(line), &m) == nil && strings.TrimSpace(m.Content) != "" {
+			k.history = append(k.history, m)
+		}
+	}
+	if len(k.history) > 80 {
+		k.history = append([]ChatMessage(nil), k.history[len(k.history)-80:]...)
+	}
+}
+
+func (k *Kernel) persistMessage(m ChatMessage) {
+	if m.At == "" {
+		m.At = time.Now().Format(time.RFC3339)
+	}
+	if err := os.MkdirAll(filepath.Dir(k.historyPath), 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(k.historyPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	b, err := json.Marshal(m)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(append(b, '\n'))
+}
+
+// History returns a copy of the recent turns for the chat page.
+func (k *Kernel) History() []ChatMessage {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return append([]ChatMessage(nil), k.history...)
+}
+
+func (k *Kernel) Start() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.server != nil {
+		return nil
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return fmt.Errorf("内核监听失败: %w", err)
+	}
+	k.listener = ln
+	k.port = ln.Addr().(*net.TCPAddr).Port
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", k.handleHealth)
+	mux.HandleFunc("/state", k.handleState)
+	mux.HandleFunc("/chat", k.handleChat)
+	mux.HandleFunc("/history", k.handleHistory)
+	mux.HandleFunc("/emotion", k.handleEmotion)
+	mux.HandleFunc("/prompt", k.handlePrompt)
+	mux.HandleFunc("/background", k.handleBackground)
+	k.server = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		_ = k.server.Serve(ln)
+	}()
+	return nil
+}
+
+func (k *Kernel) Stop() {
+	k.mu.Lock()
+	srv := k.server
+	k.server = nil
+	k.port = 0
+	k.mu.Unlock()
+	if srv == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
+}
+
+func (k *Kernel) Port() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.port
+}
+
+func (k *Kernel) Status() KernelStatus {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	state := "online"
+	if strings.TrimSpace(k.config.APIKey) == "" {
+		state = "no_key"
+	}
+	model := k.config.Model
+	return KernelStatus{
+		State:   state,
+		Port:    k.port,
+		Engine:  kernelEngine,
+		Version: kernelVersion,
+		Model:   model,
+		HasKey:  strings.TrimSpace(k.config.APIKey) != "",
+		Agent:   k.slug,
+		Uptime:  int(time.Since(k.started).Seconds()),
+	}
+}
+
+// ConfigView exposes the current model settings without the secret.
+func (k *Kernel) ConfigView() LLMConfigView {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	hint := ""
+	if len(k.config.APIKey) > 4 {
+		hint = "…" + k.config.APIKey[len(k.config.APIKey)-4:]
+	}
+	return LLMConfigView{
+		BaseURL: k.config.BaseURL,
+		Model:   k.config.Model,
+		HasKey:  strings.TrimSpace(k.config.APIKey) != "",
+		KeyHint: hint,
+	}
+}
+
+// SaveConfig writes llm.json for this agent and applies it to the running
+// kernel without restarting the process. An empty apiKey keeps the old key.
+func (k *Kernel) SaveConfig(apiKey, baseURL, model string) (LLMConfigView, error) {
+	baseURL = strings.TrimSpace(baseURL)
+	model = strings.TrimSpace(model)
+	if baseURL == "" {
+		baseURL = "https://api.openai.com/v1"
+	}
+	if model == "" {
+		model = "gpt-4o-mini"
+	}
+	path := filepath.Join(k.agentDir, "entity", "config", "llm.json")
+	current := KernelConfig{}
+	if b, err := os.ReadFile(path); err == nil {
+		b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
+		_ = json.Unmarshal(b, &current)
+	}
+	if strings.TrimSpace(apiKey) == "" {
+		apiKey = current.APIKey
+	}
+	cfg := KernelConfig{
+		APIKey:     strings.TrimSpace(apiKey),
+		BaseURL:    baseURL,
+		Model:      model,
+		EntityName: current.EntityName,
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return LLMConfigView{}, err
+	}
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return LLMConfigView{}, err
+	}
+	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+		return LLMConfigView{}, err
+	}
+	k.mu.Lock()
+	k.config = cfg
+	k.system = readPersona(k.agentDir)
+	k.mu.Unlock()
+	return k.ConfigView(), nil
+}
+
+// ReloadConfig re-reads llm.json and persona.md from disk.
+func (k *Kernel) ReloadConfig() (LLMConfigView, error) {
+	cfg := readKernelConfig(k.agentDir)
+	k.mu.Lock()
+	k.config = cfg
+	k.system = readPersona(k.agentDir)
+	k.mu.Unlock()
+	return k.ConfigView(), nil
+}
+
+// Chat serializes one turn at a time. The kernel is intentionally small in
+// L4: history is in memory; durable memory/session storage comes later.
+func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ChatReply{}, errors.New("消息为空")
+	}
+	if len([]rune(text)) > 8000 {
+		return ChatReply{}, errors.New("消息太长")
+	}
+	k.chatMu.Lock()
+	defer k.chatMu.Unlock()
+
+	now := time.Now()
+	userMessage := ChatMessage{Role: "user", Content: text, At: now.Format(time.RFC3339)}
+	k.mu.Lock()
+	k.history = append(k.history, userMessage)
+	history := append([]ChatMessage(nil), k.history...)
+	cfg := k.config
+	agent := k.agent
+	persona := k.system
+	k.mu.Unlock()
+
+	// Event bus and hidden emotion modulation are outside k.mu: both own
+	// their own file writes and must not block the chat history lock.
+	k.ensureMeeting(now)
+	// Recall reads the memory as it was before this turn, so the current
+	// message cannot leak into its own recall window.
+	window, isRecall := DetectRecall(text, now)
+	recall := ""
+	if isRecall {
+		// Only this turn reads the episode; the resident prompt still carries
+		// just the newest digest.
+		recall = k.mem.RangeText(window.From, window.To, 40, recallBudgetRunes)
+	}
+	// One gate for both hub and memory: a chat turn is always memory material,
+	// the text is copied verbatim.
+	k.record(HubEvent{
+		At: now.Format("2006-01-02 15:04"), Function: FuncChat, Actor: ActorUser,
+		Text: text, Knowledge: KnowledgeTold, Importance: 2, Memory: MemoryWrite, Source: "chat",
+	})
+	k.emotion.NoteMessage(text, true)
+	// The prompt is rebuilt every turn so the clock and the emotion line are
+	// current; persona/relation stay stable and only change on disk.
+	mood := k.emotion.PromptBlock()
+	k.drainNotices()
+	prompt := BuildPromptWithRecall(agent, persona, readMemoryDigest(k.agentDir), mood, recall, now)
+	replyFunc := FuncChat
+	if isRecall && recall != "" {
+		replyFunc = FuncRecall
+	}
+	k.persistMessage(userMessage)
+
+	if strings.TrimSpace(cfg.APIKey) == "" {
+		reply := fmt.Sprintf("我是%s。Go 内核已经接上了，但还没配 API Key；刚才这句我先记在本机：%s", k.name, text)
+		k.appendAssistantWith(replyFunc, reply, window.Label)
+		k.maybeDigest()
+		return ChatReply{Text: reply, Mode: "local"}, nil
+	}
+
+	reply, err := callChatCompletion(ctx, cfg, prompt.System, history)
+	if err != nil {
+		return ChatReply{}, err
+	}
+	k.appendAssistantWith(replyFunc, reply, window.Label)
+	k.maybeDigest()
+	return ChatReply{Text: reply, Mode: "llm"}, nil
+}
+
+// record is the single entry point into the hub and the memory gate. The hub
+// write comes first; only events the gate marks as memory material are copied
+// into entity/memory. Neither failure may break a chat turn.
+func (k *Kernel) record(e HubEvent) (hubOK bool, memOK bool) {
+	if k.hub == nil || k.mem == nil {
+		return false, false
+	}
+	ok, err := k.hub.Emit(e)
+	if err != nil || !ok {
+		return false, false
+	}
+	if !MemoryWorthy(e) {
+		return true, false
+	}
+	at := time.Now()
+	if t, err := time.ParseInLocation("2006-01-02 15:04", e.At, time.Local); err == nil {
+		at = t
+	}
+	if err := k.mem.Append(at, fallback(e.Project, ProjectBAB), e.Function, e.Actor, e.Text); err != nil {
+		return true, false
+	}
+	return true, true
+}
+
+// drainNotices turns hidden engine shifts into hub events. Emotion and reason
+// notices are agent-visible and digested; substrate notices are debug-only.
+func (k *Kernel) drainNotices() {
+	if k.emotion == nil {
+		return
+	}
+	for _, n := range k.emotion.TakeNotices() {
+		k.record(HubEvent{
+			Function: FuncBrain, Actor: ActorAgent, Text: n.Text,
+			Knowledge: n.Knowledge, Importance: n.Importance,
+			Visibility: n.Visibility, Memory: n.Memory,
+			Cooldown: n.Cooldown, Source: "emotion",
+		})
+	}
+}
+
+// DigestMemory runs one small-brain digest right now. It only reads memory
+// files and writes a new summary; chat and the main model are not involved.
+func (k *Kernel) DigestMemory(ctx context.Context) (SmallBrainResult, error) {
+	if k.small == nil {
+		return SmallBrainResult{Skipped: true, Reason: "没有小脑"}, nil
+	}
+	return k.small.Run(ctx)
+}
+
+// maybeDigest starts a background digest once the memory has crossed the
+// threshold. Fire-and-forget on purpose: a reply must never wait for it.
+func (k *Kernel) maybeDigest() {
+	if k.small == nil {
+		return
+	}
+	if ok, _ := k.small.ShouldRun(); !ok {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		res, err := k.small.Run(ctx)
+		if err != nil || res.Skipped {
+			return
+		}
+		k.record(HubEvent{
+			Function: FuncSystem, Actor: ActorAgent, Knowledge: KnowledgeCapability,
+			Text: fmt.Sprintf("整理了一段记忆：读了 %d 字节，分成 %d 块，写下 %d 字摘要。",
+				res.Bytes, res.Chunks, len([]rune(res.Digest))),
+			Importance: 1, Memory: MemorySkip, Source: "smallbrain",
+		})
+	}()
+}
+
+func (k *Kernel) appendAssistant(text string) {
+	k.appendAssistantWith(FuncChat, text, "")
+}
+
+// appendAssistantWith records the reply under the function that produced it:
+// 聊天 for a normal turn, 回忆 when the turn came out of remembering. A recall
+// reply is written as a one-line summary of the episode, never as the original
+// wording, so the memory does not end up with the same conversation twice.
+func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
+	now := time.Now()
+	m := ChatMessage{Role: "assistant", Content: text, At: now.Format(time.RFC3339)}
+	body := text
+	knowledge := KnowledgeObserved
+	if function == FuncRecall {
+		body = recallMemoryLine(text, recallLabel)
+		knowledge = KnowledgeInteroception
+	}
+	k.record(HubEvent{
+		At: now.Format("2006-01-02 15:04"), Function: function, Actor: ActorAgent,
+		Text: body, Knowledge: knowledge, Importance: 2, Memory: MemoryWrite, Source: "chat",
+	})
+	k.drainNotices()
+	k.mu.Lock()
+	k.history = append(k.history, m)
+	// Keep the in-memory window bounded; the JSONL file keeps the full log.
+	if len(k.history) > 40 {
+		k.history = append([]ChatMessage(nil), k.history[len(k.history)-40:]...)
+	}
+	k.mu.Unlock()
+	k.persistMessage(m)
+}
+
+// recallMemoryLine turns a recall reply into one compact memory line: drop the
+// opening "我想起来了", drop action brackets, keep the first sentence, cap it.
+func recallMemoryLine(reply, label string) string {
+	s := strings.TrimSpace(reply)
+	var clean strings.Builder
+	for _, r := range s {
+		switch r {
+		case '〖', '【':
+			continue
+		case '〗', '】':
+			continue
+		}
+		clean.WriteRune(r)
+	}
+	s = strings.TrimSpace(clean.String())
+	s = strings.TrimLeft(s, "，,。.、 ")
+	for _, prefix := range []string{"我想起来了", "我想起来", "我想起了", "我记得", "嗯，"} {
+		s = strings.TrimSpace(strings.TrimPrefix(s, prefix))
+	}
+	if i := strings.IndexAny(s, "。！？!?"); i > 0 {
+		s = s[:i]
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) > 60 {
+		r = append(r[:60], '…')
+	}
+	out := string(r)
+	if strings.TrimSpace(out) == "" {
+		return "我又想起了一阵，但没抓住细节。"
+	}
+	if label != "" {
+		return "关于" + label + "：" + out
+	}
+	return out
+}
+
+// lifecycleState is the one-time "we met" marker. It lives next to chat.jsonl
+// and is written once; the memory line is the human-readable copy.
+type lifecycleState struct {
+	MetAt string `json:"metAt,omitempty"`
+}
+
+func (k *Kernel) lifecyclePath() string {
+	return filepath.Join(k.agentDir, "entity", "state", "lifecycle.json")
+}
+
+// ensureMeeting writes the meeting line exactly once, the first time this agent
+// is talked to. It is a small-brain memory line: first person, no hub event, no
+// cooldown logic. metAt in lifecycle.json is the guard, so the line survives a
+// long gap between creation and the first chat.
+func (k *Kernel) ensureMeeting(now time.Time) {
+	path := k.lifecyclePath()
+	var lc lifecycleState
+	if b, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(b, &lc)
+	}
+	if strings.TrimSpace(lc.MetAt) != "" {
+		return
+	}
+	who := strings.TrimSpace(k.agent.UserNickname)
+	if who == "" {
+		who = strings.TrimSpace(k.agent.UserTitle)
+	}
+	if who == "" {
+		who = ActorUser
+	}
+	line := "今天，我开始认识「" + who + "」。"
+	if err := k.mem.Append(now, ProjectBAB, FuncBrain, ActorAgent, line); err != nil {
+		// Leave metAt empty so the line is retried on the next turn.
+		return
+	}
+	// The memory copy is already written above; the hub only needs the event
+	// so the small brain and the read-only stream can see the beginning.
+	if k.hub != nil {
+		_, _ = k.hub.Emit(HubEvent{
+			At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
+			Text: line, Knowledge: KnowledgeInteroception, Importance: 2,
+			Memory: MemoryWrite, Cooldown: "meet", Source: "lifecycle",
+		})
+	}
+	lc.MetAt = now.Format(time.RFC3339)
+	if b, err := json.MarshalIndent(lc, "", "  "); err == nil {
+		_ = os.MkdirAll(filepath.Dir(path), 0o755)
+		_ = os.WriteFile(path, append(b, '\n'), 0o644)
+	}
+}
+
+func callChatCompletion(ctx context.Context, cfg KernelConfig, system string, history []ChatMessage) (string, error) {
+	msgs := make([]ChatMessage, 0, len(history)+1)
+	if strings.TrimSpace(system) != "" {
+		msgs = append(msgs, ChatMessage{Role: "system", Content: system})
+	}
+	msgs = append(msgs, history...)
+	// Do not send the local "at" timestamp to model providers.
+	apiMessages := make([]map[string]string, 0, len(msgs))
+	for _, m := range msgs {
+		apiMessages = append(apiMessages, map[string]string{"role": m.Role, "content": m.Content})
+	}
+	payload := map[string]any{
+		"model":    cfg.Model,
+		"messages": apiMessages,
+		"stream":   false,
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	url := base + "/chat/completions"
+	if strings.HasSuffix(base, "/chat/completions") {
+		url = base
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("调用模型失败: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("模型返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", fmt.Errorf("模型响应格式不对: %w", err)
+	}
+	if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
+		return "", errors.New("模型返回了空回复")
+	}
+	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
+}
+
+func (k *Kernel) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": k.Status()})
+}
+
+func (k *Kernel) handleState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": k.Status()})
+}
+
+func (k *Kernel) handleHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "只支持 GET"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "messages": k.History()})
+}
+
+func (k *Kernel) EmotionState() map[string]any {
+	if k.emotion == nil {
+		return map[string]any{"started": false}
+	}
+	return k.emotion.StateView()
+}
+
+// BrainState proxies the substrate diagnostics to the app service without
+// exposing the engine itself.
+func (k *Kernel) BrainState() map[string]any {
+	if k.emotion == nil {
+		return map[string]any{"started": false}
+	}
+	return k.emotion.BrainState()
+}
+
+func (k *Kernel) handleEmotion(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "只支持 GET"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "emotion": k.EmotionState()})
+}
+
+// PromptPreview returns the resident prompt as it would be sent right now.
+// It never mutates emotion state (no prompt bookkeeping, no save), so the
+// docs/CLI preview cannot swallow a real "此刻" line.
+func (k *Kernel) PromptPreview() Prompt {
+	k.mu.Lock()
+	agent, persona := k.agent, k.system
+	k.mu.Unlock()
+	mood := ""
+	if k.emotion != nil {
+		mood = k.emotion.PromptPreview()
+	}
+	return BuildPrompt(agent, persona, readMemoryDigest(k.agentDir), mood, time.Now())
+}
+
+func (k *Kernel) handlePrompt(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "只支持 GET"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "prompt": k.PromptPreview()})
+}
+
+func (k *Kernel) handleChat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "只支持 POST"})
+		return
+	}
+	var req struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "请求格式不对"})
+		return
+	}
+	reply, err := k.Chat(r.Context(), req.Text)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": reply})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}

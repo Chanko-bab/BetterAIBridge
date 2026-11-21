@@ -1,0 +1,138 @@
+# 整体变更计划 v1（分析稿）
+
+状态：分析稿，2026-11-20。本轮不改代码。
+依据：m00535（记忆与称谓）、m00563（只读、不覆盖、摘要当副本）、m00601/m00604（关系可由用户填、程序内部只有用户/智能体与占位符、owner→user）、m00629（下拉保留预设并加「自定义」；信息不全不生成；旧键读旧写新）。
+
+---
+
+## 0. 一句话
+
+接下来这一整批改动，本质是三件事：**把词换对**（主人→用户、owner→user）、**把文字变成模板**（占位符 + 条件段，用户没填就不出现）、**把记忆变成只读的流水**（只追加，摘要另存副本）。提示词、事件流、记忆、向导、人格生成都挂在这三件事上。
+
+## 1. 变更面总览（8 组）
+
+| 组 | 内容 | 触及文件 | 依赖 |
+|---|---|---|---|
+| A 词表与改名 | `ActorUser`/`ActorAgent` 常量；`OwnerTitle`→`UserTitle`；`主人`→`用户`；读旧写新 | `store.go`、`prompt.go`、`nanny.go`、`kernel.go`、四个测试、`main.ts` | 无（最底层） |
+| B 占位符引擎 | `{{key}}` / `{{?key}}…{{/key}}`；白名单校验；渲染后无残留 | 新 `placeholder.go`、`placeholder_test.go` | A |
+| C 提示词层 | 七层改模板；`relation` 改条件段；第 5 层只放最新摘要；预算 6800 | `prompt.go`、`prompt_test.go` | A、B、D |
+| D 记忆 | `Writer`（只 Append）/`Reader`（Recent/LatestDigest/Stats）；行模板；迁移源只读、默认 dry-run | 新 `memstore.go`、`memstore_test.go`、`kernel.go`、`main.go` | A、B |
+| E Hub | 与记忆共用 `EventLineTemplate`；actor 用常量 | `hub.go`、`hub_test.go` | A、B |
+| F 向导/UI | 关系下拉保留预设 + 「自定义」+ 可空；称呼可空；默认不预选 | `main.ts`、`create-placeholders.md` | A |
+| G 人格生成 | 必填校验（缺则不生成）；关系/称呼缺失只省略小节，不编造 | `nanny.go`、`store.go`、`nanny_test.go` | A、B、C |
+| H 文档样例 | 所有示例里的「主人」改「用户」或标注为用户填写 | `prompt-layers.md`、`prompt-preview.md`、`message-coordination-design.md`、`emotion-substrate-design.md`、`create-placeholders.md` | A–G |
+
+## 2. 关键决策落点
+
+| 决策 | 落点 |
+|---|---|
+| 内部只有用户/智能体/第三方 | 常量 `ActorUser="用户"`、`ActorAgent="智能体"`；`guest` 只在数据里出现，不写进提示词词表 |
+| 关系有三种状态 | 下拉 = 「陌生」（默认）/ 预设（主人/朋友/家人/恋人/搭档/老师）/ 末位「自定义」；陌生 → 「还不认识」；预设与自定义 → 照搬 |
+| 称呼可空 | `{{address}}` 条件段；向导不再强制 |
+| 首次对话 | `lifecycle.json` 的 `met_at` 为空时：提示词临时加「今天，你开始认识你的「{{user}}」。」，并向记忆写一行相遇事件；只出现一次 |
+| 信息不全不生成 | 生成人格前校验必填项；缺则明确报缺什么，不产出半人格 |
+| 可选字段缺失 | 只省略对应小节（陌生时整节不写关系；称呼/年龄等同理），**不代填、不编造** |
+| 记忆只读 | 原文 append-only；无 Update/Delete/Compact；摘要写新文件不覆盖 |
+| 提示词只放摘要 | 第 5 层读 `_summary/` 最新一份 ≤1500 字；原文不进提示词 |
+| 事件行与记忆行同模板 | `[{{time}}][{{project}}][{{function}}][{{actor}}]：{{text}}` |
+
+生成门禁的必填集（已定，三项足够）：`name`（智能体名）、`userNickname`（用户称呼）、`style` 或 `customStyle`（性格来源）。其余全部可选。
+
+## 3. 实施顺序（4 批，每批都能单独构建与测试）
+
+### M1 词表与改名 + 占位符引擎
+- 加常量、改名、兼容读旧 `ownerTitle`、清掉代码与测试里的「主人」、`hub` actor 改常量。
+- 新 `placeholder.go`：`Render`、`Validate`、白名单、条件段、残留断言；单测覆盖空值/条件段/未登记键/嵌套拒绝。
+- 验收：`go test .` 全绿；`--print-prompt` 对旧智能体输出与改前一致（关系为预设时仍出现关系句）；代码里不再有把用户叫「主人」的角色常量/字段/事件（关系预设里的「主人」是用户可选项，不算程序断言）。
+- **状态：完成（2026-11-20）**——`vocab.go`、`placeholder.go`、`placeholder_test.go`、`store_title_test.go`；`go test .` 3.7s 全绿。
+
+### M2 提示词模板化
+- 七层改成模板常量；`relation` 按三态（陌生/预设/自定义）选模板、`address` 条件段；第 5 层改读最新摘要（现在没人写摘要，层自动跳过）；预算 6800。
+- 验收：三态样例（陌生/预设/自定义）各生成一份 `prompt-preview`，再加一份有摘要的；字数断言；`go test .`。
+- **状态：完成（2026-11-20）**——`prompt.go` 重写、`prompt_test.go` 覆盖三态与摘要取最新；`wails3 build` 成功，exe 14,137,344 B（10:53:03）。
+
+### M3 记忆库与相遇
+- `memstore.go`：Append（O_APPEND 整行、同日去重最后一行）、Recent、LatestDigest、Stats、Migrate（默认 dry-run，`--apply` 才写）。
+- Kernel 每条消息追加（`用户`/`智能体`），失败不阻塞；`--migrate-memory <slug> --from <旧 entity>`，默认 dry-run，`--apply` 才写。
+- 首次对话：`lifecycle.json` 记 `met_at`，提示词临时加相遇行，记忆写一行第一人称的「大脑」记忆 `[HH:MM][BAB][大脑][智能体]：今天，我开始认识「阿辰」。`。
+- 验收：`memstore_test.go` ≥10 例（含「写完再读前缀字节不变」）；真实旧库 dry-run 报数 → apply → 抽 20 行核对；相遇行只出现一次；`go test .`。
+- **状态：完成（2026-11-20）**——`memstore.go`、`memstore_test.go`（11 例）、`kernel_mem_test.go`（3 例）；真实旧库 14 文件 580 行，apply 写 580 行、重跑 written 0 / skipped 580；exe 14,166,016 B（11:13:37）。
+
+### M4 向导与人格门禁 + 文档 + 回归
+- `main.ts`：关系下拉 = 陌生（默认）/ 预设 / 自定义、称呼可空、去掉强制校验；`create-placeholders.md` 同步。
+- `nanny.go`/`store.go`：生成前校验必填；关系为陌生时不生成关系小节，预设/自定义才生成。
+- 文档样例清理；`go test .` + `wails3 build`；向导 3/4/5 步人工点测。
+- 验收：新智能体默认陌生 → 提示词只有「还不认识」，人格里没有关系小节；预设关系 → 两边都出现；必填缺失 → 明确报错且不生成。
+- **状态：代码完成（2026-11-20），待人工点测向导第 3/4/5 步**——`main.ts` 三态下拉 + 自定义 + 称呼可空 + 去强制勾选；`nanny.go` 三项必填与自定义 ≥30 字；`store.go`/`nanny.go` 陌生不写关系小节；`go test .` 3.696s、`wails3 build` 成功（exe 14,169,088 B，11:28:56）。前端 `tsc --noEmit` 因本机 TS 4.9 与 tsconfig（`moduleResolution: bundler`、`verbatimModuleSyntax`）不匹配而报 TS6046/TS5070/TS5023，属现有工具链问题，vite 构建通过。
+
+### M5 小脑（SmallBrain）与 6 基质
+- `brain.go`：六基质（ach/glu/gaba/da/5ht/oa）一阶回归、事件增量、G/H/B 三张矩阵、惰性推进、原子写、`--migrate-brain`。
+- `emotion.go` 四处接线（sensitivity / halfLife / habitFactor / applyReasonLocked + 恢复速度），基质不进提示词、不进 UI。
+- `smallbrain.go`：450 KB 起、之后每 +200 KB、整份日文件、>60k 字分块 map-reduce、摘要 ≤1500 字、`_summary/` 只新建不覆盖、`smallbrain.json` 记账、失败不推进 state。
+- 验收：`brain_test.go` 13 例、`smallbrain_test.go` 10 例、`go test .` 全绿、`wails3 build` 成功；文档 `docs/brain-substrate-plan.md` 与 `docs/smallbrain-design.md`。
+- **状态：完成（2026-11-20，构建见进度日志）**。
+
+### M6 回忆（recall）
+- `recall.go`：`DetectRecall` 识别回忆语气与时间段（明确日期 / 昨天 / 最近 N 天 / 上周 / 上个月 / 默认三天），闭区间 `RecallWindow`。
+- `memstore.go`：`Range`（行）与 `RangeText`（按天分组的提示词形态），单次 ≤40 行 / 1200 字，超预算丢最早的。
+- `prompt.go`：`BuildPromptWithRecall` 加第 6 层「我想起来了」，开头固定「我想起来了……」，明说不是查资料；没有回忆时整层消失。
+- `kernel.go`：回忆窗口在本轮用户消息写进记忆之前读取；回答记成 `[BAB][回忆][智能体]`，用户那句仍是聊天。
+- 验收：`recall_test.go` 12 例、`go test .` 全绿、`wails3 build` 成功；文档 `docs/recall-design.md`。
+- **状态：完成（2026-11-20）**——exe 14,267,392 B（12:33:57），`go test .` 4.349s。
+
+### M7 界面修订（G1/G2/G4 + 安装器命名）
+- G1 选择界面生命周期（B 方案）：选完智能体后选择窗 500 ms 后自退，智能体窗自己留下。
+  - `selector_single_windows.go`：选择窗启动写 `selector.pid`，退出删；`focusExistingSelector` 先按 PID 找窗，显式 `AllowSetForegroundWindow` + `BringWindowToTop` + 顶置往返 + `SetForegroundWindow`，失败再回落按标题找。
+  - `appservice.go`：`LaunchAgent` 起子进程成功后调 `onLaunched`（只有选择器进程注册该回调）；智能体进程里回调为 nil，不会把自己关掉。
+  - 验收：`appservice_launch_test.go` 两条（选择器触发、智能体不触发）。
+- G2 聊天页：保姆栏标题行右侧固定「清空 + 收起」；收起后不是 `display:none`，而是保留 46 px 竖条，按钮原位变成「保」，再点原地展开；图片/语音移到输入框左侧、发送独立在右；删除写死的开场白；「清空」接上真实行为（无日志时提示）。
+- G4 设置页：页头固定「查看详情」「检查更新」。详情面板（`.detail-overlay`）显示情绪 12 格、理智与档位、六基质、连接（模型/BaseURL/Key/内核端口）、记忆（文件/大小/条数/范围/摘要）、资料（名字/slug/关系/版本/数据根/Go）。
+  - 新增只读接口：`AppService.BrainState()`、`AppService.MemoryStats()`、`Kernel.BrainState()`、`EmotionEngine.BrainState()`（内部 `brain.Advance` 后取值，不落盘）。
+  - 「检查更新」复用 `CheckUpdate`/`InstallUpdate`，发现新版本时按钮变「安装更新」。
+- G5 安装器命名：`installer.iss` 加 `MyShortcutName = BetterAIBridgeLauncher`，开始菜单与桌面快捷方式都用它；`[InstallDelete]` 删除旧名 `BetterAIBridge.lnk`（桌面项跟 `desktopicon` 任务走）。已装机的桌面 lnk 不自动改名，等确认。
+- 未做：G3 整窗半透明（`.winbar` 与窗口底色仍不透明），待选材质路线。
+
+### M8 整窗半透明 + 背景图 + 安装冲突
+- 用户口径（m02430）：①「肯定看不到桌面啊」——只做圆角透出，不做透桌面；②冲突「一律取消安装」；③先做静态半透明 + 导入图片，动效不做。
+- 窗口：`main.go` 四处窗口改 `BackgroundType: BackgroundTypeTransparent` + `NewRGBA(0,0,0,0)`（选择窗、创建窗、详情窗、智能体面板），走 `WS_EX_NOREDIRECTIONBITMAP` + WebView2 透明底。
+- 背景层（`style.css`）：`body::before` 铺底色 + 两团柔光，`body::after` 叠 `var(--bg-image)`，两层都 `border-radius:14px` 裁圆角，所以窗口四角透出去的是桌面；`--bg-opacity` 只影响图那层，底色恒不透明。
+- 面板半透明：`--card` 改 `rgba(255,255,255,.92)`、`.winbar` `.72`、`.panel-side` `.82`、`.chat-bubble` `.86`，暗色同步；`#app` 提 z-index，`.panel-shell` 裁圆角。
+- 背景图：`appearance.go` 管 `entity/appearance/background.<ext>` + `entity/config/appearance.json`（image/opacity/updatedAt），上传 ≤24 MB、≈≥320×240、png/jpeg/gif；`Kernel.handleBackground` 提供 `GET /background`（no-store）；`AppService.Appearance/SaveBackground/ResetBackground/SetBackgroundOpacity` 四个绑定。
+- 前端外观页：「背景」卡（预览、选择图片、恢复默认、浓淡 30–100），`applyBackdrop()` 在 `renderAgent` 时把图源指到 `/background?v=时间戳`。
+- 验收：`appearance_test.go` 11 例；`go test .` 5.298s；`wails3 build` 成功（exe 14,455,808 B，17:52:52）；实机导入一张 90 KB JPEG 后 `entity/appearance/background.jpg` 落盘、`/background` 200 `image/jpeg` 90228 B `no-store`、聊天页背景立即换图、四角像素采样为桌面色。
+- 未做：安装器 `[Code]` 冲突检测（读桌面 lnk 目标，与 `{app}\BetterAIBridge.exe` 比对，不一致弹说明 + `InitializeSetup` 返回 False）；动效（漂浮光斑/点击涟漪/视频）；未打包。
+
+## 4. 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 旧 `agent.json` 的 `ownerTitle` 丢失 | 读旧写新；兼容分支保留一个版本 |
+| 旧 relation 值不在预设列表 | 下拉自动落到「自定义」并回填原值 |
+| 只追加时崩溃留半行 | 启动检查文件末尾，不以换行结尾就补一个换行；坏行跳过并在诊断里计数 |
+| 迁移误写 | 默认 dry-run，`--apply` 才写；源目录只读 |
+| 提示词预算溢出 | 字符断言 + 层裁剪日志；摘要层最后裁剪 |
+| 人格门禁误伤 | 只拦「生成」，不拦编辑/保存/聊天；旧人格不重写 |
+| 测试断言「主人」 | 与 M1 同批改，避免中间态红灯 |
+| 样例文档过期 | `prompt-preview.md` 由命令直出，不手写 |
+
+## 5. 总验收清单
+
+1. Go/TS 源码里没有把用户叫「主人」的角色词、字段或事件（`ownerTitle` 只允许出现在读旧文件的兼容分支与迁移映射里）。
+2. `go test .` 全绿；`wails3 build` 成功，exe 时间戳更新。
+3. `--print-prompt` 四种组合（陌生/预设关系/有称呼/有摘要）输出符合预期，总字数 ≤6800。
+4. 记忆：新消息当天文件多两行；只追加（前缀不变）；dry-run 数字与 apply 后行数一致；首次对话只有一行「大脑」记忆。
+5. 向导 3/4/5 步：默认陌生、可自定义、称呼可空、必填缺失有明确提示。
+
+## 6. 还没定的（影响 M4，不挡 M1–M3）
+
+1. 450k 一次喂不进模型时怎么切块（见 `memory-store-design.md` §6.1）；摘要文本的 token 预算。
+2. 群聊这类第三方场景：程序里没有「群聊」这个东西，昵称由**模组事件**自带 `actor`；空则退化成「第三方」，不在启动器里预注册模组信息。
+
+## 7. M9：Hub v2（已完成）
+
+- 事件字段扩到 `seq/id/knowledge/importance/visibility/memory/cooldown/source`，旧行读出来补默认（`memory=skip`），不需要迁移。
+- 记忆分三级：`write`（进当天记忆）/ `digest`（只给小脑与提示词）/ `skip`（只给人看）；硬规则见 `docs/hub-v2.md` §2。
+- 写入点：聊天两条、回忆一条（总结，非原文）、相遇一条、情绪到提示线一条、理智越 ±70 一条、基质位移 debug、小脑整理系统一条。
+- 冷却 10 分钟，`importance=3` 可绕过；`TakeNotices` 把情绪引擎的台词转成 hub 事件后清空。
+- 日志页新增「事件流（只读）」卡与「只看写记忆的」开关；CLI `--hub-stats <slug> [--days N]`。
+- 验收：`hub_v2_test.go` 12 例 + 旧测试改到「相遇事件恰好一条且 write」；`go test .` 全绿；exe 14,490,624 B / 2026-11-21 16:19:57。

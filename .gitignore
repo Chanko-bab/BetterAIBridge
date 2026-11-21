@@ -1,0 +1,9 @@
+.task
+.wails
+bin
+dist
+frontend/dist
+frontend/node_modules
+*.syso
+betteraibridge.exe
+devdata*/

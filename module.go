@@ -1,0 +1,420 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// ModuleManifest is the small contract between the launcher and a module. The
+// module owns its binding mode; the launcher only reads it and enforces it.
+type ModuleManifest struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description,omitempty"`
+	Kind        string `json:"kind,omitempty"`
+	Entry       string `json:"entry,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	Binding     struct {
+		Mode string `json:"mode,omitempty"`
+	} `json:"binding,omitempty"`
+	BindingMode string `json:"bindingMode,omitempty"` // compatibility with early drafts
+}
+
+func (m ModuleManifest) Mode() string {
+	mode := strings.TrimSpace(m.Binding.Mode)
+	if mode == "" {
+		mode = strings.TrimSpace(m.BindingMode)
+	}
+	switch mode {
+	case "shared", "service", "exclusive":
+		return mode
+	default:
+		return "exclusive"
+	}
+}
+
+type ModuleView struct {
+	ModuleManifest
+	Mode    string `json:"mode"`
+	Dir     string `json:"dir"`
+	BoundTo string `json:"boundTo,omitempty"`
+	Running bool   `json:"running"`
+	PID     int    `json:"pid,omitempty"`
+}
+
+type moduleRunning struct {
+	PID     int    `json:"pid"`
+	Agent   string `json:"agent"`
+	Started string `json:"started"`
+}
+
+func (s *Store) modulesRoot() string { return filepath.Join(s.Root, "modules") }
+func (s *Store) ModuleDir(id string) string {
+	return filepath.Join(s.modulesRoot(), id)
+}
+func (s *Store) bindingsPath() string { return filepath.Join(s.Root, "bindings.json") }
+func (s *Store) moduleRunningPath(id string) string {
+	return filepath.Join(s.Root, "module_running", id+".json")
+}
+
+func readManifest(dir string) (ModuleManifest, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "module.json"))
+	if err != nil {
+		return ModuleManifest{}, fmt.Errorf("读 module.json: %w", err)
+	}
+	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
+	var m ModuleManifest
+	if err := json.Unmarshal(b, &m); err != nil {
+		return ModuleManifest{}, fmt.Errorf("module.json 格式: %w", err)
+	}
+	m.ID = strings.TrimSpace(m.ID)
+	if m.ID == "" {
+		return ModuleManifest{}, errors.New("module.json 缺少 id")
+	}
+	if strings.ContainsAny(m.ID, `/\`) || strings.HasPrefix(m.ID, ".") {
+		return ModuleManifest{}, errors.New("module id 不合法")
+	}
+	return m, nil
+}
+
+func (s *Store) loadBindings() map[string]string {
+	out := map[string]string{}
+	b, err := os.ReadFile(s.bindingsPath())
+	if err != nil {
+		return out
+	}
+	_ = json.Unmarshal(b, &out)
+	return out
+}
+
+func (s *Store) saveBindings(bindings map[string]string) error {
+	b, err := json.MarshalIndent(bindings, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(s.bindingsPath(), append(b, '\n'), 0o644)
+}
+
+// ListModules returns every installed module plus its binding/runtime state.
+func (s *Store) ListModules() ([]ModuleView, error) {
+	entries, err := os.ReadDir(s.modulesRoot())
+	if os.IsNotExist(err) {
+		return []ModuleView{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	bindings := s.loadBindings()
+	out := make([]ModuleView, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		dir := filepath.Join(s.modulesRoot(), entry.Name())
+		m, err := readManifest(dir)
+		if err != nil {
+			continue
+		}
+		view := ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: dir, BoundTo: bindings[m.ID]}
+		if pid, ok := s.moduleRunningPID(m.ID); ok {
+			view.Running = true
+			view.PID = pid
+		}
+		out = append(out, view)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func (s *Store) moduleRunningPID(id string) (int, bool) {
+	b, err := os.ReadFile(s.moduleRunningPath(id))
+	if err != nil {
+		return 0, false
+	}
+	var r moduleRunning
+	if json.Unmarshal(b, &r) != nil || r.PID <= 0 || !pidAlive(r.PID) {
+		_ = os.Remove(s.moduleRunningPath(id))
+		return 0, false
+	}
+	return r.PID, true
+}
+
+// BindModule applies the module's own binding policy. Exclusive modules can be
+// held by one agent; shared/service modules are never exclusively locked.
+func (s *Store) BindModule(id, slug string) error {
+	m, err := s.getModule(id)
+	if err != nil {
+		return err
+	}
+	if slug == "" {
+		return errors.New("智能体为空")
+	}
+	bindings := s.loadBindings()
+	if old, ok := bindings[id]; ok && old != "" && old != slug && m.Mode() == "exclusive" {
+		return fmt.Errorf("「%s」已绑定到 %s", m.Name, old)
+	}
+	if m.Mode() == "exclusive" {
+		bindings[id] = slug
+	} else {
+		delete(bindings, id)
+	}
+	return s.saveBindings(bindings)
+}
+
+func (s *Store) UnbindModule(id string) error {
+	bindings := s.loadBindings()
+	delete(bindings, id)
+	return s.saveBindings(bindings)
+}
+
+func (s *Store) getModule(id string) (ModuleManifest, error) {
+	id = strings.TrimSpace(id)
+	if id == "" || strings.ContainsAny(id, `/\`) {
+		return ModuleManifest{}, errors.New("module id 不合法")
+	}
+	return readManifest(s.ModuleDir(id))
+}
+
+// InstallModule installs a directory or .pbab/.zip into <data>/modules/<id>.
+// Existing modules are kept unless force is set.
+func (s *Store) InstallModule(source string, force bool) (ModuleView, error) {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return ModuleView{}, errors.New("路径为空")
+	}
+	st, err := os.Stat(source)
+	if err != nil {
+		return ModuleView{}, err
+	}
+	staging, err := os.MkdirTemp(s.Root, "install-*")
+	if err != nil {
+		return ModuleView{}, err
+	}
+	defer os.RemoveAll(staging)
+	root := staging
+	if st.IsDir() {
+		root = filepath.Join(staging, "module")
+		if err := copyTree(source, root); err != nil {
+			return ModuleView{}, err
+		}
+	} else {
+		if err := unzipSafe(source, staging); err != nil {
+			return ModuleView{}, err
+		}
+	}
+	manifestPath, err := findManifest(root)
+	if err != nil {
+		return ModuleView{}, err
+	}
+	moduleRoot := filepath.Dir(manifestPath)
+	m, err := readManifest(moduleRoot)
+	if err != nil {
+		return ModuleView{}, err
+	}
+	target := s.ModuleDir(m.ID)
+	if _, err := os.Stat(target); err == nil && !force {
+		return ModuleView{}, fmt.Errorf("「%s」已经安装", m.Name)
+	}
+	if force {
+		_ = os.RemoveAll(target)
+	}
+	if err := os.MkdirAll(s.modulesRoot(), 0o755); err != nil {
+		return ModuleView{}, err
+	}
+	if err := os.Rename(moduleRoot, target); err != nil {
+		if err := copyTree(moduleRoot, target); err != nil {
+			return ModuleView{}, err
+		}
+	}
+	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: target, BoundTo: s.loadBindings()[m.ID]}, nil
+}
+
+func findManifest(root string) (string, error) {
+	var found string
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			if path != root && strings.HasPrefix(info.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if info.Name() == "module.json" && found == "" {
+			found = path
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if found == "" {
+		return "", errors.New("包里找不到 module.json")
+	}
+	return found, nil
+}
+
+func copyTree(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, info.Mode().Perm())
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(out, in)
+		closeErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		return closeErr
+	})
+}
+
+func unzipSafe(path, dst string) error {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	base, err := filepath.Abs(dst)
+	if err != nil {
+		return err
+	}
+	for _, f := range zr.File {
+		name := filepath.Clean(f.Name)
+		if strings.Contains(name, "..") || filepath.IsAbs(name) {
+			return fmt.Errorf("压缩包路径不安全: %s", f.Name)
+		}
+		target := filepath.Join(base, name)
+		if !strings.HasPrefix(target, base+string(os.PathSeparator)) && target != base {
+			return fmt.Errorf("压缩包路径越界: %s", f.Name)
+		}
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, f.Mode().Perm())
+		if err != nil {
+			rc.Close()
+			return err
+		}
+		_, copyErr := io.Copy(out, rc)
+		rc.Close()
+		closeErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
+}
+
+// StartModule launches the module entry for an agent. It refuses to cross an
+// exclusive binding and records the PID for the module page.
+func (s *Store) StartModule(id, slug string) (ModuleView, error) {
+	if err := s.BindModule(id, slug); err != nil {
+		return ModuleView{}, err
+	}
+	m, err := s.getModule(id)
+	if err != nil {
+		return ModuleView{}, err
+	}
+	if pid, ok := s.moduleRunningPID(m.ID); ok {
+		return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id], Running: true, PID: pid}, nil
+	}
+	if m.Entry == "" {
+		return ModuleView{}, errors.New("module.json 没有 entry，无法启动")
+	}
+	entry := filepath.Join(s.ModuleDir(m.ID), filepath.FromSlash(m.Entry))
+	if st, err := os.Stat(entry); err != nil || st.IsDir() {
+		return ModuleView{}, fmt.Errorf("找不到模组入口: %s", m.Entry)
+	}
+	var cmd *exec.Cmd
+	ext := strings.ToLower(filepath.Ext(entry))
+	if ext == ".cmd" || ext == ".bat" {
+		cmd = exec.Command("cmd.exe", "/c", entry)
+	} else {
+		cmd = exec.Command(entry)
+	}
+	cmd.Dir = s.ModuleDir(m.ID)
+	env := append(os.Environ(),
+		"BAB_DATA_ROOT="+s.Root,
+		"BAB_AGENT_ROOT="+s.AgentDir(slug),
+		"BAB_ENTITY="+filepath.Join(s.AgentDir(slug), "entity"),
+		"BAB_MODULE_ID="+m.ID,
+	)
+	if m.Port > 0 {
+		env = append(env, fmt.Sprintf("BAB_MODULE_PORT=%d", m.Port))
+	}
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Start(); err != nil {
+		return ModuleView{}, err
+	}
+	rec := moduleRunning{PID: cmd.Process.Pid, Agent: slug, Started: time.Now().Format(time.RFC3339)}
+	b, _ := json.Marshal(rec)
+	if err := os.MkdirAll(filepath.Dir(s.moduleRunningPath(m.ID)), 0o755); err != nil {
+		_ = cmd.Process.Kill()
+		return ModuleView{}, err
+	}
+	if err := os.WriteFile(s.moduleRunningPath(m.ID), b, 0o644); err != nil {
+		_ = cmd.Process.Kill()
+		return ModuleView{}, err
+	}
+	_ = cmd.Process.Release()
+	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id], Running: true, PID: rec.PID}, nil
+}
+
+func (s *Store) StopModule(id string) error {
+	pid, ok := s.moduleRunningPID(id)
+	if !ok {
+		return nil
+	}
+	cmd := exec.Command("taskkill", "/PID", fmt.Sprint(pid), "/T", "/F")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	_ = cmd.Run()
+	_ = os.Remove(s.moduleRunningPath(id))
+	return nil
+}

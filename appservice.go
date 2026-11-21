@@ -1,0 +1,479 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const appVersion = "0.7.0"
+
+// RuntimeInfo is the small amount of process state the control panel may show
+// without pretending that the kernel is already connected.
+type RuntimeInfo struct {
+	PID       int    `json:"pid"`
+	Mode      string `json:"mode"`
+	DataRoot  string `json:"dataRoot"`
+	AgentRoot string `json:"agentRoot,omitempty"`
+	Version   string `json:"version"`
+	GoVersion string `json:"goVersion"`
+	// Kernel fields are zero/empty until the agent process has started its Go
+	// kernel. The selector has no kernel and leaves them at the zero value.
+	KernelPort   int    `json:"kernelPort,omitempty"`
+	KernelState  string `json:"kernelState,omitempty"`
+	KernelModel  string `json:"kernelModel,omitempty"`
+	KernelHasKey bool   `json:"kernelHasKey,omitempty"`
+}
+
+// AppService is the single Go-side surface exposed to both windows. The mode
+// decides which subset makes sense; all methods are harmless in the other mode.
+type AppService struct {
+	store       *Store
+	mode        string
+	slug        string
+	quit        func()
+	openCreate  func() error
+	closeCreate func() error
+	openDetail  func(slug string) error
+	closeDetail func() error
+	pickModule  func() (string, error)
+	pickArchive func() (string, error)
+	kernel      *Kernel
+	// onLaunched is only set by the selector window: after the user picks an
+	// agent the selector steps aside instead of staying behind the new panel.
+	onLaunched func()
+}
+
+// OpenCreateWindow opens the standalone "new agent" window. The selector
+// stays alive underneath; the create window is a sibling, not a modal.
+func (s *AppService) OpenCreateWindow() error {
+	if s.openCreate == nil {
+		return fmt.Errorf("当前窗口不能新建智能体")
+	}
+	return s.openCreate()
+}
+
+func (s *AppService) CloseCreateWindow() error {
+	if s.closeCreate == nil {
+		return nil
+	}
+	return s.closeCreate()
+}
+
+// OpenDetailWindow opens the read-only agent details as a sibling of the
+// selector, so the selector stays usable behind it.
+func (s *AppService) OpenDetailWindow(slug string) error {
+	if s.openDetail == nil {
+		return fmt.Errorf("当前窗口不能打开详情")
+	}
+	return s.openDetail(slug)
+}
+
+func (s *AppService) CloseDetailWindow() error {
+	if s.closeDetail == nil {
+		return nil
+	}
+	return s.closeDetail()
+}
+
+func (s *AppService) agentView(a Agent) AgentView {
+	return AgentView{
+		Agent:      a,
+		Running:    s.store.Running(a.Slug),
+		DataRoot:   s.store.Root,
+		AvatarData: s.store.AvatarDataURL(a),
+	}
+}
+
+func (s *AppService) ListAgents() ([]AgentView, error) {
+	agents, err := s.store.Agents()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AgentView, 0, len(agents))
+	for _, a := range agents {
+		out = append(out, s.agentView(a))
+	}
+	return out, nil
+}
+
+func (s *AppService) LaunchAgent(slug string) (string, error) {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		return "", fmt.Errorf("slug 为空")
+	}
+	if _, err := s.store.Get(slug); err != nil {
+		return "", err
+	}
+	if s.store.Running(slug) {
+		if err := s.store.RequestShow(slug); err != nil {
+			return "", err
+		}
+		s.afterLaunch()
+		return "focused", nil
+	}
+	if err := s.store.Touch(slug); err != nil {
+		return "", err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command(exe, "--agent", slug)
+	cmd.Env = append(os.Environ(), "BAB_DATA_ROOT="+s.store.Root)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("启动智能体进程失败: %w", err)
+	}
+	_ = cmd.Process.Release()
+	s.afterLaunch()
+	return "started", nil
+}
+
+// afterLaunch runs the selector-only hook that closes the picker once an agent
+// has been chosen. Agent windows never set the hook, so this is a no-op there.
+func (s *AppService) afterLaunch() {
+	if s.onLaunched != nil {
+		s.onLaunched()
+	}
+}
+
+func (s *AppService) CreateAgent(name, personality, relation, age, height, weight string) (AgentView, error) {
+	a, err := s.store.Create(name)
+	if err != nil {
+		return AgentView{}, err
+	}
+	if strings.TrimSpace(personality) != "" || strings.TrimSpace(relation) != "" ||
+		strings.TrimSpace(age) != "" || strings.TrimSpace(height) != "" || strings.TrimSpace(weight) != "" {
+		a, err = s.store.UpdateProfile(a.Slug, a.Name, personality, relation, age, height, weight)
+		if err != nil {
+			return AgentView{}, err
+		}
+	}
+	return s.agentView(a), nil
+}
+
+func (s *AppService) SetAvatar(slug, dataURL string) (AgentView, error) {
+	a, err := s.store.SetAvatar(strings.TrimSpace(slug), dataURL)
+	if err != nil {
+		return AgentView{}, err
+	}
+	return s.agentView(a), nil
+}
+
+func (s *AppService) GetAgent() (AgentView, error) {
+	return s.GetAgentBySlug(s.slug)
+}
+
+func (s *AppService) GetAgentBySlug(slug string) (AgentView, error) {
+	a, err := s.store.Get(strings.TrimSpace(slug))
+	if err != nil {
+		return AgentView{}, err
+	}
+	return s.agentView(a), nil
+}
+
+func (s *AppService) ExportAgent(slug string) (string, error) {
+	return s.store.ExportAgent(strings.TrimSpace(slug))
+}
+
+func (s *AppService) ImportArchiveDialog() (AgentView, error) {
+	if s.pickArchive == nil {
+		return AgentView{}, fmt.Errorf("当前窗口不能导入存档")
+	}
+	path, err := s.pickArchive()
+	if err != nil {
+		return AgentView{}, err
+	}
+	if strings.TrimSpace(path) == "" {
+		return AgentView{}, fmt.Errorf("没有选择存档")
+	}
+	a, err := s.store.ImportAgentArchive(path)
+	if err != nil {
+		return AgentView{}, err
+	}
+	return s.agentView(a), nil
+}
+
+func (s *AppService) DeleteAgent(slug string) error {
+	return s.store.DeleteAgent(strings.TrimSpace(slug))
+}
+
+func (s *AppService) UpdateProfile(slug, name, personality, relation, age, height, weight string) (AgentView, error) {
+	slug = strings.TrimSpace(slug)
+	a, err := s.store.UpdateProfile(slug, name, personality, relation, age, height, weight)
+	if err != nil {
+		return AgentView{}, err
+	}
+	return s.agentView(a), nil
+}
+
+func (s *AppService) RuntimeInfo() RuntimeInfo {
+	info := RuntimeInfo{
+		PID:       os.Getpid(),
+		Mode:      s.mode,
+		DataRoot:  s.store.Root,
+		Version:   appVersion,
+		GoVersion: runtime.Version(),
+	}
+	if s.slug != "" {
+		info.AgentRoot = s.store.AgentDir(s.slug)
+	}
+	if s.kernel != nil {
+		status := s.kernel.Status()
+		info.KernelPort = status.Port
+		info.KernelState = status.State
+		info.KernelModel = status.Model
+		info.KernelHasKey = status.HasKey
+	}
+	return info
+}
+
+// EmotionState exposes the hidden modulation values for diagnostics. It
+// deliberately contains no prompt text and no model-facing reason line.
+func (s *AppService) EmotionState() map[string]any {
+	if s.kernel == nil {
+		return map[string]any{"started": false}
+	}
+	return s.kernel.EmotionState()
+}
+
+// BrainState exposes the six substrate levels (ach/glu/gaba/da/5ht/oa) for the
+// details panel. Like EmotionState it is diagnostics only: none of it is ever
+// rendered into a prompt.
+func (s *AppService) BrainState() map[string]any {
+	if s.kernel == nil {
+		return map[string]any{"started": false}
+	}
+	return s.kernel.BrainState()
+}
+
+// MemoryStats is the read-only memory view: how many days/bytes/lines the
+// agent remembers, where the files live, and the newest summary preview.
+func (s *AppService) MemoryStats() map[string]any {
+	if s.kernel == nil {
+		return map[string]any{"started": false}
+	}
+	dir := s.store.AgentDir(s.slug)
+	mem := NewMemStore(dir)
+	return map[string]any{
+		"started": true,
+		"dir":     filepath.Join(dir, "entity", "memory"),
+		"stats":   mem.Stats(),
+		"digest":  mem.LatestDigest(600),
+	}
+}
+
+// HubEvents is the read-only event stream shown on the logs page. It never
+// mutates the hub and never feeds the prompt: it exists so a human can see what
+// the agent noticed without opening message_hub.jsonl.
+func (s *AppService) HubEvents(limit int) []map[string]any {
+	events := NewHub(s.store.AgentDir(s.slug)).Recent(limit)
+	out := make([]map[string]any, 0, len(events))
+	for _, e := range events {
+		out = append(out, map[string]any{
+			"seq":        e.Seq,
+			"at":         e.At,
+			"project":    e.Project,
+			"function":   e.Function,
+			"actor":      e.Actor,
+			"text":       e.Text,
+			"knowledge":  e.Knowledge,
+			"importance": e.Importance,
+			"visibility": e.Visibility,
+			"memory":     e.Memory,
+			"source":     e.Source,
+		})
+	}
+	return out
+}
+
+// SendChat is the one method the chat page needs from the Go kernel.
+func (s *AppService) SendChat(text string) (ChatReply, error) {
+	if s.kernel == nil {
+		return ChatReply{}, fmt.Errorf("内核还没启动")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
+	defer cancel()
+	return s.kernel.Chat(ctx, text)
+}
+
+// ChatHistory returns persisted turns so reopening a control panel restores
+// the conversation instead of starting from a blank page.
+func (s *AppService) ChatHistory() ([]ChatMessage, error) {
+	if s.kernel == nil {
+		return []ChatMessage{}, nil
+	}
+	return s.kernel.History(), nil
+}
+
+// GetLLMConfig returns the current model settings without the secret.
+func (s *AppService) GetLLMConfig() (LLMConfigView, error) {
+	if s.kernel == nil {
+		return LLMConfigView{}, fmt.Errorf("内核还没启动")
+	}
+	return s.kernel.ConfigView(), nil
+}
+
+// SaveLLMConfig stores settings in this agent's llm.json and applies them
+// without restarting the control panel. An empty key keeps the old key.
+func (s *AppService) SaveLLMConfig(apiKey, baseURL, model string) (LLMConfigView, error) {
+	if s.kernel == nil {
+		return LLMConfigView{}, fmt.Errorf("内核还没启动")
+	}
+	return s.kernel.SaveConfig(apiKey, baseURL, model)
+}
+
+// ReadLog returns the tail of the control-plane debug log. It is intentionally
+// the same log for selector and agent processes; per-agent logs arrive with the
+// kernel/module layer.
+func (s *AppService) ReadLog(limit int) ([]string, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	if limit > 1000 {
+		limit = 1000
+	}
+	b, err := os.ReadFile(filepath.Join(s.store.Root, "debug.log"))
+	if os.IsNotExist(err) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	text := strings.TrimRight(string(b), "\r\n")
+	if text == "" {
+		return []string{}, nil
+	}
+	lines := strings.Split(text, "\n")
+	if len(lines) > limit {
+		lines = lines[len(lines)-limit:]
+	}
+	return lines, nil
+}
+
+type AboutInfo struct {
+	Version     string   `json:"version"`
+	DataRoot    string   `json:"dataRoot"`
+	InstallDir  string   `json:"installDir"`
+	Uninstaller string   `json:"uninstaller,omitempty"`
+	Installed   bool     `json:"installed"`
+	Running     []string `json:"running,omitempty"`
+}
+
+func (s *AppService) About() AboutInfo {
+	info := AboutInfo{Version: appVersion, DataRoot: s.store.Root}
+	exe, err := os.Executable()
+	if err == nil {
+		info.InstallDir = filepath.Dir(exe)
+		candidate := filepath.Join(info.InstallDir, "unins000.exe")
+		if _, statErr := os.Stat(candidate); statErr == nil {
+			info.Uninstaller = candidate
+			info.Installed = true
+		}
+	}
+	agents, _ := s.store.Agents()
+	for _, a := range agents {
+		if s.store.Running(a.Slug) {
+			info.Running = append(info.Running, a.Name)
+		}
+	}
+	return info
+}
+
+func (s *AppService) OpenRootDir() error {
+	return exec.Command("explorer.exe", s.store.Root).Start()
+}
+
+func (s *AppService) Uninstall() error {
+	info := s.About()
+	if len(info.Running) > 0 {
+		return fmt.Errorf("还有智能体在运行：%s；先退出它们再卸载", strings.Join(info.Running, "、"))
+	}
+	if !info.Installed || info.Uninstaller == "" {
+		return fmt.Errorf("这是解压版，没有安装器可卸载；可以直接删除程序目录")
+	}
+	if err := exec.Command(info.Uninstaller).Start(); err != nil {
+		return fmt.Errorf("启动卸载器失败: %w", err)
+	}
+	if s.quit != nil {
+		time.AfterFunc(300*time.Millisecond, s.quit)
+	}
+	return nil
+}
+
+func (s *AppService) OpenDataDir(slug string) error {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		slug = s.slug
+	}
+	if slug == "" {
+		return fmt.Errorf("没有指定智能体")
+	}
+	dir := s.store.AgentDir(slug)
+	if _, err := os.Stat(dir); err != nil {
+		return err
+	}
+	cmd := exec.Command("explorer.exe", dir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd.Start()
+}
+
+func (s *AppService) ListModules() ([]ModuleView, error) {
+	return s.store.ListModules()
+}
+
+func (s *AppService) InstallModule(path string) (ModuleView, error) {
+	return s.store.InstallModule(path, false)
+}
+
+// InstallModuleDialog opens the native picker and installs the chosen .pbab.
+func (s *AppService) InstallModuleDialog() (ModuleView, error) {
+	if s.pickModule == nil {
+		return ModuleView{}, fmt.Errorf("当前窗口不能选择模组文件")
+	}
+	path, err := s.pickModule()
+	if err != nil {
+		return ModuleView{}, err
+	}
+	if path == "" {
+		return ModuleView{}, fmt.Errorf("没有选择文件")
+	}
+	return s.store.InstallModule(path, false)
+}
+
+func (s *AppService) BindModule(id string) error {
+	if s.slug == "" {
+		return fmt.Errorf("当前没有智能体")
+	}
+	return s.store.BindModule(id, s.slug)
+}
+
+func (s *AppService) StartModule(id string) (ModuleView, error) {
+	if s.slug == "" {
+		return ModuleView{}, fmt.Errorf("当前没有智能体")
+	}
+	return s.store.StartModule(id, s.slug)
+}
+
+func (s *AppService) StopModule(id string) error {
+	return s.store.StopModule(id)
+}
+
+func (s *AppService) QuitControl() error {
+	if s.mode != "agent" {
+		return fmt.Errorf("当前不是控制面板进程")
+	}
+	if s.quit != nil {
+		s.quit()
+	}
+	return nil
+}
+
+func (s *AppService) Ping() string { return "pong" }

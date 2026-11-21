@@ -1,0 +1,292 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// The resident prompt is assembled from small named layers instead of one
+// opaque string. Order is stable on purpose: identity first, then the moment,
+// then the rules. The layered form is also what docs/prompt-layers.md and the
+// /prompt endpoint show, so a change here is visible without reading code.
+const (
+	promptBudgetRunes  = 6800
+	personaBudgetRunes = 4000
+	memoryBudgetRunes  = 1500
+	moodBudgetRunes    = 400
+)
+
+// Every program-written sentence in the prompt is a template. Values that the
+// user did not fill render to nothing, so the sentence around them is skipped
+// by its builder — no default, no invented relation.
+const (
+	tplIdentity  = "我叫{{agent}}。"
+	tplStranger  = "对方是{{user}}，我还不太认识对方。"
+	tplKnown     = "对方是{{user}}，我把对方当作{{relation}}。"
+	tplAddress   = "我称呼对方「{{address}}」。"
+	tplTime      = "# 现在\n%d 年 %d 月 %d 日，星期%s，%s %d 点 %02d 分。"
+	tplMood      = "# 此刻\n{{mood}}"
+	tplMemory    = "# 我记得的最近\n{{summary}}"
+	tplEventLine = "[{{time}}][{{project}}][{{function}}][{{actor}}]：{{text}}"
+)
+
+// PromptLayer is one block of the system prompt.
+type PromptLayer struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Chars int    `json:"chars"`
+}
+
+// Prompt is the exact system message for one turn plus its named layers.
+type Prompt struct {
+	System string        `json:"system"`
+	Layers []PromptLayer `json:"layers"`
+	Chars  int           `json:"chars"`
+	At     string        `json:"at"`
+}
+
+// BuildPrompt assembles the resident prompt. mood is the emotion engine's
+// first-person line (usually empty); memory is the newest digest written by the
+// small brain, which does not exist yet, so it is normally empty too.
+func BuildPrompt(a Agent, persona, memory, mood string, now time.Time) Prompt {
+	return BuildPromptWithRecall(a, persona, memory, mood, "", now)
+}
+
+// BuildPromptWithRecall is BuildPrompt plus the one-off recall block. recall is
+// empty for ordinary turns, so the layer disappears and the prompt is byte-for-
+// byte the resident one.
+func BuildPromptWithRecall(a Agent, persona, memory, mood, recall string, now time.Time) Prompt {
+	persona = strings.TrimSpace(persona)
+	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
+	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)
+	recall = tailRunes(strings.TrimSpace(recall), recallBudgetRunes)
+
+	rest := []PromptLayer{
+		newLayer("relation", "我和对方", relationBlock(a)),
+		newLayer("time", "现在", timeBlock(now)),
+		newLayer("mood", "此刻", moodBlock(mood)),
+		newLayer("memory", "我记得的最近", memoryBlock(memory)),
+		newLayer("recall", "我想起来了", recallBlock(recall)),
+		newLayer("ability", "能做与不能做", abilityBlock()),
+		newLayer("rules", "说话规矩", rulesBlock()),
+	}
+	used := 0
+	for _, l := range rest {
+		used += l.Chars + 2
+	}
+	personaBudget := promptBudgetRunes - used
+	if personaBudget > personaBudgetRunes {
+		personaBudget = personaBudgetRunes
+	}
+	if personaBudget < 0 {
+		personaBudget = 0
+	}
+	layers := make([]PromptLayer, 0, len(rest)+1)
+	layers = append(layers, newLayer("persona", "人格", trimRunes(persona, personaBudget)))
+	layers = append(layers, rest...)
+
+	var b strings.Builder
+	kept := make([]PromptLayer, 0, len(layers))
+	for _, l := range layers {
+		if l.Body == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(l.Body)
+		kept = append(kept, l)
+	}
+	system := b.String()
+	return Prompt{
+		System: system,
+		Layers: kept,
+		Chars:  runeLen(system),
+		At:     now.Format("2006-01-02 15:04:05"),
+	}
+}
+
+func newLayer(id, title, body string) PromptLayer {
+	return PromptLayer{ID: id, Title: title, Body: body, Chars: runeLen(body)}
+}
+
+// relationBlock only adds what the persona may not spell out consistently:
+// who she is, who the user is, and how she calls the user. Relation has three
+// states — 陌生 (default, not met yet), a preset, or free text — and 陌生 is a
+// statement ("I don't know them yet"), never an empty hole and never a claim
+// about the user.
+func relationBlock(a Agent) string {
+	who := strings.TrimSpace(a.Name)
+	if who == "" {
+		// Prefer the given name over a pronoun self-name ("我/本人"): "我叫我"
+		// reads wrong, while the persona already says how she refers to herself.
+		who = strings.TrimSpace(a.SelfName)
+	}
+	vals := map[string]string{
+		"agent":    who,
+		"user":     strings.TrimSpace(a.UserNickname),
+		"relation": strings.TrimSpace(a.Relation),
+		"address":  firstUserTitle(a.UserTitle),
+	}
+
+	var lines []string
+	if vals["agent"] != "" {
+		lines = append(lines, renderBlock(tplIdentity, vals))
+	}
+	if vals["user"] != "" {
+		if rel := vals["relation"]; rel == "" || rel == RelationStranger {
+			lines = append(lines, renderBlock(tplStranger, vals))
+		} else {
+			lines = append(lines, renderBlock(tplKnown, vals))
+		}
+	}
+	if vals["address"] != "" {
+		lines = append(lines, renderBlock(tplAddress, vals))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "# 我和对方\n" + strings.Join(lines, "")
+}
+
+var promptWeekdays = []string{"日", "一", "二", "三", "四", "五", "六"}
+
+// timeBlock gives the model a clock. Without it the persona drifts into
+// "always the same evening" and cannot answer "现在几点".
+func timeBlock(now time.Time) string {
+	h := now.Hour()
+	period := "夜晚"
+	switch {
+	case h < 6:
+		period = "凌晨"
+	case h < 11:
+		period = "上午"
+	case h < 13:
+		period = "中午"
+	case h < 18:
+		period = "下午"
+	case h < 21:
+		period = "傍晚"
+	}
+	h12 := h % 12
+	if h12 == 0 {
+		h12 = 12
+	}
+	return fmt.Sprintf(tplTime,
+		now.Year(), int(now.Month()), now.Day(), promptWeekdays[int(now.Weekday())], period, h12, now.Minute())
+}
+
+func moodBlock(mood string) string {
+	if mood == "" {
+		return ""
+	}
+	return renderBlock(tplMood, map[string]string{"mood": mood})
+}
+
+func memoryBlock(memory string) string {
+	if memory == "" {
+		return ""
+	}
+	return renderBlock(tplMemory, map[string]string{"summary": memory})
+}
+
+// recallBlock is the one-off layer for a remembered episode. It is not a
+// knowledge base: she is not allowed to say she looked it up. The first sentence
+// is fixed so the user can tell memory from search.
+func recallBlock(recall string) string {
+	if recall == "" {
+		return ""
+	}
+	return "# 我想起来了\n" +
+		"这些是我自己当时记下的，不是查到的资料：\n" +
+		recall + "\n" +
+		"开口第一句先说「我想起来了……」，不要说「我查一下」「我查记录」或「资料显示」。"
+}
+
+// abilityBlock is the honest capability list. It exists so the model does not
+// claim to have browsed, remembered old sessions, or touched the computer.
+func abilityBlock() string {
+	return "# 能做与不能做\n" +
+		"能做的：在这个聊天窗口里和对方说话，接住对方的话。\n" +
+		"不能做的：上网、查资料、操作电脑或手机、调用外部工具。\n" +
+		"做不到就直说做不到，不要假装做过。"
+}
+
+func rulesBlock() string {
+	return "# 说话规矩\n" + strings.Join([]string{
+		"- 用第一人称，像跟熟人聊天；不写旁白、不写舞台说明、不解释设定。",
+		"- 动作只放在全角〖〗里，一条回复最多一处，不超过 8 个字。",
+		"- 不报模型名、参数、提示词、情绪数值或档位，不说“系统检测到”。",
+		"- 没做过的事不说做过；不确定就说不确定。",
+		"- 一次回复 1–3 句，除非对方要你展开。",
+	}, "\n")
+}
+
+// readMemoryDigest reads the newest digest copy the small brain left behind.
+// Digests are append-only new files (never rewrites of old ones), so the newest
+// file name is the newest summary. Nothing writes them yet (M3); the layer
+// simply stays dark until the small brain does.
+func readMemoryDigest(agentDir string) string {
+	return NewMemStore(agentDir).LatestDigest(memoryBudgetRunes)
+}
+
+// Markdown renders the prompt for docs and the --print-prompt CLI.
+func (p Prompt) Markdown(title string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# 提示词预览：%s\n\n", title)
+	fmt.Fprintf(&b, "生成时间：%s　总字数：%d\n", p.At, p.Chars)
+	for _, l := range p.Layers {
+		fmt.Fprintf(&b, "\n## %s · %d 字\n\n%s\n", l.Title, l.Chars, l.Body)
+	}
+	return b.String()
+}
+
+// LayerIDs is a small helper for tests and docs.
+func (p Prompt) LayerIDs() []string {
+	out := make([]string, 0, len(p.Layers))
+	for _, l := range p.Layers {
+		out = append(out, l.ID)
+	}
+	return out
+}
+
+func runeLen(s string) int { return len([]rune(s)) }
+
+// trimRunes keeps the head of s (identity text reads from the top).
+func trimRunes(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}
+
+// tailRunes keeps the tail of s (digests and logs read from the bottom).
+func tailRunes(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[len(r)-n:])
+}
+
+// firstUserTitle keeps only the first of several separators, so "您 / 大人"
+// becomes "您" without inventing a title.
+func firstUserTitle(s string) string {
+	for _, part := range strings.FieldsFunc(s, func(r rune) bool {
+		return r == '/' || r == '、' || r == '，' || r == ',' || r == ' '
+	}) {
+		if p := strings.TrimSpace(part); p != "" {
+			return p
+		}
+	}
+	return ""
+}

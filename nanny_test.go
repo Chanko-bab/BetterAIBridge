@@ -1,0 +1,178 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestNannyRejectsEmptyKey(t *testing.T) {
+	svc := &AppService{}
+	if err := svc.TestNanny("", "", ""); err == nil {
+		t.Fatal("empty key should fail")
+	}
+	if _, err := svc.CompilePersona(CreateDraft{Name: "Nova"}); err == nil {
+		t.Fatal("empty key should fail")
+	}
+}
+
+func TestCompilePersonaFromMock(t *testing.T) {
+	var seenBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		seenBody = string(body)
+		if !strings.Contains(seenBody, "Nova") {
+			t.Errorf("prompt missing name: %s", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		content := "```markdown\n# 我是谁\n我是 Nova。\n\n# 我的性格\n安静。\n```"
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, strconv.Quote(content))
+	}))
+	defer srv.Close()
+	svc := &AppService{}
+	out, err := svc.CompilePersona(CreateDraft{
+		APIKey: "test-key", BaseURL: srv.URL, Model: "mock",
+		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情", Relation: "陌生",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "```") || !strings.Contains(out, "我是 Nova") {
+		t.Fatalf("bad persona: %q", out)
+	}
+	if strings.Contains(seenBody, "我和你的关系 / 我的资料") || strings.Contains(seenBody, "和用户的关系：") {
+		t.Fatalf("陌生关系不该要求关系小节：%s", seenBody)
+	}
+	if !strings.Contains(seenBody, "还没认识") {
+		t.Fatalf("陌生关系缺少禁止关系的说明：%s", seenBody)
+	}
+}
+
+func TestCompilePersonaPresetRelationAsksForSection(t *testing.T) {
+	var seenBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		seenBody = string(body)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 我是谁\nNova"}}]}`)
+	}))
+	defer srv.Close()
+	svc := &AppService{}
+	if _, err := svc.CompilePersona(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock",
+		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情", Relation: "搭档",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(seenBody, "我和你的关系") || !strings.Contains(seenBody, "和用户的关系：搭档") {
+		t.Fatalf("预设关系应要求关系小节：%s", seenBody)
+	}
+}
+
+func TestValidateDraftRequiresThreeFacts(t *testing.T) {
+	base := CreateDraft{Name: "Nova", UserNickname: "阿辰", Style: "温柔共情"}
+	if err := validateDraft(base); err != nil {
+		t.Fatalf("完整草稿不该报错：%v", err)
+	}
+	for name, draft := range map[string]CreateDraft{
+		"没有名字":  {UserNickname: "阿辰", Style: "温柔共情"},
+		"没有昵称":  {Name: "Nova", Style: "温柔共情"},
+		"没有底子":  {Name: "Nova", UserNickname: "阿辰"},
+		"自定义太短": {Name: "Nova", UserNickname: "阿辰", Style: "自定义", CustomStyle: "很短"},
+	} {
+		if err := validateDraft(draft); err == nil {
+			t.Fatalf("%s 应该报错", name)
+		}
+	}
+	long := strings.Repeat("温柔", 20)
+	if err := validateDraft(CreateDraft{Name: "Nova", UserNickname: "阿辰", Style: "自定义", CustomStyle: long}); err != nil {
+		t.Fatalf("够长的自定义不该报错：%v", err)
+	}
+}
+
+func TestGeneratedPersonaOmitsStrangerRelation(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeGeneratedPersona(dir, Agent{Name: "Nova", Relation: "陌生"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "entity", "persona", "persona.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "我和你的关系") || strings.Contains(string(raw), "陌生") {
+		t.Fatalf("陌生不该写关系小节：%s", raw)
+	}
+	if err := writeGeneratedPersona(dir, Agent{Name: "Nova", Relation: "搭档"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(filepath.Join(dir, "entity", "persona", "persona.md"))
+	if !strings.Contains(string(raw), "# 我和你的关系") || !strings.Contains(string(raw), "搭档") {
+		t.Fatalf("预设关系应写小节：%s", raw)
+	}
+}
+
+func TestCreateAgentFromDraftWritesConfirmedFiles(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &AppService{store: st, mode: "selector"}
+	persona := "# 我是谁\n我是 Nova。\n\n# 我的性格\n安静。\n"
+	view, err := svc.CreateAgentFromDraft(CreateDraft{
+		Name: "Nova", Gender: "女", SelfName: "我", UserTitle: "你",
+		Relation: "搭档", Personality: "安静", Likes: "猫",
+		UserNickname: "阿辰", Style: "温柔共情",
+		APIKey: "test-key", BaseURL: "http://example.invalid/v1", Model: "mock",
+	}, persona)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := st.AgentDir(view.Slug)
+	if raw, err := os.ReadFile(filepath.Join(root, "entity", "persona", "persona.md")); err != nil || string(raw) != persona {
+		t.Fatalf("persona: %q %v", raw, err)
+	}
+	var cfg KernelConfig
+	raw, err := os.ReadFile(filepath.Join(root, "entity", "config", "llm.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.APIKey != "test-key" || cfg.Model != "mock" || cfg.EntityName != "Nova" {
+		t.Fatalf("bad config: %+v", cfg)
+	}
+	var a Agent
+	raw, err = os.ReadFile(filepath.Join(root, "agent.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.Gender != "女" || a.UserTitle != "你" || a.Likes != "猫" {
+		t.Fatalf("bad agent: %+v", a)
+	}
+}
+
+func TestCreateWithProfileRejectsEmptyKeyWithoutLeavingDir(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.CreateWithProfile(Agent{Name: "Nova"}, "# 我是谁\nNova", "", "", "")
+	if err == nil {
+		t.Fatal("empty key should fail")
+	}
+	entries, _ := os.ReadDir(filepath.Join(st.Root, "agents"))
+	if len(entries) != 0 {
+		t.Fatalf("leftover dirs: %v", entries)
+	}
+}
