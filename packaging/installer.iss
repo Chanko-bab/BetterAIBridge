@@ -151,17 +151,9 @@ begin
 end;
 
 function InitializeSetup: Boolean;
-var
-  Conflict: String;
 begin
-  Conflict := LauncherConflictMessage;
-  if Conflict <> '' then
-  begin
-    MsgBox(Conflict, mbCriticalError, MB_OK);
-    Result := False;
-    Exit;
-  end;
-
+  // 注意：{app} 在 InitializeSetup 里还没确定，任何要展开 {app} 的检查都必须
+  // 放到 PrepareToInstall。这里只做与安装目录无关的 WebView2 检查。
   Result := True;
   if not WebView2Installed then
   begin
@@ -171,6 +163,13 @@ begin
       mbConfirmation, MB_YESNO) = IDNO then
       Result := False;
   end;
+end;
+
+// PrepareToInstall 在用户选定目录之后运行，此时 {app} 才可展开；
+// 返回非空字符串会中止安装并把这段文字显示给用户。
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := LauncherConflictMessage;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
