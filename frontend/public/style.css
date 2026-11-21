@@ -874,3 +874,25 @@ body[data-theme="dark"] .hub-badge.digest { background: rgba(140, 120, 255, .18)
         transition-duration: 1ms !important;
     }
 }
+/* ---- dark theme: 组件补齐（M11） -------------------------------- */
+body[data-theme="dark"] .btn { background: rgba(255, 255, 255, .06); color: var(--ink); border-color: var(--line); }
+body[data-theme="dark"] .btn:hover { background: rgba(255, 255, 255, .10); }
+body[data-theme="dark"] .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+body[data-theme="dark"] .btn.ghost { background: rgba(255, 255, 255, .04); color: var(--ink); }
+body[data-theme="dark"] .mini-btn { background: rgba(255, 255, 255, .07); color: var(--muted); border-color: var(--line); }
+body[data-theme="dark"] .nanny-card { background: rgba(21, 30, 41, .80); border-color: var(--line); }
+body[data-theme="dark"] .nanny-title { color: var(--ink); }
+body[data-theme="dark"] .nanny-empty { color: var(--muted); }
+body[data-theme="dark"] .detail-overlay { background: rgba(4, 8, 13, .58); }
+body[data-theme="dark"] .detail-sheet { background: rgba(22, 31, 43, .97); border-color: var(--line); color: var(--ink); }
+body[data-theme="dark"] .mood-chip { background: rgba(255, 255, 255, .05); border-color: var(--line); }
+body[data-theme="dark"] .mood-chip.hot { background: rgba(47, 111, 223, .20); border-color: rgba(120, 160, 255, .38); }
+body[data-theme="dark"] .substrate-bar { background: rgba(255, 255, 255, .10); }
+body[data-theme="dark"] .chip { background: rgba(255, 255, 255, .05); border-color: var(--line); color: var(--ink); }
+body[data-theme="dark"] .badge.muted { background: rgba(255, 255, 255, .08); color: var(--muted); }
+body[data-theme="dark"] .badge.green,
+body[data-theme="dark"] .badge.running { background: rgba(35, 160, 110, .18); color: #5fd3a3; }
+body[data-theme="dark"] .badge.new { background: rgba(200, 140, 40, .18); color: #e2b463; }
+body[data-theme="dark"] .empty-state { border-color: var(--line); color: var(--muted); }
+body[data-theme="dark"] .wizard-card .wizard-actions { background: rgba(22, 31, 43, .94); }
+body[data-theme="dark"] .kv-grid div { border-color: var(--line); }

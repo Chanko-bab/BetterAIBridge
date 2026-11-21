@@ -143,3 +143,10 @@
 - `tsconfig.json` 改为 TS 4.9 可跑的配置；`npx tsc --noEmit` 作为门禁。修 `AboutInfo`、`RuntimeInfo`、`CreateDraft.personality` 三处类型缺口，并修正向导不填性格时人格存空的问题。
 - `packaging/installer.iss`：冲突/WebView2/卸载提示全中文，一律取消安装；文件改 UTF-8 BOM。
 - 验收：`go test .` 4.025s、`tsc --noEmit` 0、ISCC 3.344s；Setup 6,693,956 B / zip 6,089,014 B。
+## 9. M11：深色可读性、详情刻度与退出回选择器（已完成）
+
+- 深色主题补齐：`.btn/.btn.ghost/.mini-btn/.nanny-card/.detail-sheet/.mood-chip/.chip/.badge.*/.empty-state/.wizard-actions` 都改用深色底与 `--ink` 文字；保姆栏不再是亮块，详情遮罩也不再是「白底浅字」。
+- 详情面板按旧版刻度显示：情绪 5000 以下映射 -10…0、以上映射 0…100；理智直接显示 -100…100；六个基质默认不展示（组件与样式保留）。
+- 设置页去掉「检查更新」（关于弹窗里已有），避免两处入口重复。
+- 退出控制面板时启动选择器：`svc.quit` 先 `launchSelectorProcess(st.Root)` 再 `app.Quit()`；若选择器已在运行，新进程会自己聚焦后退出。
+- 验收：`tsc --noEmit` 0、`go vet .` 干净、`go test .` 6.158s、`wails3 build` 成功 exe 14,497,792 B / 19:45:15。

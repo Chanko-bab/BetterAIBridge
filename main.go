@@ -380,6 +380,9 @@ func runAgent(st *Store, slug string) error {
 
 	svc.quit = func() {
 		if quitting.CompareAndSwap(false, true) {
+			// Closing the panel should bring the picker back, so the user is
+			// not left with an empty desktop and a stray tray icon.
+			launchSelectorProcess(st.Root)
 			app.Quit()
 		}
 	}

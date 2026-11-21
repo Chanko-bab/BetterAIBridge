@@ -1173,11 +1173,8 @@ async function renderAgent() {
     const renderSettings = () => {
         pageActions.innerHTML = `
             <button class="btn" id="settings-detail">查看详情</button>
-            <button class="btn ghost" id="settings-update">检查更新</button>
         `;
         document.getElementById("settings-detail")!.addEventListener("click", () => void showAgentDetails());
-        const updateBtn = document.getElementById("settings-update") as HTMLButtonElement;
-        updateBtn.addEventListener("click", () => void runUpdateCheck(updateBtn));
         body.innerHTML = `
             <div class="card">
                 <h2 class="card-title">头像</h2>
@@ -1514,32 +1511,27 @@ async function renderAgent() {
             if (event.target === overlay) close();
         });
 
-        const [emo, brain, mem, cfg] = await Promise.all([
+        const [emo, mem, cfg] = await Promise.all([
             settle(AppService.EmotionState()),
-            settle(AppService.BrainState()),
             settle(AppService.MemoryStats()),
             settle(AppService.GetLLMConfig()),
         ]);
         const names = (emo?.names as Record<string, string>) || {};
         const values = (emo?.values as Record<string, number>) || {};
-        const display = (emo?.display as Record<string, number>) || {};
+        // 对外只给旧版的刻度：5000 以下映射到 -10…0，以上映射到 0…100。
+        const showEmotion = (raw: number): number => {
+            const out = raw >= 5000 ? (raw - 5000) / 50 : (raw - 5000) / 500;
+            return Math.round(out * 10) / 10;
+        };
         const chipHtml = emotionKeys.map((key) => {
             const raw = Number(values[key] ?? 0);
-            return `<div class="mood-chip${raw >= 6000 ? " hot" : ""}"><span>${esc(names[key] || key)}</span><b>${fmtSigned(Number(display[key] ?? 0))}</b></div>`;
-        }).join("");
-
-        const order = Array.isArray(brain?.order) ? (brain.order as string[]) : [];
-        const labels = (brain?.labels as Record<string, string>) || {};
-        const levelsByKey = (brain?.levels as Record<string, number>) || {};
-        const substrateHtml = order.map((key) => {
-            const pct = Math.round(Number(levelsByKey[key] ?? 0) * 100);
-            return `<div class="substrate-row"><span>${esc(labels[key] || key)}</span><div class="substrate-bar"><i style="width:${pct}%"></i></div><b>${pct}%</b></div>`;
+            return `<div class="mood-chip${raw >= 6000 ? " hot" : ""}"><span>${esc(names[key] || key)}</span><b>${fmtSigned(showEmotion(raw))}</b></div>`;
         }).join("");
 
         const stats = (mem?.stats as Record<string, any>) || {};
         const digest = typeof mem?.digest === "string" ? (mem.digest as string).trim() : "";
-        const reason = Number(emo?.reason ?? 0);
-        const reasonHome = Number(emo?.reasonHome ?? 0);
+        const reason = Math.round(Number(emo?.reason ?? 0));
+        const reasonHome = Math.round(Number(emo?.reasonHome ?? 0));
         const keyState = cfg?.hasKey ? (cfg?.keyHint ? `已保存（${esc(String(cfg.keyHint))}）` : "已保存") : "未填写";
 
         const sheet = overlay.querySelector(".detail-sheet") as HTMLElement;
@@ -1555,10 +1547,6 @@ async function renderAgent() {
                 <h3>情绪</h3>
                 <div class="mood-grid">${chipHtml || `<div class="muted">还没有情绪读数。</div>`}</div>
                 <p class="detail-note">理智 ${fmtSigned(reason)}（性格基线 ${fmtSigned(reasonHome)}）${emo?.reasonBand ? " · " + esc(String(emo.reasonBand)) : ""}</p>
-            </div>
-            <div class="detail-section">
-                <h3>基质</h3>
-                ${substrateHtml || `<p class="detail-note">还没有基质状态。</p>`}
             </div>
             <div class="detail-section">
                 <h3>连接</h3>
@@ -1592,41 +1580,6 @@ async function renderAgent() {
             </div>
         `;
         sheet.querySelector("#detail-close")!.addEventListener("click", close);
-    };
-
-    const runUpdateCheck = async (btn: HTMLButtonElement) => {
-        btn.disabled = true;
-        btn.textContent = "检查中…";
-        try {
-            const info = await AppService.CheckUpdate() as unknown as {
-                current: string; latest: string; available: boolean; url?: string;
-            };
-            if (info.available) {
-                toast(`发现新版本 ${info.latest}（当前 ${info.current}）`);
-                btn.textContent = "安装更新";
-                btn.disabled = false;
-                btn.onclick = async () => {
-                    btn.disabled = true;
-                    btn.textContent = "下载中…";
-                    try {
-                        await AppService.InstallUpdate();
-                        toast("安装器已启动，程序即将退出。");
-                    } catch (err) {
-                        toast(`安装失败：${String(err)}`);
-                        btn.disabled = false;
-                        btn.textContent = "安装更新";
-                    }
-                };
-                return;
-            }
-            toast(`已是最新版本 ${info.current}`);
-            btn.textContent = "检查更新";
-            btn.disabled = false;
-        } catch (err) {
-            toast(`检查更新失败：${String(err)}`);
-            btn.textContent = "检查更新";
-            btn.disabled = false;
-        }
     };
 
     const renderPage = (key: string) => {

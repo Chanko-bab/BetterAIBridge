@@ -103,6 +103,23 @@ func (s *AppService) ListAgents() ([]AgentView, error) {
 	return out, nil
 }
 
+// launchSelectorProcess starts a fresh selector window. If one is already
+// alive the new process focuses it and exits on its own, so calling this on
+// every panel exit is safe.
+func launchSelectorProcess(root string) {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	cmd := exec.Command(exe, "--selector")
+	cmd.Env = append(os.Environ(), "BAB_DATA_ROOT="+root)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Start(); err != nil {
+		return
+	}
+	_ = cmd.Process.Release()
+}
+
 func (s *AppService) LaunchAgent(slug string) (string, error) {
 	slug = strings.TrimSpace(slug)
 	if slug == "" {
