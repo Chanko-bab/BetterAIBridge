@@ -51,14 +51,6 @@ export function CheckUpdate(): $CancellablePromise<$models.UpdateInfo> {
     return $Call.ByID(3935949939);
 }
 
-/**
- * ClearNannyNotices hides everything recorded so far. It never deletes the hub
- * or the memory files themselves.
- */
-export function ClearNannyNotices(): $CancellablePromise<void> {
-    return $Call.ByID(1216147830);
-}
-
 export function CloseCreateWindow(): $CancellablePromise<void> {
     return $Call.ByID(3680166814);
 }
@@ -168,14 +160,6 @@ export function ListModules(): $CancellablePromise<$models.ModuleView[] | null> 
  */
 export function MemoryStats(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(1538121884);
-}
-
-/**
- * NannyNotices returns the most recent system/brain events, newest first,
- * without anything the user has already cleared.
- */
-export function NannyNotices(limit: number): $CancellablePromise<({ [_ in string]?: any } | null)[] | null> {
-    return $Call.ByID(1281837123, limit);
 }
 
 /**

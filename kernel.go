@@ -487,8 +487,8 @@ func (k *Kernel) maybeDigest() {
 		}
 		k.record(HubEvent{
 			Function: FuncSystem, Actor: ActorAgent, Knowledge: KnowledgeCapability,
-			Text: fmt.Sprintf("把 %d 字节、%d 个文件的记忆压成 %d 字摘要。",
-				res.Bytes, len(res.Files), len([]rune(res.Digest))),
+			Text: fmt.Sprintf("整理了一段记忆：读了 %d 字节，分成 %d 块，写下 %d 字摘要。",
+				res.Bytes, res.Chunks, len([]rune(res.Digest))),
 			Importance: 1, Memory: MemorySkip, Source: "smallbrain",
 		})
 	}()

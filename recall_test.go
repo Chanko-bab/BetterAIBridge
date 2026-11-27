@@ -156,11 +156,7 @@ func TestKernelRecallTurnRecordsRecallFunction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 固定在「昨天中午」，否则晚上 22 点后执行时 +2h 会落到今天，
-	// 记忆写进今天的文件而回忆窗口只看昨天，测试会随运行时刻飘。
-	now := time.Now()
-	noon := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, now.Location())
-	yesterday := noon.AddDate(0, 0, -1)
+	yesterday := time.Now().AddDate(0, 0, -1).Add(2 * time.Hour)
 	if err := k.mem.Append(yesterday, ProjectBAB, FuncChat, ActorUser, "我们说好周末去看海"); err != nil {
 		t.Fatal(err)
 	}

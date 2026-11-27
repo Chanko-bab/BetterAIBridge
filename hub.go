@@ -28,15 +28,6 @@ const (
 	VisibilityDebug = "debug"
 )
 
-// Intent is the router's coarse reading of an event, borrowed from the module
-// bridge design (call / reply / hint). It is stored now so the bridge can be
-// layered on later without rewriting the log format.
-const (
-	IntentCall  = "call"  // a capability call; the agent invoked something
-	IntentReply = "reply" // conversational material to be answered
-	IntentHint  = "hint"  // context only; never answered directly
-)
-
 // Memory says what the memory gate should do with an event.
 const (
 	MemoryWrite  = "write"  // append a line to entity/memory/YYYY.MM.DD.txt
@@ -55,15 +46,11 @@ type HubEvent struct {
 	Actor      string `json:"actor"`
 	Text       string `json:"text"`
 	Knowledge  string `json:"knowledge,omitempty"`
-	Intent     string `json:"intent,omitempty"`
 	Importance int    `json:"importance,omitempty"`
 	Visibility string `json:"visibility,omitempty"`
 	Memory     string `json:"memory,omitempty"`
 	Cooldown   string `json:"cooldown,omitempty"`
 	Source     string `json:"source,omitempty"`
-	// References points back at the events a reply is built from. The module
-	// bridge design requires it, so the field exists before the bridge does.
-	References []string `json:"references,omitempty"`
 }
 
 // Hub is a tiny append-only JSONL event log plus the memory gate. It has no
@@ -126,9 +113,6 @@ func (h *Hub) Emit(e HubEvent) (bool, error) {
 	}
 	if strings.TrimSpace(e.Knowledge) == "" {
 		e.Knowledge = KnowledgeObserved
-	}
-	if strings.TrimSpace(e.Intent) == "" {
-		e.Intent = defaultIntent(e)
 	}
 	if strings.TrimSpace(e.Visibility) == "" {
 		e.Visibility = VisibilityAgent
@@ -245,27 +229,11 @@ func (e *HubEvent) normalize() {
 	if strings.TrimSpace(e.Knowledge) == "" {
 		e.Knowledge = KnowledgeObserved
 	}
-	if strings.TrimSpace(e.Intent) == "" {
-		e.Intent = defaultIntent(*e)
-	}
 	if strings.TrimSpace(e.Visibility) == "" {
 		e.Visibility = VisibilityAgent
 	}
 	if strings.TrimSpace(e.Memory) == "" {
 		e.Memory = MemorySkip
-	}
-}
-
-// defaultIntent maps a function to its router intent. Chat and recall are
-// answered; brain/system lines are context only.
-func defaultIntent(e HubEvent) string {
-	switch e.Function {
-	case FuncChat, FuncRecall:
-		return IntentReply
-	case FuncBrain, FuncSystem:
-		return IntentHint
-	default:
-		return IntentReply
 	}
 }
 
