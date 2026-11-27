@@ -156,7 +156,8 @@ func TestKernelRecallTurnRecordsRecallFunction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	yesterday := time.Now().AddDate(0, 0, -1).Add(2 * time.Hour)
+	prev := time.Now().AddDate(0, 0, -1)
+	yesterday := time.Date(prev.Year(), prev.Month(), prev.Day(), 12, 0, 0, 0, prev.Location())
 	if err := k.mem.Append(yesterday, ProjectBAB, FuncChat, ActorUser, "我们说好周末去看海"); err != nil {
 		t.Fatal(err)
 	}

@@ -40,6 +40,18 @@ export interface AgentView {
 }
 
 /**
+ * BridgeBlock is the optional `bridge` object inside module.json.
+ */
+export interface BridgeBlock {
+    "project_id"?: string;
+    "display_name"?: string;
+    "introduction"?: string;
+    "prompt"?: string;
+    "permissions"?: string[] | null;
+    "functions"?: FunctionSpec[] | null;
+}
+
+/**
  * ChatMessage is one persisted turn. It is exported because Wails bindings
  * cannot expose unexported model types to the renderer.
  */
@@ -85,6 +97,22 @@ export interface CreateDraft {
 }
 
 /**
+ * FunctionSpec is the launcher-internal equivalent of a module function
+ * registration. It says what a [功能] can do, which intent its events default
+ * to, and how they touch memory.
+ */
+export interface FunctionSpec {
+    "project": string;
+    "id": string;
+    "displayName": string;
+    "capabilities": string[] | null;
+    "defaultIntent": string;
+    "memory": string;
+    "aggregateMs"?: number;
+    "maxBatch"?: number;
+}
+
+/**
  * LLMConfigView is safe to return to the renderer: it never includes the key.
  */
 export interface LLMConfigView {
@@ -108,6 +136,7 @@ export interface ModuleView {
      * compatibility with early drafts
      */
     "bindingMode"?: string;
+    "bridge"?: BridgeBlock | null;
     "mode": string;
     "dir": string;
     "boundTo"?: string;

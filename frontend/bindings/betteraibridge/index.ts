@@ -9,9 +9,11 @@ export {
 export type {
     AboutInfo,
     AgentView,
+    BridgeBlock,
     ChatMessage,
     ChatReply,
     CreateDraft,
+    FunctionSpec,
     LLMConfigView,
     ModuleView,
     RuntimeInfo,

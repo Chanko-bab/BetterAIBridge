@@ -29,7 +29,8 @@ type ModuleManifest struct {
 	Binding     struct {
 		Mode string `json:"mode,omitempty"`
 	} `json:"binding,omitempty"`
-	BindingMode string `json:"bindingMode,omitempty"` // compatibility with early drafts
+	BindingMode string       `json:"bindingMode,omitempty"` // compatibility with early drafts
+	Bridge      *BridgeBlock `json:"bridge,omitempty"`
 }
 
 func (m ModuleManifest) Mode() string {

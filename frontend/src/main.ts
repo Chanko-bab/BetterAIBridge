@@ -1419,15 +1419,32 @@ async function renderAgent() {
             <div class="card">
                 <div class="mod-head">
                     <div>
-                        <h2 class="card-title">事件流（只读）</h2>
-                        <p class="card-text">来自 <code>entity/state/message_hub.jsonl</code>。<b>写记忆</b> 会进当天的记忆文件；<b>只归档</b> 只留给小脑；<b>内部</b> 是调试信息，两头都不进。</p>
+                        <h2 class="card-title">信息统筹（只读）</h2>
+                        <p class="card-text">路径固定为 <code>[时间][项目][功能][对象]：事件</code>。<b>回复</b> 进对话，<b>提示</b> 只当上下文、永不写记忆，<b>写记忆</b> 才落当天文件。</p>
                     </div>
                     <div class="panel-head-actions">
-                        <label class="read-toggle"><input type="checkbox" id="hub-memory-only"/> 只看写记忆的</label>
+                        <input class="hub-search" id="hub-search" placeholder="搜索事件…"/>
                         <button class="btn ghost" id="hub-refresh">刷新</button>
                     </div>
                 </div>
+                <div class="hub-chips" id="hub-chips">
+                    <button class="chip active" data-intent="all">全部</button>
+                    <button class="chip" data-intent="reply">回复</button>
+                    <button class="chip" data-intent="hint">提示</button>
+                    <button class="chip" data-intent="call">调用</button>
+                    <button class="chip" data-intent="write">写记忆</button>
+                </div>
                 <div class="hub-list" id="hub-list">读取中…</div>
+            </div>
+            <div class="card">
+                <div class="mod-head">
+                    <div>
+                        <h2 class="card-title">功能与桥（壳）</h2>
+                        <p class="card-text">启动器自己的四个功能，加上模组在 <code>module.json</code> 里声明的 <code>bridge</code> 块。只注册、只校验：不启动模组、不联网、不发令牌。</p>
+                    </div>
+                    <button class="btn ghost" id="bridge-refresh">刷新</button>
+                </div>
+                <div class="bridge-view" id="bridge-view">读取中…</div>
             </div>
         `;
         const pre = document.getElementById("log-view")!;
@@ -1443,40 +1460,125 @@ async function renderAgent() {
         await load();
 
         type HubRow = {
-            seq: number; at: string; function: string; actor: string; text: string;
-            memory: string; visibility: string; importance: number; knowledge: string;
+            seq: number; at: string; project: string; function: string; actor: string; text: string;
+            intent: string; references?: string[]; memory: string; visibility: string; importance: number; knowledge: string;
         };
         const hubList = document.getElementById("hub-list")!;
-        const memoryOnly = document.getElementById("hub-memory-only") as HTMLInputElement;
+        const hubSearch = document.getElementById("hub-search") as HTMLInputElement;
+        const hubChips = document.getElementById("hub-chips")!;
         let hubRows: HubRow[] = [];
+        let hubFilter = "all";
+        const intentLabel = (i: string) => i === "reply" ? "回复" : i === "hint" ? "提示" : i === "call" ? "调用" : i || "回复";
         const memoryLabel = (m: string) => m === "write" ? "写记忆" : m === "digest" ? "只归档" : "内部";
         const paintHub = () => {
-            const shown = hubRows.filter((r) => !memoryOnly.checked || r.memory === "write");
+            const q = hubSearch.value.trim().toLowerCase();
+            const shown = hubRows.filter((r) => {
+                if (hubFilter === "write" && r.memory !== "write") return false;
+                if (hubFilter !== "all" && hubFilter !== "write" && r.intent !== hubFilter) return false;
+                if (!q) return true;
+                return (`${r.text} ${r.function} ${r.actor} ${r.project}`).toLowerCase().includes(q);
+            });
             if (!shown.length) {
-                hubList.innerHTML = `<div class="empty-state">还没有事件。</div>`;
+                hubList.innerHTML = `<div class="empty-state">没有符合条件的事件。</div>`;
                 return;
             }
-            hubList.innerHTML = shown.map((r) => `
-                <div class="hub-row ${esc(r.memory)}">
-                    <span class="hub-at">${esc((r.at || "").slice(11) || r.at || "")}</span>
-                    <span class="hub-fn">${esc(r.function)}</span>
-                    <span class="hub-actor">${esc(r.actor)}</span>
-                    <span class="hub-badge ${esc(r.memory)}">${memoryLabel(r.memory)}</span>
-                    <span class="hub-text">${esc(r.text)}</span>
-                </div>
-            `).join("");
+            const groups = new Map<string, HubRow[]>();
+            for (const r of shown) {
+                const key = `${r.project}|${r.function}`;
+                const list = groups.get(key);
+                if (list) list.push(r); else groups.set(key, [r]);
+            }
+            hubList.innerHTML = Array.from(groups.entries()).map(([key, rows]) => {
+                const [project, fn] = key.split("|");
+                return `
+                    <div class="hub-group">
+                        <div class="hub-group-head">
+                            <span class="hub-group-name">${esc(`${project} · ${fn}`)}</span>
+                            <span class="hub-group-count">${rows.length}</span>
+                        </div>
+                        ${rows.map((r) => `
+                            <div class="hub-row ${esc(r.memory)}">
+                                <span class="hub-at">${esc((r.at || "").slice(11) || r.at || "")}</span>
+                                <span class="hub-intent ${esc(r.intent)}">${intentLabel(r.intent)}</span>
+                                <span class="hub-actor">${esc(r.actor)}</span>
+                                <span class="hub-badge ${esc(r.memory)}">${memoryLabel(r.memory)}</span>
+                                <span class="hub-text">${esc(r.text)}${r.references && r.references.length ? `<span class="hub-ref"> ↳ ${r.references.length} 条引用</span>` : ""}</span>
+                            </div>
+                        `).join("")}
+                    </div>
+                `;
+            }).join("");
         };
         const loadHub = async () => {
             try {
-                hubRows = await AppService.HubEvents(120) as unknown as HubRow[];
+                hubRows = await AppService.HubEvents(160) as unknown as HubRow[];
                 paintHub();
             } catch (err) {
                 hubList.innerHTML = `<div class="empty-state">${esc(String(err))}</div>`;
             }
         };
-        memoryOnly.addEventListener("change", paintHub);
+        hubChips.addEventListener("click", (ev) => {
+            const btn = (ev.target as HTMLElement).closest("button[data-intent]") as HTMLButtonElement | null;
+            if (!btn) return;
+            hubFilter = btn.dataset.intent || "all";
+            hubChips.querySelectorAll(".chip").forEach((el) => el.classList.toggle("active", el === btn));
+            paintHub();
+        });
+        hubSearch.addEventListener("input", paintHub);
         document.getElementById("hub-refresh")!.addEventListener("click", () => void loadHub());
         await loadHub();
+
+        type FunctionRow = {
+            project: string; id: string; displayName: string;
+            capabilities: string[]; defaultIntent: string; memory: string;
+        };
+        type BridgeCatalog = {
+            builtin: FunctionRow[];
+            modules: { moduleId: string; projectId: string; displayName: string; version?: string; functions?: FunctionRow[] }[];
+            issues: { module: string; field: string; message: string }[];
+            note: string;
+        };
+        const bridgeView = document.getElementById("bridge-view")!;
+        const capLabel = (caps: string[]) => caps.map((c) => c === "callable" ? "可调用" : c === "replyable" ? "可回复" : c === "hint_only" ? "只提示" : c).join(" / ");
+        const paintBridge = (catalog: BridgeCatalog) => {
+            const fnRows = (rows: FunctionRow[]) => rows.map((f) => `
+                <div class="bridge-row">
+                    <span class="bridge-name">${esc(f.displayName || f.id)}</span>
+                    <span class="bridge-caps">${esc(capLabel(f.capabilities || []))}</span>
+                    <span class="hub-intent ${esc(f.defaultIntent)}">${intentLabel(f.defaultIntent)}</span>
+                    <span class="hub-badge ${esc(f.memory)}">${memoryLabel(f.memory)}</span>
+                </div>
+            `).join("");
+            const modules = (catalog.modules || []).length
+                ? catalog.modules.map((m) => `
+                    <div class="bridge-module">
+                        <div class="bridge-module-head"><b>${esc(m.displayName || m.moduleId)}</b><span class="bridge-caps">${esc(m.projectId)}${m.version ? ` · v${esc(m.version)}` : ""}</span></div>
+                        ${m.functions && m.functions.length ? fnRows(m.functions) : `<div class="empty-state">这个模块还没声明功能。</div>`}
+                    </div>
+                `).join("")
+                : `<div class="empty-state">还没有模块声明 bridge 块。模组桥本身排在后面，这里先留壳。</div>`;
+            const issues = (catalog.issues || []).length
+                ? `<div class="bridge-issues">${catalog.issues.map((i) => `<div class="bridge-issue">${esc(i.module)} · ${esc(i.field)}：${esc(i.message)}</div>`).join("")}</div>`
+                : "";
+            bridgeView.innerHTML = `
+                <h3 class="bridge-sub">启动器自己的功能</h3>
+                ${fnRows(catalog.builtin || [])}
+                <h3 class="bridge-sub">模组声明（${(catalog.modules || []).length}）</h3>
+                ${modules}
+                ${issues}
+                <p class="card-text">${esc(catalog.note || "")}</p>
+            `;
+        };
+        const loadBridge = async () => {
+            try {
+                const catalog = await AppService.BridgeCatalog() as unknown as BridgeCatalog;
+                paintBridge(catalog);
+            } catch (err) {
+                bridgeView.innerHTML = `<div class="empty-state">${esc(String(err))}</div>`;
+            }
+        };
+        document.getElementById("bridge-refresh")!.addEventListener("click", () => void loadBridge());
+        await loadBridge();
     };
 
     const fmtBytes = (n: number) => {

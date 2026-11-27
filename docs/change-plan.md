@@ -150,3 +150,12 @@
 - 设置页去掉「检查更新」（关于弹窗里已有），避免两处入口重复。
 - 退出控制面板时启动选择器：`svc.quit` 先 `launchSelectorProcess(st.Root)` 再 `app.Quit()`；若选择器已在运行，新进程会自己聚焦后退出。
 - 验收：`tsc --noEmit` 0、`go vet .` 干净、`go test .` 6.158s、`wails3 build` 成功 exe 14,497,792 B / 19:45:15。
+## 11. M13：信息统筹规则落地 + 桥壳（已完成）
+
+- `hub.go`：新增 `intent`（call/reply/hint）与 `references`；意图按功能推导（聊天/回忆→reply，大脑/系统→hint）；记忆级别改为「按功能默认 + 调用方覆盖」；硬规则：debug 永不写记忆，纯 hint 未显式 write 时降 digest，显式 write 保留（相遇行）。
+- 新增 `FunctionSpec` 与四个内置功能（聊天/回忆/大脑/系统）的能力/意图/记忆表；新增 `BuiltinFunctions()`。
+- 新增 `bridge.go`：`bridge` 块 schema、`ModuleRegistration`、校验（project_id 唯一、功能 id 唯一、能力/意图/记忆枚举、批量与窗口范围）、`LoadBridgeRegistrations` 扫描 `modules/*/module.json`、`AppService.BridgeCatalog()`。
+- 前端日志页：第二张卡重做「信息统筹（只读）」——按 项目→功能 分组、意图/记忆徽章、回复/提示/调用/写记忆 筛选、关键词搜索；新增第三张卡「功能与桥（壳）」展示内置功能与模块声明及校验问题。
+- 测试：`hub_rules_test.go` 7 例；修 `recall_test.go` 的时间依赖与 `TestSelectorMutexIsExclusive` 被运行实例占用时跳过。
+- 验收：`go vet .` 干净、`go test .` 3.876s、`wails3 build` 成功 exe 14,531,584 B / 23:26:36；实机截图确认分组与徽章。
+- 文档：`docs/info-hub.md`。

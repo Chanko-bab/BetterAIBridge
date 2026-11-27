@@ -35,22 +35,112 @@ const (
 	MemorySkip   = "skip"   // plumbing; not memory material at all
 )
 
+// Intent is what the router should do with an event, mirroring the bridge
+// design: call → invoke a tool/function, reply → enter the reply aggregation,
+// hint → context only, never a reply and never memory.
+const (
+	IntentCall  = "call"
+	IntentReply = "reply"
+	IntentHint  = "hint"
+)
+
+// Capability names a function may declare, mirroring the bridge design doc.
+const (
+	CapCallable  = "callable"
+	CapReplyable = "replyable"
+	CapHintOnly  = "hint_only"
+)
+
+// FunctionSpec is the launcher-internal equivalent of a module function
+// registration. It says what a [功能] can do, which intent its events default
+// to, and how they touch memory.
+type FunctionSpec struct {
+	Project       string   `json:"project"`
+	ID            string   `json:"id"`
+	DisplayName   string   `json:"displayName"`
+	Capabilities  []string `json:"capabilities"`
+	DefaultIntent string   `json:"defaultIntent"`
+	Memory        string   `json:"memory"`
+	AggregateMS   int      `json:"aggregateMs,omitempty"`
+	MaxBatch      int      `json:"maxBatch,omitempty"`
+}
+
+// builtinFunctions are the four functions the launcher itself exposes today.
+// Modules register their own functions through the bridge shell.
+var builtinFunctions = []FunctionSpec{
+	{Project: ProjectBAB, ID: FuncChat, DisplayName: "聊天", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
+	{Project: ProjectBAB, ID: FuncRecall, DisplayName: "回忆", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
+	{Project: ProjectBAB, ID: FuncBrain, DisplayName: "大脑", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
+	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "系统", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
+}
+
+// BuiltinFunctions returns a copy of the launcher's own function catalog.
+func BuiltinFunctions() []FunctionSpec {
+	out := make([]FunctionSpec, len(builtinFunctions))
+	copy(out, builtinFunctions)
+	return out
+}
+
+// functionSpecFor looks a function up in the builtin catalog.
+func functionSpecFor(function string) (FunctionSpec, bool) {
+	for _, spec := range builtinFunctions {
+		if spec.ID == function {
+			return spec, true
+		}
+	}
+	return FunctionSpec{}, false
+}
+
+// validIntent reports whether s is one of the three intents.
+func validIntent(s string) bool {
+	switch s {
+	case IntentCall, IntentReply, IntentHint:
+		return true
+	}
+	return false
+}
+
+// validCapability reports whether s is a known function capability.
+func validCapability(s string) bool {
+	switch s {
+	case CapCallable, CapReplyable, CapHintOnly:
+		return true
+	}
+	return false
+}
+
+// defaultIntent is the router fallback when the caller did not declare one.
+func defaultIntent(e HubEvent) string {
+	if spec, ok := functionSpecFor(e.Function); ok && validIntent(spec.DefaultIntent) {
+		return spec.DefaultIntent
+	}
+	switch e.Function {
+	case FuncChat, FuncRecall:
+		return IntentReply
+	case FuncBrain, FuncSystem:
+		return IntentHint
+	}
+	return IntentReply
+}
+
 // HubEvent is the single normalized event shape. All sources (chat, abilities,
 // small brain, modules) write here; only this hub is replayed to the agent.
 type HubEvent struct {
-	Seq        int64  `json:"seq,omitempty"`
-	ID         string `json:"id,omitempty"`
-	At         string `json:"at"`
-	Project    string `json:"project"`
-	Function   string `json:"function"`
-	Actor      string `json:"actor"`
-	Text       string `json:"text"`
-	Knowledge  string `json:"knowledge,omitempty"`
-	Importance int    `json:"importance,omitempty"`
-	Visibility string `json:"visibility,omitempty"`
-	Memory     string `json:"memory,omitempty"`
-	Cooldown   string `json:"cooldown,omitempty"`
-	Source     string `json:"source,omitempty"`
+	Seq        int64    `json:"seq,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	At         string   `json:"at"`
+	Project    string   `json:"project"`
+	Function   string   `json:"function"`
+	Actor      string   `json:"actor"`
+	Text       string   `json:"text"`
+	Intent     string   `json:"intent,omitempty"`
+	References []string `json:"references,omitempty"`
+	Knowledge  string   `json:"knowledge,omitempty"`
+	Importance int      `json:"importance,omitempty"`
+	Visibility string   `json:"visibility,omitempty"`
+	Memory     string   `json:"memory,omitempty"`
+	Cooldown   string   `json:"cooldown,omitempty"`
+	Source     string   `json:"source,omitempty"`
 }
 
 // Hub is a tiny append-only JSONL event log plus the memory gate. It has no
@@ -117,8 +207,26 @@ func (h *Hub) Emit(e HubEvent) (bool, error) {
 	if strings.TrimSpace(e.Visibility) == "" {
 		e.Visibility = VisibilityAgent
 	}
+	if !validIntent(strings.TrimSpace(e.Intent)) {
+		e.Intent = defaultIntent(e)
+	}
 	if strings.TrimSpace(e.Memory) == "" {
-		e.Memory = classifyMemory(e)
+		if spec, ok := functionSpecFor(e.Function); ok {
+			e.Memory = spec.Memory
+		} else {
+			e.Memory = classifyMemory(e)
+		}
+		// A pure hint is not a memory line: if the function would normally
+		// write, a hint event degrades to digest. An explicit Memory=write is
+		// still honoured, because the writer already appended the memory line
+		// itself (the meeting line is the one example).
+		if e.Intent == IntentHint && e.Memory == MemoryWrite {
+			e.Memory = MemoryDigest
+		}
+	}
+	// Debug plumbing never becomes memory, no matter what the caller said.
+	if e.Visibility == VisibilityDebug {
+		e.Memory = MemorySkip
 	}
 	if strings.TrimSpace(e.Text) == "" {
 		return false, nil
@@ -232,7 +340,13 @@ func (e *HubEvent) normalize() {
 	if strings.TrimSpace(e.Visibility) == "" {
 		e.Visibility = VisibilityAgent
 	}
+	if !validIntent(strings.TrimSpace(e.Intent)) {
+		e.Intent = defaultIntent(*e)
+	}
 	if strings.TrimSpace(e.Memory) == "" {
+		e.Memory = MemorySkip
+	}
+	if e.Visibility == VisibilityDebug {
 		e.Memory = MemorySkip
 	}
 }

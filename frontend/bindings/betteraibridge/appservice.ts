@@ -40,6 +40,13 @@ export function BrainState(): $CancellablePromise<{ [_ in string]?: any } | null
 }
 
 /**
+ * BridgeCatalog is what the launcher shows in the "功能与桥（壳）" card.
+ */
+export function BridgeCatalog(): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(1862407046);
+}
+
+/**
  * ChatHistory returns persisted turns so reopening a control panel restores
  * the conversation instead of starting from a blank page.
  */
