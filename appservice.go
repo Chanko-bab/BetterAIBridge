@@ -302,10 +302,12 @@ func (s *AppService) HubEvents(limit int) []map[string]any {
 			"actor":      e.Actor,
 			"text":       e.Text,
 			"knowledge":  e.Knowledge,
+			"intent":     e.Intent,
 			"importance": e.Importance,
 			"visibility": e.Visibility,
 			"memory":     e.Memory,
 			"source":     e.Source,
+			"references": e.References,
 		})
 	}
 	return out

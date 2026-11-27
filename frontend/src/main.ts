@@ -853,6 +853,7 @@ async function renderAgent() {
     let name = agent?.name || initialName || initialSlug || "智能体";
     const slug = agent?.slug || initialSlug;
     const messages: ChatMessage[] = [];
+    let nannyTimer: number | undefined;
 
     app.innerHTML = `
         <div class="panel-shell">
@@ -921,7 +922,7 @@ async function renderAgent() {
                 </section>
                 <aside class="nanny-card" id="nanny-card">
                     <div class="nanny-head">
-                        <span class="nanny-title">保姆程序</span>
+                        <span class="nanny-title" id="nanny-title">保姆程序</span>
                         <span class="nanny-head-actions">
                             <button class="mini-btn" id="nanny-clear">清空</button>
                             <button class="btn ghost nanny-open active" id="nanny-open" title="收起保姆栏">收起</button>
@@ -943,15 +944,45 @@ async function renderAgent() {
         };
         nannyOpen.addEventListener("click", toggleNanny);
         const nannyLog = document.getElementById("nanny-log")!;
-        document.getElementById("nanny-clear")!.addEventListener("click", () => {
-            const items = nannyLog.querySelectorAll(".nanny-item");
-            if (items.length === 0) {
-                toast("保姆还没有提醒。");
+        const nannyTitle = document.getElementById("nanny-title")!;
+        type NannyNotice = { at: string; kind: string; text: string; seq: number };
+        const paintNanny = (items: NannyNotice[]) => {
+            if (!items.length) {
+                nannyLog.innerHTML = `<div class="nanny-empty" id="nanny-empty">还没有提醒。小脑整理记忆、第一次相遇、情绪到顶时会记在这里。</div>`;
+                nannyTitle.textContent = "保姆程序";
                 return;
             }
-            items.forEach((item) => item.remove());
-            toast("保姆日志已清空");
+            nannyTitle.textContent = `保姆程序 · ${items.length}`;
+            nannyLog.innerHTML = items.map((n) => `
+                <div class="nanny-item">
+                    <div class="nanny-item-head">
+                        <span class="nanny-item-kind">${esc(n.kind)}</span>
+                        <span class="nanny-item-at">${esc((n.at || "").slice(11) || n.at)}</span>
+                    </div>
+                    <div class="nanny-item-text">${esc(n.text)}</div>
+                </div>
+            `).join("");
+        };
+        const loadNanny = async (quiet = false) => {
+            try {
+                const items = await AppService.NannyNotices(30) as unknown as NannyNotice[];
+                paintNanny(items || []);
+            } catch (err) {
+                if (!quiet) toast(String(err));
+            }
+        };
+        document.getElementById("nanny-clear")!.addEventListener("click", async () => {
+            try {
+                await AppService.ClearNannyNotices();
+                paintNanny([]);
+                toast("保姆日志已清空");
+            } catch (err) {
+                toast(String(err));
+            }
         });
+        void loadNanny();
+        if (nannyTimer) window.clearInterval(nannyTimer);
+        nannyTimer = window.setInterval(() => void loadNanny(true), 45000);
         const log = document.getElementById("chat-log")!;
         const sendBtn = document.getElementById("chat-send") as HTMLButtonElement;
         let busy = false;
@@ -1419,13 +1450,19 @@ async function renderAgent() {
             <div class="card">
                 <div class="mod-head">
                     <div>
-                        <h2 class="card-title">事件流（只读）</h2>
-                        <p class="card-text">来自 <code>entity/state/message_hub.jsonl</code>。<b>写记忆</b> 会进当天的记忆文件；<b>只归档</b> 只留给小脑；<b>内部</b> 是调试信息，两头都不进。</p>
+                        <h2 class="card-title">信息统筹</h2>
+                        <p class="card-text">来自 <code>entity/state/message_hub.jsonl</code> 的只读视图，按 项目 → 功能 分组。<b>回复</b> 会被说出口，<b>提示</b> 只进上下文；<b>写记忆</b> 会进当天的记忆文件。</p>
                     </div>
                     <div class="panel-head-actions">
-                        <label class="read-toggle"><input type="checkbox" id="hub-memory-only"/> 只看写记忆的</label>
+                        <input class="hub-search" id="hub-search" placeholder="搜事件…" />
                         <button class="btn ghost" id="hub-refresh">刷新</button>
                     </div>
+                </div>
+                <div class="hub-chips" id="hub-chips">
+                    <button class="chip active" data-filter="all">全部</button>
+                    <button class="chip" data-filter="reply">回复</button>
+                    <button class="chip" data-filter="hint">提示</button>
+                    <button class="chip" data-filter="write">写记忆</button>
                 </div>
                 <div class="hub-list" id="hub-list">读取中…</div>
             </div>
@@ -1443,38 +1480,78 @@ async function renderAgent() {
         await load();
 
         type HubRow = {
-            seq: number; at: string; function: string; actor: string; text: string;
-            memory: string; visibility: string; importance: number; knowledge: string;
+            seq: number; at: string; project: string; function: string; actor: string; text: string;
+            memory: string; visibility: string; importance: number; knowledge: string; intent: string;
         };
         const hubList = document.getElementById("hub-list")!;
-        const memoryOnly = document.getElementById("hub-memory-only") as HTMLInputElement;
+        const hubSearch = document.getElementById("hub-search") as HTMLInputElement;
         let hubRows: HubRow[] = [];
+        let hubFilter = "all";
         const memoryLabel = (m: string) => m === "write" ? "写记忆" : m === "digest" ? "只归档" : "内部";
+        const intentLabel = (i: string) => i === "call" ? "调用" : i === "hint" ? "提示" : "回复";
         const paintHub = () => {
-            const shown = hubRows.filter((r) => !memoryOnly.checked || r.memory === "write");
+            const q = (hubSearch.value || "").trim();
+            const shown = hubRows.filter((r) => {
+                if (hubFilter === "write" && r.memory !== "write") return false;
+                if ((hubFilter === "reply" || hubFilter === "hint" || hubFilter === "call") && r.intent !== hubFilter) return false;
+                if (q && !`${r.text} ${r.function} ${r.actor} ${r.project}`.includes(q)) return false;
+                return true;
+            });
             if (!shown.length) {
-                hubList.innerHTML = `<div class="empty-state">还没有事件。</div>`;
+                hubList.innerHTML = `<div class="empty-state">没有匹配的事件。</div>`;
                 return;
             }
-            hubList.innerHTML = shown.map((r) => `
-                <div class="hub-row ${esc(r.memory)}">
-                    <span class="hub-at">${esc((r.at || "").slice(11) || r.at || "")}</span>
-                    <span class="hub-fn">${esc(r.function)}</span>
-                    <span class="hub-actor">${esc(r.actor)}</span>
-                    <span class="hub-badge ${esc(r.memory)}">${memoryLabel(r.memory)}</span>
-                    <span class="hub-text">${esc(r.text)}</span>
-                </div>
-            `).join("");
+            const groups = new Map<string, Map<string, HubRow[]>>();
+            shown.forEach((r) => {
+                const project = r.project || "BAB";
+                const fn = r.function || "聊天";
+                if (!groups.has(project)) groups.set(project, new Map());
+                const byFn = groups.get(project)!;
+                if (!byFn.has(fn)) byFn.set(fn, []);
+                byFn.get(fn)!.push(r);
+            });
+            const blocks: string[] = [];
+            groups.forEach((byFn, project) => {
+                byFn.forEach((rows, fn) => {
+                    blocks.push(`
+                        <div class="hub-group">
+                            <div class="hub-group-head">
+                                <span class="hub-group-name">${esc(project)} · ${esc(fn)}</span>
+                                <span class="hub-group-count">${rows.length}</span>
+                            </div>
+                            ${rows.map((r) => `
+                                <div class="hub-row ${esc(r.memory)}">
+                                    <span class="hub-at">${esc((r.at || "").slice(11) || r.at || "")}</span>
+                                    <span class="hub-intent ${esc(r.intent)}">${intentLabel(r.intent)}</span>
+                                    <span class="hub-actor">${esc(r.actor)}</span>
+                                    <span class="hub-badge ${esc(r.memory)}">${memoryLabel(r.memory)}</span>
+                                    <span class="hub-text">${esc(r.text)}</span>
+                                </div>
+                            `).join("")}
+                        </div>
+                    `);
+                });
+            });
+            hubList.innerHTML = blocks.join("");
         };
         const loadHub = async () => {
             try {
-                hubRows = await AppService.HubEvents(120) as unknown as HubRow[];
+                hubRows = await AppService.HubEvents(160) as unknown as HubRow[];
                 paintHub();
             } catch (err) {
                 hubList.innerHTML = `<div class="empty-state">${esc(String(err))}</div>`;
             }
         };
-        memoryOnly.addEventListener("change", paintHub);
+        document.querySelectorAll<HTMLButtonElement>("#hub-chips .chip").forEach((chip) => {
+            chip.addEventListener("click", () => {
+                hubFilter = chip.dataset.filter || "all";
+                document.querySelectorAll<HTMLButtonElement>("#hub-chips .chip").forEach((c) => {
+                    c.classList.toggle("active", c === chip);
+                });
+                paintHub();
+            });
+        });
+        hubSearch.addEventListener("input", paintHub);
         document.getElementById("hub-refresh")!.addEventListener("click", () => void loadHub());
         await loadHub();
     };
@@ -1626,6 +1703,10 @@ async function renderAgent() {
     };
 
     const renderPage = (key: string) => {
+        if (nannyTimer) {
+            window.clearInterval(nannyTimer);
+            nannyTimer = undefined;
+        }
         const label = PAGES.find(([k]) => k === key)?.[1] || "聊天";
         title.textContent = label;
         panelHead.style.display = key === "chat" ? "none" : "";

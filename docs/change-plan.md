@@ -150,3 +150,11 @@
 - 设置页去掉「检查更新」（关于弹窗里已有），避免两处入口重复。
 - 退出控制面板时启动选择器：`svc.quit` 先 `launchSelectorProcess(st.Root)` 再 `app.Quit()`；若选择器已在运行，新进程会自己聚焦后退出。
 - 验收：`tsc --noEmit` 0、`go vet .` 干净、`go test .` 6.158s、`wails3 build` 成功 exe 14,497,792 B / 19:45:15。
+## 10. M12：信息统筹视图、保姆栏提醒与小脑提示（已完成）
+
+- Hub 预埋模组桥字段：`HubEvent` 新增 `intent`（call/reply/hint）与 `references`（事件 ID 列表）。intent 由 function 推导：聊天/回忆 → reply，大脑/系统 → hint，其余 → reply；旧行读取时补默认，不改旧文件。
+- 日志页第二张卡改名为「信息统筹」：按 项目 → 功能 分组，行内显示 时间 / 意图 / 对象 / 记忆级别 / 正文；顶部有 全部·回复·提示·写记忆 四个筛选和关键词搜索；数据仍只读。
+- 保姆栏接上真实内容：新增 `nanny_bar.go`，从 hub 里取 系统 / 大脑 两类事件（小脑整理、相遇、情绪），按 kind 标注，最多 30 条；`nanny.json` 只记 `clearedAt`，清空只隐藏旧条目，不删记忆；聊天页每 45 秒静默刷新。
+- 小脑提示词强化：补「相对时间换具体日期」「不确定写好像/没记住」「不评价、不写用户/智能体这类程序词」「保留地名与称呼」；摘要在 hub 里的事件文案改成「把 N 字节、M 个文件的记忆压成 K 字摘要。」
+- 测试：新增 `infohub_test.go` 5 例（intent 默认、旧行补 intent、nannyKind、nannyWorthy、nanny 状态往返）；修掉 `recall_test.go` 里依赖运行时刻的数据（改为固定昨天中午）；`TestSelectorMutexIsExclusive` 在互斥量被正在运行的实例占用时跳过。
+- 验收：`go vet .` 干净、`go test .` 4.321s、`tsc --noEmit` 0、`wails3 build` 成功 exe 14,512,640 B / 22:22:21。
