@@ -71,7 +71,7 @@ var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncChat, DisplayName: "聊天", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
 	{Project: ProjectBAB, ID: FuncRecall, DisplayName: "回忆", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
 	{Project: ProjectBAB, ID: FuncBrain, DisplayName: "大脑", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
-	{Project: ProjectBAB, ID: FuncDrive, DisplayName: "驱动", Capabilities: []string{CapCallable}, DefaultIntent: IntentCall, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncSmallBrain, DisplayName: "小脑", Capabilities: []string{CapCallable, CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "系统", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 }
 
@@ -118,7 +118,7 @@ func defaultIntent(e HubEvent) string {
 	switch e.Function {
 	case FuncChat, FuncRecall:
 		return IntentReply
-	case FuncBrain, FuncSystem:
+	case FuncBrain, FuncSmallBrain, FuncSystem:
 		return IntentHint
 	}
 	return IntentReply
@@ -282,7 +282,7 @@ func classifyMemory(e HubEvent) string {
 		return MemoryWrite
 	case FuncBrain:
 		return MemoryDigest
-	case FuncSystem:
+	case FuncSmallBrain, FuncSystem:
 		return MemorySkip
 	default:
 		return MemorySkip

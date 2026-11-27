@@ -430,7 +430,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
 		prompt = BuildPromptWithDrive(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, timeExtra, now)
 		k.record(HubEvent{
-			At: now.Format("2006-01-02 15:04"), Function: FuncDrive, Actor: ActorAgent,
+			At: now.Format("2006-01-02 15:04"), Function: FuncSmallBrain, Actor: ActorAgent, Intent: IntentCall,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
 			Memory: MemorySkip, Cooldown: "drive:" + driveID, Source: "drives",
 		})
@@ -530,7 +530,7 @@ func (k *Kernel) maybeDigest() {
 			return
 		}
 		k.record(HubEvent{
-			Function: FuncSystem, Actor: ActorAgent, Knowledge: KnowledgeCapability,
+			Function: FuncSmallBrain, Actor: ActorAgent, Knowledge: KnowledgeCapability,
 			Text: fmt.Sprintf("整理了一段记忆：读了 %d 字节，分成 %d 块，写下 %d 字摘要。",
 				res.Bytes, res.Chunks, len([]rune(res.Digest))),
 			Importance: 1, Memory: MemorySkip, Source: "smallbrain",

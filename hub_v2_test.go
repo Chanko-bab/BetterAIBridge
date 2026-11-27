@@ -80,6 +80,7 @@ func TestHubClassifyMemory(t *testing.T) {
 		{FuncRecall, MemoryWrite},
 		{FuncBrain, MemoryDigest},
 		{FuncSystem, MemorySkip},
+		{FuncSmallBrain, MemorySkip},
 		{"模组", MemorySkip},
 	}
 	for _, c := range cases {

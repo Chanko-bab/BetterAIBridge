@@ -11,16 +11,17 @@ const (
 
 	ProjectBAB = "BAB"
 
-	// FuncChat is ordinary chat; FuncBrain is the small brain writing to the
-	// memory itself (the meeting line is one of these); FuncDrive marks an urge
-	// that came out of the drives layer; FuncRecall marks a turn that came out
-	// of remembering a past episode. A meeting is not a separate feature, so
-	// there is no FuncMeet.
-	FuncChat   = "聊天"
-	FuncBrain  = "大脑"
-	FuncDrive  = "驱动"
-	FuncRecall = "回忆"
-	FuncSystem = "系统"
+	// FuncChat is ordinary chat; FuncBrain is the emotion/reason side of the
+	// agent; FuncSmallBrain is everything the restricted model produces — a
+	// memory digest or an urge. A drive is one dimension inside the small brain,
+	// not a function of its own. FuncRecall marks a turn that came out of
+	// remembering a past episode. A meeting is not a separate feature, so there
+	// is no FuncMeet.
+	FuncChat       = "聊天"
+	FuncBrain      = "大脑"
+	FuncSmallBrain = "小脑"
+	FuncRecall     = "回忆"
+	FuncSystem     = "系统"
 
 	// RelationStranger is the default relation: it means "not met yet", not
 	// "the field is empty". A filled setting never replaces the meeting event.

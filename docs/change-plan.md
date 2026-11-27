@@ -179,7 +179,14 @@
 ## 14. M16：念头接线与主动开口（P3 + P4，已完成）
 
 - 提示词新增 `drive` 层（≤80 字，紧跟 presence，仅在 u≥0.6 且 10 分钟未重复时出现）；`Drives.TakeHint` 负责十分钟时钟，`Snapshot` 保持纯读。
-- 念头出现时写 hub 事件 `[BAB][驱动][智能体]`（intent=call，memory=skip）；「表达」改为回复真的说出去才满足。
+- 念头出现时写 hub 事件 `[BAB][小脑][智能体]`（intent=call，memory=skip；功能名统一为小脑）；「表达」改为回复真的说出去才满足。
 - `proactive.go`：每 30 秒判定，8 分钟双向间隔、presence=online、u≥0.75、有 Key 四条门槛；system 末尾追加「现在没人在说话」段；句号视为放弃；否则写 chat.jsonl + hub 事件并入队。
 - `AppService.TakeProactive()` 由聊天页每 15 秒拉取，追加气泡。
 - 测试：`proactive_test.go` 2 例（门槛、队列），`drives_test.go` 增 2 例（十分钟去重、快照不消费）；`go test .` 4.171s 全绿；`tsc --noEmit` 0；`wails3 build` exe 14,587,904 B / 01:22:37。
+## 15. M17：把「驱动」功能名并回「小脑」
+
+- 理由：驱动是受限模型算出来的一个维度，不是独立功能；`[驱动][智能体]：事件` 读起来像另一个主体在说话。
+- `vocab.go` 去掉 `FuncDrive`，新增 `FuncSmallBrain = "小脑"`；`hub.go` 内置功能表里「驱动」改成「小脑」（callable + hint_only，默认 hint，memory=skip）。
+- 念头事件带 `Intent: IntentCall` 显式标成调用；小脑整理记忆的事件也从「系统」改成「小脑」。
+- 旧数据里的 `[BAB][驱动]` 行原样保留、不改写，只在读的时候照旧显示。
+- 测试：`hub_rules_test.go`、`hub_v2_test.go` 同步；`go test .` 4.041s 全绿。

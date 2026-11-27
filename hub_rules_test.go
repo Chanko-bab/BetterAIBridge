@@ -104,8 +104,8 @@ func TestBuiltinFunctionCatalog(t *testing.T) {
 	if byID[FuncBrain].DefaultIntent != IntentHint {
 		t.Fatalf("大脑功能默认意图不对：%+v", byID[FuncBrain])
 	}
-	if byID[FuncDrive].DefaultIntent != IntentCall || byID[FuncDrive].Memory != MemorySkip {
-		t.Fatalf("驱动功能默认值不对：%+v", byID[FuncDrive])
+	if byID[FuncSmallBrain].DefaultIntent != IntentHint || byID[FuncSmallBrain].Memory != MemorySkip {
+		t.Fatalf("小脑功能默认值不对：%+v", byID[FuncSmallBrain])
 	}
 }
 
