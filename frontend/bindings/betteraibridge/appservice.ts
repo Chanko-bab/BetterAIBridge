@@ -197,6 +197,13 @@ export function Ping(): $CancellablePromise<string> {
     return $Call.ByID(256856770);
 }
 
+/**
+ * Presence returns the current state for the frontend badge.
+ */
+export function Presence(): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(1011482735);
+}
+
 export function QuitControl(): $CancellablePromise<void> {
     return $Call.ByID(2932567978);
 }
@@ -253,6 +260,13 @@ export function SetAvatar(slug: string, dataURL: string): $CancellablePromise<$m
  */
 export function SetBackgroundOpacity(opacity: number): $CancellablePromise<void> {
     return $Call.ByID(1129236923, opacity);
+}
+
+/**
+ * SetPresence is called by the panel buttons and by the window show/hide hooks.
+ */
+export function SetPresence(state: string): $CancellablePromise<void> {
+    return $Call.ByID(2576635983, state);
 }
 
 export function StartModule(id: string): $CancellablePromise<$models.ModuleView> {

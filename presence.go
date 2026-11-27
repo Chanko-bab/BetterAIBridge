@@ -1,0 +1,110 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Presence is the launcher's view of the user: online, busy or away. It is
+// written by the panel (buttons, window show/hide, quit) and only read by the
+// prompt builder — the model must not be able to change it.
+const (
+	PresenceOnline = "online"
+	PresenceBusy   = "busy"
+	PresenceAway   = "away"
+)
+
+type Presence struct {
+	State  string `json:"state"`
+	At     string `json:"at,omitempty"`
+	Source string `json:"source,omitempty"`
+}
+
+func presencePath(agentDir string) string {
+	return filepath.Join(agentDir, "entity", "state", "presence.json")
+}
+
+func validPresence(state string) bool {
+	switch state {
+	case PresenceOnline, PresenceBusy, PresenceAway:
+		return true
+	}
+	return false
+}
+
+// loadPresence defaults to online: an agent that has never written presence is
+// not "away", it is simply running.
+func loadPresence(agentDir string) Presence {
+	data, err := os.ReadFile(presencePath(agentDir))
+	if err != nil {
+		return Presence{State: PresenceOnline, Source: "default"}
+	}
+	var p Presence
+	if err := json.Unmarshal(data, &p); err != nil || !validPresence(p.State) {
+		return Presence{State: PresenceOnline, Source: "default"}
+	}
+	return p
+}
+
+func savePresence(agentDir, state, source string, now time.Time) error {
+	state = strings.TrimSpace(state)
+	if !validPresence(state) {
+		return errors.New("状态只能是 online / busy / away")
+	}
+	p := Presence{State: state, At: now.Format(time.RFC3339), Source: source}
+	data, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	path := presencePath(agentDir)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return writeFileAtomic(path, append(data, '\n'), 0o644)
+}
+
+// presenceBlock is the "# 对方现在的状态" layer. Each state carries one short
+// behavioural hint, because the model reads tone from instructions, not data.
+func presenceBlock(p Presence) string {
+	switch p.State {
+	case PresenceOnline:
+		return "# 对方现在的状态\n现在是在线。可以正常聊，也可以主动开口。"
+	case PresenceBusy:
+		return "# 对方现在的状态\n对方正忙。少说两句，别主动开口。"
+	case PresenceAway:
+		return "# 对方现在的状态\n对方不在。只在被叫到时回一句。"
+	}
+	return ""
+}
+
+// presenceAgentDir is the shared guard for AppService methods that need a
+// concrete agent (the selector window has no agent of its own).
+func (s *AppService) presenceAgentDir() (string, error) {
+	if strings.TrimSpace(s.slug) == "" {
+		return "", errors.New("当前窗口没有绑定智能体")
+	}
+	return s.store.AgentDir(s.slug), nil
+}
+
+// Presence returns the current state for the frontend badge.
+func (s *AppService) Presence() map[string]any {
+	dir, err := s.presenceAgentDir()
+	if err != nil {
+		return map[string]any{"ok": false, "error": err.Error()}
+	}
+	p := loadPresence(dir)
+	return map[string]any{"ok": true, "state": p.State, "at": p.At, "source": p.Source}
+}
+
+// SetPresence is called by the panel buttons and by the window show/hide hooks.
+func (s *AppService) SetPresence(state string) error {
+	dir, err := s.presenceAgentDir()
+	if err != nil {
+		return err
+	}
+	return savePresence(dir, state, "panel", time.Now())
+}

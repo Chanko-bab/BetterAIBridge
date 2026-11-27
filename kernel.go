@@ -89,6 +89,11 @@ type Kernel struct {
 	hub     *Hub
 	mem     *MemStore
 	small   *SmallBrain
+
+	// bootNotice is the once-per-process "距离上一次关闭启动器已经…" line. It is
+	// consumed by the first chat turn so a restart never repeats it.
+	bootNotice     string
+	bootNoticeUsed bool
 }
 
 // NewKernel loads the agent's llm.json and persona. It does not start a
@@ -123,6 +128,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		small:       NewSmallBrain(agentDir),
 	}
 	k.loadHistory()
+	k.bootNotice = bootNotice(agentDir, time.Now())
 	return k, nil
 }
 
@@ -377,6 +383,15 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	// Event bus and hidden emotion modulation are outside k.mu: both own
 	// their own file writes and must not block the chat history lock.
 	k.ensureMeeting(now)
+	// Read the gap lines before touching last_seen_at, or the fresh turn would
+	// erase the very gap it is about to report.
+	timeExtra := timeExtraLines(k.agentDir, now)
+	if !k.bootNoticeUsed && k.bootNotice != "" {
+		timeExtra = append(timeExtra, k.bootNotice)
+		k.bootNoticeUsed = true
+	}
+	presence := presenceBlock(loadPresence(k.agentDir))
+	touchSeen(k.agentDir, now)
 	// Recall reads the memory as it was before this turn, so the current
 	// message cannot leak into its own recall window.
 	window, isRecall := DetectRecall(text, now)
@@ -397,7 +412,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	// current; persona/relation stay stable and only change on disk.
 	mood := k.emotion.PromptBlock()
 	k.drainNotices()
-	prompt := BuildPromptWithRecall(agent, persona, readMemoryDigest(k.agentDir), mood, recall, now)
+	prompt := BuildPromptWithState(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, timeExtra, now)
 	replyFunc := FuncChat
 	if isRecall && recall != "" {
 		replyFunc = FuncRecall
@@ -722,7 +737,13 @@ func (k *Kernel) PromptPreview() Prompt {
 	if k.emotion != nil {
 		mood = k.emotion.PromptPreview()
 	}
-	return BuildPrompt(agent, persona, readMemoryDigest(k.agentDir), mood, time.Now())
+	now := time.Now()
+	presence := presenceBlock(loadPresence(k.agentDir))
+	timeExtra := timeExtraLines(k.agentDir, now)
+	if k.bootNotice != "" && !k.bootNoticeUsed {
+		timeExtra = append(timeExtra, k.bootNotice)
+	}
+	return BuildPromptWithState(agent, persona, readMemoryDigest(k.agentDir), mood, "", presence, timeExtra, now)
 }
 
 func (k *Kernel) handlePrompt(w http.ResponseWriter, r *http.Request) {

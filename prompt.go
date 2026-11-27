@@ -11,10 +11,11 @@ import (
 // then the rules. The layered form is also what docs/prompt-layers.md and the
 // /prompt endpoint show, so a change here is visible without reading code.
 const (
-	promptBudgetRunes  = 6800
-	personaBudgetRunes = 4000
-	memoryBudgetRunes  = 1500
-	moodBudgetRunes    = 400
+	promptBudgetRunes   = 6800
+	personaBudgetRunes  = 4000
+	memoryBudgetRunes   = 1500
+	moodBudgetRunes     = 400
+	presenceBudgetRunes = 200
 )
 
 // Every program-written sentence in the prompt is a template. Values that the
@@ -58,14 +59,24 @@ func BuildPrompt(a Agent, persona, memory, mood string, now time.Time) Prompt {
 // empty for ordinary turns, so the layer disappears and the prompt is byte-for-
 // byte the resident one.
 func BuildPromptWithRecall(a Agent, persona, memory, mood, recall string, now time.Time) Prompt {
+	return BuildPromptWithState(a, persona, memory, mood, recall, "", nil, now)
+}
+
+// BuildPromptWithState is BuildPromptWithRecall plus the two launcher-owned
+// facts: the user's presence and the "how long has it been" lines. Both are
+// plain strings prepared by the caller (kernel) from files on disk, so this
+// function stays pure and testable.
+func BuildPromptWithState(a Agent, persona, memory, mood, recall, presence string, timeExtra []string, now time.Time) Prompt {
 	persona = strings.TrimSpace(persona)
 	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
 	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)
 	recall = tailRunes(strings.TrimSpace(recall), recallBudgetRunes)
+	presence = trimRunes(strings.TrimSpace(presence), presenceBudgetRunes)
 
 	rest := []PromptLayer{
 		newLayer("relation", "我和对方", relationBlock(a)),
-		newLayer("time", "现在", timeBlock(now)),
+		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
+		newLayer("presence", "对方现在的状态", presence),
 		newLayer("mood", "此刻", moodBlock(mood)),
 		newLayer("memory", "我记得的最近", memoryBlock(memory)),
 		newLayer("recall", "我想起来了", recallBlock(recall)),
@@ -154,8 +165,13 @@ func relationBlock(a Agent) string {
 var promptWeekdays = []string{"日", "一", "二", "三", "四", "五", "六"}
 
 // timeBlock gives the model a clock. Without it the persona drifts into
-// "always the same evening" and cannot answer "现在几点".
+// "always the same evening" and cannot answer "现在几点". Extra lines are the
+// launcher's gap facts ("距离上一次说话已经…"), appended as their own sentences.
 func timeBlock(now time.Time) string {
+	return timeBlockWithExtra(now, nil)
+}
+
+func timeBlockWithExtra(now time.Time, extra []string) string {
 	h := now.Hour()
 	period := "夜晚"
 	switch {
@@ -175,7 +191,24 @@ func timeBlock(now time.Time) string {
 		h12 = 12
 	}
 	return fmt.Sprintf(tplTime,
-		now.Year(), int(now.Month()), now.Day(), promptWeekdays[int(now.Weekday())], period, h12, now.Minute())
+		now.Year(), int(now.Month()), now.Day(), promptWeekdays[int(now.Weekday())], period, h12, now.Minute()) + joinExtraLines(extra)
+}
+
+// joinExtraLines appends gap sentences under the clock, each on its own line.
+func joinExtraLines(extra []string) string {
+	if len(extra) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, line := range extra {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		b.WriteString("\n")
+		b.WriteString(line)
+	}
+	return b.String()
 }
 
 func moodBlock(mood string) string {

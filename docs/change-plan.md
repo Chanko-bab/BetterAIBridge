@@ -159,3 +159,12 @@
 - 测试：`hub_rules_test.go` 7 例；修 `recall_test.go` 的时间依赖与 `TestSelectorMutexIsExclusive` 被运行实例占用时跳过。
 - 验收：`go vet .` 干净、`go test .` 3.876s、`wails3 build` 成功 exe 14,531,584 B / 23:26:36；实机截图确认分组与徽章。
 - 文档：`docs/info-hub.md`。
+## 12. M14：时间感与用户状态（P1，已完成）
+
+- 新增 `entity/state/time_sense.json`：`{last_seen_at, last_shutdown_at, heartbeat_at}`（unix 秒）。`touchSeen` 只在真实用户消息时写；`touchHeartbeat` 每 60 秒由启动器写；`writeShutdown` 在退出面板时写。
+- 新增 `entity/state/presence.json`：`online / busy / away`。启动器写：进程启动与窗口显示 → online；关窗到托盘 → busy；退出 → away；右上角三个按钮改状态，朗读按钮提示「等 TTS 接入」。
+- 提示词新增第 4 层 `presence`（"# 对方现在的状态" + 一句行为提示，≤200 字）；`time` 层追加间隔句：≥4.5 小时没说话 → "距离上一次说话已经 X。"；≥40 分钟前才关过 → 首轮一句 "距离上一次关闭启动器已经 X，这是重新打开后的第一句话。"（每次进程只出现一次）。
+- 预算：总 6800 不变，presence 200。
+- 测试：`timesense_test.go` 5 例、`presence_test.go` 4 例、`prompt_test.go` 增加状态层用例；`go test .` 3.649s 全绿。
+- 验收：`--print-prompt xiaolan` 实机输出含「距离上一次说话已经 5 小时。」「距离上一次关闭启动器已经 2 小时，这是重新打开后的第一句话。」与「# 对方现在的状态 / 对方正忙。少说两句，别主动开口。」
+- 未做（P2 起）：五维驱动与电池、drive.urge、面板五条进度。

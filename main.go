@@ -349,6 +349,11 @@ func runAgent(st *Store, slug string) error {
 	defer kernel.Stop()
 
 	var quitting atomic.Bool
+	agentDir := st.AgentDir(slug)
+	// A fresh process means the user just opened this panel: online. The hide
+	// hook below flips it to busy when the window goes to the tray.
+	_ = savePresence(agentDir, PresenceOnline, "boot", time.Now())
+
 	svc := &AppService{store: st, mode: "agent", slug: slug, kernel: kernel}
 	app := newApplication(svc)
 	svc.pickModule = func() (string, error) {
@@ -375,11 +380,16 @@ func runAgent(st *Store, slug string) error {
 			return
 		}
 		e.Cancel()
+		_ = savePresence(agentDir, PresenceBusy, "hide", time.Now())
 		win.Hide()
 	})
 
 	svc.quit = func() {
 		if quitting.CompareAndSwap(false, true) {
+			// Record the shutdown moment for "距离上一次关闭启动器已经…", and mark
+			// the user away: the next session is what brings them back.
+			writeShutdown(agentDir, time.Now())
+			_ = savePresence(agentDir, PresenceAway, "quit", time.Now())
 			// Closing the panel should bring the picker back, so the user is
 			// not left with an empty desktop and a stray tray icon.
 			launchSelectorProcess(st.Root)
@@ -392,6 +402,7 @@ func runAgent(st *Store, slug string) error {
 	tray.SetTooltip("BetterAIBridge · " + agent.Name)
 	menu := app.NewMenu()
 	menu.Add("打开控制面板").OnClick(func(*application.Context) {
+		_ = savePresence(agentDir, PresenceOnline, "show", time.Now())
 		win.Show().Focus()
 	})
 	menu.AddSeparator()
@@ -405,7 +416,21 @@ func runAgent(st *Store, slug string) error {
 	// windows can otherwise come up minimized on Windows.
 	go func() {
 		time.Sleep(350 * time.Millisecond)
+		_ = savePresence(agentDir, PresenceOnline, "show", time.Now())
 		win.Show().Focus()
+	}()
+
+	// Heartbeat: proves the panel is alive without pretending a conversation
+	// happened. touchSeen is only called by real chat turns.
+	go func() {
+		ticker := time.NewTicker(timeSenseHeartbeat)
+		defer ticker.Stop()
+		for range ticker.C {
+			if quitting.Load() {
+				return
+			}
+			touchHeartbeat(agentDir, time.Now())
+		}
 	}()
 
 	// Cross-process "show" signal. The selector writes a request file; this
@@ -418,6 +443,7 @@ func runAgent(st *Store, slug string) error {
 				return
 			}
 			if st.ConsumeShow(slug) {
+				_ = savePresence(agentDir, PresenceOnline, "show", time.Now())
 				win.Show().Focus()
 			}
 		}

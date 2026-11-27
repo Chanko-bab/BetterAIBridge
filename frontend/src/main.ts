@@ -901,9 +901,10 @@ async function renderAgent() {
                         <h1 class="panel-title">聊天</h1>
                         <div class="chat-head-actions">
                             <div class="presence-switch" aria-label="状态">
-                                <button class="presence-btn">在线</button>
-                                <button class="presence-btn active">忙碌</button>
-                                <label class="read-toggle"><input type="checkbox"/> 朗读</label>
+                                <button class="presence-btn" data-presence="online">在线</button>
+                                <button class="presence-btn" data-presence="busy">忙碌</button>
+                                <button class="presence-btn" data-presence="away">离开</button>
+                                <label class="read-toggle" title="语音还没接，等 TTS 接入后这里显示波形"><input type="checkbox" id="read-toggle"/> 朗读</label>
                             </div>
                         </div>
                     </div>
@@ -953,6 +954,29 @@ async function renderAgent() {
             toast("保姆日志已清空");
         });
         const log = document.getElementById("chat-log")!;
+        // 在线 / 忙碌 / 离开 are written to entity/state/presence.json by the
+        // panel; the agent only reads it into its prompt.
+        const presenceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".presence-btn"));
+        const paintPresence = (state: string) => {
+            presenceButtons.forEach((b) => b.classList.toggle("active", b.dataset.presence === state));
+        };
+        void (async () => {
+            try {
+                const p = await AppService.Presence() as unknown as { ok: boolean; state?: string };
+                if (p && p.ok && p.state) paintPresence(p.state);
+            } catch { /* 内核还没起来时保持默认 */ }
+        })();
+        presenceButtons.forEach((b) => b.addEventListener("click", async () => {
+            const state = b.dataset.presence || "online";
+            try {
+                await AppService.SetPresence(state);
+                paintPresence(state);
+                toast(state === "online" ? "已切换为在线" : state === "busy" ? "已切换为忙碌" : "已切换为离开");
+            } catch (err) { toast(String(err)); }
+        }));
+        document.getElementById("read-toggle")!.addEventListener("change", () => {
+            toast("语音还没接，等 TTS 接入后这里显示实时波形。");
+        });
         const sendBtn = document.getElementById("chat-send") as HTMLButtonElement;
         let busy = false;
         const paint = () => {

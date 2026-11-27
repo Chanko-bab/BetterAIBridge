@@ -57,7 +57,7 @@ func TestBuildPromptSkipsEmptyLayers(t *testing.T) {
 	now := time.Date(2026, 11, 19, 9, 0, 0, 0, time.Local)
 	p := BuildPrompt(Agent{Slug: "x"}, "", "", "", now)
 	for _, id := range p.LayerIDs() {
-		if id == "persona" || id == "relation" || id == "mood" || id == "memory" {
+		if id == "persona" || id == "relation" || id == "mood" || id == "memory" || id == "presence" {
 			t.Fatalf("empty layer %q should be skipped: %v", id, p.LayerIDs())
 		}
 	}
@@ -98,6 +98,42 @@ func TestRelationWithoutUserOnlyNamesAgent(t *testing.T) {
 	got := relationBlock(Agent{Name: "小兰", Relation: "搭档"})
 	if got != "# 我和对方\n我叫小兰。" {
 		t.Fatalf("relation without user = %q", got)
+	}
+}
+
+// 对方现在的状态 and the gap lines are launcher facts, not model output: they
+// must sit right after the clock and never invent a state when absent.
+func TestBuildPromptStateLayers(t *testing.T) {
+	now := time.Date(2026, 11, 28, 0, 12, 0, 0, time.Local)
+	presence := presenceBlock(Presence{State: PresenceBusy})
+	extra := []string{"距离上一次说话已经 5 小时。", "距离上一次关闭启动器已经 2 小时，这是重新打开后的第一句话。"}
+	p := BuildPromptWithState(sampleAgent(), "# 我是谁\n我是小兰。", "", "", "", presence, extra, now)
+
+	ids := p.LayerIDs()
+	timeIdx := -1
+	for i, id := range ids {
+		if id == "time" {
+			timeIdx = i
+			break
+		}
+	}
+	if timeIdx < 0 || timeIdx+1 >= len(ids) || ids[timeIdx+1] != "presence" {
+		t.Fatalf("presence layer should follow time: %v", ids)
+	}
+	for _, needle := range []string{"# 对方现在的状态", "对方正忙", "距离上一次说话已经 5 小时。", "这是重新打开后的第一句话"} {
+		if !strings.Contains(p.System, needle) {
+			t.Fatalf("system missing %q:\n%s", needle, p.System)
+		}
+	}
+
+	plain := BuildPromptWithState(sampleAgent(), "# 我是谁\n我是小兰。", "", "", "", "", nil, now)
+	for _, id := range plain.LayerIDs() {
+		if id == "presence" {
+			t.Fatalf("没有状态时不该有 presence 层: %v", plain.LayerIDs())
+		}
+	}
+	if strings.Contains(plain.System, "距离上一次") {
+		t.Fatalf("没有间隔时不该有时间补充句:\n%s", plain.System)
 	}
 }
 
