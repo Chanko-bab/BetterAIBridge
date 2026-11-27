@@ -16,6 +16,7 @@ const (
 	memoryBudgetRunes   = 1500
 	moodBudgetRunes     = 400
 	presenceBudgetRunes = 200
+	driveBudgetRunes    = 80
 )
 
 // Every program-written sentence in the prompt is a template. Values that the
@@ -28,6 +29,7 @@ const (
 	tplAddress   = "我称呼对方「{{address}}」。"
 	tplTime      = "# 现在\n%d 年 %d 月 %d 日，星期%s，%s %d 点 %02d 分。"
 	tplMood      = "# 此刻\n{{mood}}"
+	tplDrive     = "# 现在想干什么\n{{drive}}"
 	tplMemory    = "# 我记得的最近\n{{summary}}"
 	tplEventLine = "[{{time}}][{{project}}][{{function}}][{{actor}}]：{{text}}"
 )
@@ -67,16 +69,26 @@ func BuildPromptWithRecall(a Agent, persona, memory, mood, recall string, now ti
 // plain strings prepared by the caller (kernel) from files on disk, so this
 // function stays pure and testable.
 func BuildPromptWithState(a Agent, persona, memory, mood, recall, presence string, timeExtra []string, now time.Time) Prompt {
+	return BuildPromptWithDrive(a, persona, memory, mood, recall, presence, "", timeExtra, now)
+}
+
+// BuildPromptWithDrive adds the drives layer: at most one sentence describing
+// what she currently feels like doing. The kernel only passes it when the urge
+// is strong enough and has not been repeated recently, so most turns do not
+// carry this layer at all.
+func BuildPromptWithDrive(a Agent, persona, memory, mood, recall, presence, drive string, timeExtra []string, now time.Time) Prompt {
 	persona = strings.TrimSpace(persona)
 	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
 	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)
 	recall = tailRunes(strings.TrimSpace(recall), recallBudgetRunes)
 	presence = trimRunes(strings.TrimSpace(presence), presenceBudgetRunes)
+	drive = trimRunes(strings.TrimSpace(drive), driveBudgetRunes)
 
 	rest := []PromptLayer{
 		newLayer("relation", "我和对方", relationBlock(a)),
 		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
 		newLayer("presence", "对方现在的状态", presence),
+		newLayer("drive", "现在想干什么", driveBlock(drive)),
 		newLayer("mood", "此刻", moodBlock(mood)),
 		newLayer("memory", "我记得的最近", memoryBlock(memory)),
 		newLayer("recall", "我想起来了", recallBlock(recall)),
@@ -216,6 +228,15 @@ func moodBlock(mood string) string {
 		return ""
 	}
 	return renderBlock(tplMood, map[string]string{"mood": mood})
+}
+
+// driveBlock is one sentence and nothing else: no numbers, no ids, no "驱动"
+// vocabulary. An empty string means the layer disappears entirely.
+func driveBlock(drive string) string {
+	if drive == "" {
+		return ""
+	}
+	return renderBlock(tplDrive, map[string]string{"drive": drive})
 }
 
 func memoryBlock(memory string) string {

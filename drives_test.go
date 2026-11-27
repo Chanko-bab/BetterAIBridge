@@ -32,7 +32,7 @@ func driveByID(s DriveSnapshot, id string) DriveValue {
 
 func newTestDrives(t *testing.T, now time.Time) *Drives {
 	t.Helper()
-	d := &Drives{agentDir: t.TempDir(), battery: driveBatteryStart, satisfiedAt: map[string]int64{}}
+	d := &Drives{agentDir: t.TempDir(), battery: driveBatteryStart, satisfiedAt: map[string]int64{}, hintAt: map[string]int64{}}
 	d.updatedAt = now.Unix()
 	return d
 }
@@ -181,5 +181,42 @@ func TestDriveStateRoundTrip(t *testing.T) {
 	}
 	if loaded.satisfiedAt["reach"] == 0 {
 		t.Fatal("冷却时间没读回")
+	}
+}
+
+func TestDriveHintFiresOncePerWindow(t *testing.T) {
+	now := time.Date(2026, 11, 28, 14, 0, 0, 0, time.Local)
+	d := newTestDrives(t, now)
+	emo := zeroEmotions()
+	emo["love"] = 1
+	p := Presence{State: PresenceOnline}
+
+	hint, id := d.TakeHint(now, emo, zeroSubstrates(), p, now.Add(-6*time.Hour))
+	if hint == "" || id != "reach" {
+		t.Fatalf("六小时没说话应该起念，got %q %q", hint, id)
+	}
+	if again, _ := d.TakeHint(now, emo, zeroSubstrates(), p, now.Add(-6*time.Hour)); again != "" {
+		t.Fatalf("十分钟内不应重复起念，got %q", again)
+	}
+	if later, _ := d.TakeHint(now.Add(11*time.Minute), emo, zeroSubstrates(), p, now.Add(-6*time.Hour)); later == "" {
+		t.Fatal("过了十分钟应能再次起念")
+	}
+}
+
+func TestSnapshotDoesNotConsumeHint(t *testing.T) {
+	now := time.Date(2026, 11, 28, 14, 0, 0, 0, time.Local)
+	d := newTestDrives(t, now)
+	emo := zeroEmotions()
+	emo["love"] = 1
+	p := Presence{State: PresenceOnline}
+
+	// 详情面板反复读快照，不能把提示吃掉。
+	for i := 0; i < 3; i++ {
+		if s := d.Snapshot(now, emo, zeroSubstrates(), p, now.Add(-6*time.Hour)); s.Hint == "" {
+			t.Fatal("快照应该仍然带 hint")
+		}
+	}
+	if hint, _ := d.TakeHint(now, emo, zeroSubstrates(), p, now.Add(-6*time.Hour)); hint == "" {
+		t.Fatal("快照读取后 TakeHint 仍应能取到提示")
 	}
 }

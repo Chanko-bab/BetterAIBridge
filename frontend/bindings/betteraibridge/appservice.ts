@@ -293,6 +293,15 @@ export function SuggestTitles(req: $models.CreateDraft): $CancellablePromise<str
 }
 
 /**
+ * TakeProactive drains sentences she said on her own. The chat page polls this;
+ * each message is also already in the history file, so a missed poll loses the
+ * bubble but not the line.
+ */
+export function TakeProactive(): $CancellablePromise<$models.ChatMessage[] | null> {
+    return $Call.ByID(525567366);
+}
+
+/**
  * TestNanny checks the key/model before the wizard continues. It deliberately
  * sends a tiny request and never persists the key.
  */

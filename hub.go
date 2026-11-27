@@ -65,12 +65,13 @@ type FunctionSpec struct {
 	MaxBatch      int      `json:"maxBatch,omitempty"`
 }
 
-// builtinFunctions are the four functions the launcher itself exposes today.
+// builtinFunctions are the functions the launcher itself exposes today.
 // Modules register their own functions through the bridge shell.
 var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncChat, DisplayName: "聊天", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
 	{Project: ProjectBAB, ID: FuncRecall, DisplayName: "回忆", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
 	{Project: ProjectBAB, ID: FuncBrain, DisplayName: "大脑", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
+	{Project: ProjectBAB, ID: FuncDrive, DisplayName: "驱动", Capabilities: []string{CapCallable}, DefaultIntent: IntentCall, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "系统", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 }
 

@@ -789,6 +789,7 @@ type LLMConfig = { baseUrl: string; model: string; hasKey: boolean; keyHint: str
 async function renderAgent() {
     let agent: AgentView | null = null;
     let runtime: RuntimeInfo | null = null;
+let proactiveTimer: number | undefined;
     try {
         agent = await AppService.GetAgent() as unknown as AgentView;
     } catch {
@@ -1045,6 +1046,18 @@ async function renderAgent() {
         document.querySelectorAll<HTMLButtonElement>("[data-l4]").forEach((btn) => {
             btn.addEventListener("click", () => toast(`${btn.dataset.l4}会在后续接回`));
         });
+        // Her own turns are pulled on a timer: the model never pushes into the
+        // renderer, and a missed poll still leaves the line in the history file.
+        proactiveTimer = window.setInterval(() => {
+            void AppService.TakeProactive().then((items) => {
+                const list = (items as unknown as HistoryTurn[]) || [];
+                if (!list.length) return;
+                for (const m of list) {
+                    messages.push({who: "agent", text: m.content});
+                }
+                paint();
+            }).catch(() => {});
+        }, 15000);
     };
 
     const renderServices = () => {
@@ -1778,6 +1791,10 @@ async function renderAgent() {
         title.textContent = label;
         panelHead.style.display = key === "chat" ? "none" : "";
         pageActions.innerHTML = "";
+        if (proactiveTimer) {
+            window.clearInterval(proactiveTimer);
+            proactiveTimer = undefined;
+        }
         panelMain.classList.toggle("chat-mode", key === "chat");
         document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((btn) => {
             btn.classList.toggle("active", btn.dataset.page === key);

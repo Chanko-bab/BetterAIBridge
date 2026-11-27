@@ -23,6 +23,7 @@ const (
 	driveRecoverNightHour       = 25.0
 	driveBatteryLow             = 15.0
 	driveHintUrgency            = 0.6
+	driveHintRepeat             = 10 * time.Minute
 	driveActiveWindow           = 20 * time.Minute
 	driveReachHours             = 6.0
 	driveFearGate               = 0.85
@@ -51,6 +52,7 @@ var driveSpecs = []driveSpec{
 type driveState struct {
 	Battery     float64          `json:"battery"`
 	SatisfiedAt map[string]int64 `json:"satisfied_at,omitempty"`
+	HintAt      map[string]int64 `json:"hint_at,omitempty"`
 	UpdatedAt   int64            `json:"updated_at,omitempty"`
 }
 
@@ -79,6 +81,7 @@ type Drives struct {
 	agentDir    string
 	battery     float64
 	satisfiedAt map[string]int64
+	hintAt      map[string]int64
 	updatedAt   int64
 }
 
@@ -88,7 +91,7 @@ func drivesPath(agentDir string) string {
 
 // NewDrives loads the battery. A missing file is a first run, not an error.
 func NewDrives(agentDir string) *Drives {
-	d := &Drives{agentDir: agentDir, battery: driveBatteryStart, satisfiedAt: map[string]int64{}}
+	d := &Drives{agentDir: agentDir, battery: driveBatteryStart, satisfiedAt: map[string]int64{}, hintAt: map[string]int64{}}
 	data, err := os.ReadFile(drivesPath(agentDir))
 	if err != nil {
 		return d
@@ -103,12 +106,15 @@ func NewDrives(agentDir string) *Drives {
 	if st.SatisfiedAt != nil {
 		d.satisfiedAt = st.SatisfiedAt
 	}
+	if st.HintAt != nil {
+		d.hintAt = st.HintAt
+	}
 	d.updatedAt = st.UpdatedAt
 	return d
 }
 
 func (d *Drives) saveLocked(now time.Time) {
-	st := driveState{Battery: math.Round(d.battery*100) / 100, SatisfiedAt: d.satisfiedAt, UpdatedAt: d.updatedAt}
+	st := driveState{Battery: math.Round(d.battery*100) / 100, SatisfiedAt: d.satisfiedAt, HintAt: d.hintAt, UpdatedAt: d.updatedAt}
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return
@@ -214,6 +220,24 @@ func (d *Drives) Snapshot(now time.Time, emo, sub map[string]float64, p Presence
 		snap.Hint = best.Text
 	}
 	return snap
+}
+
+// TakeHint returns the line that may enter the prompt now, plus the drive id it
+// came from. It is the only writer of the ten-minute repeat clock: Snapshot
+// stays a pure read so the detail panel never consumes a hint.
+func (d *Drives) TakeHint(now time.Time, emo, sub map[string]float64, p Presence, lastSeen time.Time) (string, string) {
+	snap := d.Snapshot(now, emo, sub, p, lastSeen)
+	if snap.Hint == "" {
+		return "", ""
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if at, ok := d.hintAt[snap.CurrentID]; ok && now.Sub(time.Unix(at, 0)) < driveHintRepeat {
+		return "", ""
+	}
+	d.hintAt[snap.CurrentID] = now.Unix()
+	d.saveLocked(now)
+	return snap.Hint, snap.CurrentID
 }
 
 // gateFactor is the "don't bother them now" multiplier: busy or away silences

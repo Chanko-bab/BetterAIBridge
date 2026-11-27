@@ -95,6 +95,11 @@ type Kernel struct {
 	// consumed by the first chat turn so a restart never repeats it.
 	bootNotice     string
 	bootNoticeUsed bool
+
+	// pending holds proactive sentences until the UI asks for them; the model
+	// never talks to the renderer directly.
+	pending       []ChatMessage
+	lastProactive time.Time
 }
 
 // NewKernel loads the agent's llm.json and persona. It does not start a
@@ -247,6 +252,9 @@ func (k *Kernel) Start() error {
 	go func() {
 		_ = k.server.Serve(ln)
 	}()
+	// Proactive speech runs on its own slow clock; the first tick is half a
+	// minute away, by which time the kernel lock is free again.
+	go k.proactiveLoop()
 	return nil
 }
 
@@ -416,6 +424,17 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	mood := k.emotion.PromptBlock()
 	k.drainNotices()
 	prompt := BuildPromptWithState(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, timeExtra, now)
+	// The drive hint is consumed at most once every ten minutes and only when
+	// the urge is strong; when it fires it also lands in the event stream.
+	emoIn, subIn := k.emotion.DriveInputs(now)
+	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
+		prompt = BuildPromptWithDrive(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, timeExtra, now)
+		k.record(HubEvent{
+			At: now.Format("2006-01-02 15:04"), Function: FuncDrive, Actor: ActorAgent,
+			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
+			Memory: MemorySkip, Cooldown: "drive:" + driveID, Source: "drives",
+		})
+	}
 	// One exchange spends one drive turn; the battery is charged locally and
 	// never blocks the reply.
 	k.drives.Turn(now, lastSeen)
@@ -435,6 +454,10 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	reply, err := callChatCompletion(ctx, cfg, prompt.System, history)
 	if err != nil {
 		return ChatReply{}, err
+	}
+	// Saying something out loud is what satisfies "表达", not merely feeling it.
+	if strings.TrimSpace(reply) != "" {
+		k.drives.Satisfy("share", now)
 	}
 	k.appendAssistantWith(replyFunc, reply, window.Label)
 	k.maybeDigest()

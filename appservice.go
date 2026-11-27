@@ -280,6 +280,16 @@ func (s *AppService) DrivesState() DriveSnapshot {
 	return s.kernel.DrivesState()
 }
 
+// TakeProactive drains sentences she said on her own. The chat page polls this;
+// each message is also already in the history file, so a missed poll loses the
+// bubble but not the line.
+func (s *AppService) TakeProactive() []ChatMessage {
+	if s.kernel == nil {
+		return nil
+	}
+	return s.kernel.TakeProactive()
+}
+
 // MemoryStats is the read-only memory view: how many days/bytes/lines the
 // agent remembers, where the files live, and the newest summary preview.
 func (s *AppService) MemoryStats() map[string]any {

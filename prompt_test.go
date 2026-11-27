@@ -231,3 +231,32 @@ func TestPromptMarkdownIsReadable(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptDriveLayer(t *testing.T) {
+	now := time.Date(2026, 11, 28, 14, 0, 0, 0, time.Local)
+	a := Agent{Name: "小兰", UserNickname: "阿辰", UserTitle: "您"}
+
+	p := BuildPromptWithDrive(a, "我是小兰。", "", "", "", "对方在线。", "有点想找你说说话。", nil, now)
+	if !strings.Contains(p.System, "# 现在想干什么\n有点想找你说说话。") {
+		t.Fatalf("缺少驱动层：\n%s", p.System)
+	}
+	order := p.LayerIDs()
+	idx := func(id string) int {
+		for i, v := range order {
+			if v == id {
+				return i
+			}
+		}
+		return -1
+	}
+	if idx("drive") != idx("presence")+1 {
+		t.Fatalf("驱动层应紧跟状态层：%v", order)
+	}
+
+	empty := BuildPromptWithDrive(a, "我是小兰。", "", "", "", "对方在线。", "", nil, now)
+	for _, id := range empty.LayerIDs() {
+		if id == "drive" {
+			t.Fatalf("没有念头时不该有驱动层：%v", empty.LayerIDs())
+		}
+	}
+}

@@ -12,11 +12,13 @@ const (
 	ProjectBAB = "BAB"
 
 	// FuncChat is ordinary chat; FuncBrain is the small brain writing to the
-	// memory itself (the meeting line is one of these); FuncRecall marks a turn
-	// that came out of remembering a past episode. A meeting is not a separate
-	// feature, so there is no FuncMeet.
+	// memory itself (the meeting line is one of these); FuncDrive marks an urge
+	// that came out of the drives layer; FuncRecall marks a turn that came out
+	// of remembering a past episode. A meeting is not a separate feature, so
+	// there is no FuncMeet.
 	FuncChat   = "聊天"
 	FuncBrain  = "大脑"
+	FuncDrive  = "驱动"
 	FuncRecall = "回忆"
 	FuncSystem = "系统"
 

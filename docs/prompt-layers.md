@@ -13,11 +13,12 @@
 | 2 | `relation` | 我和对方 | `agent.json` 的 name / relation / userNickname / userTitle | 不单独限 | 总是 |
 | 3 | `time` | 现在 | 本机时间 + `entity/state/time_sense.json` 的间隔 | 不单独限 | 总是（每轮重算） |
 | 4 | `presence` | 对方现在的状态 | `entity/state/presence.json` | ≤200 | 有状态文件才在（缺省按在线） |
-| 5 | `mood` | 此刻 | `emotion.PromptPreview()` | ≤400 | 有情绪到 7500 以上才在 |
-| 6 | `memory` | 我记得的最近 | 最新一份摘要副本 `entity/memory/_summary/*.md`（文件名最大） | ≤1500 | 有摘要文件才在 |
-| 7 | `recall` | 我想起来了 | `memstore.RangeText` 的时间窗 | ≤1200 | 只有这一轮在回忆时 |
-| 8 | `ability` | 能做与不能做 | 固定文案 | 不单独限 | 总是 |
-| 9 | `rules` | 说话规矩 | 固定文案 | 不单独限 | 总是 |
+| 5 | `drive` | 现在想干什么 | 驱动层，最多一行 | ≤80 | 只在欲望够强且十分钟内没重复时 |
+| 6 | `mood` | 此刻 | `emotion.PromptPreview()` | ≤400 | 有情绪到 7500 以上才在 |
+| 7 | `memory` | 我记得的最近 | 最新一份摘要副本 `entity/memory/_summary/*.md`（文件名最大） | ≤1500 | 有摘要文件才在 |
+| 8 | `recall` | 我想起来了 | `memstore.RangeText` 的时间窗 | ≤1200 | 只有这一轮在回忆时 |
+| 9 | `ability` | 能做与不能做 | 固定文案 | 不单独限 | 总是 |
+| 10 | `rules` | 说话规矩 | 固定文案 | 不单独限 | 总是 |
 
 persona 的预算 = 6800 − 其余各层字数，再与 4000 取小；宁可少放人格，也不让总提示词超预算。
 

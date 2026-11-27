@@ -176,3 +176,10 @@
 - 测试：`drives_test.go` 11 例（爱与时间、求认可混合、电池起念、冷却、忙碌/恐惧闸门、消耗与恢复、上限、单次成本、状态往返）；`go test .` 4.080s 全绿；`go vet .` 干净；`tsc --noEmit` 0；`wails3 build` 成功 exe 14,571,520 B / 01:05:00。
 - 文档：`docs/drives.md`（取值、公式、电池、文件、可见处、边界）。
 - 未做：P3 把念头接进提示词与信息统筹；P4 主动消息。
+## 14. M16：念头接线与主动开口（P3 + P4，已完成）
+
+- 提示词新增 `drive` 层（≤80 字，紧跟 presence，仅在 u≥0.6 且 10 分钟未重复时出现）；`Drives.TakeHint` 负责十分钟时钟，`Snapshot` 保持纯读。
+- 念头出现时写 hub 事件 `[BAB][驱动][智能体]`（intent=call，memory=skip）；「表达」改为回复真的说出去才满足。
+- `proactive.go`：每 30 秒判定，8 分钟双向间隔、presence=online、u≥0.75、有 Key 四条门槛；system 末尾追加「现在没人在说话」段；句号视为放弃；否则写 chat.jsonl + hub 事件并入队。
+- `AppService.TakeProactive()` 由聊天页每 15 秒拉取，追加气泡。
+- 测试：`proactive_test.go` 2 例（门槛、队列），`drives_test.go` 增 2 例（十分钟去重、快照不消费）；`go test .` 4.171s 全绿；`tsc --noEmit` 0；`wails3 build` exe 14,587,904 B / 01:22:37。

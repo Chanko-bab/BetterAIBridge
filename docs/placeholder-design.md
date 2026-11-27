@@ -30,6 +30,7 @@
 | `{{address}}` | 智能体怎么称呼用户 | `agent.userTitle`（旧 `ownerTitle`） | 整句省略 |
 | `{{time}}` | 当前时间（日期 + 星期 + 时段 + 时:分） | 现在 | 必有 |
 | `{{mood}}` | 此刻的情绪句 | 情绪引擎 | 整层省略 |
+| `{{drive}}` | 现在想干什么（一行） | 驱动层 `drives.TakeHint` | 整层省略 |
 | `{{summary}}` | 最新一份记忆摘要 | `entity/memory/_summary/` 最新文件 | 整层省略 |
 | `{{ability}}` | 能做/不能做 | 模组与能力表 | 用默认文案 |
 | `{{project}}` | 项目（`BAB` / `系统`） | 事件 | 必有 |

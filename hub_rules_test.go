@@ -86,8 +86,8 @@ func TestEmitKeepsReferences(t *testing.T) {
 
 func TestBuiltinFunctionCatalog(t *testing.T) {
 	specs := BuiltinFunctions()
-	if len(specs) != 4 {
-		t.Fatalf("内置功能应有 4 个，实际 %d", len(specs))
+	if len(specs) != 5 {
+		t.Fatalf("内置功能应有 5 个，实际 %d", len(specs))
 	}
 	byID := map[string]FunctionSpec{}
 	for _, s := range specs {
@@ -103,6 +103,9 @@ func TestBuiltinFunctionCatalog(t *testing.T) {
 	}
 	if byID[FuncBrain].DefaultIntent != IntentHint {
 		t.Fatalf("大脑功能默认意图不对：%+v", byID[FuncBrain])
+	}
+	if byID[FuncDrive].DefaultIntent != IntentCall || byID[FuncDrive].Memory != MemorySkip {
+		t.Fatalf("驱动功能默认值不对：%+v", byID[FuncDrive])
 	}
 }
 
