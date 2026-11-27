@@ -95,6 +95,14 @@ export function DownloadUpdate(): $CancellablePromise<string> {
 }
 
 /**
+ * DrivesState is the read-only "现在想干什么" view. The selector window has no
+ * kernel, so it answers with an empty snapshot instead of an error.
+ */
+export function DrivesState(): $CancellablePromise<$models.DriveSnapshot> {
+    return $Call.ByID(3596594408);
+}
+
+/**
  * EmotionState exposes the hidden modulation values for diagnostics. It
  * deliberately contains no prompt text and no model-facing reason line.
  */

@@ -84,6 +84,16 @@ func writeShutdown(agentDir string, now time.Time) {
 	_ = saveTimeSense(agentDir, ts)
 }
 
+// lastSeenAt returns the last real conversation moment, or the zero time when
+// this agent has never talked.
+func lastSeenAt(agentDir string) time.Time {
+	ts := loadTimeSense(agentDir)
+	if ts.LastSeenAt <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(ts.LastSeenAt, 0)
+}
+
 // bootNotice is the once-per-session line. It returns "" when the previous
 // session was closed recently or when this is the first launch ever.
 func bootNotice(agentDir string, now time.Time) string {

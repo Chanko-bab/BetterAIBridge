@@ -97,6 +97,38 @@ export interface CreateDraft {
 }
 
 /**
+ * DriveSnapshot is the read-only view for the panel and the prompt.
+ */
+export interface DriveSnapshot {
+    "battery": number;
+    "values": DriveValue[] | null;
+    "currentId": string;
+    "currentText": string;
+    "hint"?: string;
+    "updatedAt": string;
+}
+
+/**
+ * DriveValue is one bar in the detail panel.
+ */
+export interface DriveValue {
+    "id": string;
+    "name": string;
+
+    /**
+     * 0..100, what the panel draws
+     */
+    "value": number;
+
+    /**
+     * 0..1 after threshold and gates
+     */
+    "urgency": number;
+    "cooled": boolean;
+    "text": string;
+}
+
+/**
  * FunctionSpec is the launcher-internal equivalent of a module function
  * registration. It says what a [功能] can do, which intent its events default
  * to, and how they touch memory.

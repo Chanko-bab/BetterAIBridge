@@ -271,6 +271,15 @@ func (s *AppService) BrainState() map[string]any {
 	return s.kernel.BrainState()
 }
 
+// DrivesState is the read-only "现在想干什么" view. The selector window has no
+// kernel, so it answers with an empty snapshot instead of an error.
+func (s *AppService) DrivesState() DriveSnapshot {
+	if s.kernel == nil {
+		return DriveSnapshot{Battery: 0, Values: []DriveValue{}}
+	}
+	return s.kernel.DrivesState()
+}
+
 // MemoryStats is the read-only memory view: how many days/bytes/lines the
 // agent remembers, where the files live, and the newest summary preview.
 func (s *AppService) MemoryStats() map[string]any {

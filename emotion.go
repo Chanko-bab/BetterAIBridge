@@ -949,6 +949,25 @@ func emotionLevel(v float64) int {
 	return n
 }
 
+// DriveInputs feeds the drives: the 12 emotions normalized to 0..1 and the six
+// substrate levels. It decays first so the numbers are current, but never
+// pushes notices or saves on its own — the drives layer is a read.
+func (e *EmotionEngine) DriveInputs(now time.Time) (map[string]float64, map[string]float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.decayLocked(now)
+	emo := make(map[string]float64, len(emotionKeys))
+	for _, k := range emotionKeys {
+		emo[k] = clampFloat(e.state.Values[k]/emotionUnitMax, 0, 1)
+	}
+	sub := map[string]float64{}
+	if e.brain != nil {
+		e.brain.Advance(now)
+		sub = e.brain.Snapshot()
+	}
+	return emo, sub
+}
+
 func (e *EmotionEngine) Reason() float64 {
 	e.mu.Lock()
 	defer e.mu.Unlock()

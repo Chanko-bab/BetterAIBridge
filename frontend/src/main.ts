@@ -1635,11 +1635,27 @@ async function renderAgent() {
             if (event.target === overlay) close();
         });
 
-        const [emo, mem, cfg] = await Promise.all([
+        const [emo, mem, cfg, dr] = await Promise.all([
             settle(AppService.EmotionState()),
             settle(AppService.MemoryStats()),
             settle(AppService.GetLLMConfig()),
+            settle(AppService.DrivesState()),
         ]);
+        const driveValues = (dr?.values as Array<Record<string, any>>) || [];
+        const battery = Math.round(Number(dr?.battery ?? 0));
+        const batteryText = battery > 70 ? "还好" : battery > 40 ? "有点累" : battery > 15 ? "累了" : "快没电了";
+        const currentID = String(dr?.currentId || "");
+        const currentText = String(dr?.currentText || "").trim();
+        const driveRows = driveValues
+            .map((item) => {
+                const value = Math.max(0, Math.min(100, Number(item.value ?? 0)));
+                const urgency = Number(item.urgency ?? 0);
+                const cooled = Boolean(item.cooled);
+                const hot = String(item.id) === currentID && urgency > 0 ? " hot" : cooled ? " cooled" : "";
+                const tail = cooled ? "刚做过" : urgency > 0 ? `${Math.round(value)}` : "—";
+                return `<div class="drive-row${hot}"><span class="drive-name">${esc(String(item.name || item.id))}</span><span class="drive-bar"><i style="width:${value.toFixed(1)}%"></i></span><b class="drive-val">${esc(tail)}</b></div>`;
+            })
+            .join("");
         const names = (emo?.names as Record<string, string>) || {};
         const values = (emo?.values as Record<string, number>) || {};
         const levels = (emo?.levels as Record<string, number>) || {};
@@ -1739,7 +1755,13 @@ async function renderAgent() {
                 </section>
                 <section class="detail-card drives-card">
                     <h3>现在想干什么</h3>
-                    <p class="detail-sub">驱动模块还没接上——这一栏先空着。</p>
+                    <div class="drive-row battery">
+                        <span class="drive-name">力气</span>
+                        <span class="drive-bar"><i style="width:${battery.toFixed(0)}%"></i></span>
+                        <b class="drive-val">${battery} · ${batteryText}</b>
+                    </div>
+                    ${driveRows || `<p class="detail-sub">还没开始——说第一句话之后，这几栏才开始动。</p>`}
+                    <p class="detail-sub drive-thought">${currentText ? "念头：" + esc(currentText) : "现在没什么特别想干的。"}</p>
                 </section>
                 <section class="detail-card self-card">
                     <h3>自我档案</h3>

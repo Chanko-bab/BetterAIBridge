@@ -13,6 +13,8 @@ export type {
     ChatMessage,
     ChatReply,
     CreateDraft,
+    DriveSnapshot,
+    DriveValue,
     FunctionSpec,
     LLMConfigView,
     ModuleView,

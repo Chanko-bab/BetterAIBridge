@@ -168,3 +168,11 @@
 - 测试：`timesense_test.go` 5 例、`presence_test.go` 4 例、`prompt_test.go` 增加状态层用例；`go test .` 3.649s 全绿。
 - 验收：`--print-prompt xiaolan` 实机输出含「距离上一次说话已经 5 小时。」「距离上一次关闭启动器已经 2 小时，这是重新打开后的第一句话。」与「# 对方现在的状态 / 对方正忙。少说两句，别主动开口。」
 - 未做（P2 起）：五维驱动与电池、drive.urge、面板五条进度。
+## 13. M15：内驱五维与休息电池（P2，已完成）
+
+- 新增 `drives.go`：五条驱动（reach/share/recognize/explore/rest）、冷却、三条闸门（fear≥0.85、忙碌/离开、电量<15）、力气（0–100，活跃 −10/h、每次来回 −0.06、空闲 +6/h、凌晨 +25/h）。
+- `emotion.go` 新增 `DriveInputs`（12 情绪归一 + 六基质快照，只读不落盘）；`kernel.go` 每轮 `Turn` 扣电量并新增 `DrivesState()`；`appservice.go` 暴露 `DrivesState()`。
+- 状态落 `<agent>/entity/drives/state.json`；详情面板「现在想干什么」改为五条进度条 + 力气条 + 当前念头。
+- 测试：`drives_test.go` 11 例（爱与时间、求认可混合、电池起念、冷却、忙碌/恐惧闸门、消耗与恢复、上限、单次成本、状态往返）；`go test .` 4.080s 全绿；`go vet .` 干净；`tsc --noEmit` 0；`wails3 build` 成功 exe 14,571,520 B / 01:05:00。
+- 文档：`docs/drives.md`（取值、公式、电池、文件、可见处、边界）。
+- 未做：P3 把念头接进提示词与信息统筹；P4 主动消息。

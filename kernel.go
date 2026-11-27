@@ -89,6 +89,7 @@ type Kernel struct {
 	hub     *Hub
 	mem     *MemStore
 	small   *SmallBrain
+	drives  *Drives
 
 	// bootNotice is the once-per-process "距离上一次关闭启动器已经…" line. It is
 	// consumed by the first chat turn so a restart never repeats it.
@@ -126,6 +127,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		hub:         NewHub(agentDir),
 		mem:         NewMemStore(agentDir),
 		small:       NewSmallBrain(agentDir),
+		drives:      NewDrives(agentDir),
 	}
 	k.loadHistory()
 	k.bootNotice = bootNotice(agentDir, time.Now())
@@ -391,6 +393,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		k.bootNoticeUsed = true
 	}
 	presence := presenceBlock(loadPresence(k.agentDir))
+	lastSeen := lastSeenAt(k.agentDir)
 	touchSeen(k.agentDir, now)
 	// Recall reads the memory as it was before this turn, so the current
 	// message cannot leak into its own recall window.
@@ -413,6 +416,9 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	mood := k.emotion.PromptBlock()
 	k.drainNotices()
 	prompt := BuildPromptWithState(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, timeExtra, now)
+	// One exchange spends one drive turn; the battery is charged locally and
+	// never blocks the reply.
+	k.drives.Turn(now, lastSeen)
 	replyFunc := FuncChat
 	if isRecall && recall != "" {
 		replyFunc = FuncRecall
@@ -716,6 +722,17 @@ func (k *Kernel) BrainState() map[string]any {
 		return map[string]any{"started": false}
 	}
 	return k.emotion.BrainState()
+}
+
+// DrivesState is the read-only "现在想干什么" view for the detail panel. It
+// advances the battery to now but never starts an action.
+func (k *Kernel) DrivesState() DriveSnapshot {
+	now := time.Now()
+	var emo, sub map[string]float64
+	if k.emotion != nil {
+		emo, sub = k.emotion.DriveInputs(now)
+	}
+	return k.drives.Snapshot(now, emo, sub, loadPresence(k.agentDir), lastSeenAt(k.agentDir))
 }
 
 func (k *Kernel) handleEmotion(w http.ResponseWriter, r *http.Request) {
