@@ -51,6 +51,9 @@ type AppService struct {
 	// onNannyWindow is set by the agent window so the service can ask for the
 	// 保姆 window without owning window objects.
 	onNannyWindow func()
+	// onPresenceChanged keeps the tray tooltip and the status radio in sync
+	// when the panel buttons flip presence.
+	onPresenceChanged func(state string)
 }
 
 // OpenCreateWindow opens the standalone "new agent" window. The selector

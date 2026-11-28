@@ -106,5 +106,23 @@ func (s *AppService) SetPresence(state string) error {
 	if err != nil {
 		return err
 	}
-	return savePresence(dir, state, "panel", time.Now())
+	if err := savePresence(dir, state, "panel", time.Now()); err != nil {
+		return err
+	}
+	if s.onPresenceChanged != nil {
+		s.onPresenceChanged(state)
+	}
+	return nil
+}
+
+// presenceLabelCN maps the internal state to the tray's Chinese label.
+func presenceLabelCN(state string) string {
+	switch state {
+	case PresenceBusy:
+		return "忙碌"
+	case PresenceAway:
+		return "离开"
+	default:
+		return "在线"
+	}
 }

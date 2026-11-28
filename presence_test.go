@@ -53,3 +53,34 @@ func TestPresenceBlockPerState(t *testing.T) {
 		t.Errorf("未知状态应返回空块，got %q", got)
 	}
 }
+
+func TestPresenceLabelCN(t *testing.T) {
+	cases := map[string]string{PresenceOnline: "在线", PresenceBusy: "忙碌", PresenceAway: "离开", "weird": "在线"}
+	for in, want := range cases {
+		if got := presenceLabelCN(in); got != want {
+			t.Fatalf("presenceLabelCN(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSetPresenceNotifiesTrayHook(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.Create("Nova")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	svc := &AppService{store: st, mode: "agent", slug: a.Slug, onPresenceChanged: func(s string) { got = s }}
+	if err := svc.SetPresence(PresenceBusy); err != nil {
+		t.Fatal(err)
+	}
+	if got != PresenceBusy {
+		t.Fatalf("hook = %q", got)
+	}
+	if loadPresence(st.AgentDir(a.Slug)).State != PresenceBusy {
+		t.Fatal("状态没落盘")
+	}
+}

@@ -9,8 +9,10 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -375,13 +377,19 @@ func runAgent(st *Store, slug string) error {
 		URL:              "/?mode=agent&slug=" + url.QueryEscape(agent.Slug) + "&name=" + url.QueryEscape(agent.Name) + startPageQuery(),
 	})
 
+	// hideToTray is wired after the tray exists; the closing hook only needs
+	// the indirection so it can also refresh the tray tooltip.
+	var hideToTray func()
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if quitting.Load() {
 			return
 		}
 		e.Cancel()
-		_ = savePresence(agentDir, PresenceBusy, "hide", time.Now())
-		win.Hide()
+		if hideToTray != nil {
+			hideToTray()
+		} else {
+			win.Hide()
+		}
 	})
 
 	svc.quit = func() {
@@ -399,7 +407,6 @@ func runAgent(st *Store, slug string) error {
 
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
-	tray.SetTooltip("BetterAIBridge · " + agent.Name)
 
 	// 保姆窗口：一个常驻的小面板，只报启动器看得见的事实。
 	var nannyWin *application.WebviewWindow
@@ -429,25 +436,80 @@ func runAgent(st *Store, slug string) error {
 	}
 	svc.onNannyWindow = showNanny
 
+	// 托盘是窗口的「总开关」：左键显示、右键菜单、状态三态、保姆、数据目录。
+	var presenceMu sync.Mutex
+	presence := PresenceOnline
+	var onlineItem, busyItem, awayItem *application.MenuItem
+	updateTray := func() {
+		presenceMu.Lock()
+		state := presence
+		presenceMu.Unlock()
+		tray.SetTooltip("BetterAIBridge · " + agent.Name + " · " + presenceLabelCN(state))
+		if onlineItem != nil {
+			_ = onlineItem.SetChecked(state == PresenceOnline)
+			_ = busyItem.SetChecked(state == PresenceBusy)
+			_ = awayItem.SetChecked(state == PresenceAway)
+		}
+	}
+	setPresence := func(state, source string, show bool) {
+		_ = savePresence(agentDir, state, source, time.Now())
+		presenceMu.Lock()
+		presence = state
+		presenceMu.Unlock()
+		updateTray()
+		if show {
+			win.Show().Focus()
+		}
+	}
+	hideToTray = func() {
+		setPresence(PresenceBusy, "hide", false)
+		win.Hide()
+	}
+
 	menu := app.NewMenu()
+	menu.AddSectionHeader(agent.Name)
+	if port := kernel.Port(); port > 0 {
+		model := kernel.ConfigView().Model
+		menu.AddSectionHeader(fmt.Sprintf("内核 %d · %s", port, model))
+	}
 	menu.Add("打开控制面板").OnClick(func(*application.Context) {
-		_ = savePresence(agentDir, PresenceOnline, "show", time.Now())
-		win.Show().Focus()
+		setPresence(PresenceOnline, "tray", true)
 	})
 	menu.Add("保姆").OnClick(func(*application.Context) { showNanny() })
+	menu.AddSeparator()
+	status := menu.AddSubmenu("状态")
+	onlineItem = status.AddRadio("在线", true)
+	busyItem = status.AddRadio("忙碌", false)
+	awayItem = status.AddRadio("离开", false)
+	onlineItem.OnClick(func(*application.Context) { setPresence(PresenceOnline, "tray", false) })
+	busyItem.OnClick(func(*application.Context) { setPresence(PresenceBusy, "tray", false) })
+	awayItem.OnClick(func(*application.Context) { setPresence(PresenceAway, "tray", false) })
+	menu.AddSeparator()
+	menu.Add("打开数据目录").OnClick(func(*application.Context) {
+		_ = exec.Command("explorer.exe", st.AgentDir(agent.Slug)).Start()
+	})
 	menu.AddSeparator()
 	menu.Add("退出「" + agent.Name + "」").OnClick(func(*application.Context) {
 		svc.quit()
 	})
 	tray.SetMenu(menu)
 	tray.AttachWindow(win)
+	// 左键点图标：显示面板并回到「在线」。
+	tray.OnClick(func() { setPresence(PresenceOnline, "tray", true) })
+	// 前端改状态时，托盘跟着变。
+	svc.onPresenceChanged = func(state string) {
+		presenceMu.Lock()
+		presence = state
+		presenceMu.Unlock()
+		updateTray()
+	}
+	updateTray()
 
 	// Make sure the panel is visible after the first paint; tray-attached
 	// windows can otherwise come up minimized on Windows.
 	go func() {
 		time.Sleep(350 * time.Millisecond)
-		_ = savePresence(agentDir, PresenceOnline, "show", time.Now())
-		win.Show().Focus()
+		setPresence(PresenceOnline, "show", true)
 	}()
 
 	// Heartbeat: proves the panel is alive without pretending a conversation
