@@ -235,3 +235,9 @@
 - 字体白名单 6 项 + 字号 100/110/120（整页 zoom），落 `appearance.json`。
 - 主题三态（浅/深/跟随系统），跟随系统监听 `prefers-color-scheme`。
 - 验收：`go test .` 6.150s（appearance 12 例）、`tsc` 0、exe 14,704,640 B / 2026-11-28 17:00:39。
+## 22. L4：保姆窗口
+
+- `nanny_window.go`：`NannyReport()` 七项只读检查（内核/模型/记忆/模组/桥/语音/日志）+ `OpenNannyWindow()`；`humanBytes` 格式化。
+- `main.go`：agent 窗口内按需创建 560×620 无边框「保姆 · <名字>」窗口，关闭即隐藏；托盘加「保姆」项；`svc.onNannyWindow` 回调。
+- 前端：`?mode=nanny` 渲染保姆页（汇总 + 检查列表 + 15 秒自动刷新）；聊天页保姆栏加「窗口」按钮。
+- 验收：`go test .` 5.981s（nanny 5 例）、exe 14,729,216 B / 2026-11-28 17:47:42。

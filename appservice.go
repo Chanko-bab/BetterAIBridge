@@ -48,6 +48,9 @@ type AppService struct {
 	// onLaunched is only set by the selector window: after the user picks an
 	// agent the selector steps aside instead of staying behind the new panel.
 	onLaunched func()
+	// onNannyWindow is set by the agent window so the service can ask for the
+	// 保姆 window without owning window objects.
+	onNannyWindow func()
 }
 
 // OpenCreateWindow opens the standalone "new agent" window. The selector

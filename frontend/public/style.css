@@ -1080,3 +1080,27 @@ body{font-family:var(--font-ui)}
 .gallery-tile:hover .gallery-del{opacity:1}
 body[data-theme="dark"] .gallery-tile{background:rgba(255,255,255,.06)}
 body[data-theme="dark"] .gallery-tile.active{border-color:#6f9df5}
+/* L4 保姆窗口 */
+.nanny-shell{height:100vh;display:flex;flex-direction:column;gap:10px;padding:0 18px 16px}
+.nanny-shell .winbar{margin:0 -18px 6px}
+.nanny-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.nanny-kicker{font-size:11px;letter-spacing:.18em;color:var(--muted)}
+.nanny-title{margin:2px 0 0;font-size:22px}
+.nanny-summary{margin:0;font-size:13px;color:var(--ink)}
+.nanny-checks{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px}
+.nanny-check{display:flex;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.72);border:1px solid rgba(31,45,70,.06)}
+.nanny-dot{width:8px;height:8px;border-radius:50%;margin-top:6px;flex:none;background:#5b8def}
+.nanny-check.warn .nanny-dot{background:#e0a12b}
+.nanny-check.bad .nanny-dot{background:#d9534f}
+.nanny-check-body{min-width:0;flex:1}
+.nanny-check-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.nanny-check-head b{font-size:13px}
+.nanny-level{font-size:11px;color:var(--muted);flex:none}
+.nanny-check.bad .nanny-level{color:#c9302c}
+.nanny-check.warn .nanny-level{color:#a8761a}
+.nanny-check p{margin:3px 0 0;font-size:12px;line-height:1.55;color:var(--muted);word-break:break-word}
+.nanny-foot{margin:0;font-size:11px;line-height:1.6;color:var(--muted)}
+body[data-theme="dark"] .nanny-check{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08)}
+body[data-theme="dark"] .nanny-level{color:var(--muted)}
+body[data-theme="dark"] .nanny-check.bad .nanny-level{color:#ff8a80}
+body[data-theme="dark"] .nanny-check.warn .nanny-level{color:#ffcc66}

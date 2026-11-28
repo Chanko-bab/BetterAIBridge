@@ -77,11 +77,12 @@ type ModuleCheckView = {
 const app = document.getElementById("app")!;
 const params = new URLSearchParams(location.search);
 const rawMode = params.get("mode");
-const mode: "selector" | "agent" | "create" | "detail" =
+const mode: "selector" | "agent" | "create" | "detail" | "nanny" =
     rawMode === "agent" ? "agent"
         : rawMode === "create" ? "create"
             : rawMode === "detail" ? "detail"
-                : "selector";
+                : rawMode === "nanny" ? "nanny"
+                    : "selector";
 const initialSlug = params.get("slug") || "";
 const initialName = params.get("name") || "";
 const initialPage = ["chat", "services", "mods", "settings", "appearance", "logs"].includes(params.get("page") || "")
@@ -167,6 +168,8 @@ async function boot() {
         renderCreate();
     } else if (mode === "detail") {
         await renderDetail();
+    } else if (mode === "nanny") {
+        await renderNanny();
     } else {
         renderSelector();
     }
@@ -792,6 +795,56 @@ async function renderDetail() {
     });
 }
 
+async function renderNanny() {
+    type Check = { id: string; level: string; title: string; detail: string };
+    type Report = { at: string; summary: string; checks: Check[] };
+    const levelLabel: Record<string, string> = { ok: "正常", warn: "留意", bad: "要处理" };
+    app.innerHTML = `
+        <div class="nanny-shell">
+            ${titlebarMarkup("保姆")}
+            <div class="nanny-head">
+                <div>
+                    <div class="nanny-kicker">NANNY</div>
+                    <h1 class="nanny-title">${esc(initialName || "保姆")}</h1>
+                </div>
+                <button class="btn ghost mini-btn" id="nanny-refresh">再检查一次</button>
+            </div>
+            <p class="nanny-summary" id="nanny-summary">正在看…</p>
+            <div class="nanny-checks" id="nanny-checks"></div>
+            <p class="nanny-foot">保姆只看启动器看得见的事：内核、模型、记忆体积、模组进程、桥登记、语音开关、日志大小。它不读聊天、不进提示词、不写记忆；会说话的那个保姆还没接。</p>
+        </div>
+    `;
+    bindWindowButtons();
+    const summaryEl = document.getElementById("nanny-summary")!;
+    const listEl = document.getElementById("nanny-checks")!;
+    const paint = (report: Report) => {
+        summaryEl.textContent = report.summary;
+        listEl.innerHTML = report.checks.map((c) => `
+            <div class="nanny-check ${esc(c.level)}">
+                <span class="nanny-dot"></span>
+                <div class="nanny-check-body">
+                    <div class="nanny-check-head">
+                        <b>${esc(c.title)}</b>
+                        <span class="nanny-level">${esc(levelLabel[c.level] || c.level)}</span>
+                    </div>
+                    <p>${esc(c.detail)}</p>
+                </div>
+            </div>
+        `).join("");
+    };
+    const load = async () => {
+        summaryEl.textContent = "正在看…";
+        try {
+            paint(await AppService.NannyReport() as unknown as Report);
+        } catch (err) {
+            summaryEl.textContent = String(err);
+        }
+    };
+    document.getElementById("nanny-refresh")!.addEventListener("click", () => void load());
+    await load();
+    setInterval(() => void load(), 15000);
+}
+
 const PAGES = [
     ["chat", "聊天"],
     ["services", "服务"],
@@ -964,6 +1017,7 @@ let proactiveTimer: number | undefined;
                     <div class="nanny-head">
                         <span class="nanny-title">保姆程序</span>
                         <span class="nanny-head-actions">
+                            <button class="mini-btn" id="nanny-window" title="打开保姆窗口">窗口</button>
                             <button class="mini-btn" id="nanny-clear">清空</button>
                             <button class="btn ghost nanny-open active" id="nanny-open" title="收起保姆栏">收起</button>
                         </span>
@@ -983,6 +1037,13 @@ let proactiveTimer: number | undefined;
             nannyOpen.classList.toggle("active", !collapsed);
         };
         nannyOpen.addEventListener("click", toggleNanny);
+        document.getElementById("nanny-window")!.addEventListener("click", async () => {
+            try {
+                await AppService.OpenNannyWindow();
+            } catch (err) {
+                toast(String(err));
+            }
+        });
         const nannyLog = document.getElementById("nanny-log")!;
         document.getElementById("nanny-clear")!.addEventListener("click", () => {
             const items = nannyLog.querySelectorAll(".nanny-item");

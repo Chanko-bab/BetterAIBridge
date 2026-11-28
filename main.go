@@ -400,11 +400,41 @@ func runAgent(st *Store, slug string) error {
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
 	tray.SetTooltip("BetterAIBridge · " + agent.Name)
+
+	// 保姆窗口：一个常驻的小面板，只报启动器看得见的事实。
+	var nannyWin *application.WebviewWindow
+	showNanny := func() {
+		if nannyWin == nil {
+			w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+				Title:            "保姆 · " + agent.Name,
+				Width:            560,
+				Height:           620,
+				MinWidth:         420,
+				MinHeight:        420,
+				Frameless:        true,
+				BackgroundType:   application.BackgroundTypeTransparent,
+				BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+				URL:              "/?mode=nanny&slug=" + url.QueryEscape(agent.Slug) + "&name=" + url.QueryEscape(agent.Name),
+			})
+			w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+				if quitting.Load() {
+					return
+				}
+				e.Cancel()
+				w.Hide()
+			})
+			nannyWin = w
+		}
+		nannyWin.Show().Focus()
+	}
+	svc.onNannyWindow = showNanny
+
 	menu := app.NewMenu()
 	menu.Add("打开控制面板").OnClick(func(*application.Context) {
 		_ = savePresence(agentDir, PresenceOnline, "show", time.Now())
 		win.Show().Focus()
 	})
+	menu.Add("保姆").OnClick(func(*application.Context) { showNanny() })
 	menu.AddSeparator()
 	menu.Add("退出「" + agent.Name + "」").OnClick(func(*application.Context) {
 		svc.quit()

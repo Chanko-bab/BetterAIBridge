@@ -245,6 +245,13 @@ export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSe
 }
 
 /**
+ * NannyReport runs the cheap checks behind the 保姆窗口.
+ */
+export function NannyReport(): $CancellablePromise<$models.NannyReport> {
+    return $Call.ByID(1411573688);
+}
+
+/**
  * OpenCreateWindow opens the standalone "new agent" window. The selector
  * stays alive underneath; the create window is a sibling, not a modal.
  */
@@ -276,6 +283,13 @@ export function OpenMemoryDir(): $CancellablePromise<void> {
  */
 export function OpenModuleLogDir(id: string): $CancellablePromise<void> {
     return $Call.ByID(1218389211, id);
+}
+
+/**
+ * OpenNannyWindow asks the agent window to show the 保姆 window.
+ */
+export function OpenNannyWindow(): $CancellablePromise<void> {
+    return $Call.ByID(2245737526);
 }
 
 export function OpenRootDir(): $CancellablePromise<void> {
