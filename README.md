@@ -1,59 +1,47 @@
-# Welcome to Your New Wails3 Project!
+# BetterAIBridge 0.7.0（开发版）
 
-Congratulations on generating your Wails3 application! This README will guide you through the next steps to get your project up and running.
+Windows 上的 AI 陪伴程序。这一版是 Go + Wails v3 的重写版：启动器 + 每个智能体一个独立进程 + 托盘常驻。
 
-## Getting Started
+## 怎么用（便携版）
 
-1. Navigate to your project directory in the terminal.
+1. 解压到一个空目录，双击 `BetterAIBridge.exe`。
+2. 首次打开是选择器：点「新建智能体」，按五步填模型、Key、资料、细节、人格。
+3. 选一个智能体进入控制面板；关窗只是收进托盘，托盘右键可以看状态、开保姆、退出。
 
-2. To run your application in development mode, use the following command:
+数据默认在 `%LOCALAPPDATA%\BetterAIBridgeNext`；想放到别处，用环境变量 `BAB_DATA_ROOT` 或启动参数 `--data <目录>`。
 
-   ```
-   wails3 dev
-   ```
+## 这一版有什么
 
-   This will start your application and enable hot-reloading for both frontend and backend changes.
+- 启动器：列表、五步创建、详情、删除、导入导出、单实例置前、选完自退、安装/卸载/更新。
+- 控制面板：聊天、服务、模组、设置、外观、日志，外加托盘与保姆窗口。
+- 内核：Go 内置 HTTP 内核，`/health /state /chat /history /emotion /prompt /background`；人格、时间感、对方状态、情绪与理智、六种基质、五维内驱都在提示词里按层拼装。
+- 记忆：一天一个文件、只追加不覆盖；小脑按容量（450 KB 起，之后每 +200 KB）压摘要；「你还记得…」走回忆，回答记成一次事件总结。
+- 信息统筹：`[时间][项目][功能][人物]：事件`，聊天/回忆/大脑/小脑/系统五个功能，只读视图 + 记忆分级（写记忆/只归档/内部）。
+- 模组：装 `.pbab`（先检查再装）、启停、设置（按 `config_schema` 渲染）、日志（GBK 自动识别）、卸载（先备份配置）、安装前依赖检查。
+- 外观：主题三态、字体字号、背景图册。
 
-3. To build your application for production, use:
+## 还没做
 
-   ```
-   wails3 build
-   ```
+- 模组桥本体（能力授权、事件长轮询、聚合）——现在只有登记与校验。
+- 语音合成 / 语音识别 / 耳朵（按钮只记选择，引擎未接入）。
+- 教程、驱动力以外的能力扩展。
 
-   This will create a production-ready executable in the `build` directory.
+## 需要
 
-## Exploring Wails3 Features
+Windows 10/11 x64；WebView2 运行时（安装包会检查并提示）。
 
-Now that you have your project set up, it's time to explore the features that Wails3 offers:
+## 数据与隐私
 
-1. **Check out the examples**: The best way to learn is by example. Visit the `examples` directory in the `v3/examples` directory to see various sample applications.
+全部在本机。记忆摘要只发给你自己填的那个模型接口，结果写回本机；不上传到任何第三方。
 
-2. **Run an example**: To run any of the examples, navigate to the example's directory and use:
+## 命令行
 
-   ```
-   go run .
-   ```
-
-   Note: Some examples may be under development during the alpha phase.
-
-3. **Explore the documentation**: Visit the [Wails3 documentation](https://v3.wails.io/) for in-depth guides and API references.
-
-4. **Join the community**: Have questions or want to share your progress? Join the [Wails Discord](https://discord.gg/JDdSxwjhGf) or visit the [Wails discussions on GitHub](https://github.com/wailsapp/wails/discussions).
-
-## Project Structure
-
-Take a moment to familiarize yourself with your project structure:
-
-- `frontend/`: Contains your frontend code (HTML, CSS, JavaScript/TypeScript)
-- `main.go`: The entry point of your Go backend
-- `app.go`: Define your application structure and methods here
-- `wails.json`: Configuration file for your Wails project
-
-## Next Steps
-
-1. Modify the frontend in the `frontend/` directory to create your desired UI.
-2. Add backend functionality in `main.go`.
-3. Use `wails3 dev` to see your changes in real-time.
-4. When ready, build your application with `wails3 build`.
-
-Happy coding with Wails3! If you encounter any issues or have questions, don't hesitate to consult the documentation or reach out to the Wails community.
+```
+BetterAIBridge.exe                       # 启动器（选择器）
+BetterAIBridge.exe --agent <slug>        # 直接开某个智能体的控制面板
+BetterAIBridge.exe --print-prompt <slug> # 打印这个人当前的完整提示词
+BetterAIBridge.exe --migrate-memory <slug> --from <旧 entity> [--apply]
+BetterAIBridge.exe --migrate-brain  <slug> --from <旧 entity> [--apply]
+BetterAIBridge.exe --digest-memory  <slug>
+BetterAIBridge.exe --hub-stats <slug> [--days 7]
+```
