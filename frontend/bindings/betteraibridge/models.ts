@@ -155,6 +155,44 @@ export interface LLMConfigView {
 }
 
 /**
+ * ModuleField is one setting the module declares.
+ */
+export interface ModuleField {
+    "key": string;
+    "label"?: string;
+    "type"?: string;
+    "help"?: string;
+    "placeholder"?: string;
+    "default"?: any;
+    "options"?: ModuleOption[] | null;
+    "required"?: boolean;
+    "secret"?: boolean;
+    "min"?: number | null;
+    "max"?: number | null;
+}
+
+/**
+ * ModuleOption is one choice of a select field.
+ */
+export interface ModuleOption {
+    "value": string;
+    "label"?: string;
+}
+
+/**
+ * ModuleSettingsView is what the settings sheet needs.
+ */
+export interface ModuleSettingsView {
+    "moduleId": string;
+    "title"?: string;
+    "fields"?: ModuleField[] | null;
+    "values"?: { [_ in string]?: any } | null;
+    "hasSchema": boolean;
+    "secretSet"?: { [_ in string]?: boolean } | null;
+    "note"?: string;
+}
+
+/**
  * ModuleUninstallResult records what was removed and where the backup went.
  */
 export interface ModuleUninstallResult {

@@ -178,6 +178,13 @@ export function MemoryStats(): $CancellablePromise<{ [_ in string]?: any } | nul
 }
 
 /**
+ * ModuleSettings reads the module's schema and current config.
+ */
+export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSettingsView> {
+    return $Call.ByID(2493773763, id);
+}
+
+/**
  * OpenCreateWindow opens the standalone "new agent" window. The selector
  * stays alive underneath; the create window is a sibling, not a modal.
  */
@@ -250,6 +257,13 @@ export function SaveBackground(dataURL: string, opacity: number): $CancellablePr
  */
 export function SaveLLMConfig(apiKey: string, baseURL: string, model: string): $CancellablePromise<$models.LLMConfigView> {
     return $Call.ByID(160545752, apiKey, baseURL, model);
+}
+
+/**
+ * SaveModuleSettings validates and writes the module's config.json.
+ */
+export function SaveModuleSettings(id: string, values: { [_ in string]?: any } | null): $CancellablePromise<$models.ModuleSettingsView> {
+    return $Call.ByID(3311553342, id, values);
 }
 
 /**

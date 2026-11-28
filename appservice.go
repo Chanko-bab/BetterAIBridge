@@ -510,6 +510,16 @@ func (s *AppService) UninstallModule(id string) (ModuleUninstallResult, error) {
 	return s.store.UninstallModule(id)
 }
 
+// ModuleSettings reads the module's schema and current config.
+func (s *AppService) ModuleSettings(id string) (ModuleSettingsView, error) {
+	return s.store.ModuleSettings(id)
+}
+
+// SaveModuleSettings validates and writes the module's config.json.
+func (s *AppService) SaveModuleSettings(id string, values map[string]any) (ModuleSettingsView, error) {
+	return s.store.SaveModuleSettings(id, values)
+}
+
 func (s *AppService) QuitControl() error {
 	if s.mode != "agent" {
 		return fmt.Errorf("当前不是控制面板进程")

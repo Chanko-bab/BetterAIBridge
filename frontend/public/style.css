@@ -1011,3 +1011,19 @@ body[data-theme="dark"] .meter.reason i { background: linear-gradient(90deg, #6f
 /* 深色：模组页的卸载按钮 */
 [data-theme="dark"] .danger-text { color: #f0a6a6; border-color: rgba(240,150,150,.35); }
 [data-theme="dark"] .danger-text:hover { background: rgba(240,150,150,.12); }
+/* 模组设置表单（M/L1-2） */
+.ms-sheet { max-width: 620px; }
+.ms-body { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; max-height: 56vh; overflow-y: auto; padding-right: 4px; }
+.ms-row { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.ms-label { font-weight: 600; color: var(--ink); }
+.ms-req { color: #c0392b; margin-left: 3px; }
+.ms-help { font-size: 12px; color: var(--muted); }
+.ms-input { width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid rgba(31,45,70,.14); background: #fff; color: var(--ink); font-size: 13px; }
+.ms-input:focus { outline: none; border-color: #bcd0f2; box-shadow: 0 0 0 3px rgba(140,170,230,.18); }
+.ms-textarea { resize: vertical; min-height: 70px; }
+.ms-check { flex-direction: row; align-items: center; gap: 8px; }
+.ms-check input { width: 16px; height: 16px; }
+.ms-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
+.ms-note { font-size: 12px; color: var(--muted); }
+[data-theme="dark"] .ms-input { background: rgba(12,18,26,.55); border-color: rgba(255,255,255,.14); color: var(--ink); }
+[data-theme="dark"] .ms-input:focus { border-color: rgba(140,170,230,.65); box-shadow: 0 0 0 3px rgba(90,130,200,.25); }

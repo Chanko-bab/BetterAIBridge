@@ -201,3 +201,9 @@
 - `appservice.go` 暴露 `UninstallModule(id)`；前端模组卡新增「卸载」（`danger-text`，带确认框，成功 toast 里显示备份路径）。
 - 测试 `module_install_test.go` 8 例：最小模块通过、声明入口缺失报错、无 entry 只警告、桥问题只警告、安装校验失败不落盘、卸载删目录并备份 config、不备份 data/、清理绑定、非法 id 报错、`CheckModuleSource` 不安装、`ValidateInstalled`。
 - 验证：`go test .` 3.511s 全绿、`tsc --noEmit` 0、`wails3 build` 成功 exe 14,605,824 B / 2026-11-28 15:20:23；devdata5 实机跑通「安装的假模组 → 卸载 → 目录消失、备份生成」。
+## 17. L1-2：模组设置（config_schema）
+
+- `module_settings.go`：读 `settings.schema.json` / `config_schema.json` / `schema.json`，渲染字段、遮蔽 secret、校验 required/select/number，落盘 `modules/<id>/config.json`（临时文件 + rename，0600）。
+- `ModuleSettings(id)` / `SaveModuleSettings(id, values)` 经 `appservice.go` 暴露；密码空值保留旧值，未知键保留。
+- 前端模组卡新增「设置」，`showModuleSettings` 按字段类型渲染，保存成功后关闭并刷新。
+- 验收：`go test .` 全绿（新增 7 例）、`tsc` 0、`wails3 build` exe 14,631,424 B / 2026-11-28 15:28:49；devdata5 的 `bili-demo` 实机改值保存，`config.json` 落盘正确（cookie 保留、danmaku=false、mode=cookie、note=改过）。
