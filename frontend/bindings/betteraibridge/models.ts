@@ -330,25 +330,6 @@ export interface ModuleView {
 }
 
 /**
- * NannyCheck is one line in the report.
- */
-export interface NannyCheck {
-    "id": string;
-    "level": string;
-    "title": string;
-    "detail": string;
-}
-
-/**
- * NannyReport is a snapshot; it is computed on demand and never stored.
- */
-export interface NannyReport {
-    "at": string;
-    "summary": string;
-    "checks": NannyCheck[] | null;
-}
-
-/**
  * RuntimeInfo is the small amount of process state the control panel may show
  * without pretending that the kernel is already connected.
  */

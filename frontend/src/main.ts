@@ -8,6 +8,7 @@ type AgentView = {
     avatarData?: string;
     personality?: string;
     relation?: string;
+    gender?: string;
     age?: string;
     height?: string;
     weight?: string;
@@ -30,13 +31,6 @@ type RuntimeInfo = {
     kernelHasKey?: boolean;
 };
 
-type AboutInfo = {
-    version: string;
-    dataRoot: string;
-    installDir: string;
-    installed: boolean;
-    running?: string[];
-};
 
 type ModuleView = {
     id: string;
@@ -77,12 +71,11 @@ type ModuleCheckView = {
 const app = document.getElementById("app")!;
 const params = new URLSearchParams(location.search);
 const rawMode = params.get("mode");
-const mode: "selector" | "agent" | "create" | "detail" | "nanny" =
+const mode: "selector" | "agent" | "create" | "detail" =
     rawMode === "agent" ? "agent"
         : rawMode === "create" ? "create"
             : rawMode === "detail" ? "detail"
-                : rawMode === "nanny" ? "nanny"
-                    : "selector";
+                : "selector";
 const initialSlug = params.get("slug") || "";
 const initialName = params.get("name") || "";
 const initialPage = ["chat", "services", "mods", "settings", "appearance", "logs"].includes(params.get("page") || "")
@@ -93,6 +86,17 @@ function esc(value: string): string {
     return value.replace(/[&<>"']/g, (ch) => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     }[ch] as string));
+}
+
+function chatPlaceholder(agent: AgentView | null): string {
+    // The program never decides what an agent is; the wizard's gender field is
+    // the only hint. Unknown falls back to TA instead of guessing 她.
+    const subject = agent?.gender === "女" ? "她"
+        : agent?.gender === "男" ? "他"
+            : agent?.gender === "无性别" ? "它"
+                : agent?.gender === "不设定" ? "祂"
+                    : "TA";
+    return `跟${subject}说点什么…（Enter 发送，Shift+Enter 换行）`;
 }
 
 function toast(message: string) {
@@ -149,18 +153,6 @@ function bindWindowButtons(): void {
     });
 }
 
-function relativeTime(iso?: string): string {
-    if (!iso) return "还没打开过";
-    const t = Date.parse(iso);
-    if (!Number.isFinite(t)) return "还没打开过";
-    const mins = Math.max(0, Math.floor((Date.now() - t) / 60000));
-    if (mins < 1) return "刚刚用过";
-    if (mins < 60) return `${mins} 分钟前用过`;
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return `${hours} 小时前用过`;
-    return `${Math.floor(hours / 24)} 天前用过`;
-}
-
 async function boot() {
     if (mode === "agent") {
         await renderAgent();
@@ -168,8 +160,6 @@ async function boot() {
         renderCreate();
     } else if (mode === "detail") {
         await renderDetail();
-    } else if (mode === "nanny") {
-        await renderNanny();
     } else {
         renderSelector();
     }
@@ -181,8 +171,7 @@ function renderSelector() {
             ${titlebarMarkup(
                 "",
                 "",
-                `<a class="winlink" href="https://github.com/Chanko-bab/BetterAIBridge" target="_blank" rel="noreferrer">GitHub</a>
-                 <button class="winlink" id="about-top">关于</button>`,
+                `<button class="winlink" id="about-top">关于</button>`,
             )}
 
             <main class="selector-main">
@@ -191,7 +180,10 @@ function renderSelector() {
             </main>
 
             <footer class="selector-footer">
-                <div class="selector-version">0.7.0</div>
+                <div class="selector-version">
+                    <span>0.7.0</span>
+                    <button class="text-btn" id="check-update">检查更新</button>
+                </div>
                 <div class="selector-foot-actions">
                     <button class="text-btn" id="import-btn">导入存档</button>
                     <button class="text-btn danger-link" id="about-btn">卸载整个 BAB</button>
@@ -202,9 +194,37 @@ function renderSelector() {
 
     bindWindowButtons();
     const grid = document.getElementById("agent-grid")!;
+    document.getElementById("about-top")?.addEventListener("click", () => {
+        void AppService.OpenURL("https://github.com/Chanko-bab/BetterAIBridge").catch((err) => toast(String(err)));
+    });
+    document.getElementById("check-update")?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        const label = btn.textContent || "检查更新";
+        btn.textContent = "检查中…";
+        try {
+            const info = await AppService.CheckUpdate() as unknown as { available: boolean; latest: string; current: string };
+            if (info.available) {
+                toast(`发现新版本 ${info.latest}，正在打开下载页…`);
+                await AppService.OpenURL(`https://github.com/Chanko-bab/BetterAIBridge/releases`);
+            } else {
+                toast(`已是最新版本 ${info.current || info.latest || ""}`.trim());
+            }
+        } catch (err) {
+            toast(`检查更新失败：${String(err)}`);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = label;
+        }
+    });
+    // 滚轮横向滑动：卡片多时不用去拖滚动条。
+    grid.addEventListener("wheel", (ev) => {
+        if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
+        ev.preventDefault();
+        grid.scrollLeft += ev.deltaY;
+    }, { passive: false });
     const about = document.getElementById("about-btn")!;
-    about.addEventListener("click", () => { void openAbout(); });
-    document.getElementById("about-top")?.addEventListener("click", () => { void openAbout(); });
+    about.addEventListener("click", () => { void uninstallBAB(); });
     const importBtn = document.getElementById("import-btn")!;
     importBtn.addEventListener("click", async () => {
         try {
@@ -240,7 +260,6 @@ function renderSelector() {
                 card.innerHTML = `
                     ${avatarMarkup(a, "agent-avatar")}
                     <div class="agent-name">${esc(a.name)}</div>
-                    <div class="agent-meta">${esc(relativeTime(a.lastUsed))}</div>
                     <div class="agent-badges">${badges}</div>
                     <button class="agent-open" aria-label="打开 ${esc(a.name)}"></button>
                 `;
@@ -291,87 +310,14 @@ function renderSelector() {
     window.setInterval(() => { void refresh(); }, 1400);
 }
 
-async function openAbout() {
-    let info: AboutInfo | null = null;
+async function uninstallBAB() {
+    if (!window.confirm("确定要卸载 BetterAIBridge 吗？正在运行的智能体会阻止卸载。")) return;
     try {
-        info = await AppService.About() as unknown as AboutInfo;
+        await AppService.Uninstall();
+        toast("卸载器已启动，程序即将退出。");
     } catch (err) {
         toast(String(err));
-        return;
     }
-    if (!info) return;
-    const back = document.createElement("div");
-    back.className = "about-backdrop";
-    back.innerHTML = `
-        <div class="about-card">
-            <div class="create-kicker">ABOUT</div>
-            <h1 class="create-title">BetterAIBridge</h1>
-            <p class="muted">版本 ${esc(info.version)} · ${info.installed ? "安装版" : "解压版"}</p>
-            <div class="about-rows">
-                <div><span>数据目录</span><b class="path-cell">${esc(info.dataRoot)}</b></div>
-                <div><span>程序目录</span><b class="path-cell">${esc(info.installDir)}</b></div>
-                <div><span>当前运行</span><b>${info.running && info.running.length ? esc(info.running.join("、")) : "没有"}</b></div>
-            </div>
-            <div class="create-actions">
-                <button class="btn ghost" id="about-update">检查更新</button>
-                <button class="btn ghost" id="about-install" style="display:none">下载并安装</button>
-                <button class="btn ghost" id="about-data">打开数据目录</button>
-                <button class="btn ghost danger-text" id="about-uninstall">卸载</button>
-                <button class="btn primary" id="about-close">关闭</button>
-            </div>
-            <p class="create-note" id="about-update-note">卸载会先检查正在运行的智能体；数据是否删除由卸载器询问。</p>
-        </div>
-    `;
-    document.body.appendChild(back);
-    const close = () => back.remove();
-    back.addEventListener("click", (ev) => { if (ev.target === back) close(); });
-    back.querySelector("#about-close")!.addEventListener("click", close);
-    const updateNote = back.querySelector("#about-update-note") as HTMLElement;
-    const installBtn = back.querySelector("#about-install") as HTMLButtonElement;
-    let updateReady = false;
-    back.querySelector("#about-update")!.addEventListener("click", async () => {
-        updateNote.textContent = "正在检查…";
-        installBtn.style.display = "none";
-        updateReady = false;
-        try {
-            const info = await AppService.CheckUpdate() as unknown as {
-                current: string; latest: string; available: boolean; url?: string;
-            };
-            if (info.available) {
-                updateReady = true;
-                installBtn.style.display = "";
-                updateNote.textContent = `发现新版本 ${info.latest}（当前 ${info.current}）${info.url ? " · " + info.url : ""}`;
-            } else {
-                updateNote.textContent = `已是最新版本 ${info.current}`;
-            }
-        } catch (err) {
-            updateNote.textContent = String(err);
-        }
-    });
-    installBtn.addEventListener("click", async () => {
-        if (!updateReady) return;
-        installBtn.disabled = true;
-        updateNote.textContent = "正在下载并校验安装包…";
-        try {
-            await AppService.InstallUpdate();
-            updateNote.textContent = "安装器已启动，程序即将退出。";
-        } catch (err) {
-            installBtn.disabled = false;
-            updateNote.textContent = String(err);
-        }
-    });
-    back.querySelector("#about-data")!.addEventListener("click", async () => {
-        try { await AppService.OpenRootDir(); } catch (err) { toast(String(err)); }
-    });
-    back.querySelector("#about-uninstall")!.addEventListener("click", async () => {
-        if (!window.confirm("确定要卸载 BetterAIBridge 吗？正在运行的智能体会阻止卸载。")) return;
-        try {
-            await AppService.Uninstall();
-            close();
-        } catch (err) {
-            toast(String(err));
-        }
-    });
 }
 
 function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promise<void>) {
@@ -742,7 +688,14 @@ function renderCreate() {
             if (!file) return;
             if (file.size > 3 * 1024 * 1024) { toast("头像不能超过 3 MB"); avatar.value = ""; return; }
             const reader = new FileReader();
-            reader.onload = () => { avatarData = String(reader.result || ""); paint(); };
+            reader.onload = () => {
+                // Collect the current step before painting: paint() rebuilds the
+                // inputs from draft, so uncollected text would be rolled back.
+                if (step === 1) collectBasic();
+                if (step === 2) collectDetails();
+                avatarData = String(reader.result || "");
+                paint();
+            };
             reader.readAsDataURL(file);
         });
     }
@@ -777,7 +730,6 @@ async function renderDetail() {
                     ${agent.age ? `<div class="detail-row"><span>年龄</span><b>${esc(agent.age)}</b></div>` : ""}
                     ${agent.height ? `<div class="detail-row"><span>身高</span><b>${esc(agent.height)}</b></div>` : ""}
                     ${agent.weight ? `<div class="detail-row"><span>体重</span><b>${esc(agent.weight)}</b></div>` : ""}
-                    <div class="detail-row"><span>最近使用</span><b>${esc(relativeTime(agent.lastUsed))}</b></div>
                     <div class="detail-row"><span>创建日期</span><b>${esc(created)}</b></div>
                     <div class="detail-row"><span>数据目录</span><b class="detail-path">${esc(agent.dataRoot || "")}</b></div>
                 </div>
@@ -795,55 +747,6 @@ async function renderDetail() {
     });
 }
 
-async function renderNanny() {
-    type Check = { id: string; level: string; title: string; detail: string };
-    type Report = { at: string; summary: string; checks: Check[] };
-    const levelLabel: Record<string, string> = { ok: "正常", warn: "留意", bad: "要处理" };
-    app.innerHTML = `
-        <div class="nanny-shell">
-            ${titlebarMarkup("保姆")}
-            <div class="nanny-head">
-                <div>
-                    <div class="nanny-kicker">NANNY</div>
-                    <h1 class="nanny-title">${esc(initialName || "保姆")}</h1>
-                </div>
-                <button class="btn ghost mini-btn" id="nanny-refresh">再检查一次</button>
-            </div>
-            <p class="nanny-summary" id="nanny-summary">正在看…</p>
-            <div class="nanny-checks" id="nanny-checks"></div>
-            <p class="nanny-foot">保姆只看启动器看得见的事：内核、模型、记忆体积、模组进程、桥登记、语音开关、日志大小。它不读聊天、不进提示词、不写记忆；会说话的那个保姆还没接。</p>
-        </div>
-    `;
-    bindWindowButtons();
-    const summaryEl = document.getElementById("nanny-summary")!;
-    const listEl = document.getElementById("nanny-checks")!;
-    const paint = (report: Report) => {
-        summaryEl.textContent = report.summary;
-        listEl.innerHTML = report.checks.map((c) => `
-            <div class="nanny-check ${esc(c.level)}">
-                <span class="nanny-dot"></span>
-                <div class="nanny-check-body">
-                    <div class="nanny-check-head">
-                        <b>${esc(c.title)}</b>
-                        <span class="nanny-level">${esc(levelLabel[c.level] || c.level)}</span>
-                    </div>
-                    <p>${esc(c.detail)}</p>
-                </div>
-            </div>
-        `).join("");
-    };
-    const load = async () => {
-        summaryEl.textContent = "正在看…";
-        try {
-            paint(await AppService.NannyReport() as unknown as Report);
-        } catch (err) {
-            summaryEl.textContent = String(err);
-        }
-    };
-    document.getElementById("nanny-refresh")!.addEventListener("click", () => void load());
-    await load();
-    setInterval(() => void load(), 15000);
-}
 
 const PAGES = [
     ["chat", "聊天"],
@@ -996,7 +899,6 @@ let proactiveTimer: number | undefined;
                             <div class="presence-switch" aria-label="状态">
                                 <button class="presence-btn" data-presence="online">在线</button>
                                 <button class="presence-btn" data-presence="busy">忙碌</button>
-                                <button class="presence-btn" data-presence="away">离开</button>
                                 <label class="read-toggle" title="语音还没接，等 TTS 接入后这里显示波形"><input type="checkbox" id="read-toggle"/> 朗读</label>
                             </div>
                         </div>
@@ -1008,7 +910,7 @@ let proactiveTimer: number | undefined;
                                 <button class="btn ghost" data-l4="图片">图片</button>
                                 <button class="btn ghost" data-l4="语音">语音</button>
                             </div>
-                            <textarea id="chat-input" rows="2" placeholder="跟她说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
+                            <textarea id="chat-input" rows="2" placeholder="${esc(chatPlaceholder(agent))}"></textarea>
                             <button class="btn" id="chat-send">发送</button>
                         </div>
                     </div>
@@ -1017,7 +919,6 @@ let proactiveTimer: number | undefined;
                     <div class="nanny-head">
                         <span class="nanny-title">保姆程序</span>
                         <span class="nanny-head-actions">
-                            <button class="mini-btn" id="nanny-window" title="打开保姆窗口">窗口</button>
                             <button class="mini-btn" id="nanny-clear">清空</button>
                             <button class="btn ghost nanny-open active" id="nanny-open" title="收起保姆栏">收起</button>
                         </span>
@@ -1037,13 +938,6 @@ let proactiveTimer: number | undefined;
             nannyOpen.classList.toggle("active", !collapsed);
         };
         nannyOpen.addEventListener("click", toggleNanny);
-        document.getElementById("nanny-window")!.addEventListener("click", async () => {
-            try {
-                await AppService.OpenNannyWindow();
-            } catch (err) {
-                toast(String(err));
-            }
-        });
         const nannyLog = document.getElementById("nanny-log")!;
         document.getElementById("nanny-clear")!.addEventListener("click", () => {
             const items = nannyLog.querySelectorAll(".nanny-item");
@@ -1072,7 +966,7 @@ let proactiveTimer: number | undefined;
             try {
                 await AppService.SetPresence(state);
                 paintPresence(state);
-                toast(state === "online" ? "已切换为在线" : state === "busy" ? "已切换为忙碌" : "已切换为离开");
+                toast(state === "online" ? "已切换为在线" : "已切换为忙碌");
             } catch (err) { toast(String(err)); }
         }));
         document.getElementById("read-toggle")!.addEventListener("change", () => {
@@ -1196,11 +1090,6 @@ let proactiveTimer: number | undefined;
     };
 
     const renderMods = async () => {
-        const modes = [
-            ["exclusive", "独占", "同一时间只给一个智能体用，例如微信桥。"],
-            ["shared", "共享", "多个智能体可以同时用，各自有独立数据。"],
-            ["service", "服务", "不绑定智能体，只提供后台能力。"],
-        ];
         let modules: ModuleView[] = [];
         let loadError = "";
         try {
@@ -1213,7 +1102,6 @@ let proactiveTimer: number | undefined;
                 <div class="mod-head">
                     <div>
                         <h2 class="card-title">已安装模组</h2>
-                        <p class="card-text">模组从 <code>.pbab</code> 包安装；绑定模式由模组自己的 manifest 决定。</p>
                     </div>
                     <div class="mod-actions">
                         <button class="btn" id="install-module">安装 .pbab</button>
@@ -1248,19 +1136,6 @@ let proactiveTimer: number | undefined;
                             </div>
                         `;
                     }).join("")}
-                </div>
-            </div>
-            <div class="card">
-                <h2 class="card-title">绑定模式</h2>
-                <p class="card-text">启动器只负责“看”和“分”；模组写 <code>binding.mode</code>，不写死在某个人格上。</p>
-                <div class="mode-grid">
-                    ${modes.map(([key, label, text]) => `
-                        <div class="mode-card">
-                            <div class="mode-key">${key}</div>
-                            <b>${label}</b>
-                            <p>${text}</p>
-                        </div>
-                    `).join("")}
                 </div>
             </div>
         `;
@@ -1627,11 +1502,10 @@ let proactiveTimer: number | undefined;
         pageActions.innerHTML = `
             <button class="btn" id="settings-detail">查看详情</button>
         `;
-        document.getElementById("settings-detail")!.addEventListener("click", () => void showAgentDetails());
+        document.getElementById("settings-detail")!.addEventListener("click", () => void showSettingsDetail());
         body.innerHTML = `
             <div class="card">
                 <h2 class="card-title">头像</h2>
-                <p class="card-text">只影响「${esc(name)}」；存成这个智能体自己的头像文件，不上传网络。</p>
                 <div class="settings-avatar-row">
                     ${avatarMarkup(agent || {name}, "settings-avatar")}
                     <label class="btn ghost avatar-pick">更换头像
@@ -1641,7 +1515,6 @@ let proactiveTimer: number | undefined;
             </div>
             <div class="card">
                 <h2 class="card-title">资料</h2>
-                <p class="card-text">只影响「${esc(name)}」这个智能体；先存进 agent.json，L4 再接人格文件。</p>
                 <div class="form-grid">
                     <label>名字<input id="profile-name" value="${esc(agent?.name || name)}"/></label>
                     <label>性格<input id="profile-personality" value="${esc(agent?.personality || "")}" placeholder="例如：安静、嘴硬心软"/></label>
@@ -1657,7 +1530,6 @@ let proactiveTimer: number | undefined;
             </div>
             <div class="card">
                 <h2 class="card-title">模型</h2>
-                <p class="card-text">写进「${esc(name)}」自己的 <code>entity/config/llm.json</code>；Key 不会回显。</p>
                 <div class="form-grid">
                     <label>Base URL<input id="llm-base" placeholder="https://api.openai.com/v1"/></label>
                     <label>模型<input id="llm-model" placeholder="gpt-4o-mini"/></label>
@@ -1671,7 +1543,6 @@ let proactiveTimer: number | undefined;
             </div>
             <div class="card">
                 <h2 class="card-title">语音</h2>
-                <p class="card-text">语音引擎还没接入：这里的开关只会记住你的选择，等 TTS / ASR 落地后按它工作。</p>
                 <div class="check-row">
                     <label><input id="voice-enabled" type="checkbox"/> 启用语音</label>
                     <label><input id="voice-read" type="checkbox"/> 朗读回复</label>
@@ -1684,7 +1555,6 @@ let proactiveTimer: number | undefined;
             </div>
             <div class="card">
                 <h2 class="card-title">记忆与归档</h2>
-                <p class="card-text">只读统计。摘要由小脑写进 <code>entity/memory/_summary/</code>；原文只追加、不覆盖。</p>
                 <div class="kv-grid" id="mem-stats">
                     <div><span>天数</span><b>—</b></div>
                 </div>
@@ -1698,7 +1568,6 @@ let proactiveTimer: number | undefined;
             </div>
             <div class="card">
                 <h2 class="card-title">桥权限（只读）</h2>
-                <p class="card-text">模组桥还没接上；这里只显示内置功能与已登记模组的声明，不代表已经放行。</p>
                 <div id="bridge-perm"><p class="muted">读取中…</p></div>
             </div>
             <div class="card">
@@ -1906,8 +1775,10 @@ let proactiveTimer: number | undefined;
         void loadBridgePerm();
     };
 
-    const renderAppearance = () => {
+    const renderAppearance = async () => {
         const current = localStorage.getItem("bab.theme") || "light";
+        let base = "";
+        try { base = await AppService.KernelBaseURL(); } catch { /* 内核没起来时退回相对地址 */ }
         type GalleryItem = { name: string; size: number; updatedAt: string; active: boolean };
         type AppearanceView = { hasImage: boolean; opacity: number; font: string; fontSize: number; images: number };
         const fontOptions: [string, string][] = [
@@ -1921,7 +1792,6 @@ let proactiveTimer: number | undefined;
         body.innerHTML = `
             <div class="card">
                 <h2 class="card-title">主题</h2>
-                <p class="card-text">存到本机 localStorage；跟随系统会读取 Windows 的浅色/深色设置。</p>
                 <div class="theme-grid">
                     ${[
                         ["light", "浅色", "晨雾白"],
@@ -1936,7 +1806,6 @@ let proactiveTimer: number | undefined;
             </div>
             <div class="card">
                 <h2 class="card-title">字体与字号</h2>
-                <p class="card-text">只影响这个窗口；字号按 100% / 110% / 120% 整页缩放。</p>
                 <div class="form-grid">
                     <label>字体
                         <select id="ui-font">
@@ -1955,7 +1824,6 @@ let proactiveTimer: number | undefined;
             </div>
             <div class="card">
                 <h2 class="card-title">背景图册</h2>
-                <p class="card-text">只影响「${esc(name)}」；图片存在本机，不上传。点图切换，悬停可删。</p>
                 <div class="gallery-grid" id="bg-gallery"></div>
                 <div class="bg-row">
                     <div class="bg-controls">
@@ -1991,7 +1859,7 @@ let proactiveTimer: number | undefined;
         const paintGallery = (items: GalleryItem[], hasImage: boolean) => {
             const tiles = items.map((it) => `
                 <div class="gallery-tile${it.active ? " active" : ""}" data-name="${esc(it.name)}" title="${esc(it.name)}">
-                    <img src="/background?img=${encodeURIComponent(it.name)}&v=${encodeURIComponent(it.updatedAt)}" alt=""/>
+                    <img src="${base || ""}/background?img=${encodeURIComponent(it.name)}&v=${encodeURIComponent(it.updatedAt)}" alt=""/>
                     <button class="gallery-del" data-del="${esc(it.name)}" title="删除">×</button>
                 </div>`).join("");
             gallery.innerHTML = `
@@ -2108,7 +1976,6 @@ let proactiveTimer: number | undefined;
                 <div class="mod-head">
                     <div>
                         <h2 class="card-title">控制面板日志</h2>
-                        <p class="card-text">来自 <code>debug.log</code>；内核和模组日志会在 L4/L3 分开。</p>
                     </div>
                     <button class="btn ghost" id="log-refresh">刷新</button>
                 </div>
@@ -2118,7 +1985,6 @@ let proactiveTimer: number | undefined;
                 <div class="mod-head">
                     <div>
                         <h2 class="card-title">信息统筹（只读）</h2>
-                        <p class="card-text">路径固定为 <code>[时间][项目][功能][对象]：事件</code>。<b>回复</b> 进对话，<b>提示</b> 只当上下文、永不写记忆，<b>写记忆</b> 才落当天文件。</p>
                     </div>
                     <div class="panel-head-actions">
                         <input class="hub-search" id="hub-search" placeholder="搜索事件…"/>
@@ -2138,7 +2004,6 @@ let proactiveTimer: number | undefined;
                 <div class="mod-head">
                     <div>
                         <h2 class="card-title">功能与桥（壳）</h2>
-                        <p class="card-text">启动器自己的四个功能，加上模组在 <code>module.json</code> 里声明的 <code>bridge</code> 块。只注册、只校验：不启动模组、不联网、不发令牌。</p>
                     </div>
                     <button class="btn ghost" id="bridge-refresh">刷新</button>
                 </div>
@@ -2264,7 +2129,6 @@ let proactiveTimer: number | undefined;
                 <h3 class="bridge-sub">模组声明（${(catalog.modules || []).length}）</h3>
                 ${modules}
                 ${issues}
-                <p class="card-text">${esc(catalog.note || "")}</p>
             `;
         };
         const loadBridge = async () => {
@@ -2295,19 +2159,13 @@ let proactiveTimer: number | undefined;
 
     // The details sheet is the "看现在" surface: it reads state and never
     // writes it. Nothing shown here is ever fed back into a prompt.
-    const showAgentDetails = async () => {
-        const overlay = document.createElement("div");
-        overlay.className = "detail-overlay";
-        overlay.innerHTML = `<div class="detail-sheet"><p class="detail-sub">读取中…</p></div>`;
-        document.body.appendChild(overlay);
-        requestAnimationFrame(() => overlay.classList.add("show"));
-        const close = () => {
-            overlay.classList.remove("show");
-            window.setTimeout(() => overlay.remove(), 180);
-        };
-        overlay.addEventListener("click", (event) => {
-            if (event.target === overlay) close();
+    const showSettingsDetail = async () => {
+        // 旧版的做法：详情就在设置页原位展开，不再开第二个窗口或遮罩。
+        pageActions.innerHTML = `<button class="btn ghost" id="detail-back">返回设置</button>`;
+        document.getElementById("detail-back")!.addEventListener("click", () => {
+            renderSettings();
         });
+        body.innerHTML = `<div class="detail-inline"><p class="detail-sub">读取中…</p></div>`;
 
         const [emo, mem, cfg, dr] = await Promise.all([
             settle(AppService.EmotionState()),
@@ -2380,14 +2238,12 @@ let proactiveTimer: number | undefined;
         const gateText = online ? "在线" : "离线";
         const reasonWidth = pct(reason, -100, 100).toFixed(1);
 
-        const sheet = overlay.querySelector(".detail-sheet") as HTMLElement;
+        const sheet = body.querySelector(".detail-inline") as HTMLElement;
         sheet.innerHTML = `
             <div class="detail-sheet-head">
                 <div>
                     <h2>${esc(name)} · 现在</h2>
-                    <p class="detail-sub">只读快照；这里的数字不会进提示词。</p>
                 </div>
-                <button class="btn ghost" id="detail-close">关闭</button>
             </div>
             <div class="detail-grid">
                 <section class="detail-card">
@@ -2444,7 +2300,6 @@ let proactiveTimer: number | undefined;
                 </section>
             </div>
         `;
-        sheet.querySelector("#detail-close")!.addEventListener("click", close);
     };
 
     const renderPage = (key: string) => {
@@ -2474,7 +2329,7 @@ let proactiveTimer: number | undefined;
             renderSettings();
         } else if (key === "appearance") {
             desc.textContent = "这个控制面板的外观";
-            renderAppearance();
+            void renderAppearance();
         } else {
             desc.textContent = "这个智能体的控制面板日志";
             void renderLogs();
@@ -2512,5 +2367,6 @@ let proactiveTimer: number | undefined;
 }
 
 void boot();
+
 
 

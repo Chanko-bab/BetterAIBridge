@@ -22,6 +22,10 @@ const (
 	FuncSmallBrain = "小脑"
 	FuncRecall     = "回忆"
 	FuncSystem     = "系统"
+	// FuncPresence is the panel's online/busy/away switch. It is a hint-only
+	// function: the event tells the timeline that the user showed up or left,
+	// it never becomes memory and never enters the prompt.
+	FuncPresence = "状态"
 
 	// RelationStranger is the default relation: it means "not met yet", not
 	// "the field is empty". A filled setting never replaces the meeting event.

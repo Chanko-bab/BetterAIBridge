@@ -73,6 +73,7 @@ var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncBrain, DisplayName: "大脑", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
 	{Project: ProjectBAB, ID: FuncSmallBrain, DisplayName: "小脑", Capabilities: []string{CapCallable, CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "系统", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncPresence, DisplayName: "状态", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 }
 
 // BuiltinFunctions returns a copy of the launcher's own function catalog.
@@ -118,7 +119,7 @@ func defaultIntent(e HubEvent) string {
 	switch e.Function {
 	case FuncChat, FuncRecall:
 		return IntentReply
-	case FuncBrain, FuncSmallBrain, FuncSystem:
+	case FuncBrain, FuncSmallBrain, FuncSystem, FuncPresence:
 		return IntentHint
 	}
 	return IntentReply
@@ -282,7 +283,7 @@ func classifyMemory(e HubEvent) string {
 		return MemoryWrite
 	case FuncBrain:
 		return MemoryDigest
-	case FuncSmallBrain, FuncSystem:
+	case FuncSmallBrain, FuncSystem, FuncPresence:
 		return MemorySkip
 	default:
 		return MemorySkip

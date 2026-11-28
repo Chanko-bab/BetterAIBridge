@@ -29,8 +29,6 @@ export type {
     ModuleSettingsView,
     ModuleUninstallResult,
     ModuleView,
-    NannyCheck,
-    NannyReport,
     RuntimeInfo,
     SmallBrainResult,
     UpdateInfo

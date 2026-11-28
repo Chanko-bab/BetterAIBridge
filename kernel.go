@@ -100,6 +100,13 @@ type Kernel struct {
 	// never talks to the renderer directly.
 	pending       []ChatMessage
 	lastProactive time.Time
+
+	// presenceMu guards the status-event coalescing below. A state that has
+	// just been written is not written again within a minute, so flipping the
+	// panel between online and busy does not flood the timeline.
+	presenceMu     sync.Mutex
+	lastPresence   string
+	lastPresenceAt time.Time
 }
 
 // NewKernel loads the agent's llm.json and persona. It does not start a
@@ -486,6 +493,46 @@ func (k *Kernel) record(e HubEvent) (hubOK bool, memOK bool) {
 		return true, false
 	}
 	return true, true
+}
+
+// NotePresence writes a hint-only status event. It is the only producer of
+// [BAB][状态] lines: the panel owns the switch, the agent merely sees that the
+// user came online, got busy or left. Repeating the same state inside a minute
+// is merged into the previous line instead of appending noise.
+func (k *Kernel) NotePresence(state string) {
+	text := ""
+	switch state {
+	case PresenceOnline:
+		text = "上线了"
+	case PresenceBusy:
+		text = "忙起来了"
+	case PresenceAway:
+		text = "离开了"
+	default:
+		return
+	}
+	now := time.Now()
+	k.presenceMu.Lock()
+	if state == k.lastPresence && now.Sub(k.lastPresenceAt) < time.Minute {
+		k.lastPresenceAt = now
+		k.presenceMu.Unlock()
+		return
+	}
+	k.lastPresence = state
+	k.lastPresenceAt = now
+	k.presenceMu.Unlock()
+
+	actor := strings.TrimSpace(k.agent.UserNickname)
+	if actor == "" {
+		actor = ActorUser
+	}
+	k.record(HubEvent{
+		At: now.Format("2006-01-02 15:04"), Project: ProjectBAB,
+		Function: FuncPresence, Actor: actor, Text: text,
+		Knowledge: KnowledgeObserved, Importance: 1,
+		Visibility: VisibilityAgent, Memory: MemorySkip,
+		Cooldown: "presence:" + state, Source: "presence",
+	})
 }
 
 // drainNotices turns hidden engine shifts into hub events. Emotion and reason

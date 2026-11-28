@@ -100,14 +100,23 @@ func (s *AppService) Presence() map[string]any {
 	return map[string]any{"ok": true, "state": p.State, "at": p.At, "source": p.Source}
 }
 
-// SetPresence is called by the panel buttons and by the window show/hide hooks.
+// SetPresence is called by the panel buttons.
 func (s *AppService) SetPresence(state string) error {
+	return s.setPresence(state, "panel")
+}
+
+// setPresence is the single write path: file first, then the status event, then
+// the tray hook. Callers outside this type pass their own source label.
+func (s *AppService) setPresence(state, source string) error {
 	dir, err := s.presenceAgentDir()
 	if err != nil {
 		return err
 	}
-	if err := savePresence(dir, state, "panel", time.Now()); err != nil {
+	if err := savePresence(dir, state, source, time.Now()); err != nil {
 		return err
+	}
+	if s.kernel != nil {
+		s.kernel.NotePresence(state)
 	}
 	if s.onPresenceChanged != nil {
 		s.onPresenceChanged(state)

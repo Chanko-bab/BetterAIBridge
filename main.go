@@ -299,6 +299,13 @@ func runSelector(st *Store) error {
 		debugLog(st, "selector window: closing hook")
 		app.Quit()
 	})
+	// After the create window finishes it asks the selector to come back to
+	// the front, so the user sees the new card immediately.
+	svc.onFocusSelector = func() {
+		time.AfterFunc(120*time.Millisecond, func() {
+			selectorWin.Show().Focus()
+		})
+	}
 
 	debugLog(st, "selector: app.Run")
 	err := app.Run()
@@ -352,11 +359,11 @@ func runAgent(st *Store, slug string) error {
 
 	var quitting atomic.Bool
 	agentDir := st.AgentDir(slug)
-	// A fresh process means the user just opened this panel: online. The hide
-	// hook below flips it to busy when the window goes to the tray.
-	_ = savePresence(agentDir, PresenceOnline, "boot", time.Now())
 
 	svc := &AppService{store: st, mode: "agent", slug: slug, kernel: kernel}
+	// A fresh process means the user just opened this panel: online. The hide
+	// hook below flips it to busy when the window goes to the tray.
+	_ = svc.setPresence(PresenceOnline, "boot")
 	app := newApplication(svc)
 	svc.pickModule = func() (string, error) {
 		return app.Dialog.OpenFile().
@@ -397,7 +404,7 @@ func runAgent(st *Store, slug string) error {
 			// Record the shutdown moment for "距离上一次关闭启动器已经…", and mark
 			// the user away: the next session is what brings them back.
 			writeShutdown(agentDir, time.Now())
-			_ = savePresence(agentDir, PresenceAway, "quit", time.Now())
+			_ = svc.setPresence(PresenceAway, "quit")
 			// Closing the panel should bring the picker back, so the user is
 			// not left with an empty desktop and a stray tray icon.
 			launchSelectorProcess(st.Root)
@@ -408,38 +415,14 @@ func runAgent(st *Store, slug string) error {
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
 
-	// 保姆窗口：一个常驻的小面板，只报启动器看得见的事实。
-	var nannyWin *application.WebviewWindow
-	showNanny := func() {
-		if nannyWin == nil {
-			w := app.Window.NewWithOptions(application.WebviewWindowOptions{
-				Title:            "保姆 · " + agent.Name,
-				Width:            560,
-				Height:           620,
-				MinWidth:         420,
-				MinHeight:        420,
-				Frameless:        true,
-				BackgroundType:   application.BackgroundTypeTransparent,
-				BackgroundColour: application.NewRGBA(0, 0, 0, 0),
-				URL:              "/?mode=nanny&slug=" + url.QueryEscape(agent.Slug) + "&name=" + url.QueryEscape(agent.Name),
-			})
-			w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-				if quitting.Load() {
-					return
-				}
-				e.Cancel()
-				w.Hide()
-			})
-			nannyWin = w
-		}
-		nannyWin.Show().Focus()
-	}
-	svc.onNannyWindow = showNanny
-
-	// 托盘是窗口的「总开关」：左键显示、右键菜单、状态三态、保姆、数据目录。
+	// 托盘是窗口的「总开关」：左键显示、右键菜单、状态两态（离开由退出写入）。
 	var presenceMu sync.Mutex
 	presence := PresenceOnline
-	var onlineItem, busyItem, awayItem *application.MenuItem
+	// prevPresence remembers what the user was doing before minimising or
+	// closing to the tray, so restoring brings back that state rather than a
+	// blanket "online".
+	prevPresence := ""
+	var onlineItem, busyItem *application.MenuItem
 	updateTray := func() {
 		presenceMu.Lock()
 		state := presence
@@ -448,23 +431,64 @@ func runAgent(st *Store, slug string) error {
 		if onlineItem != nil {
 			_ = onlineItem.SetChecked(state == PresenceOnline)
 			_ = busyItem.SetChecked(state == PresenceBusy)
-			_ = awayItem.SetChecked(state == PresenceAway)
 		}
 	}
+	// setPresence goes through the shared AppService path so the file, the
+	// [状态] event and the tray hook all see the same write.
 	setPresence := func(state, source string, show bool) {
-		_ = savePresence(agentDir, state, source, time.Now())
-		presenceMu.Lock()
-		presence = state
-		presenceMu.Unlock()
-		updateTray()
+		_ = svc.setPresence(state, source)
 		if show {
 			win.Show().Focus()
 		}
 	}
+	rememberPrev := func() {
+		presenceMu.Lock()
+		if presence != PresenceBusy {
+			prevPresence = presence
+		}
+		presenceMu.Unlock()
+	}
+	restorePrev := func() string {
+		presenceMu.Lock()
+		state := prevPresence
+		prevPresence = ""
+		presenceMu.Unlock()
+		if state == "" {
+			return PresenceOnline
+		}
+		return state
+	}
+	showPanel := func() {
+		setPresence(restorePrev(), "show", true)
+	}
 	hideToTray = func() {
+		rememberPrev()
 		setPresence(PresenceBusy, "hide", false)
 		win.Hide()
 	}
+	// 最小化 = 忙碌；从最小化还原 = 回到最小化前的状态。
+	win.OnWindowEvent(events.Common.WindowMinimise, func(*application.WindowEvent) {
+		if quitting.Load() {
+			return
+		}
+		rememberPrev()
+		setPresence(PresenceBusy, "minimise", false)
+	})
+	restoreWindow := func() {
+		if quitting.Load() {
+			return
+		}
+		presenceMu.Lock()
+		hasPrev := prevPresence != ""
+		presenceMu.Unlock()
+		if hasPrev {
+			setPresence(restorePrev(), "restore", true)
+			return
+		}
+		win.Show().Focus()
+	}
+	win.OnWindowEvent(events.Common.WindowRestore, func(*application.WindowEvent) { restoreWindow() })
+	win.OnWindowEvent(events.Common.WindowUnMinimise, func(*application.WindowEvent) { restoreWindow() })
 
 	menu := app.NewMenu()
 	menu.AddSectionHeader(agent.Name)
@@ -472,18 +496,23 @@ func runAgent(st *Store, slug string) error {
 		model := kernel.ConfigView().Model
 		menu.AddSectionHeader(fmt.Sprintf("内核 %d · %s", port, model))
 	}
-	menu.Add("打开控制面板").OnClick(func(*application.Context) {
-		setPresence(PresenceOnline, "tray", true)
-	})
-	menu.Add("保姆").OnClick(func(*application.Context) { showNanny() })
+	menu.Add("打开控制面板").OnClick(func(*application.Context) { showPanel() })
 	menu.AddSeparator()
 	status := menu.AddSubmenu("状态")
 	onlineItem = status.AddRadio("在线", true)
 	busyItem = status.AddRadio("忙碌", false)
-	awayItem = status.AddRadio("离开", false)
-	onlineItem.OnClick(func(*application.Context) { setPresence(PresenceOnline, "tray", false) })
-	busyItem.OnClick(func(*application.Context) { setPresence(PresenceBusy, "tray", false) })
-	awayItem.OnClick(func(*application.Context) { setPresence(PresenceAway, "tray", false) })
+	onlineItem.OnClick(func(*application.Context) {
+		presenceMu.Lock()
+		prevPresence = ""
+		presenceMu.Unlock()
+		setPresence(PresenceOnline, "tray", false)
+	})
+	busyItem.OnClick(func(*application.Context) {
+		presenceMu.Lock()
+		prevPresence = ""
+		presenceMu.Unlock()
+		setPresence(PresenceBusy, "tray", false)
+	})
 	menu.AddSeparator()
 	menu.Add("打开数据目录").OnClick(func(*application.Context) {
 		_ = exec.Command("explorer.exe", st.AgentDir(agent.Slug)).Start()
@@ -494,8 +523,8 @@ func runAgent(st *Store, slug string) error {
 	})
 	tray.SetMenu(menu)
 	tray.AttachWindow(win)
-	// 左键点图标：显示面板并回到「在线」。
-	tray.OnClick(func() { setPresence(PresenceOnline, "tray", true) })
+	// 左键点图标：显示面板，并回到隐藏前的状态。
+	tray.OnClick(func() { showPanel() })
 	// 前端改状态时，托盘跟着变。
 	svc.onPresenceChanged = func(state string) {
 		presenceMu.Lock()
@@ -535,8 +564,7 @@ func runAgent(st *Store, slug string) error {
 				return
 			}
 			if st.ConsumeShow(slug) {
-				_ = savePresence(agentDir, PresenceOnline, "show", time.Now())
-				win.Show().Focus()
+				showPanel()
 			}
 		}
 	}()

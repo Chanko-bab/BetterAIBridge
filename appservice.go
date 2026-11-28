@@ -48,9 +48,9 @@ type AppService struct {
 	// onLaunched is only set by the selector window: after the user picks an
 	// agent the selector steps aside instead of staying behind the new panel.
 	onLaunched func()
-	// onNannyWindow is set by the agent window so the service can ask for the
-	// 保姆 window without owning window objects.
-	onNannyWindow func()
+	// onFocusSelector is set by the selector; the create window calls it after
+	// a successful creation so the picker comes back to the front.
+	onFocusSelector func()
 	// onPresenceChanged keeps the tray tooltip and the status radio in sync
 	// when the panel buttons flip presence.
 	onPresenceChanged func(state string)
@@ -69,7 +69,11 @@ func (s *AppService) CloseCreateWindow() error {
 	if s.closeCreate == nil {
 		return nil
 	}
-	return s.closeCreate()
+	err := s.closeCreate()
+	if s.onFocusSelector != nil {
+		s.onFocusSelector()
+	}
+	return err
 }
 
 // OpenDetailWindow opens the read-only agent details as a sibling of the
@@ -468,6 +472,26 @@ func (s *AppService) About() AboutInfo {
 
 func (s *AppService) OpenRootDir() error {
 	return exec.Command("explorer.exe", s.store.Root).Start()
+}
+
+// OpenURL hands a link to the system browser. The selector uses it for the
+// single "关于" entry; no page is embedded in the app any more.
+func (s *AppService) OpenURL(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if !strings.HasPrefix(raw, "https://") && !strings.HasPrefix(raw, "http://") {
+		return fmt.Errorf("只允许打开 http/https 链接")
+	}
+	return exec.Command("rundll32", "url.dll,FileProtocolHandler", raw).Start()
+}
+
+// KernelBaseURL is the absolute origin of this agent's kernel. The renderer
+// needs it for served assets (gallery thumbnails), because a relative path
+// would hit the Wails asset server instead of the kernel.
+func (s *AppService) KernelBaseURL() string {
+	if s.kernel == nil || s.kernel.Port() <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", s.kernel.Port())
 }
 
 func (s *AppService) Uninstall() error {

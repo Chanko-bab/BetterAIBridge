@@ -202,6 +202,15 @@ export function InstallUpdate(): $CancellablePromise<string> {
     return $Call.ByID(3729456840);
 }
 
+/**
+ * KernelBaseURL is the absolute origin of this agent's kernel. The renderer
+ * needs it for served assets (gallery thumbnails), because a relative path
+ * would hit the Wails asset server instead of the kernel.
+ */
+export function KernelBaseURL(): $CancellablePromise<string> {
+    return $Call.ByID(3158088111);
+}
+
 export function LaunchAgent(slug: string): $CancellablePromise<string> {
     return $Call.ByID(3233688078, slug);
 }
@@ -245,13 +254,6 @@ export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSe
 }
 
 /**
- * NannyReport runs the cheap checks behind the 保姆窗口.
- */
-export function NannyReport(): $CancellablePromise<$models.NannyReport> {
-    return $Call.ByID(1411573688);
-}
-
-/**
  * OpenCreateWindow opens the standalone "new agent" window. The selector
  * stays alive underneath; the create window is a sibling, not a modal.
  */
@@ -285,15 +287,16 @@ export function OpenModuleLogDir(id: string): $CancellablePromise<void> {
     return $Call.ByID(1218389211, id);
 }
 
-/**
- * OpenNannyWindow asks the agent window to show the 保姆 window.
- */
-export function OpenNannyWindow(): $CancellablePromise<void> {
-    return $Call.ByID(2245737526);
-}
-
 export function OpenRootDir(): $CancellablePromise<void> {
     return $Call.ByID(2986330653);
+}
+
+/**
+ * OpenURL hands a link to the system browser. The selector uses it for the
+ * single "关于" entry; no page is embedded in the app any more.
+ */
+export function OpenURL(raw: string): $CancellablePromise<void> {
+    return $Call.ByID(790318107, raw);
 }
 
 /**
@@ -403,7 +406,7 @@ export function SetBackgroundOpacity(opacity: number): $CancellablePromise<void>
 }
 
 /**
- * SetPresence is called by the panel buttons and by the window show/hide hooks.
+ * SetPresence is called by the panel buttons.
  */
 export function SetPresence(state: string): $CancellablePromise<void> {
     return $Call.ByID(2576635983, state);
