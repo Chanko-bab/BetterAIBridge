@@ -154,6 +154,16 @@ export interface LLMConfigView {
     "keyHint": string;
 }
 
+/**
+ * ModuleUninstallResult records what was removed and where the backup went.
+ */
+export interface ModuleUninstallResult {
+    "id": string;
+    "name"?: string;
+    "backup"?: string;
+    "files": number;
+}
+
 export interface ModuleView {
     "id": string;
     "name": string;

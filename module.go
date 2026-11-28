@@ -224,6 +224,9 @@ func (s *Store) InstallModule(source string, force bool) (ModuleView, error) {
 	if err != nil {
 		return ModuleView{}, err
 	}
+	if check := checkModuleDir(moduleRoot); !check.OK {
+		return ModuleView{}, fmt.Errorf("模组校验未通过：%s", check.summary())
+	}
 	target := s.ModuleDir(m.ID)
 	if _, err := os.Stat(target); err == nil && !force {
 		return ModuleView{}, fmt.Errorf("「%s」已经安装", m.Name)

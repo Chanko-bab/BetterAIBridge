@@ -190,3 +190,14 @@
 - 念头事件带 `Intent: IntentCall` 显式标成调用；小脑整理记忆的事件也从「系统」改成「小脑」。
 - 旧数据里的 `[BAB][驱动]` 行原样保留、不改写，只在读的时候照旧显示。
 - 测试：`hub_rules_test.go`、`hub_v2_test.go` 同步；`go test .` 4.041s 全绿。
+## 16. L1-1：模组卸载 + 安装前校验
+
+- 新增 `module_install.go`：
+  - `checkModuleDir` 校验 id/name/version、声明的 entry 是否存在、bridge 块是否合规范；entry 缺失是**错误**（装了也起不来），name/version/桥问题只是**警告**（旧包也能装，问题会同时出现在「功能与桥」卡里）。
+  - `CheckModuleSource` 在临时目录里解包检查，不落 `modules/`。
+  - `InstallModule` 在改名到目标目录前先跑一次校验，失败不留残目录。
+  - `UninstallModule`：停进程 → 备份 `module.json`/`config.json`/`settings.json` 到 `<data>/module_backups/<id>-<时间>/` → 删目录 → 清 `module_running` 与 `bindings.json`。
+  - `ValidateInstalled` 供以后「修复/检查」用。
+- `appservice.go` 暴露 `UninstallModule(id)`；前端模组卡新增「卸载」（`danger-text`，带确认框，成功 toast 里显示备份路径）。
+- 测试 `module_install_test.go` 8 例：最小模块通过、声明入口缺失报错、无 entry 只警告、桥问题只警告、安装校验失败不落盘、卸载删目录并备份 config、不备份 data/、清理绑定、非法 id 报错、`CheckModuleSource` 不安装、`ValidateInstalled`。
+- 验证：`go test .` 3.511s 全绿、`tsc --noEmit` 0、`wails3 build` 成功 exe 14,605,824 B / 2026-11-28 15:20:23；devdata5 实机跑通「安装的假模组 → 卸载 → 目录消失、备份生成」。

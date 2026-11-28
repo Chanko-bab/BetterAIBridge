@@ -1008,3 +1008,6 @@ body[data-theme="dark"] .meter.reason i { background: linear-gradient(90deg, #6f
 [data-theme="dark"] .drive-bar { background: rgba(255,255,255,.10); }
 [data-theme="dark"] .drive-row.hot .drive-bar i { background: #e0a35c; }
 [data-theme="dark"] .drive-row.cooled .drive-bar i { background: rgba(255,255,255,.28); }
+/* 深色：模组页的卸载按钮 */
+[data-theme="dark"] .danger-text { color: #f0a6a6; border-color: rgba(240,150,150,.35); }
+[data-theme="dark"] .danger-text:hover { background: rgba(240,150,150,.12); }

@@ -313,6 +313,14 @@ export function Uninstall(): $CancellablePromise<void> {
     return $Call.ByID(1935724156);
 }
 
+/**
+ * UninstallModule removes a module after stopping it; its config is backed up
+ * under <data>/module_backups/.
+ */
+export function UninstallModule(id: string): $CancellablePromise<$models.ModuleUninstallResult> {
+    return $Call.ByID(3456833364, id);
+}
+
 export function UpdateProfile(slug: string, name: string, personality: string, relation: string, age: string, height: string, weight: string): $CancellablePromise<$models.AgentView> {
     return $Call.ByID(3923320108, slug, name, personality, relation, age, height, weight);
 }

@@ -1141,6 +1141,7 @@ let proactiveTimer: number | undefined;
                                     ${m.running
                                         ? `<button class="btn ghost" data-stop="${esc(m.id)}">停止</button>`
                                         : `<button class="btn" data-start="${esc(m.id)}" ${locked ? "disabled" : ""}>${locked ? `已被 ${esc(m.boundTo || "")} 占用` : "启动"}</button>`}
+                                    <button class="btn ghost danger-text" data-remove="${esc(m.id)}" title="停止并卸载，配置会备份">卸载</button>
                                 </div>
                             </div>
                         `;
@@ -1198,6 +1199,22 @@ let proactiveTimer: number | undefined;
                 try {
                     await AppService.StopModule(btn.dataset.stop || "");
                     toast("模组已停止");
+                    await renderMods();
+                } catch (err) {
+                    btn.disabled = false;
+                    toast(String(err));
+                }
+            });
+        });
+        document.querySelectorAll<HTMLButtonElement>("[data-remove]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+                const id = btn.dataset.remove || "";
+                const name = modules.find((m) => m.id === id)?.name || id;
+                if (!window.confirm(`卸载「${name}」？\n模组目录会被删除，config.json 等配置会备份到 data/module_backups/。`)) return;
+                btn.disabled = true;
+                try {
+                    const res = await AppService.UninstallModule(id) as unknown as { backup?: string };
+                    toast(res.backup ? `已卸载，配置备份在 ${res.backup}` : "已卸载");
                     await renderMods();
                 } catch (err) {
                     btn.disabled = false;

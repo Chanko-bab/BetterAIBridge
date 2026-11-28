@@ -504,6 +504,12 @@ func (s *AppService) StopModule(id string) error {
 	return s.store.StopModule(id)
 }
 
+// UninstallModule removes a module after stopping it; its config is backed up
+// under <data>/module_backups/.
+func (s *AppService) UninstallModule(id string) (ModuleUninstallResult, error) {
+	return s.store.UninstallModule(id)
+}
+
 func (s *AppService) QuitControl() error {
 	if s.mode != "agent" {
 		return fmt.Errorf("当前不是控制面板进程")

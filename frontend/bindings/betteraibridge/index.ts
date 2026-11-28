@@ -17,6 +17,7 @@ export type {
     DriveValue,
     FunctionSpec,
     LLMConfigView,
+    ModuleUninstallResult,
     ModuleView,
     RuntimeInfo,
     UpdateInfo
