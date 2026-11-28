@@ -172,6 +172,21 @@ export interface ModuleField {
 }
 
 /**
+ * ModuleLogView is what the launcher shows for a module's own output. It is a
+ * read-only window: the launcher never parses these lines, it only displays
+ * them so a module that refuses to start can explain itself.
+ */
+export interface ModuleLogView {
+    "moduleId": string;
+    "path": string;
+    "exists": boolean;
+    "size": number;
+    "updatedAt"?: string;
+    "lines": string[] | null;
+    "truncated": boolean;
+}
+
+/**
  * ModuleOption is one choice of a select field.
  */
 export interface ModuleOption {

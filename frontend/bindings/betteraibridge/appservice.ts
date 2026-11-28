@@ -58,6 +58,13 @@ export function CheckUpdate(): $CancellablePromise<$models.UpdateInfo> {
     return $Call.ByID(3935949939);
 }
 
+/**
+ * ClearModuleLog empties the module log file.
+ */
+export function ClearModuleLog(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3504183887, id);
+}
+
 export function CloseCreateWindow(): $CancellablePromise<void> {
     return $Call.ByID(3680166814);
 }
@@ -178,6 +185,13 @@ export function MemoryStats(): $CancellablePromise<{ [_ in string]?: any } | nul
 }
 
 /**
+ * ModuleLog reads the tail of the module's own stdout/stderr.
+ */
+export function ModuleLog(id: string): $CancellablePromise<$models.ModuleLogView> {
+    return $Call.ByID(817654396, id);
+}
+
+/**
  * ModuleSettings reads the module's schema and current config.
  */
 export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSettingsView> {
@@ -202,6 +216,13 @@ export function OpenDataDir(slug: string): $CancellablePromise<void> {
  */
 export function OpenDetailWindow(slug: string): $CancellablePromise<void> {
     return $Call.ByID(1922222043, slug);
+}
+
+/**
+ * OpenModuleLogDir opens the folder holding the module log.
+ */
+export function OpenModuleLogDir(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1218389211, id);
 }
 
 export function OpenRootDir(): $CancellablePromise<void> {

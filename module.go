@@ -394,8 +394,20 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 	}
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	logFile, logErr := s.openModuleLog(m.ID)
+	if logErr == nil {
+		cmd.Stdout = logFile
+		cmd.Stderr = logFile
+	}
 	if err := cmd.Start(); err != nil {
+		if logFile != nil {
+			_ = logFile.Close()
+		}
 		return ModuleView{}, err
+	}
+	if logFile != nil {
+		// The child inherited the handle; our copy can go.
+		_ = logFile.Close()
 	}
 	rec := moduleRunning{PID: cmd.Process.Pid, Agent: slug, Started: time.Now().Format(time.RFC3339)}
 	b, _ := json.Marshal(rec)

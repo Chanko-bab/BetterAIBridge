@@ -207,3 +207,10 @@
 - `ModuleSettings(id)` / `SaveModuleSettings(id, values)` 经 `appservice.go` 暴露；密码空值保留旧值，未知键保留。
 - 前端模组卡新增「设置」，`showModuleSettings` 按字段类型渲染，保存成功后关闭并刷新。
 - 验收：`go test .` 全绿（新增 7 例）、`tsc` 0、`wails3 build` exe 14,631,424 B / 2026-11-28 15:28:49；devdata5 的 `bili-demo` 实机改值保存，`config.json` 落盘正确（cookie 保留、danmaku=false、mode=cookie、note=改过）。
+## 18. L1-3：模组日志（module.log）
+
+- `module_log.go`：尾部读取（≤96 KB / 400 行）、清空、2 MB 轮转、`validModuleID` 防穿越。
+- `module_log_decode.go`：UTF-8 校验失败时用 `MultiByteToWideChar(936)` 解码，cmd 的 GBK 输出不再变方块。
+- `StartModule` 把 `modules/<id>/logs/module.log` 的句柄交给子进程的 stdout/stderr。
+- 前端模组卡加「日志」：路径/大小、尾部内容、刷新/清空/打开目录。
+- 验收：`go test .` 全绿（新增 11 例）、`tsc` 0、`wails3 build` exe 14,646,784 B / 2026-11-28 15:56:21；devdata5 实机启动「日志演示」，日志页显示 `[tick] … 周六 …` 正常，清空后模组继续追加。

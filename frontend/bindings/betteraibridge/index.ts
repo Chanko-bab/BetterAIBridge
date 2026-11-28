@@ -18,6 +18,7 @@ export type {
     FunctionSpec,
     LLMConfigView,
     ModuleField,
+    ModuleLogView,
     ModuleOption,
     ModuleSettingsView,
     ModuleUninstallResult,

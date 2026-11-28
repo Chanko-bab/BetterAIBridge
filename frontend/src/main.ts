@@ -1141,6 +1141,7 @@ let proactiveTimer: number | undefined;
                                     ${m.running
                                         ? `<button class="btn ghost" data-stop="${esc(m.id)}">停止</button>`
                                         : `<button class="btn" data-start="${esc(m.id)}" ${locked ? "disabled" : ""}>${locked ? `已被 ${esc(m.boundTo || "")} 占用` : "启动"}</button>`}
+                                    <button class="btn ghost" data-logs="${esc(m.id)}">日志</button>
                                     <button class="btn ghost" data-settings="${esc(m.id)}">设置</button>
                                     <button class="btn ghost danger-text" data-remove="${esc(m.id)}" title="停止并卸载，配置会备份">卸载</button>
                                 </div>
@@ -1205,6 +1206,13 @@ let proactiveTimer: number | undefined;
                     btn.disabled = false;
                     toast(String(err));
                 }
+            });
+        });
+        document.querySelectorAll<HTMLButtonElement>("[data-logs]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const id = btn.dataset.logs || "";
+                const name = modules.find((m) => m.id === id)?.name || id;
+                void showModuleLog(id, name);
             });
         });
         document.querySelectorAll<HTMLButtonElement>("[data-settings]").forEach((btn) => {
@@ -1349,6 +1357,94 @@ let proactiveTimer: number | undefined;
                 }
             });
         }
+    };
+
+    // The module log is the module's own stdout/stderr. The launcher only
+    // displays it: no parsing, no filtering, no rewriting.
+    const showModuleLog = async (id: string, name: string) => {
+        const overlay = document.createElement("div");
+        overlay.className = "detail-overlay";
+        document.body.appendChild(overlay);
+        const close = () => {
+            overlay.classList.remove("show");
+            window.setTimeout(() => overlay.remove(), 180);
+        };
+        const view = {
+            path: "",
+            exists: false,
+            size: 0,
+            truncated: false,
+            lines: [] as string[],
+        };
+        overlay.innerHTML = `
+            <div class="detail-sheet mlog-sheet">
+                <div class="detail-sheet-head">
+                    <div>
+                        <h2>日志 · ${esc(name)}</h2>
+                        <p class="detail-sub">模组自己的输出（stdout / stderr），最多保留 2 MB，超出自动轮转。</p>
+                    </div>
+                    <button class="btn ghost" id="mlog-close">关闭</button>
+                </div>
+                <div class="mlog-meta" id="mlog-meta"></div>
+                <pre class="mlog-pre" id="mlog-pre"></pre>
+                <div class="ms-foot">
+                    <span class="ms-note">清空只会清屏，不会停止模组。</span>
+                    <span class="mlog-actions">
+                        <button class="btn ghost" id="mlog-refresh">刷新</button>
+                        <button class="btn ghost danger-text" id="mlog-clear">清空</button>
+                        <button class="btn ghost" id="mlog-dir">打开目录</button>
+                    </span>
+                </div>
+            </div>`;
+        requestAnimationFrame(() => overlay.classList.add("show"));
+        overlay.addEventListener("click", (event) => {
+            if (event.target === overlay) close();
+        });
+        const meta = document.getElementById("mlog-meta") as HTMLElement;
+        const pre = document.getElementById("mlog-pre") as HTMLElement;
+        const paint = () => {
+            const size = view.size > 1024 * 1024
+                ? `${(view.size / 1024 / 1024).toFixed(1)} MB`
+                : view.size > 1024 ? `${Math.round(view.size / 1024)} KB` : `${view.size} B`;
+            meta.textContent = `${view.path} · ${size}${view.truncated ? " · 只显示最后一段" : ""}`;
+            pre.textContent = view.lines.length
+                ? view.lines.join("\n")
+                : "还没有日志。启动一次模组，输出就会出现在这里。";
+            pre.scrollTop = pre.scrollHeight;
+        };
+        const load = async () => {
+            try {
+                const data = await AppService.ModuleLog(id) as unknown as typeof view;
+                view.path = String(data.path || "");
+                view.exists = Boolean(data.exists);
+                view.size = Number(data.size || 0);
+                view.truncated = Boolean(data.truncated);
+                view.lines = (data.lines as string[]) || [];
+            } catch (err) {
+                view.lines = [`读取失败：${String(err)}`];
+            }
+            paint();
+        };
+        await load();
+        document.getElementById("mlog-close")!.addEventListener("click", close);
+        document.getElementById("mlog-refresh")!.addEventListener("click", () => { void load(); });
+        document.getElementById("mlog-dir")!.addEventListener("click", async () => {
+            try {
+                await AppService.OpenModuleLogDir(id);
+            } catch (err) {
+                toast(String(err));
+            }
+        });
+        document.getElementById("mlog-clear")!.addEventListener("click", async () => {
+            if (!window.confirm("清空这个模组的日志？不会停止模组。")) return;
+            try {
+                await AppService.ClearModuleLog(id);
+                await load();
+                toast("日志已清空");
+            } catch (err) {
+                toast(String(err));
+            }
+        });
     };
 
     const renderSettings = () => {

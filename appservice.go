@@ -520,6 +520,33 @@ func (s *AppService) SaveModuleSettings(id string, values map[string]any) (Modul
 	return s.store.SaveModuleSettings(id, values)
 }
 
+// ModuleLog reads the tail of the module's own stdout/stderr.
+func (s *AppService) ModuleLog(id string) (ModuleLogView, error) {
+	return s.store.ModuleLog(id)
+}
+
+// ClearModuleLog empties the module log file.
+func (s *AppService) ClearModuleLog(id string) error {
+	return s.store.ClearModuleLog(id)
+}
+
+// OpenModuleLogDir opens the folder holding the module log.
+func (s *AppService) OpenModuleLogDir(id string) error {
+	if !validModuleID(id) {
+		return fmt.Errorf("非法的模组 id")
+	}
+	if _, err := s.store.getModule(id); err != nil {
+		return fmt.Errorf("模组没有安装: %s", id)
+	}
+	dir := s.store.moduleLogDir(id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	cmd := exec.Command("explorer.exe", dir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd.Start()
+}
+
 func (s *AppService) QuitControl() error {
 	if s.mode != "agent" {
 		return fmt.Errorf("当前不是控制面板进程")
