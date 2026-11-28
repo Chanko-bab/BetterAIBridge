@@ -203,15 +203,18 @@ func runSelector(st *Store) error {
 	writeSelectorPID(st.Root)
 	defer removeSelectorPID(st.Root)
 	svc := &AppService{store: st, mode: "selector"}
-	app := newApplication(svc, filepath.Join(st.Root, "webview"))
+	app := newApplication(svc, filepath.Join(st.Root, "webview", "selector"))
 	svc.quit = app.Quit
 	// The picker is a launcher, not a hub: once an agent is picked it steps
-	// aside. The short delay lets the agent window come up first so the screen
-	// never sits empty between the two processes.
+	// aside. 这里不再 app.Quit()：选择器进程留在后台（窗口 Hide），退出控制面板
+	// 时直接叫回同一个进程，省掉一次 WebView2 冷启动。
+	var selectorWin *application.WebviewWindow
 	svc.onLaunched = func() {
 		time.AfterFunc(500*time.Millisecond, func() {
-			debugLog(st, "selector: agent picked, closing picker")
-			app.Quit()
+			debugLog(st, "selector: agent picked, hiding picker")
+			if selectorWin != nil {
+				selectorWin.Hide()
+			}
 		})
 	}
 
@@ -226,9 +229,8 @@ func runSelector(st *Store) error {
 			Title:            "新建智能体",
 			Width:            720,
 			Height:           660,
-			MinWidth:         620,
-			MinHeight:        560,
 			Frameless:        true,
+			DisableResize:    true,
 			BackgroundType:   application.BackgroundTypeTransparent,
 			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 			URL:              "/?mode=create",
@@ -275,9 +277,8 @@ func runSelector(st *Store) error {
 			Title:            "智能体详情",
 			Width:            480,
 			Height:           420,
-			MinWidth:         420,
-			MinHeight:        360,
 			Frameless:        true,
+			DisableResize:    true,
 			BackgroundType:   application.BackgroundTypeTransparent,
 			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 			URL:              "/?mode=detail&slug=" + url.QueryEscape(slug),
@@ -298,13 +299,12 @@ func runSelector(st *Store) error {
 		return nil
 	}
 
-	selectorWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
+	selectorWin = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "BetterAIBridge",
 		Width:            760,
 		Height:           560,
-		MinWidth:         620,
-		MinHeight:        460,
 		Frameless:        true,
+		DisableResize:    true,
 		BackgroundType:   application.BackgroundTypeTransparent,
 		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 		URL:              "/?mode=selector",
@@ -385,7 +385,7 @@ func runAgent(st *Store, slug string) error {
 	// A fresh process means the user just opened this panel: online. The hide
 	// hook below flips it to busy when the window goes to the tray.
 	_ = svc.setPresence(PresenceOnline, "boot")
-	app := newApplication(svc, filepath.Join(st.Root, "webview"))
+	app := newApplication(svc, filepath.Join(st.Root, "webview", "agent"))
 	svc.pickModule = func() (string, error) {
 		return app.Dialog.OpenFile().
 			AddFilter("BAB 模组", "*.pbab;*.zip").
@@ -394,12 +394,13 @@ func runAgent(st *Store, slug string) error {
 	}
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "BetterAIBridge · " + agent.Name,
-		Width:            1180,
-		Height:           780,
-		MinWidth:         900,
-		MinHeight:        620,
-		Frameless:        true,
+		Title:     "BetterAIBridge · " + agent.Name,
+		Width:     1180,
+		Height:    780,
+		Frameless: true,
+		// 固定尺寸：透明 Frameless 窗口改尺寸要走 DirectComposition 重建合成表面，
+		// 在 WebView2 上拖拽会明显掉帧，索性按用户要求锁死。
+		DisableResize:    true,
 		BackgroundType:   application.BackgroundTypeTransparent,
 		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 		URL:              "/?mode=agent&slug=" + url.QueryEscape(agent.Slug) + "&name=" + url.QueryEscape(agent.Name) + startPageQuery(),

@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -118,11 +117,16 @@ func (s *AppService) ListAgents() ([]AgentView, error) {
 // alive the new process focuses it and exits on its own, so calling this on
 // every panel exit is safe.
 func launchSelectorProcess(root string) {
+	// 选择器进程启动后不会退出：启动智能体时它只是 Hide，所以这里先试着
+	// 把它叫回来。叫得回来就省掉一次冷启动（WebView2 初始化最贵）。
+	if focusExistingSelector(root) {
+		return
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return
 	}
-	cmd := exec.Command(exe, "--selector", "--wait-pid", strconv.Itoa(os.Getpid()))
+	cmd := exec.Command(exe, "--selector")
 	cmd.Env = append(os.Environ(), "BAB_DATA_ROOT="+root)
 	// 这里绝不能带 HideWindow：它把 STARTUPINFO.wShowWindow 设成 SW_HIDE，
 	// Wails 的选择器窗口会以 Visible=False 建出来，进程攥着单实例互斥量却不显示，

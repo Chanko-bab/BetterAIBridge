@@ -96,9 +96,11 @@ func windowTitle(hwnd uintptr) string {
 	return windows.UTF16ToString(buf[:n])
 }
 
-// selectorWindowByPID walks the top-level windows and returns the visible one
-// owned by pid that still carries the picker title. A recycled pid therefore
-// cannot steal focus from an unrelated program.
+// selectorWindowByPID walks the top-level windows and returns the one owned by
+// pid that still carries the picker title. The picker hides itself (instead of
+// quitting) once an agent is picked, so a hidden window still counts: focus asks
+// it to show again. A recycled pid therefore cannot steal focus from an
+// unrelated program because the title prefix is checked too.
 func selectorWindowByPID(pid uint32) uintptr {
 	if pid == 0 {
 		return 0
@@ -108,9 +110,6 @@ func selectorWindowByPID(pid uint32) uintptr {
 		var owner uint32
 		procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&owner)))
 		if owner != pid {
-			return 1
-		}
-		if vis, _, _ := procIsWindowVisible.Call(hwnd); vis == 0 {
 			return 1
 		}
 		if !strings.HasPrefix(windowTitle(hwnd), "BetterAIBridge") {
@@ -126,20 +125,22 @@ func selectorWindowByPID(pid uint32) uintptr {
 // focusExistingSelector brings the already-running picker forward. Windows
 // blocks plain SetForegroundWindow when the caller is not the foreground app,
 // so this restores the window, raises it through a short topmost round-trip
-// and only then asks for focus.
-func focusExistingSelector(root string) {
+// and only then asks for focus. It reports whether a picker window was found:
+// the agent process uses that to skip spawning a second process.
+func focusExistingSelector(root string) bool {
 	hwnd := selectorWindowByPID(readSelectorPID(root))
 	if hwnd == 0 {
 		title, err := windows.UTF16PtrFromString("BetterAIBridge")
 		if err != nil {
-			return
+			return false
 		}
 		hwnd, _, _ = procFindWindowW.Call(0, uintptr(unsafe.Pointer(title)))
 	}
 	if hwnd == 0 {
-		return
+		return false
 	}
 	const (
+		swShow         = 5
 		swRestore      = 9
 		asfwAny        = ^uintptr(0) // (DWORD)-1
 		hwndTopmost    = ^uintptr(0) // (HWND)-1
@@ -150,9 +151,13 @@ func focusExistingSelector(root string) {
 	)
 	flags := uintptr(swpNoSize | swpNoMove | swpNoActivate)
 	procAllowSetForegroundWindow.Call(asfwAny)
+	// 选择器在启动智能体后只是 Hide，不退出；从别的进程恢复时先 SW_SHOW
+	// 再 SW_RESTORE，才能把隐藏窗重新画出来。
+	procShowWindow.Call(hwnd, swShow)
 	procShowWindow.Call(hwnd, swRestore)
 	procBringWindowToTop.Call(hwnd)
 	procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, flags)
 	procSetWindowPos.Call(hwnd, hwndNotTopmost, 0, 0, 0, 0, flags)
 	procSetForegroundWin.Call(hwnd)
+	return true
 }
