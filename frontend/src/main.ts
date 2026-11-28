@@ -828,13 +828,31 @@ let proactiveTimer: number | undefined;
         document.body.appendChild(backdropGhost);
         return backdropGhost;
     };
+    const applyTheme = (theme: string) => {
+        const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.body.dataset.theme = dark ? "dark" : "light";
+        localStorage.setItem("bab.theme", theme);
+    };
+    const applyFont = (font: string, size: number) => {
+        const root = document.documentElement;
+        if (font) {
+            root.style.setProperty("--font-ui", `"${font}", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif`);
+        } else {
+            root.style.removeProperty("--font-ui");
+        }
+        root.style.setProperty("--ui-zoom", String((size || 100) / 100));
+    };
     const applyBackdrop = async () => {
         const root = document.documentElement;
         let opacity = 1;
         let url = "";
+        let font = "";
+        let fontSize = 100;
         try {
-            const app = await AppService.Appearance() as unknown as { opacity: number; hasImage: boolean; version: string };
+            const app = await AppService.Appearance() as unknown as { opacity: number; hasImage: boolean; version: string; font: string; fontSize: number };
             opacity = Number(app.opacity) || 1;
+            font = app.font || "";
+            fontSize = Number(app.fontSize) || 100;
             if (app.hasImage && runtime?.kernelPort) {
                 const version = encodeURIComponent(app.version || String(Date.now()));
                 url = `http://127.0.0.1:${runtime.kernelPort}/background?v=${version}`;
@@ -842,6 +860,7 @@ let proactiveTimer: number | undefined;
         } catch {
             url = "";
         }
+        applyFont(font, fontSize);
         // Preload first: swapping an image URL that is not cached flashes white.
         if (url) {
             await new Promise<void>((resolve) => {
@@ -1828,10 +1847,20 @@ let proactiveTimer: number | undefined;
 
     const renderAppearance = () => {
         const current = localStorage.getItem("bab.theme") || "light";
+        type GalleryItem = { name: string; size: number; updatedAt: string; active: boolean };
+        type AppearanceView = { hasImage: boolean; opacity: number; font: string; fontSize: number; images: number };
+        const fontOptions: [string, string][] = [
+            ["", "系统默认"],
+            ["Microsoft YaHei UI", "微软雅黑 UI"],
+            ["Microsoft YaHei", "微软雅黑"],
+            ["DengXian", "等线"],
+            ["SimSun", "宋体"],
+            ["Segoe UI", "Segoe UI"],
+        ];
         body.innerHTML = `
             <div class="card">
                 <h2 class="card-title">主题</h2>
-                <p class="card-text">L2 先存到本机 localStorage；真正的主题包在 L2 后半段接。</p>
+                <p class="card-text">存到本机 localStorage；跟随系统会读取 Windows 的浅色/深色设置。</p>
                 <div class="theme-grid">
                     ${[
                         ["light", "浅色", "晨雾白"],
@@ -1845,20 +1874,39 @@ let proactiveTimer: number | undefined;
                 </div>
             </div>
             <div class="card">
-                <h2 class="card-title">背景</h2>
-                <p class="card-text">只影响「${esc(name)}」；图片存在本机，不上传。</p>
+                <h2 class="card-title">字体与字号</h2>
+                <p class="card-text">只影响这个窗口；字号按 100% / 110% / 120% 整页缩放。</p>
+                <div class="form-grid">
+                    <label>字体
+                        <select id="ui-font">
+                            ${fontOptions.map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("")}
+                        </select>
+                    </label>
+                    <label>字号
+                        <select id="ui-font-size">
+                            <option value="100">100%</option>
+                            <option value="110">110%</option>
+                            <option value="120">120%</option>
+                        </select>
+                    </label>
+                </div>
+                <p class="bg-hint">白名单字体；字号只影响本机显示，不改数据。</p>
+            </div>
+            <div class="card">
+                <h2 class="card-title">背景图册</h2>
+                <p class="card-text">只影响「${esc(name)}」；图片存在本机，不上传。点图切换，悬停可删。</p>
+                <div class="gallery-grid" id="bg-gallery"></div>
                 <div class="bg-row">
-                    <div class="bg-preview" id="bg-preview"></div>
                     <div class="bg-controls">
                         <div class="bg-buttons">
-                            <button class="btn primary" id="bg-pick">选择图片</button>
-                            <button class="btn ghost" id="bg-reset">恢复默认</button>
+                            <button class="btn primary" id="bg-pick">导入图片</button>
+                            <button class="btn ghost" id="bg-reset">用默认图</button>
                         </div>
                         <label class="bg-opacity">浓淡
                             <input type="range" id="bg-opacity" min="30" max="100" step="5" value="100">
                             <span id="bg-opacity-val">100%</span>
                         </label>
-                        <p class="bg-hint">PNG / JPEG / GIF，至少 320×240，最大 24 MB。</p>
+                        <p class="bg-hint">PNG / JPEG / GIF，至少 320×240，单张最大 24 MB；图册最多 24 张。</p>
                         <input type="file" id="bg-file" accept="image/png,image/jpeg,image/gif" hidden>
                     </div>
                 </div>
@@ -1868,35 +1916,103 @@ let proactiveTimer: number | undefined;
             btn.addEventListener("click", () => {
                 const theme = btn.dataset.theme || "light";
                 localStorage.setItem("bab.theme", theme);
-                document.body.dataset.theme = theme;
+                applyTheme(theme);
                 document.querySelectorAll(".theme-card").forEach((el) => el.classList.toggle("active", el === btn));
                 toast(`主题：${btn.querySelector("b")?.textContent || theme}`);
             });
         });
         const fileInput = document.getElementById("bg-file") as HTMLInputElement | null;
-        const opacityInput = document.getElementById("bg-opacity") as HTMLInputElement | null;
+        const opacityInput = document.getElementById("bg-opacity") as HTMLInputElement;
         const opacityVal = document.getElementById("bg-opacity-val");
-        void AppService.Appearance().then((app) => {
-            const value = Math.round(Number((app as unknown as { opacity: number }).opacity || 1) * 100);
-            if (opacityInput) opacityInput.value = String(value);
-            if (opacityVal) opacityVal.textContent = `${value}%`;
-        }).catch(() => { /* keep defaults */ });
-        document.getElementById("bg-pick")?.addEventListener("click", () => fileInput?.click());
-        document.getElementById("bg-reset")?.addEventListener("click", async () => {
+        const gallery = document.getElementById("bg-gallery")!;
+        const fontSelect = document.getElementById("ui-font") as HTMLSelectElement;
+        const sizeSelect = document.getElementById("ui-font-size") as HTMLSelectElement;
+        const paintGallery = (items: GalleryItem[], hasImage: boolean) => {
+            const tiles = items.map((it) => `
+                <div class="gallery-tile${it.active ? " active" : ""}" data-name="${esc(it.name)}" title="${esc(it.name)}">
+                    <img src="/background?img=${encodeURIComponent(it.name)}&v=${encodeURIComponent(it.updatedAt)}" alt=""/>
+                    <button class="gallery-del" data-del="${esc(it.name)}" title="删除">×</button>
+                </div>`).join("");
+            gallery.innerHTML = `
+                <button class="gallery-tile gallery-default${hasImage ? "" : " active"}" id="bg-default" title="自带默认图">
+                    <span>默认图</span>
+                </button>
+                ${tiles || `<div class="empty-state">还没有导入的图；点「导入图片」加一张。</div>`}`;
+        };
+        const loadGallery = async () => {
+            let items: GalleryItem[] = [];
+            let hasImage = false;
             try {
-                await AppService.ResetBackground();
+                items = await AppService.AppearanceGallery() as unknown as GalleryItem[];
+                const app = await AppService.Appearance() as unknown as AppearanceView;
+                hasImage = !!app.hasImage;
+                fontSelect.value = app.font || "";
+                sizeSelect.value = String(app.fontSize || 100);
+                const value = Math.round(Number(app.opacity || 1) * 100);
+                opacityInput.value = String(value);
+                if (opacityVal) opacityVal.textContent = `${value}%`;
+            } catch { /* 保持默认 */ }
+            paintGallery(items, hasImage);
+        };
+        const switchTo = async (name: string) => {
+            try {
+                if (name) await AppService.UseBackground(name);
+                else await AppService.ResetBackground();
                 await applyBackdrop();
-                toast("已恢复默认背景");
+                await loadGallery();
+                toast(name ? "背景已切换" : "已用默认背景");
+            } catch (err) {
+                toast(String(err));
+            }
+        };
+        gallery.addEventListener("click", async (ev) => {
+            const target = ev.target as HTMLElement;
+            const del = target.closest<HTMLElement>("[data-del]");
+            if (del) {
+                ev.stopPropagation();
+                const name = del.dataset.del || "";
+                if (!window.confirm("从图册里删掉这张图？")) return;
+                try {
+                    await AppService.DeleteBackground(name);
+                    await applyBackdrop();
+                    await loadGallery();
+                    toast("已删除");
+                } catch (err) {
+                    toast(String(err));
+                }
+                return;
+            }
+            const tile = target.closest<HTMLElement>(".gallery-tile");
+            if (!tile) return;
+            if (tile.id === "bg-default") await switchTo("");
+            else if (tile.dataset.name) await switchTo(tile.dataset.name);
+        });
+        document.getElementById("bg-pick")?.addEventListener("click", () => fileInput?.click());
+        document.getElementById("bg-reset")?.addEventListener("click", () => void switchTo(""));
+        fontSelect.addEventListener("change", async () => {
+            applyFont(fontSelect.value, Number(sizeSelect.value));
+            try {
+                await AppService.SaveTypography(fontSelect.value, Number(sizeSelect.value));
+                toast("字体已保存");
             } catch (err) {
                 toast(String(err));
             }
         });
-        opacityInput?.addEventListener("input", () => {
+        sizeSelect.addEventListener("change", async () => {
+            applyFont(fontSelect.value, Number(sizeSelect.value));
+            try {
+                await AppService.SaveTypography(fontSelect.value, Number(sizeSelect.value));
+                toast(`字号 ${sizeSelect.value}%`);
+            } catch (err) {
+                toast(String(err));
+            }
+        });
+        opacityInput.addEventListener("input", () => {
             const value = Number(opacityInput.value);
             if (opacityVal) opacityVal.textContent = `${value}%`;
             document.documentElement.style.setProperty("--bg-opacity", String(value / 100));
         });
-        opacityInput?.addEventListener("change", () => {
+        opacityInput.addEventListener("change", () => {
             void AppService.SetBackgroundOpacity(Number(opacityInput.value) / 100).catch((err) => toast(String(err)));
         });
         fileInput?.addEventListener("change", () => {
@@ -1910,10 +2026,11 @@ let proactiveTimer: number | undefined;
             const reader = new FileReader();
             reader.onload = async () => {
                 try {
-                    const opacity = Number(opacityInput?.value || 100) / 100;
+                    const opacity = Number(opacityInput.value || 100) / 100;
                     await AppService.SaveBackground(String(reader.result || ""), opacity);
                     await applyBackdrop();
-                    toast("背景已保存");
+                    await loadGallery();
+                    toast("已加入图册并切换");
                 } catch (err) {
                     toast(String(err));
                 }
@@ -1921,6 +2038,7 @@ let proactiveTimer: number | undefined;
             };
             reader.readAsDataURL(file);
         });
+        void loadGallery();
     };
 
     const renderLogs = async () => {
@@ -2325,7 +2443,10 @@ let proactiveTimer: number | undefined;
         }
     });
     const savedTheme = localStorage.getItem("bab.theme");
-    if (savedTheme) document.body.dataset.theme = savedTheme;
+    applyTheme(savedTheme || "light");
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+        if ((localStorage.getItem("bab.theme") || "light") === "system") applyTheme("system");
+    });
     renderPage(initialPage);
 }
 

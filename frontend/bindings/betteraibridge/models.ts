@@ -40,6 +40,38 @@ export interface AgentView {
 }
 
 /**
+ * Appearance is the per-agent backdrop + typography setting.
+ */
+export interface Appearance {
+    /**
+     * 当前图册项；空 = 用自带默认图
+     */
+    "image"?: string;
+    "opacity": number;
+
+    /**
+     * 字体名，白名单内
+     */
+    "font"?: string;
+
+    /**
+     * 100 / 110 / 120（百分比）
+     */
+    "fontSize"?: number;
+    "updatedAt"?: string;
+}
+
+/**
+ * AppearanceImage is one entry in the gallery.
+ */
+export interface AppearanceImage {
+    "name": string;
+    "size": number;
+    "updatedAt": string;
+    "active": boolean;
+}
+
+/**
  * BridgeBlock is the optional `bridge` object inside module.json.
  */
 export interface BridgeBlock {

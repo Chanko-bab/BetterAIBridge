@@ -13,24 +13,48 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
 
-// 外观目前只有一件事：每个智能体自己的一张背景图 + 浓淡。
-// 图片放在 entity/appearance 下，跟智能体一起被导出/备份；配置只记文件名。
+// 外观：每个智能体一本背景图册 + 字体 / 字号 + 浓淡。
+//
+// 图册就是 entity/appearance 目录里的图片文件（平铺，不分子目录），旧版的
+// background.* 直接就是一个图册项，不需要迁移。配置只记「当前用哪张」。
 const (
 	appearanceDirName    = "appearance"
 	appearanceConfigName = "appearance.json"
 	maxBackgroundBytes   = 24 << 20
 	defaultBgOpacity     = 1.0
+	maxGalleryImages     = 24
 )
 
-// Appearance is the per-agent backdrop setting.
+// Appearance is the per-agent backdrop + typography setting.
 type Appearance struct {
-	Image     string  `json:"image,omitempty"`
-	Opacity   float64 `json:"opacity"`
+	Image     string  `json:"image,omitempty"`    // 当前图册项；空 = 用自带默认图
+	Opacity   float64 `json:"opacity"`            //
+	Font      string  `json:"font,omitempty"`     // 字体名，白名单内
+	FontSize  int     `json:"fontSize,omitempty"` // 100 / 110 / 120（百分比）
 	UpdatedAt string  `json:"updatedAt,omitempty"`
+}
+
+// AppearanceImage is one entry in the gallery.
+type AppearanceImage struct {
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	UpdatedAt string `json:"updatedAt"`
+	Active    bool   `json:"active"`
+}
+
+// appearanceFonts 是允许写进配置的字体，键是 CSS font-family。
+var appearanceFonts = map[string]string{
+	"":                   "系统默认",
+	"Microsoft YaHei UI": "微软雅黑 UI",
+	"Microsoft YaHei":    "微软雅黑",
+	"DengXian":           "等线",
+	"SimSun":             "宋体",
+	"Segoe UI":           "Segoe UI",
 }
 
 func appearanceDir(agentDir string) string {
@@ -51,10 +75,65 @@ func clampOpacity(v float64) float64 {
 	return v
 }
 
+// normalizeFontSize 只接受 100 / 110 / 120；其它值回落 100。
+func normalizeFontSize(n int) int {
+	switch n {
+	case 110, 120:
+		return n
+	default:
+		return 100
+	}
+}
+
+func normalizeFont(name string) string {
+	name = strings.TrimSpace(name)
+	if _, ok := appearanceFonts[name]; ok {
+		return name
+	}
+	return ""
+}
+
 func safeImageName(name string) bool {
 	return name != "" &&
 		filepath.Base(name) == name &&
 		!strings.ContainsAny(name, `\/:`)
+}
+
+func isGalleryImage(name string) bool {
+	if !safeImageName(name) {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".gif":
+		return true
+	default:
+		return false
+	}
+}
+
+// listGallery 按修改时间倒序返回图册项；坏文件跳过，不报错。
+func listGallery(agentDir string) []AppearanceImage {
+	entries, err := os.ReadDir(appearanceDir(agentDir))
+	if err != nil {
+		return []AppearanceImage{}
+	}
+	out := make([]AppearanceImage, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() || !isGalleryImage(e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, AppearanceImage{
+			Name:      e.Name(),
+			Size:      info.Size(),
+			UpdatedAt: info.ModTime().Format(time.RFC3339),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
+	return out
 }
 
 func loadAppearance(agentDir string) Appearance {
@@ -63,8 +142,10 @@ func loadAppearance(agentDir string) Appearance {
 		_ = json.Unmarshal(data, &app)
 	}
 	app.Opacity = clampOpacity(app.Opacity)
+	app.Font = normalizeFont(app.Font)
+	app.FontSize = normalizeFontSize(app.FontSize)
 	if app.Image != "" {
-		if !safeImageName(app.Image) {
+		if !isGalleryImage(app.Image) {
 			app.Image = ""
 		} else if info, err := os.Stat(filepath.Join(appearanceDir(agentDir), app.Image)); err != nil || info.IsDir() {
 			app.Image = ""
@@ -75,6 +156,8 @@ func loadAppearance(agentDir string) Appearance {
 
 func saveAppearance(agentDir string, app Appearance) error {
 	app.Opacity = clampOpacity(app.Opacity)
+	app.Font = normalizeFont(app.Font)
+	app.FontSize = normalizeFontSize(app.FontSize)
 	data, err := json.MarshalIndent(app, "", "  ")
 	if err != nil {
 		return err
@@ -135,6 +218,7 @@ func decodeBackgroundDataURL(dataURL string) ([]byte, string, error) {
 	}
 }
 
+// saveBackground 往图册里加一张并切到它；同名只可能来自同一纳秒，直接覆盖。
 func saveBackground(agentDir, dataURL string, opacity float64) (Appearance, error) {
 	raw, ext, err := decodeBackgroundDataURL(dataURL)
 	if err != nil {
@@ -144,53 +228,83 @@ func saveBackground(agentDir, dataURL string, opacity float64) (Appearance, erro
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Appearance{}, err
 	}
-	name := "background" + ext
+	if len(listGallery(agentDir)) >= maxGalleryImages {
+		return Appearance{}, fmt.Errorf("图册最多 %d 张，先删一张再导入", maxGalleryImages)
+	}
+	name := fmt.Sprintf("bg-%d%s", time.Now().UnixNano(), ext)
 	if err := writeFileAtomic(filepath.Join(dir, name), raw, 0o644); err != nil {
 		return Appearance{}, err
 	}
-	// 换扩展名时把旧图删掉，目录里只留一张。
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		if strings.HasPrefix(e.Name(), "background.") && e.Name() != name {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
-		}
-	}
-	app := Appearance{
-		Image:     name,
-		Opacity:   clampOpacity(opacity),
-		UpdatedAt: time.Now().Format(time.RFC3339),
-	}
+	app := loadAppearance(agentDir)
+	app.Image = name
+	app.Opacity = clampOpacity(opacity)
+	app.UpdatedAt = time.Now().Format(time.RFC3339)
 	if err := saveAppearance(agentDir, app); err != nil {
 		return Appearance{}, err
 	}
 	return app, nil
 }
 
+// useBackground 切换图册项；name 为空表示回到自带默认图。
+func useBackground(agentDir, name string) (Appearance, error) {
+	app := loadAppearance(agentDir)
+	if name != "" {
+		if !isGalleryImage(name) {
+			return Appearance{}, errors.New("图片名不合法")
+		}
+		if _, err := os.Stat(filepath.Join(appearanceDir(agentDir), name)); err != nil {
+			return Appearance{}, errors.New("这张图不在图册里")
+		}
+	}
+	app.Image = name
+	app.UpdatedAt = time.Now().Format(time.RFC3339)
+	if err := saveAppearance(agentDir, app); err != nil {
+		return Appearance{}, err
+	}
+	return app, nil
+}
+
+// deleteBackground 从图册里删掉一张；删的是当前图就回到默认。
+func deleteBackground(agentDir, name string) (Appearance, error) {
+	if !isGalleryImage(name) {
+		return Appearance{}, errors.New("图片名不合法")
+	}
+	app := loadAppearance(agentDir)
+	if err := os.Remove(filepath.Join(appearanceDir(agentDir), name)); err != nil && !os.IsNotExist(err) {
+		return Appearance{}, err
+	}
+	if app.Image == name {
+		app.Image = ""
+		app.UpdatedAt = time.Now().Format(time.RFC3339)
+		if err := saveAppearance(agentDir, app); err != nil {
+			return Appearance{}, err
+		}
+	}
+	return app, nil
+}
+
+// resetBackground 只把当前图切回默认，不删图册里的图。
 func resetBackground(agentDir string) error {
 	app := loadAppearance(agentDir)
-	if app.Image != "" {
-		_ = os.Remove(filepath.Join(appearanceDir(agentDir), app.Image))
-	}
-	app = Appearance{Opacity: app.Opacity, UpdatedAt: time.Now().Format(time.RFC3339)}
+	app.Image = ""
+	app.UpdatedAt = time.Now().Format(time.RFC3339)
 	return saveAppearance(agentDir, app)
 }
 
-// handleBackground serves the current agent's backdrop to the webview. The
-// kernel already listens on loopback only, so no extra token is needed here.
-func (k *Kernel) handleBackground(w http.ResponseWriter, r *http.Request) {
+// serveBackground 把图册里的一张发给 webview；name 为空用当前图。
+func serveBackground(w http.ResponseWriter, r *http.Request, agentDir, name string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	app := loadAppearance(k.agentDir)
-	if app.Image == "" {
+	if name == "" {
+		name = loadAppearance(agentDir).Image
+	}
+	if name == "" || !isGalleryImage(name) {
 		http.NotFound(w, r)
 		return
 	}
-	path := filepath.Join(appearanceDir(k.agentDir), app.Image)
+	path := filepath.Join(appearanceDir(agentDir), name)
 	f, err := os.Open(path)
 	if err != nil {
 		http.NotFound(w, r)
@@ -203,25 +317,34 @@ func (k *Kernel) handleBackground(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.ServeContent(w, r, app.Image, info.ModTime(), f)
+	http.ServeContent(w, r, name, info.ModTime(), f)
+}
+
+// handleBackground serves the current agent's backdrop to the webview. The
+// kernel already listens on loopback only, so no extra token is needed here.
+func (k *Kernel) handleBackground(w http.ResponseWriter, r *http.Request) {
+	serveBackground(w, r, k.agentDir, r.URL.Query().Get("img"))
 }
 
 // ---- AppService surface ----
 
 func (s *AppService) appearanceAgentDir() (string, error) {
 	if s.slug == "" {
-		return "", errors.New("只有控制面板能改背景")
+		return "", errors.New("只有控制面板能改外观")
 	}
 	return s.store.AgentDir(s.slug), nil
 }
 
-// Appearance reports whether the agent has a custom backdrop.
+// Appearance reports the active backdrop, typography and gallery size.
 func (s *AppService) Appearance() map[string]any {
 	out := map[string]any{
 		"started":  false,
 		"hasImage": false,
 		"opacity":  defaultBgOpacity,
 		"version":  "",
+		"font":     "",
+		"fontSize": 100,
+		"images":   0,
 	}
 	dir, err := s.appearanceAgentDir()
 	if err != nil {
@@ -230,33 +353,60 @@ func (s *AppService) Appearance() map[string]any {
 	app := loadAppearance(dir)
 	out["started"] = true
 	out["opacity"] = app.Opacity
+	out["font"] = app.Font
+	out["fontSize"] = app.FontSize
+	out["images"] = len(listGallery(dir))
 	if app.Image != "" {
 		out["hasImage"] = true
+		out["image"] = app.Image
 		out["version"] = app.UpdatedAt
+	}
+	return out
+}
+
+// AppearanceGallery lists every picture in the album, newest first.
+func (s *AppService) AppearanceGallery() []AppearanceImage {
+	dir, err := s.appearanceAgentDir()
+	if err != nil {
+		return []AppearanceImage{}
+	}
+	app := loadAppearance(dir)
+	out := listGallery(dir)
+	for i := range out {
+		out[i].Active = out[i].Name != "" && out[i].Name == app.Image
 	}
 	return out
 }
 
 // SaveBackground stores a data URL chosen in the webview. The bytes never
 // leave this machine.
-func (s *AppService) SaveBackground(dataURL string, opacity float64) (map[string]any, error) {
+func (s *AppService) SaveBackground(dataURL string, opacity float64) (Appearance, error) {
 	dir, err := s.appearanceAgentDir()
 	if err != nil {
-		return nil, err
+		return Appearance{}, err
 	}
-	app, err := saveBackground(dir, dataURL, opacity)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{
-		"hasImage": true,
-		"opacity":  app.Opacity,
-		"version":  app.UpdatedAt,
-		"image":    app.Image,
-	}, nil
+	return saveBackground(dir, dataURL, opacity)
 }
 
-// ResetBackground goes back to the shipped default image.
+// UseBackground switches to one gallery image; empty = shipped default.
+func (s *AppService) UseBackground(name string) (Appearance, error) {
+	dir, err := s.appearanceAgentDir()
+	if err != nil {
+		return Appearance{}, err
+	}
+	return useBackground(dir, name)
+}
+
+// DeleteBackground removes one gallery image.
+func (s *AppService) DeleteBackground(name string) (Appearance, error) {
+	dir, err := s.appearanceAgentDir()
+	if err != nil {
+		return Appearance{}, err
+	}
+	return deleteBackground(dir, name)
+}
+
+// ResetBackground goes back to the shipped default image, keeping the album.
 func (s *AppService) ResetBackground() error {
 	dir, err := s.appearanceAgentDir()
 	if err != nil {
@@ -275,4 +425,20 @@ func (s *AppService) SetBackgroundOpacity(opacity float64) error {
 	app.Opacity = clampOpacity(opacity)
 	app.UpdatedAt = time.Now().Format(time.RFC3339)
 	return saveAppearance(dir, app)
+}
+
+// SaveTypography stores font family and zoom level (100 / 110 / 120).
+func (s *AppService) SaveTypography(font string, fontSize int) (Appearance, error) {
+	dir, err := s.appearanceAgentDir()
+	if err != nil {
+		return Appearance{}, err
+	}
+	app := loadAppearance(dir)
+	app.Font = normalizeFont(font)
+	app.FontSize = normalizeFontSize(fontSize)
+	app.UpdatedAt = time.Now().Format(time.RFC3339)
+	if err := saveAppearance(dir, app); err != nil {
+		return Appearance{}, err
+	}
+	return app, nil
 }

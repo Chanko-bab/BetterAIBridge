@@ -9,6 +9,8 @@ export {
 export type {
     AboutInfo,
     AgentView,
+    Appearance,
+    AppearanceImage,
     BridgeBlock,
     BridgeIssue,
     ChatMessage,

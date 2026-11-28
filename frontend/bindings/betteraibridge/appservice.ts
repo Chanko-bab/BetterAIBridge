@@ -20,10 +20,17 @@ export function About(): $CancellablePromise<$models.AboutInfo> {
 }
 
 /**
- * Appearance reports whether the agent has a custom backdrop.
+ * Appearance reports the active backdrop, typography and gallery size.
  */
 export function Appearance(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(2458083568);
+}
+
+/**
+ * AppearanceGallery lists every picture in the album, newest first.
+ */
+export function AppearanceGallery(): $CancellablePromise<$models.AppearanceImage[] | null> {
+    return $Call.ByID(3980828846);
 }
 
 export function BindModule(id: string): $CancellablePromise<void> {
@@ -104,6 +111,13 @@ export function CreateAgentFromDraft(req: $models.CreateDraft, persona: string):
 
 export function DeleteAgent(slug: string): $CancellablePromise<void> {
     return $Call.ByID(2103161718, slug);
+}
+
+/**
+ * DeleteBackground removes one gallery image.
+ */
+export function DeleteBackground(name: string): $CancellablePromise<$models.Appearance> {
+    return $Call.ByID(2884682797, name);
 }
 
 /**
@@ -309,7 +323,7 @@ export function ReloadKernel(): $CancellablePromise<$models.LLMConfigView> {
 }
 
 /**
- * ResetBackground goes back to the shipped default image.
+ * ResetBackground goes back to the shipped default image, keeping the album.
  */
 export function ResetBackground(): $CancellablePromise<void> {
     return $Call.ByID(4188048021);
@@ -323,7 +337,7 @@ export function RuntimeInfo(): $CancellablePromise<$models.RuntimeInfo> {
  * SaveBackground stores a data URL chosen in the webview. The bytes never
  * leave this machine.
  */
-export function SaveBackground(dataURL: string, opacity: number): $CancellablePromise<{ [_ in string]?: any } | null> {
+export function SaveBackground(dataURL: string, opacity: number): $CancellablePromise<$models.Appearance> {
     return $Call.ByID(2368386075, dataURL, opacity);
 }
 
@@ -340,6 +354,13 @@ export function SaveLLMConfig(apiKey: string, baseURL: string, model: string): $
  */
 export function SaveModuleSettings(id: string, values: { [_ in string]?: any } | null): $CancellablePromise<$models.ModuleSettingsView> {
     return $Call.ByID(3311553342, id, values);
+}
+
+/**
+ * SaveTypography stores font family and zoom level (100 / 110 / 120).
+ */
+export function SaveTypography(font: string, fontSize: number): $CancellablePromise<$models.Appearance> {
+    return $Call.ByID(730804738, font, fontSize);
 }
 
 /**
@@ -420,6 +441,13 @@ export function UninstallModule(id: string): $CancellablePromise<$models.ModuleU
 
 export function UpdateProfile(slug: string, name: string, personality: string, relation: string, age: string, height: string, weight: string): $CancellablePromise<$models.AgentView> {
     return $Call.ByID(3923320108, slug, name, personality, relation, age, height, weight);
+}
+
+/**
+ * UseBackground switches to one gallery image; empty = shipped default.
+ */
+export function UseBackground(name: string): $CancellablePromise<$models.Appearance> {
+    return $Call.ByID(3921615349, name);
 }
 
 /**

@@ -228,3 +228,10 @@
 - 桥权限卡：复用 `BridgeCatalog()`，只读展示内置功能、已登记模组与校验问题。
 - 模型卡加「重载配置」→ `ReloadKernel()`，重读 llm.json 与 persona.md，不重启进程。
 - 验收：`go test .` 6.235s、`tsc` 0、exe 14,687,232 B / 2026-11-28 16:24:48。
+## 21. L3：外观（图册 / 字体 / 字号 / 主题）
+
+- 图册：`entity/appearance/` 平铺图片，旧 `background.*` 自动入册；导入不删旧图，支持切换/删除/回默认，上限 24 张。
+- `/background?img=<name>` 供缩略图使用；非法名字 404。
+- 字体白名单 6 项 + 字号 100/110/120（整页 zoom），落 `appearance.json`。
+- 主题三态（浅/深/跟随系统），跟随系统监听 `prefers-color-scheme`。
+- 验收：`go test .` 6.150s（appearance 12 例）、`tsc` 0、exe 14,704,640 B / 2026-11-28 17:00:39。
