@@ -1535,6 +1535,15 @@ let proactiveTimer: number | undefined;
     };
 
     const renderSettings = () => {
+        type PermFn = { id: string; displayName?: string; capabilities?: string[]; defaultIntent?: string; memory?: string };
+        type PermMod = { moduleId: string; projectId: string; displayName?: string; functions?: PermFn[] };
+        type PermCat = { builtin?: PermFn[]; modules?: PermMod[]; issues?: { module?: string; field?: string; message?: string }[]; note?: string };
+        type VoiceConfigView = { enabled: boolean; readAloud: boolean; engine?: string; engineReady: boolean; note: string };
+        type MemoryStatsView = {
+            started: boolean;
+            stats: { files: number; bytes: number; lines: number; oldestDay: string; newestDay: string };
+            digest: string;
+        };
         pageActions.innerHTML = `
             <button class="btn" id="settings-detail">查看详情</button>
         `;
@@ -1576,8 +1585,41 @@ let proactiveTimer: number | undefined;
                 </div>
                 <div class="form-actions">
                     <button class="btn" id="llm-save">保存模型设置</button>
+                    <button class="btn ghost" id="llm-reload">重载配置</button>
                     <span class="muted" id="llm-status">读取中…</span>
                 </div>
+            </div>
+            <div class="card">
+                <h2 class="card-title">语音</h2>
+                <p class="card-text">语音引擎还没接入：这里的开关只会记住你的选择，等 TTS / ASR 落地后按它工作。</p>
+                <div class="check-row">
+                    <label><input id="voice-enabled" type="checkbox"/> 启用语音</label>
+                    <label><input id="voice-read" type="checkbox"/> 朗读回复</label>
+                    <span class="muted" id="voice-status">读取中…</span>
+                </div>
+                <div class="form-actions">
+                    <button class="btn" id="voice-save">保存语音设置</button>
+                    <button class="btn ghost" id="voice-test">试听</button>
+                </div>
+            </div>
+            <div class="card">
+                <h2 class="card-title">记忆与归档</h2>
+                <p class="card-text">只读统计。摘要由小脑写进 <code>entity/memory/_summary/</code>；原文只追加、不覆盖。</p>
+                <div class="kv-grid" id="mem-stats">
+                    <div><span>天数</span><b>—</b></div>
+                </div>
+                <pre class="digest-preview" id="mem-digest">还没有摘要。</pre>
+                <div class="form-actions">
+                    <button class="btn" id="mem-digest-now">立即整理一次</button>
+                    <button class="btn ghost" id="mem-open">打开记忆目录</button>
+                    <button class="btn ghost" id="mem-refresh">刷新</button>
+                    <span class="muted" id="mem-status"></span>
+                </div>
+            </div>
+            <div class="card">
+                <h2 class="card-title">桥权限（只读）</h2>
+                <p class="card-text">模组桥还没接上；这里只显示内置功能与已登记模组的声明，不代表已经放行。</p>
+                <div id="bridge-perm"><p class="muted">读取中…</p></div>
             </div>
             <div class="card">
                 <h2 class="card-title">运行时</h2>
@@ -1668,7 +1710,120 @@ let proactiveTimer: number | undefined;
                 toast(String(err));
             }
         });
+        document.getElementById("llm-reload")!.addEventListener("click", async () => {
+            const status = document.getElementById("llm-status")!;
+            status.textContent = "重载中…";
+            try {
+                const cfg = await AppService.ReloadKernel() as unknown as LLMConfig;
+                (document.getElementById("llm-base") as HTMLInputElement).value = cfg.baseUrl || "";
+                (document.getElementById("llm-model") as HTMLInputElement).value = cfg.model || "";
+                status.textContent = cfg.hasKey ? `已重载 · ${cfg.model}` : "已重载 · 未配置 Key";
+                toast("配置已重载");
+            } catch (err) {
+                status.textContent = String(err);
+                toast(String(err));
+            }
+        });
+        const loadVoice = async () => {
+            const on = document.getElementById("voice-enabled") as HTMLInputElement;
+            const read = document.getElementById("voice-read") as HTMLInputElement;
+            const status = document.getElementById("voice-status")!;
+            try {
+                const v = await AppService.VoiceConfig() as unknown as VoiceConfigView;
+                on.checked = !!v.enabled;
+                read.checked = !!v.readAloud;
+                status.textContent = v.engineReady ? "引擎已接入" : "引擎未接入";
+            } catch (err) {
+                status.textContent = String(err);
+            }
+        };
+        document.getElementById("voice-save")!.addEventListener("click", async () => {
+            const on = (document.getElementById("voice-enabled") as HTMLInputElement).checked;
+            const read = (document.getElementById("voice-read") as HTMLInputElement).checked;
+            try {
+                const v = await AppService.SaveVoiceConfig(on, read) as unknown as VoiceConfigView;
+                document.getElementById("voice-status")!.textContent = v.engineReady ? "引擎已接入" : "已保存 · 引擎未接入";
+                toast("语音设置已保存（引擎还没接入）");
+            } catch (err) {
+                toast(String(err));
+            }
+        });
+        document.getElementById("voice-test")!.addEventListener("click", () => {
+            toast("语音引擎还没接入，现在发不出声音。");
+        });
+        const loadMemory = async () => {
+            const stats = document.getElementById("mem-stats")!;
+            const digest = document.getElementById("mem-digest")!;
+            const status = document.getElementById("mem-status")!;
+            try {
+                const info = await AppService.MemoryStats() as unknown as MemoryStatsView;
+                if (!info.started) {
+                    stats.innerHTML = `<div><span>状态</span><b>内核还没启动</b></div>`;
+                    digest.textContent = "还没有摘要。";
+                    return;
+                }
+                const s = info.stats || ({} as MemoryStatsView["stats"]);
+                const rows: [string, string][] = [
+                    ["天数", `${s.files ?? 0} 天`],
+                    ["行数", `${s.lines ?? 0} 行`],
+                    ["大小", fmtBytes(Number(s.bytes || 0))],
+                    ["范围", s.oldestDay ? `${s.oldestDay} → ${s.newestDay}` : "还没有记忆"],
+                ];
+                stats.innerHTML = rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+                digest.textContent = (info.digest || "").trim() || "还没有摘要。";
+                status.textContent = "";
+            } catch (err) {
+                status.textContent = String(err);
+            }
+        };
+        document.getElementById("mem-digest-now")!.addEventListener("click", async () => {
+            const btn = document.getElementById("mem-digest-now") as HTMLButtonElement;
+            const status = document.getElementById("mem-status")!;
+            btn.disabled = true;
+            status.textContent = "整理中…（要调用模型，可能要几十秒）";
+            try {
+                const r = await AppService.DigestMemoryNow() as unknown as { skipped: boolean; reason?: string; bytes?: number; digest?: string };
+                const msg = r.skipped ? `跳过：${r.reason || "还没到容量"}` : `已整理 ${fmtBytes(Number(r.bytes || 0))}，摘要 ${(r.digest || "").length} 字`;
+                await loadMemory();
+                document.getElementById("mem-status")!.textContent = msg;
+            } catch (err) {
+                status.textContent = String(err);
+            } finally {
+                btn.disabled = false;
+            }
+        });
+        document.getElementById("mem-open")!.addEventListener("click", async () => {
+            try { await AppService.OpenMemoryDir(); } catch (err) { toast(String(err)); }
+        });
+        document.getElementById("mem-refresh")!.addEventListener("click", () => void loadMemory());
+        const loadBridgePerm = async () => {
+            const box = document.getElementById("bridge-perm")!;
+            try {
+                const cat = await AppService.BridgeCatalog() as unknown as PermCat;
+                const builtin = (cat.builtin || []).map((f) => `
+                    <div class="perm-row">
+                        <b>${esc(f.displayName || f.id)}</b>
+                        <span class="perm-meta">${esc((f.capabilities || []).join(" / "))} · ${esc(f.defaultIntent || "")} · ${esc(f.memory || "")}</span>
+                    </div>`).join("");
+                const mods = (cat.modules || []).map((m) => `
+                    <div class="perm-row">
+                        <b>${esc(m.displayName || m.projectId)}</b>
+                        <span class="perm-meta">${esc(m.moduleId)} · ${(m.functions || []).length} 个功能</span>
+                    </div>`).join("");
+                const issues = (cat.issues || []).map((i) => `<div class="perm-issue">${esc(i.module || "")} ${esc(i.field || "")}：${esc(i.message || "")}</div>`).join("");
+                box.innerHTML = `
+                    <h3 class="perm-sub">内置功能</h3>${builtin || '<p class="muted">没有</p>'}
+                    <h3 class="perm-sub">已登记模组</h3>${mods || '<p class="muted">还没有模组声明 bridge 块</p>'}
+                    ${issues ? `<h3 class="perm-sub">问题</h3>${issues}` : ""}
+                    <p class="muted">${esc(cat.note || "")}</p>`;
+            } catch (err) {
+                box.innerHTML = `<p class="muted">${esc(String(err))}</p>`;
+            }
+        };
         void loadLLM();
+        void loadVoice();
+        void loadMemory();
+        void loadBridgePerm();
     };
 
     const renderAppearance = () => {

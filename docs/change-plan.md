@@ -221,3 +221,10 @@
 - 新增 `PickModuleFile` / `CheckModuleFile` / `InstallModuleFile`；安装改成「先扫描、后安装」两步，界面列出 ✓/✗/! 并禁用有阻塞的「安装」。
 - `StartModule` 启动前复检，缺依赖直接报错，不拉起必崩进程。
 - 验收：`go test .` 4.692s 全绿（新增 10 例）、`tsc` 0、`wails3 build` exe 14,671,360 B / 2026-11-28 16:08:02。
+## 20. L2：设置页（语音 / 记忆与归档 / 桥权限 / 重载）
+
+- `voice.go`：`voice.json`（enabled/read_aloud/engine/updatedAt），`engineReady` 恒 false 并给说明；「试听」只提示未接入。
+- 记忆卡：`MemoryStats()` + `MemoryDigest()` + `DigestMemoryNow()` + `OpenMemoryDir()`；跳过的原因和失败的中文错误分开显示。
+- 桥权限卡：复用 `BridgeCatalog()`，只读展示内置功能、已登记模组与校验问题。
+- 模型卡加「重载配置」→ `ReloadKernel()`，重读 llm.json 与 persona.md，不重启进程。
+- 验收：`go test .` 6.235s、`tsc` 0、exe 14,687,232 B / 2026-11-28 16:24:48。

@@ -106,6 +106,14 @@ export function DeleteAgent(slug: string): $CancellablePromise<void> {
     return $Call.ByID(2103161718, slug);
 }
 
+/**
+ * DigestMemoryNow runs the small brain once, on demand. It calls the model, so
+ * the page must show progress; a missing key comes back as a plain error.
+ */
+export function DigestMemoryNow(): $CancellablePromise<$models.SmallBrainResult> {
+    return $Call.ByID(1246770183);
+}
+
 export function DownloadUpdate(): $CancellablePromise<string> {
     return $Call.ByID(1964267315);
 }
@@ -193,6 +201,14 @@ export function ListModules(): $CancellablePromise<$models.ModuleView[] | null> 
 }
 
 /**
+ * MemoryDigest is just the newest summary; Settings shows it without pulling
+ * the whole memory dir into the page.
+ */
+export function MemoryDigest(): $CancellablePromise<string> {
+    return $Call.ByID(351334317);
+}
+
+/**
  * MemoryStats is the read-only memory view: how many days/bytes/lines the
  * agent remembers, where the files live, and the newest summary preview.
  */
@@ -232,6 +248,13 @@ export function OpenDataDir(slug: string): $CancellablePromise<void> {
  */
 export function OpenDetailWindow(slug: string): $CancellablePromise<void> {
     return $Call.ByID(1922222043, slug);
+}
+
+/**
+ * OpenMemoryDir opens <agent>/entity/memory in Explorer.
+ */
+export function OpenMemoryDir(): $CancellablePromise<void> {
+    return $Call.ByID(3028475212);
 }
 
 /**
@@ -278,6 +301,14 @@ export function ReadLog(limit: number): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * ReloadKernel re-reads llm.json and persona.md so edits made outside the panel
+ * take effect without restarting the agent process.
+ */
+export function ReloadKernel(): $CancellablePromise<$models.LLMConfigView> {
+    return $Call.ByID(4187482710);
+}
+
+/**
  * ResetBackground goes back to the shipped default image.
  */
 export function ResetBackground(): $CancellablePromise<void> {
@@ -309,6 +340,13 @@ export function SaveLLMConfig(apiKey: string, baseURL: string, model: string): $
  */
 export function SaveModuleSettings(id: string, values: { [_ in string]?: any } | null): $CancellablePromise<$models.ModuleSettingsView> {
     return $Call.ByID(3311553342, id, values);
+}
+
+/**
+ * SaveVoiceConfig 只改两个意愿开关；引擎字段留给以后的能力层写。
+ */
+export function SaveVoiceConfig(enabled: boolean, readAloud: boolean): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3753770521, enabled, readAloud);
 }
 
 /**
@@ -382,4 +420,11 @@ export function UninstallModule(id: string): $CancellablePromise<$models.ModuleU
 
 export function UpdateProfile(slug: string, name: string, personality: string, relation: string, age: string, height: string, weight: string): $CancellablePromise<$models.AgentView> {
     return $Call.ByID(3923320108, slug, name, personality, relation, age, height, weight);
+}
+
+/**
+ * VoiceConfig 读取当前智能体的语音偏好。
+ */
+export function VoiceConfig(): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(359008346);
 }

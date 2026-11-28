@@ -319,6 +319,21 @@ export interface RuntimeInfo {
     "kernelHasKey"?: boolean;
 }
 
+/**
+ * SmallBrainResult 是一次整理的结果，供 CLI 和日志使用。
+ */
+export interface SmallBrainResult {
+    "skipped": boolean;
+    "reason"?: string;
+    "digest"?: string;
+    "path"?: string;
+    "files"?: string[] | null;
+    "chunks": number;
+    "model"?: string;
+    "tokens": number;
+    "bytes": number;
+}
+
 export interface UpdateInfo {
     "current": string;
     "latest": string;

@@ -28,5 +28,6 @@ export type {
     ModuleUninstallResult,
     ModuleView,
     RuntimeInfo,
+    SmallBrainResult,
     UpdateInfo
 } from "./models.js";

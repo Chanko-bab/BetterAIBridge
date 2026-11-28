@@ -306,6 +306,41 @@ func (s *AppService) MemoryStats() map[string]any {
 	}
 }
 
+// MemoryDigest is just the newest summary; Settings shows it without pulling
+// the whole memory dir into the page.
+func (s *AppService) MemoryDigest() string {
+	return NewMemStore(s.store.AgentDir(s.slug)).LatestDigest(600)
+}
+
+// DigestMemoryNow runs the small brain once, on demand. It calls the model, so
+// the page must show progress; a missing key comes back as a plain error.
+func (s *AppService) DigestMemoryNow() (SmallBrainResult, error) {
+	if s.kernel == nil {
+		return SmallBrainResult{}, fmt.Errorf("内核还没启动")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	return s.kernel.DigestMemory(ctx)
+}
+
+// ReloadKernel re-reads llm.json and persona.md so edits made outside the panel
+// take effect without restarting the agent process.
+func (s *AppService) ReloadKernel() (LLMConfigView, error) {
+	if s.kernel == nil {
+		return LLMConfigView{}, fmt.Errorf("内核还没启动")
+	}
+	return s.kernel.ReloadConfig()
+}
+
+// OpenMemoryDir opens <agent>/entity/memory in Explorer.
+func (s *AppService) OpenMemoryDir() error {
+	dir := filepath.Join(s.store.AgentDir(s.slug), "entity", "memory")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return exec.Command("explorer.exe", dir).Start()
+}
+
 // HubEvents is the read-only event stream shown on the logs page. It never
 // mutates the hub and never feeds the prompt: it exists so a human can see what
 // the agent noticed without opening message_hub.jsonl.
