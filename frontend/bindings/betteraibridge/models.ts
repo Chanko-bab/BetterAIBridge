@@ -52,6 +52,15 @@ export interface BridgeBlock {
 }
 
 /**
+ * BridgeIssue is a validation problem worth showing in the launcher.
+ */
+export interface BridgeIssue {
+    "module": string;
+    "field": string;
+    "message": string;
+}
+
+/**
  * ChatMessage is one persisted turn. It is exported because Wails bindings
  * cannot expose unexported model types to the renderer.
  */
@@ -155,6 +164,20 @@ export interface LLMConfigView {
 }
 
 /**
+ * ModuleCheck is the result of scanning a module directory before installing it.
+ */
+export interface ModuleCheck {
+    "id"?: string;
+    "name"?: string;
+    "version"?: string;
+    "mode"?: string;
+    "ok": boolean;
+    "issues"?: BridgeIssue[] | null;
+    "warnings"?: string[] | null;
+    "requirements"?: ModuleRequirement[] | null;
+}
+
+/**
  * ModuleField is one setting the module declares.
  */
 export interface ModuleField {
@@ -195,6 +218,40 @@ export interface ModuleOption {
 }
 
 /**
+ * ModuleRequirement is one checked line shown before install and before start.
+ */
+export interface ModuleRequirement {
+    /**
+     * python / node / exe / port / file
+     */
+    "kind": string;
+
+    /**
+     * executable name, port number, relative path
+     */
+    "name": string;
+    "need"?: string;
+    "have"?: string;
+    "ok": boolean;
+    "blocking": boolean;
+    "message"?: string;
+    "hint"?: string;
+}
+
+/**
+ * ModuleRequires is the optional "what must exist on this machine" block in
+ * module.json. Everything here is declared by the module author; the launcher
+ * only checks it, it never installs anything.
+ */
+export interface ModuleRequires {
+    "python"?: string;
+    "node"?: string;
+    "executables"?: string[] | null;
+    "ports"?: number[] | null;
+    "files"?: string[] | null;
+}
+
+/**
  * ModuleSettingsView is what the settings sheet needs.
  */
 export interface ModuleSettingsView {
@@ -231,6 +288,7 @@ export interface ModuleView {
      * compatibility with early drafts
      */
     "bindingMode"?: string;
+    "requires"?: ModuleRequires | null;
     "bridge"?: BridgeBlock | null;
     "mode": string;
     "dir": string;

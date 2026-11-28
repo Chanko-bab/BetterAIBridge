@@ -486,6 +486,27 @@ func (s *AppService) InstallModuleDialog() (ModuleView, error) {
 	return s.store.InstallModule(path, false)
 }
 
+// PickModuleFile opens the native picker and returns the chosen .pbab path.
+// An empty path means the user cancelled; nothing is installed yet.
+func (s *AppService) PickModuleFile() (string, error) {
+	if s.pickModule == nil {
+		return "", fmt.Errorf("当前窗口不能选择模组文件")
+	}
+	return s.pickModule()
+}
+
+// CheckModuleFile scans a .pbab without installing it, so the UI can show what
+// the pack needs (python/node/executables/ports/files) before anything lands in
+// modules/.
+func (s *AppService) CheckModuleFile(path string) (ModuleCheck, error) {
+	return s.store.CheckModuleSource(path)
+}
+
+// InstallModuleFile installs an already checked path.
+func (s *AppService) InstallModuleFile(path string) (ModuleView, error) {
+	return s.store.InstallModule(path, false)
+}
+
 func (s *AppService) BindModule(id string) error {
 	if s.slug == "" {
 		return fmt.Errorf("当前没有智能体")

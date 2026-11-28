@@ -54,6 +54,15 @@ export function ChatHistory(): $CancellablePromise<$models.ChatMessage[] | null>
     return $Call.ByID(2882484);
 }
 
+/**
+ * CheckModuleFile scans a .pbab without installing it, so the UI can show what
+ * the pack needs (python/node/executables/ports/files) before anything lands in
+ * modules/.
+ */
+export function CheckModuleFile(path: string): $CancellablePromise<$models.ModuleCheck> {
+    return $Call.ByID(2233565024, path);
+}
+
 export function CheckUpdate(): $CancellablePromise<$models.UpdateInfo> {
     return $Call.ByID(3935949939);
 }
@@ -160,6 +169,13 @@ export function InstallModuleDialog(): $CancellablePromise<$models.ModuleView> {
     return $Call.ByID(2609786325);
 }
 
+/**
+ * InstallModuleFile installs an already checked path.
+ */
+export function InstallModuleFile(path: string): $CancellablePromise<$models.ModuleView> {
+    return $Call.ByID(3903775639, path);
+}
+
 export function InstallUpdate(): $CancellablePromise<string> {
     return $Call.ByID(3729456840);
 }
@@ -227,6 +243,14 @@ export function OpenModuleLogDir(id: string): $CancellablePromise<void> {
 
 export function OpenRootDir(): $CancellablePromise<void> {
     return $Call.ByID(2986330653);
+}
+
+/**
+ * PickModuleFile opens the native picker and returns the chosen .pbab path.
+ * An empty path means the user cancelled; nothing is installed yet.
+ */
+export function PickModuleFile(): $CancellablePromise<string> {
+    return $Call.ByID(2015221577);
 }
 
 export function Ping(): $CancellablePromise<string> {

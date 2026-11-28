@@ -29,8 +29,9 @@ type ModuleManifest struct {
 	Binding     struct {
 		Mode string `json:"mode,omitempty"`
 	} `json:"binding,omitempty"`
-	BindingMode string       `json:"bindingMode,omitempty"` // compatibility with early drafts
-	Bridge      *BridgeBlock `json:"bridge,omitempty"`
+	BindingMode string          `json:"bindingMode,omitempty"` // compatibility with early drafts
+	Requires    *ModuleRequires `json:"requires,omitempty"`
+	Bridge      *BridgeBlock    `json:"bridge,omitempty"`
 }
 
 func (m ModuleManifest) Mode() string {
@@ -367,6 +368,9 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 	}
 	if pid, ok := s.moduleRunningPID(m.ID); ok {
 		return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id], Running: true, PID: pid}, nil
+	}
+	if check := checkModuleDir(s.ModuleDir(m.ID)); !check.OK {
+		return ModuleView{}, fmt.Errorf("模组不能启动：%s", check.summary())
 	}
 	if m.Entry == "" {
 		return ModuleView{}, errors.New("module.json 没有 entry，无法启动")

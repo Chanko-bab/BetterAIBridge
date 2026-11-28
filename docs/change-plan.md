@@ -214,3 +214,10 @@
 - `StartModule` 把 `modules/<id>/logs/module.log` 的句柄交给子进程的 stdout/stderr。
 - 前端模组卡加「日志」：路径/大小、尾部内容、刷新/清空/打开目录。
 - 验收：`go test .` 全绿（新增 11 例）、`tsc` 0、`wails3 build` exe 14,646,784 B / 2026-11-28 15:56:21；devdata5 实机启动「日志演示」，日志页显示 `[tick] … 周六 …` 正常，清空后模组继续追加。
+## 19. L1-4：安装前依赖检查（requires）
+
+- `module_requires.go`：`requires` 块（python/node/executables/ports/files）、版本比较、入口解释器推断、端口试听。
+- `ModuleCheck` 增加 `requirements`；阻塞项进 `issues`（安装被拦），端口/文件只进 `warnings`。
+- 新增 `PickModuleFile` / `CheckModuleFile` / `InstallModuleFile`；安装改成「先扫描、后安装」两步，界面列出 ✓/✗/! 并禁用有阻塞的「安装」。
+- `StartModule` 启动前复检，缺依赖直接报错，不拉起必崩进程。
+- 验收：`go test .` 4.692s 全绿（新增 10 例）、`tsc` 0、`wails3 build` exe 14,671,360 B / 2026-11-28 16:08:02。

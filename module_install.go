@@ -27,13 +27,14 @@ import (
 
 // ModuleCheck is the result of scanning a module directory before installing it.
 type ModuleCheck struct {
-	ID       string        `json:"id,omitempty"`
-	Name     string        `json:"name,omitempty"`
-	Version  string        `json:"version,omitempty"`
-	Mode     string        `json:"mode,omitempty"`
-	OK       bool          `json:"ok"`
-	Issues   []BridgeIssue `json:"issues,omitempty"`
-	Warnings []string      `json:"warnings,omitempty"`
+	ID           string              `json:"id,omitempty"`
+	Name         string              `json:"name,omitempty"`
+	Version      string              `json:"version,omitempty"`
+	Mode         string              `json:"mode,omitempty"`
+	OK           bool                `json:"ok"`
+	Issues       []BridgeIssue       `json:"issues,omitempty"`
+	Warnings     []string            `json:"warnings,omitempty"`
+	Requirements []ModuleRequirement `json:"requirements,omitempty"`
 }
 
 // ModuleUninstallResult records what was removed and where the backup went.
@@ -107,6 +108,22 @@ func checkModuleDir(dir string) ModuleCheck {
 		// again in the bridge card, so nothing is silently swallowed.
 		for _, issue := range validateRegistration(reg, nil) {
 			check.Warnings = append(check.Warnings, "桥注册未通过："+issue.Field+"："+issue.Message)
+		}
+	}
+
+	// Runtime dependencies are checked before the pack reaches modules/. A
+	// missing interpreter or executable blocks the install; a busy port or a
+	// runtime file is only a warning, because the module may create it itself.
+	req := checkModuleRequires(dir, m)
+	check.Requirements = req.Items
+	for _, item := range req.Items {
+		if item.OK || item.Message == "" {
+			continue
+		}
+		if item.Blocking {
+			check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "requires." + item.Kind, Message: item.Message})
+		} else {
+			check.Warnings = append(check.Warnings, item.Message)
 		}
 	}
 

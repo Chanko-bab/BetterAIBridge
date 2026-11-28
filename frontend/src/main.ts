@@ -54,6 +54,26 @@ type ModuleView = {
     pid?: number;
 };
 
+type ModuleCheckView = {
+    id?: string;
+    name?: string;
+    version?: string;
+    mode?: string;
+    ok: boolean;
+    issues?: Array<{ module?: string; field?: string; message: string }>;
+    warnings?: string[];
+    requirements?: Array<{
+        kind: string;
+        name: string;
+        need?: string;
+        have?: string;
+        ok: boolean;
+        blocking: boolean;
+        message?: string;
+        hint?: string;
+    }>;
+};
+
 const app = document.getElementById("app")!;
 const params = new URLSearchParams(location.search);
 const rawMode = params.get("mode");
@@ -1174,12 +1194,12 @@ let proactiveTimer: number | undefined;
         document.getElementById("refresh-modules")!.addEventListener("click", () => void renderMods());
         document.getElementById("install-module")!.addEventListener("click", async () => {
             try {
-                const m = await AppService.InstallModuleDialog() as unknown as ModuleView;
-                toast(`已安装 ${m.name || m.id}`);
-                await renderMods();
+                const path = await AppService.PickModuleFile();
+                if (!path) return;
+                const check = await AppService.CheckModuleFile(path);
+                await showModuleInstall(path, check as unknown as ModuleCheckView);
             } catch (err) {
-                const message = String(err);
-                if (!message.includes("没有选择文件")) toast(message);
+                toast(String(err));
             }
         });
         document.querySelectorAll<HTMLButtonElement>("[data-start]").forEach((btn) => {
@@ -1442,6 +1462,73 @@ let proactiveTimer: number | undefined;
                 await load();
                 toast("日志已清空");
             } catch (err) {
+                toast(String(err));
+            }
+        });
+    };
+
+    // Installing is a two step flow: scan first (without touching modules/),
+    // show what the pack needs, then install only if nothing blocks.
+    const showModuleInstall = async (path: string, check: ModuleCheckView) => {
+        const overlay = document.createElement("div");
+        overlay.className = "detail-overlay";
+        document.body.appendChild(overlay);
+        const close = () => {
+            overlay.classList.remove("show");
+            window.setTimeout(() => overlay.remove(), 180);
+        };
+        const reqs = check.requirements || [];
+        const rows = reqs.map((r) => {
+            const icon = r.ok ? "✓" : r.blocking ? "✗" : "!";
+            const cls = r.ok ? "ok" : r.blocking ? "bad" : "warn";
+            const need = r.need ? `需要 ${esc(r.need)}` : "";
+            const have = r.have ? `现在 ${esc(r.have)}` : "";
+            const detail = [need, have].filter(Boolean).join(" · ");
+            const message = r.message ? `<span class="req-msg">${esc(r.message)}</span>` : "";
+            const hint = !r.ok && r.hint ? `<span class="req-hint">${esc(r.hint)}</span>` : "";
+            return `<div class="req-row ${cls}"><b class="req-icon">${icon}</b><span class="req-name">${esc(r.kind)} · ${esc(r.name)}</span><span class="req-detail">${detail}</span>${message}${hint}</div>`;
+        }).join("");
+        const issues = (check.issues || []).map((i) => `<div class="req-row bad"><b class="req-icon">✗</b><span class="req-name">${esc(i.field || "检查")}</span><span class="req-msg">${esc(i.message)}</span></div>`).join("");
+        const warns = (check.warnings || []).map((w) => `<div class="req-row warn"><b class="req-icon">!</b><span class="req-msg">${esc(w)}</span></div>`).join("");
+        overlay.innerHTML = `
+            <div class="detail-sheet">
+                <div class="detail-sheet-head">
+                    <div>
+                        <h2>安装 ${esc(check.name || check.id || "模组")}</h2>
+                        <p class="detail-sub">${esc(check.version || "无版本号")} · ${esc(check.mode || "exclusive")} · 先检查，后安装；检查过程不会写入 modules/。</p>
+                    </div>
+                    <button class="btn ghost" id="mi-close">关闭</button>
+                </div>
+                <div class="ms-body">
+                    ${rows}
+                    ${issues}
+                    ${warns}
+                    ${!reqs.length && !issues && !warns ? `<div class="empty-state">没有发现需要检查的依赖。</div>` : ""}
+                </div>
+                <div class="ms-foot">
+                    <span class="ms-note">${check.ok ? "检查通过，可以安装。" : "有阻塞项，先解决再安装。"}</span>
+                    <span class="mlog-actions">
+                        <button class="btn ghost" id="mi-cancel">取消</button>
+                        <button class="btn" id="mi-install"${check.ok ? "" : " disabled"}>安装</button>
+                    </span>
+                </div>
+            </div>`;
+        requestAnimationFrame(() => overlay.classList.add("show"));
+        overlay.addEventListener("click", (event) => {
+            if (event.target === overlay) close();
+        });
+        document.getElementById("mi-close")!.addEventListener("click", close);
+        document.getElementById("mi-cancel")!.addEventListener("click", close);
+        const installBtn = document.getElementById("mi-install") as HTMLButtonElement;
+        installBtn.addEventListener("click", async () => {
+            installBtn.disabled = true;
+            try {
+                const m = await AppService.InstallModuleFile(path) as unknown as ModuleView;
+                toast(`已安装 ${m.name || m.id}`);
+                close();
+                await renderMods();
+            } catch (err) {
+                installBtn.disabled = false;
                 toast(String(err));
             }
         });
