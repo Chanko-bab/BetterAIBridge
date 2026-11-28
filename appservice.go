@@ -526,9 +526,26 @@ func (s *AppService) OpenDataDir(slug string) error {
 	if _, err := os.Stat(dir); err != nil {
 		return err
 	}
-	cmd := exec.Command("explorer.exe", dir)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	return cmd.Start()
+	// 别给 explorer 带 HideWindow：SW_HIDE 会被 explorer 拿去建窗口，
+	// 用户点了「打开目录」却看不到任何东西。
+	return exec.Command("explorer.exe", dir).Start()
+}
+
+// OpenModulesDir 打开这个智能体的模组目录（模组页那颗「打开目录」）。
+// 之前它打开的是智能体根目录，看着像点错了地方。
+func (s *AppService) OpenModulesDir(slug string) error {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		slug = s.slug
+	}
+	if slug == "" {
+		return fmt.Errorf("没有指定智能体")
+	}
+	dir := filepath.Join(s.store.AgentDir(slug), "modules")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return exec.Command("explorer.exe", dir).Start()
 }
 
 func (s *AppService) ListModules() ([]ModuleView, error) {
@@ -631,9 +648,7 @@ func (s *AppService) OpenModuleLogDir(id string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	cmd := exec.Command("explorer.exe", dir)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	return cmd.Start()
+	return exec.Command("explorer.exe", dir).Start()
 }
 
 func (s *AppService) QuitControl() error {

@@ -159,9 +159,14 @@ func main() {
 	}
 }
 
-func newApplication(svc *AppService) *application.App {
+func newApplication(svc *AppService, webviewDir string) *application.App {
 	windows := application.WindowsOptions{
 		DisableQuitOnLastWindowClosed: true,
+	}
+	// 每个数据根各用一个 WebView2 用户目录：开发版与安装版（或两套数据）
+	// 同时开窗口时不会互相抢同一个 profile，抢的结果是 0x8007139F 建窗失败。
+	if webviewDir != "" {
+		windows.WebviewUserDataPath = webviewDir
 	}
 	// Dev-only WebView2 CDP hook: BAB_CDP_PORT=9222 exposes the page for UI smoke tests.
 	// It is opt-in so a normal build never opens a debugging port.
@@ -198,7 +203,7 @@ func runSelector(st *Store) error {
 	writeSelectorPID(st.Root)
 	defer removeSelectorPID(st.Root)
 	svc := &AppService{store: st, mode: "selector"}
-	app := newApplication(svc)
+	app := newApplication(svc, filepath.Join(st.Root, "webview"))
 	svc.quit = app.Quit
 	// The picker is a launcher, not a hub: once an agent is picked it steps
 	// aside. The short delay lets the agent window come up first so the screen
@@ -372,13 +377,15 @@ func runAgent(st *Store, slug string) error {
 	defer kernel.Stop()
 
 	var quitting atomic.Bool
+	// 托盘「退出」是彻底退出：不应该再把选择器叫回来。
+	var quitFromTray atomic.Bool
 	agentDir := st.AgentDir(slug)
 
 	svc := &AppService{store: st, mode: "agent", slug: slug, kernel: kernel}
 	// A fresh process means the user just opened this panel: online. The hide
 	// hook below flips it to busy when the window goes to the tray.
 	_ = svc.setPresence(PresenceOnline, "boot")
-	app := newApplication(svc)
+	app := newApplication(svc, filepath.Join(st.Root, "webview"))
 	svc.pickModule = func() (string, error) {
 		return app.Dialog.OpenFile().
 			AddFilter("BAB 模组", "*.pbab;*.zip").
@@ -419,9 +426,13 @@ func runAgent(st *Store, slug string) error {
 			// the user away: the next session is what brings them back.
 			writeShutdown(agentDir, time.Now())
 			_ = svc.setPresence(PresenceAway, "quit")
-			// Closing the panel should bring the picker back, so the user is
-			// not left with an empty desktop and a stray tray icon.
-			launchSelectorProcess(st.Root)
+			// 只有「退出控制面板」才把选择器叫回来；从托盘退出是彻底退出，
+			// 再弹一个选择器会显得程序没关干净。
+			if !quitFromTray.Load() {
+				// 子进程先等我们退出（--wait-pid）再建 WebView2：同一个
+				// user-data 目录不允许两个活动控制器。
+				launchSelectorProcess(st.Root)
+			}
 			app.Quit()
 		}
 	}
@@ -533,6 +544,7 @@ func runAgent(st *Store, slug string) error {
 	})
 	menu.AddSeparator()
 	menu.Add("退出「" + agent.Name + "」").OnClick(func(*application.Context) {
+		quitFromTray.Store(true)
 		svc.quit()
 	})
 	tray.SetMenu(menu)

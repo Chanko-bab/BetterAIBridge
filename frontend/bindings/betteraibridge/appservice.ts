@@ -287,6 +287,14 @@ export function OpenModuleLogDir(id: string): $CancellablePromise<void> {
     return $Call.ByID(1218389211, id);
 }
 
+/**
+ * OpenModulesDir 打开这个智能体的模组目录（模组页那颗「打开目录」）。
+ * 之前它打开的是智能体根目录，看着像点错了地方。
+ */
+export function OpenModulesDir(slug: string): $CancellablePromise<void> {
+    return $Call.ByID(1861305766, slug);
+}
+
 export function OpenRootDir(): $CancellablePromise<void> {
     return $Call.ByID(2986330653);
 }

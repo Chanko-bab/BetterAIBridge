@@ -1098,7 +1098,9 @@ body[data-theme="dark"] .nanny-check.warn .nanny-level{color:#ffcc66}
 body { overflow: hidden; }
 #app {
     zoom: var(--ui-zoom);
-    width: calc(100% / var(--ui-zoom));
+    /* 用 vw/vh 而不是 100%：100% 在缩放元素里会被 min-height 链带偏，
+       vw/vh 是视口单位，除以 zoom 正好得到缩放前的布局尺寸。 */
+    width: calc(100vw / var(--ui-zoom));
     height: calc(100vh / var(--ui-zoom));
 }
 body.is-resizing *,
@@ -1180,3 +1182,19 @@ body[data-theme="dark"] .service-desc { color: var(--muted); }
 .create-shell .wizard-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
 .create-shell .wizard-card .wizard-progress { margin: 0 0 4px; }
 .create-shell .wizard-actions { margin-top: auto; }
+/* 3：缩放时 #app 的高度说了算——旧的 min-height:100vh 会把内容顶出窗口 */
+html, body, #app { height: 100%; min-height: 0; }
+#app { min-height: 0; }
+.selector-shell, .panel-shell, .create-shell, .detail-shell { height: 100%; min-height: 0; }
+
+/* 3：滚动条要看得见（内容超出时能发现） */
+.panel-main { scrollbar-width: thin; scrollbar-color: rgba(120,140,170,.45) transparent; }
+.panel-main::-webkit-scrollbar { width: 8px; }
+.panel-main::-webkit-scrollbar-thumb { background: rgba(120,140,170,.45); border-radius: 999px; }
+.panel-main::-webkit-scrollbar-track { background: transparent; }
+body[data-theme="dark"] .panel-main { scrollbar-color: rgba(160,178,200,.45) transparent; }
+body[data-theme="dark"] .panel-main::-webkit-scrollbar-thumb { background: rgba(160,178,200,.45); }
+
+/* 2：拖拽改尺寸期间先把整窗背景藏起来，少一层全屏重绘 */
+body.is-resizing::after { opacity: 0 !important; }
+body.is-resizing .card, body.is-resizing .panel-side, body.is-resizing .winbar { box-shadow: none !important; }

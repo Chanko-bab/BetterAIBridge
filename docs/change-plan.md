@@ -273,3 +273,12 @@
 - 选择器不弹：去掉 `HideWindow`；退出面板时带 `--wait-pid <自己的 PID>` 启动选择器，等父进程退出后再建 WebView2（同 user-data 目录不能同时有两个控制器）。
 - 拖拽卡顿：resize 期间 `body.is-resizing` 关掉全部过渡/动画；`#app` 不再靠 CSS `vh/zoom` 反复重算。
 - 验收：`tsc` 0、`go test .` 8.006s、`wails3 build` exe 14,725,632 B / 04:57:49。
+## 23. M21：装机后 5 个问题的修复
+
+- 文字位置：450 KB 提示从「自我档案」移到「记忆」；自我档案只显示摘要或「还没有摘要。」。
+- 缩放：删掉 JS 逐帧写 `#app` 像素，改用 CSS `calc(100vw / var(--ui-zoom))`；`html/body/#app` 统一 `height:100%; min-height:0`（原来 `#app{min-height:100vh}` 会在放大后顶出窗口）；`.panel-main` 给 8px 细滚动条。
+- 拖拽：resize 期间加 `is-resizing`，关过渡/动画、暂时隐藏整窗背景层与卡片阴影。
+- 模组目录：`explorer.exe` 不再带 `HideWindow`（SW_HIDE 会传给资源管理器新建窗口）；新增 `OpenModulesDir(slug)` 打开 `<agent>/modules`，模组页那颗按钮改用它。
+- 托盘退出：加 `quitFromTray` 标记，托盘退出不再拉起选择器；面板退出仍拉起。
+- WebView2 数据目录改到各数据根下的 `webview/`，避免两套安装抢同一 profile（0x8007139F）。
+- 验收：`tsc` 0、`go test .` 7.544s、`wails3 build` exe 14,727,680 B / 2026-11-29 05:38:19；120% 下实测可滚、侧栏在窗口内、滚动条可见；模组页「打开目录」实测打开 `agents/xiaolan/modules`。

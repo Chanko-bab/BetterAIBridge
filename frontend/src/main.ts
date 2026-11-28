@@ -786,18 +786,6 @@ let proactiveTimer: number | undefined;
         document.body.dataset.theme = dark ? "dark" : "light";
         localStorage.setItem("bab.theme", theme);
     };
-    const syncZoomBox = () => {
-        const app = document.getElementById("app");
-        if (!app) return;
-        const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-zoom")) || 1;
-        if (zoom === 1) {
-            app.style.width = "";
-            app.style.height = "";
-            return;
-        }
-        app.style.width = `${Math.round(window.innerWidth / zoom)}px`;
-        app.style.height = `${Math.round(window.innerHeight / zoom)}px`;
-    };
     const applyFont = (font: string, size: number) => {
         const root = document.documentElement;
         if (font) {
@@ -805,8 +793,9 @@ let proactiveTimer: number | undefined;
         } else {
             root.style.removeProperty("--font-ui");
         }
+        // 尺寸由 CSS 的 calc(100vw / zoom) 跟着变，这里只改缩放值，
+        // 不在 resize 里逐帧写 px（那会让每帧多一次全量布局）。
         root.style.setProperty("--ui-zoom", String((size || 100) / 100));
-        syncZoomBox();
     };
     const applyBackdrop = async () => {
         const root = document.documentElement;
@@ -1146,7 +1135,7 @@ let proactiveTimer: number | undefined;
         `;
         document.getElementById("open-agent-dir")!.addEventListener("click", async () => {
             try {
-                await AppService.OpenDataDir(slug);
+                await AppService.OpenModulesDir(slug);
             } catch (err) {
                 toast(String(err));
             }
@@ -2314,7 +2303,7 @@ let proactiveTimer: number | undefined;
 
                 <section class="detail-band self-band">
                     <div class="band-head"><h3>自我档案</h3></div>
-                    <p class="self-text">${digest ? esc(digest.slice(0, 600)) : "还没有摘要。记忆满 450 KB 后小脑会整理一次。"}</p>
+                    <p class="self-text">${digest ? esc(digest.slice(0, 600)) : "还没有摘要。"}</p>
                 </section>
 
                 <section class="detail-band mem-band">
@@ -2325,6 +2314,7 @@ let proactiveTimer: number | undefined;
                         <span>${fmtBytes(Number(stats.bytes || 0))}</span>
                         <span>${esc(String(stats.oldestDay || "—"))} → ${esc(String(stats.newestDay || "—"))}</span>
                     </p>
+                    <p class="detail-sub">${digest ? "摘要由小脑整理，原文只追加、不覆盖。" : "记忆满 450 KB 后小脑会整理一次。"}</p>
                 </section>
             </div>
         `;
@@ -2396,7 +2386,6 @@ let proactiveTimer: number | undefined;
     let resizeTimer = 0;
     window.addEventListener("resize", () => {
         document.body.classList.add("is-resizing");
-        syncZoomBox();
         window.clearTimeout(resizeTimer);
         resizeTimer = window.setTimeout(() => document.body.classList.remove("is-resizing"), 180);
     });
