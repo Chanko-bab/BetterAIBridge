@@ -1091,3 +1091,92 @@ body[data-theme="dark"] .nanny-check{background:rgba(255,255,255,.06);border-col
 body[data-theme="dark"] .nanny-level{color:var(--muted)}
 body[data-theme="dark"] .nanny-check.bad .nanny-level{color:#ff8a80}
 body[data-theme="dark"] .nanny-check.warn .nanny-level{color:#ffcc66}
+
+/* ---- M20 2026-11-29 界面复核 12 条（追加覆盖，勿删上文） ---- */
+
+/* 6/11：缩放只作用视觉，布局尺寸同步换算；改尺寸时关掉过渡，避免每帧重排 */
+body { overflow: hidden; }
+#app {
+    zoom: var(--ui-zoom);
+    width: calc(100% / var(--ui-zoom));
+    height: calc(100vh / var(--ui-zoom));
+}
+body.is-resizing *,
+body.is-resizing *::before,
+body.is-resizing *::after {
+    transition: none !important;
+    animation: none !important;
+}
+.selector-shell, .panel-shell, .create-shell, .detail-shell { height: 100%; min-height: 0; }
+.chat-stage { min-height: 0; }
+
+/* 3：放得下就居中，放不下从最左边开始，不许被裁掉 */
+.agent-row { justify-content: safe center; }
+
+/* 2：白块四边到窗口的距离一致 */
+.create-shell .wizard-shell {
+    padding: 16px;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+}
+.wizard-card { flex: 1; min-height: 0; height: auto; }
+
+/* 8：保姆栏按钮靠右；收起后「保」和「收起」位置几乎不变 */
+.nanny-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nanny-title { font-size: 13px; font-weight: 650; color: var(--ink); }
+.nanny-head-actions { display: flex; align-items: center; gap: 6px; }
+.chat-stage.nanny-collapsed .nanny-head { justify-content: center; padding-right: 0; }
+.chat-stage.nanny-collapsed .nanny-open { width: 30px; height: 26px; padding: 0; }
+
+/* 9：输入框初态与三个按钮同高 */
+.chat-composer { align-items: center; }
+.chat-composer textarea { min-height: 38px; max-height: 132px; padding: 9px 12px; line-height: 1.35; }
+
+/* 4：服务页一个部分一横排 */
+.service-card { display: flex; flex-direction: row; align-items: center; gap: 16px; padding: 12px 16px; }
+.service-name { flex: 0 0 96px; width: 96px; margin: 0; font-size: 14px; }
+.service-desc { flex: 1; margin: 0; color: var(--muted); font-size: 13px; }
+.service-card .badge { flex: 0 0 auto; }
+
+/* 7：详情改成一层一层 */
+.detail-stack { display: flex; flex-direction: column; gap: 12px; }
+.detail-band {
+    background: rgba(255, 255, 255, .94);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 16px;
+    min-width: 0;
+}
+.kernel-band { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 16px; flex-wrap: wrap; }
+.band-label { font-size: 12px; color: var(--muted); }
+.band-strong { font-size: 13px; }
+.band-dot { width: 7px; height: 7px; border-radius: 50%; background: #c9d3e2; }
+.band-dot.on { background: #3f9d6a; }
+.band-value { font-size: 12px; color: var(--muted); }
+.band-sep { width: 1px; height: 12px; background: var(--line); }
+.detail-pair { display: grid; grid-template-columns: 7fr 3fr; gap: 12px; align-items: stretch; }
+.band-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.band-head h3 { margin: 0; font-size: 13px; font-weight: 700; }
+.band-note { font-size: 11px; color: var(--muted); text-align: right; }
+.mem-line { display: flex; gap: 16px; align-items: baseline; margin: 0; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.mem-line b { color: var(--ink); font-size: 14px; }
+
+body[data-theme="dark"] .detail-band { background: rgba(22, 31, 43, .97); border-color: rgba(255, 255, 255, .10); }
+body[data-theme="dark"] .band-dot { background: #3a4760; }
+body[data-theme="dark"] .band-dot.on { background: #5fbf8b; }
+body[data-theme="dark"] .service-desc { color: var(--muted); }
+.gallery-tile.failed { display: grid; place-items: center; color: #9aa7bd; font-size: 11px; }
+.gallery-tile.failed::after { content: "加载失败"; }
+/* 4：模组页按「界面上的栏」排——第一栏是操作条，之后每个模组一栏 */
+.mod-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+.mod-bar .card-title { margin: 0; }
+.module-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.module-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 18px; }
+/* 2：向导白块四边等距、随窗口填满；进度点移进白块顶部 */
+.create-shell .wizard-shell { padding: 18px; display: flex; flex-direction: column; min-height: 0; }
+.create-shell .wizard-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.create-shell .wizard-card .wizard-progress { margin: 0 0 4px; }
+.create-shell .wizard-actions { margin-top: auto; }

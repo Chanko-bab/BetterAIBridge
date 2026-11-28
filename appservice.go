@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -121,9 +122,11 @@ func launchSelectorProcess(root string) {
 	if err != nil {
 		return
 	}
-	cmd := exec.Command(exe, "--selector")
+	cmd := exec.Command(exe, "--selector", "--wait-pid", strconv.Itoa(os.Getpid()))
 	cmd.Env = append(os.Environ(), "BAB_DATA_ROOT="+root)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	// 这里绝不能带 HideWindow：它把 STARTUPINFO.wShowWindow 设成 SW_HIDE，
+	// Wails 的选择器窗口会以 Visible=False 建出来，进程攥着单实例互斥量却不显示，
+	// 之后双击快捷方式也只会聚焦到这扇看不见的窗。
 	if err := cmd.Start(); err != nil {
 		return
 	}

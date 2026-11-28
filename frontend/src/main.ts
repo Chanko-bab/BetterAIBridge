@@ -243,12 +243,10 @@ function renderSelector() {
         try {
             const agents = await AppService.ListAgents() as unknown as AgentView[];
             grid.innerHTML = "";
-            if (!agents.length) {
-                const empty = document.createElement("div");
-                empty.className = "empty-state";
-                empty.textContent = "还没有智能体。点下面的「+」创建第一个。";
-                grid.appendChild(empty);
-            }
+            // 用过的排前面（按最近使用），没用过的按创建顺序往后；
+            // 空列表不写任何占位文案，「新建智能体」那张卡自己会说明。
+            const stamp = (a: AgentView) => (a.lastUsed ? Date.parse(a.lastUsed) || 0 : 0);
+            agents.sort((x, y) => stamp(y) - stamp(x) || Number(x.isNew) - Number(y.isNew));
             for (const a of agents) {
                 const card = document.createElement("div");
                 card.className = "agent-card";
@@ -518,8 +516,7 @@ function renderCreate() {
             <div class="create-shell">
                 ${titlebarMarkup("")}
                 <div class="wizard-shell">
-                    ${progress()}
-                    <div class="wizard-card">${body}</div>
+                    <div class="wizard-card">${progress()}${body}</div>
                 </div>
             </div>`;
         bindWindowButtons();
@@ -789,6 +786,18 @@ let proactiveTimer: number | undefined;
         document.body.dataset.theme = dark ? "dark" : "light";
         localStorage.setItem("bab.theme", theme);
     };
+    const syncZoomBox = () => {
+        const app = document.getElementById("app");
+        if (!app) return;
+        const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-zoom")) || 1;
+        if (zoom === 1) {
+            app.style.width = "";
+            app.style.height = "";
+            return;
+        }
+        app.style.width = `${Math.round(window.innerWidth / zoom)}px`;
+        app.style.height = `${Math.round(window.innerHeight / zoom)}px`;
+    };
     const applyFont = (font: string, size: number) => {
         const root = document.documentElement;
         if (font) {
@@ -797,6 +806,7 @@ let proactiveTimer: number | undefined;
             root.style.removeProperty("--font-ui");
         }
         root.style.setProperty("--ui-zoom", String((size || 100) / 100));
+        syncZoomBox();
     };
     const applyBackdrop = async () => {
         const root = document.documentElement;
@@ -910,7 +920,7 @@ let proactiveTimer: number | undefined;
                                 <button class="btn ghost" data-l4="图片">图片</button>
                                 <button class="btn ghost" data-l4="语音">语音</button>
                             </div>
-                            <textarea id="chat-input" rows="2" placeholder="${esc(chatPlaceholder(agent))}"></textarea>
+                            <textarea id="chat-input" rows="1" placeholder="${esc(chatPlaceholder(agent))}"></textarea>
                             <button class="btn" id="chat-send">发送</button>
                         </div>
                     </div>
@@ -1079,10 +1089,10 @@ let proactiveTimer: number | undefined;
             </div>
             <div class="service-grid">
                 ${rows.map(([label, key, text, state]) => `
-                    <div class="card service-card">
-                        <div class="service-head"><h3>${label}</h3><span class="badge ${state.startsWith("在线") ? "green" : "muted"}">${state}</span></div>
-                        <p class="card-text">${text}</p>
-                        <button class="btn ghost" disabled>待接入 · ${key}</button>
+                    <div class="card service-card" data-service="${key}">
+                        <h3 class="service-name">${label}</h3>
+                        <p class="service-desc">${text}</p>
+                        <span class="badge ${state.startsWith("在线") ? "green" : "muted"}">${state}</span>
                     </div>
                 `).join("")}
             </div>
@@ -1098,45 +1108,40 @@ let proactiveTimer: number | undefined;
             loadError = String(err);
         }
         body.innerHTML = `
-            <div class="card">
-                <div class="mod-head">
-                    <div>
-                        <h2 class="card-title">已安装模组</h2>
-                    </div>
-                    <div class="mod-actions">
-                        <button class="btn" id="install-module">安装 .pbab</button>
-                        <button class="btn ghost" id="refresh-modules">刷新</button>
-                        <button class="btn ghost" id="open-agent-dir">打开目录</button>
-                    </div>
+            <div class="card mod-bar">
+                <h2 class="card-title">已安装模组</h2>
+                <div class="mod-actions">
+                    <button class="btn" id="install-module">安装 .pbab</button>
+                    <button class="btn ghost" id="refresh-modules">刷新</button>
+                    <button class="btn ghost" id="open-agent-dir">打开目录</button>
                 </div>
-                ${loadError ? `<div class="empty-state">读取失败：${esc(loadError)}</div>` : ""}
-                ${!loadError && modules.length === 0 ? `<div class="empty-state">还没有安装模组。点「安装 .pbab」导入一个包。</div>` : ""}
-                <div class="module-list">
-                    ${modules.map((m) => {
-                        const locked = m.mode === "exclusive" && !!m.boundTo && m.boundTo !== slug;
-                        return `
-                            <div class="module-card${locked ? " locked" : ""}">
-                                <div class="module-main">
-                                    <div class="module-line">
-                                        <b>${esc(m.name || m.id)}</b>
-                                        <span class="badge">${esc(m.mode)}</span>
-                                        ${m.running ? `<span class="badge green">运行中 · ${m.pid ?? ""}</span>` : `<span class="badge muted">未运行</span>`}
-                                    </div>
-                                    <div class="module-meta">v${esc(m.version || "?")} · ${esc(m.id)}${m.description ? ` · ${esc(m.description)}` : ""}</div>
-                                    <div class="module-meta">${m.boundTo ? `绑定到 ${esc(m.boundTo)}` : "未绑定"}${m.port ? ` · 端口 ${m.port}` : ""}</div>
+            </div>
+            ${loadError ? `<div class="card empty-state">读取失败：${esc(loadError)}</div>` : ""}
+            <div class="module-list">
+                ${modules.map((m) => {
+                    const locked = m.mode === "exclusive" && !!m.boundTo && m.boundTo !== slug;
+                    return `
+                        <div class="card module-card${locked ? " locked" : ""}">
+                            <div class="module-main">
+                                <div class="module-line">
+                                    <b>${esc(m.name || m.id)}</b>
+                                    <span class="badge">${esc(m.mode)}</span>
+                                    ${m.running ? `<span class="badge green">运行中 · ${m.pid ?? ""}</span>` : `<span class="badge muted">未运行</span>`}
                                 </div>
-                                <div class="module-actions">
-                                    ${m.running
-                                        ? `<button class="btn ghost" data-stop="${esc(m.id)}">停止</button>`
-                                        : `<button class="btn" data-start="${esc(m.id)}" ${locked ? "disabled" : ""}>${locked ? `已被 ${esc(m.boundTo || "")} 占用` : "启动"}</button>`}
-                                    <button class="btn ghost" data-logs="${esc(m.id)}">日志</button>
-                                    <button class="btn ghost" data-settings="${esc(m.id)}">设置</button>
-                                    <button class="btn ghost danger-text" data-remove="${esc(m.id)}" title="停止并卸载，配置会备份">卸载</button>
-                                </div>
+                                <div class="module-meta">v${esc(m.version || "?")} · ${esc(m.id)}${m.description ? ` · ${esc(m.description)}` : ""}</div>
+                                <div class="module-meta">${m.boundTo ? `绑定到 ${esc(m.boundTo)}` : "未绑定"}${m.port ? ` · 端口 ${m.port}` : ""}</div>
                             </div>
-                        `;
-                    }).join("")}
-                </div>
+                            <div class="module-actions">
+                                ${m.running
+                                    ? `<button class="btn ghost" data-stop="${esc(m.id)}">停止</button>`
+                                    : `<button class="btn" data-start="${esc(m.id)}" ${locked ? "disabled" : ""}>${locked ? `已被 ${esc(m.boundTo || "")} 占用` : "启动"}</button>`}
+                                <button class="btn ghost" data-logs="${esc(m.id)}">日志</button>
+                                <button class="btn ghost" data-settings="${esc(m.id)}">设置</button>
+                                <button class="btn ghost danger-text" data-remove="${esc(m.id)}" title="停止并卸载，配置会备份">卸载</button>
+                            </div>
+                        </div>
+                    `;
+                }).join("")}
             </div>
         `;
         document.getElementById("open-agent-dir")!.addEventListener("click", async () => {
@@ -1777,8 +1782,11 @@ let proactiveTimer: number | undefined;
 
     const renderAppearance = async () => {
         const current = localStorage.getItem("bab.theme") || "light";
+        // 缩略图必须打在内核端口上；内核还没起来时先退回相对地址，
+        // 等 loadRuntime 拿到端口后再补一次（否则图会裂成一张白块）。
         let base = "";
-        try { base = await AppService.KernelBaseURL(); } catch { /* 内核没起来时退回相对地址 */ }
+        try { base = await AppService.KernelBaseURL(); } catch { /* 内核没起来 */ }
+        if (!base && runtime?.kernelPort) base = `http://127.0.0.1:${runtime.kernelPort}`;
         type GalleryItem = { name: string; size: number; updatedAt: string; active: boolean };
         type AppearanceView = { hasImage: boolean; opacity: number; font: string; fontSize: number; images: number };
         const fontOptions: [string, string][] = [
@@ -1820,7 +1828,6 @@ let proactiveTimer: number | undefined;
                         </select>
                     </label>
                 </div>
-                <p class="bg-hint">白名单字体；字号只影响本机显示，不改数据。</p>
             </div>
             <div class="card">
                 <h2 class="card-title">背景图册</h2>
@@ -1867,6 +1874,21 @@ let proactiveTimer: number | undefined;
                     <span>默认图</span>
                 </button>
                 ${tiles || `<div class="empty-state">还没有导入的图；点「导入图片」加一张。</div>`}`;
+            // 内核刚起来那一瞬缩略图可能 404：给它一次重试，再失败就明说。
+            gallery.querySelectorAll<HTMLImageElement>(".gallery-tile img").forEach((img) => {
+                img.addEventListener("error", () => {
+                    const tile = img.closest<HTMLElement>(".gallery-tile");
+                    if (!tile) return;
+                    if (tile.dataset.retried === "1") {
+                        tile.classList.add("failed");
+                        img.remove();
+                        return;
+                    }
+                    tile.dataset.retried = "1";
+                    const src = img.getAttribute("src") || "";
+                    window.setTimeout(() => { img.src = src + "&r=1"; }, 500);
+                });
+            });
         };
         const loadGallery = async () => {
             let items: GalleryItem[] = [];
@@ -2211,7 +2233,6 @@ let proactiveTimer: number | undefined;
         const stats = (mem?.stats as Record<string, any>) || {};
         const digest = typeof mem?.digest === "string" ? (mem.digest as string).trim() : "";
         const reason = Math.round(Number(emo?.reason ?? 0));
-        const reasonHome = Math.round(Number(emo?.reasonHome ?? 0));
         const style = String(emo?.style || "");
         const started = Boolean(emo?.started);
         const keyState = cfg?.hasKey ? (cfg?.keyHint ? `已保存（${esc(String(cfg.keyHint))}）` : "已保存") : "未填写";
@@ -2235,7 +2256,6 @@ let proactiveTimer: number | undefined;
         }
 
         const gateClass = online ? "on" : "off";
-        const gateText = online ? "在线" : "离线";
         const reasonWidth = pct(reason, -100, 100).toFixed(1);
 
         const sheet = body.querySelector(".detail-inline") as HTMLElement;
@@ -2245,58 +2265,66 @@ let proactiveTimer: number | undefined;
                     <h2>${esc(name)} · 现在</h2>
                 </div>
             </div>
-            <div class="detail-grid">
-                <section class="detail-card">
-                    <h3>门</h3>
-                    <p class="gate-row ${gateClass}">内核 ${kernelPort || "—"}　${gateText}</p>
-                    <p class="gate-row off">语音 未接入</p>
+            <div class="detail-stack">
+                <section class="detail-band kernel-band">
+                    <span class="band-label">内核</span>
+                    <b class="band-strong">${kernelPort ? `端口 ${kernelPort}` : "未启动"}</b>
+                    <span class="band-dot ${gateClass}"></span>
+                    <span class="band-value">${esc(String(runtime?.kernelState || "—"))}</span>
+                    <span class="band-sep"></span>
+                    <span class="band-value">${esc(model)}</span>
+                    <span class="band-sep"></span>
+                    <span class="band-value">Key ${keyState}</span>
                 </section>
-                <section class="detail-card">
-                    <h3>记忆</h3>
-                    <p class="card-value">${Number(stats.files || 0)} 天</p>
-                    <p class="detail-sub">${Number(stats.lines || 0)} 行 · ${fmtBytes(Number(stats.bytes || 0))}</p>
-                    <p class="detail-sub">${esc(String(stats.oldestDay || "—"))} → ${esc(String(stats.newestDay || "—"))}</p>
-                </section>
-                <section class="detail-card">
-                    <h3>内核</h3>
-                    <p class="card-value">${kernelPort ? `端口 ${kernelPort}` : "未启动"}</p>
-                    <p class="detail-sub">${esc(String(runtime?.kernelState || "—"))} · ${esc(model)}</p>
-                    <p class="detail-sub">Key ${keyState}</p>
-                </section>
-                <section class="detail-card emo-card">
-                    <h3>情绪（6 基础 · 6 复合 · 理智）</h3>
-                    <p class="detail-sub emo-now">${emoNow}</p>
-                    <div class="emo-cols">
-                        <div class="emo-col">
-                            <h4>基础</h4>
-                            ${basicKeys.map((key) => meter(key, names[key] || key)).join("")}
+
+                <div class="detail-pair">
+                    <section class="detail-band emo-band">
+                        <div class="band-head">
+                            <h3>情绪</h3>
+                            <span class="band-note">${emoNow}</span>
                         </div>
-                        <div class="emo-col">
-                            <h4>复合</h4>
-                            ${compoundKeys.map((key) => meter(key, names[key] || key)).join("")}
+                        <div class="emo-cols">
+                            <div class="emo-col">
+                                <h4>基础</h4>
+                                ${basicKeys.map((key) => meter(key, names[key] || key)).join("")}
+                            </div>
+                            <div class="emo-col">
+                                <h4>复合</h4>
+                                ${compoundKeys.map((key) => meter(key, names[key] || key)).join("")}
+                            </div>
                         </div>
-                    </div>
-                    <div class="meter-row calm">
-                        <span class="meter-name">理智</span>
-                        <span class="meter reason"><i style="width:${reasonWidth}%"></i></span>
-                        <b class="meter-val">${reason > 0 ? "+" + reason : reason}</b>
-                    </div>
-                    <p class="detail-sub">基线 ${reasonHome > 0 ? "+" + reasonHome : reasonHome}${emo?.reasonBand ? " · " + esc(String(emo.reasonBand)) : ""}</p>
+                        <div class="meter-row calm">
+                            <span class="meter-name">理智</span>
+                            <span class="meter reason"><i style="width:${reasonWidth}%"></i></span>
+                            <b class="meter-val">${reason > 0 ? "+" + reason : reason}</b>
+                        </div>
+                    </section>
+
+                    <section class="detail-band thought-band">
+                        <div class="band-head"><h3>念头</h3></div>
+                        <div class="drive-row battery">
+                            <span class="drive-name">力气</span>
+                            <span class="drive-bar"><i style="width:${battery.toFixed(0)}%"></i></span>
+                            <b class="drive-val">${battery} · ${batteryText}</b>
+                        </div>
+                        ${driveRows || `<p class="detail-sub">还没开始——说第一句话之后，这几栏才开始动。</p>`}
+                        <p class="detail-sub drive-thought">${currentText ? esc(currentText) : "现在没什么特别想干的。"}</p>
+                    </section>
+                </div>
+
+                <section class="detail-band self-band">
+                    <div class="band-head"><h3>自我档案</h3></div>
+                    <p class="self-text">${digest ? esc(digest.slice(0, 600)) : "还没有摘要。记忆满 450 KB 后小脑会整理一次。"}</p>
                 </section>
-                <section class="detail-card drives-card">
-                    <h3>现在想干什么</h3>
-                    <div class="drive-row battery">
-                        <span class="drive-name">力气</span>
-                        <span class="drive-bar"><i style="width:${battery.toFixed(0)}%"></i></span>
-                        <b class="drive-val">${battery} · ${batteryText}</b>
-                    </div>
-                    ${driveRows || `<p class="detail-sub">还没开始——说第一句话之后，这几栏才开始动。</p>`}
-                    <p class="detail-sub drive-thought">${currentText ? "念头：" + esc(currentText) : "现在没什么特别想干的。"}</p>
-                </section>
-                <section class="detail-card self-card">
-                    <h3>自我档案</h3>
-                    <p class="self-text">${digest ? "最新摘要：\n" + esc(digest.slice(0, 600)) : "她还没写过自己的近况。记忆满 450 KB 后，小脑会整理一次摘要，这里就会显示。"}</p>
-                    <p class="detail-sub">能力证据 · 经历 · 账本：未接入</p>
+
+                <section class="detail-band mem-band">
+                    <div class="band-head"><h3>记忆</h3></div>
+                    <p class="mem-line">
+                        <b>${Number(stats.files || 0)} 天</b>
+                        <span>${Number(stats.lines || 0)} 行</span>
+                        <span>${fmtBytes(Number(stats.bytes || 0))}</span>
+                        <span>${esc(String(stats.oldestDay || "—"))} → ${esc(String(stats.newestDay || "—"))}</span>
+                    </p>
                 </section>
             </div>
         `;
@@ -2322,10 +2350,10 @@ let proactiveTimer: number | undefined;
             desc.textContent = "这个智能体的内核、耳目和语音";
             renderServices();
         } else if (key === "mods") {
-            desc.textContent = "这个智能体自己的模组";
+            desc.textContent = "";
             void renderMods();
         } else if (key === "settings") {
-            desc.textContent = "只影响「" + name + "」这个智能体";
+            desc.textContent = "";
             renderSettings();
         } else if (key === "appearance") {
             desc.textContent = "这个控制面板的外观";
@@ -2362,6 +2390,15 @@ let proactiveTimer: number | undefined;
     applyTheme(savedTheme || "light");
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
         if ((localStorage.getItem("bab.theme") || "light") === "system") applyTheme("system");
+    });
+    // 拖窗口改大小时先关掉所有过渡/动画，松手 180ms 后再恢复，
+    // 否则每帧都在跑动画和整窗重绘，缩放过程会很卡。
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => {
+        document.body.classList.add("is-resizing");
+        syncZoomBox();
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => document.body.classList.remove("is-resizing"), 180);
     });
     renderPage(initialPage);
 }

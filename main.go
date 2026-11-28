@@ -41,8 +41,19 @@ func main() {
 		digest   = flag.String("digest-memory", "", "run one small-brain digest for one agent slug and exit")
 		hubStats = flag.String("hub-stats", "", "print the hub event counts for one agent slug and exit")
 		hubDays  = flag.Int("days", 7, "how many days --hub-stats looks back")
+		// A selector spawned by an exiting control panel gets the panel's PID:
+		// WebView2 will not create a second controller on a user-data folder that
+		// a live process still holds, so wait for the parent to exit first.
+		waitPID = flag.Int("wait-pid", 0, "wait for this PID to exit before opening windows")
 	)
 	flag.Parse()
+
+	if *selector && *waitPID > 0 {
+		deadline := time.Now().Add(20 * time.Second)
+		for pidAlive(*waitPID) && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 
 	if *migrate != "" {
 		if err := MigrateEmotionAgentDir(*migrate); err != nil {
@@ -299,6 +310,9 @@ func runSelector(st *Store) error {
 		debugLog(st, "selector window: closing hook")
 		app.Quit()
 	})
+	// 显式 Show 一次：如果父进程用 SW_HIDE 之类的启动信息拉起我们，
+	// 框架的默认显示会被它盖掉，选择器就成了「活着但看不见」的窗。
+	selectorWin.Show()
 	// After the create window finishes it asks the selector to come back to
 	// the front, so the user sees the new card immediately.
 	svc.onFocusSelector = func() {
