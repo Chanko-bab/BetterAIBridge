@@ -72,8 +72,7 @@ type ArchiveManifest struct {
 
 // ArchiveExportOptions 是导出开关。默认不含 Key。
 type ArchiveExportOptions struct {
-	IncludeKey     bool
-	IncludeModules bool
+	IncludeKey bool
 }
 
 // ArchiveImportOptions 是导入开关。旧档带了 Key 也会被丢掉，这里只影响提示。
@@ -92,6 +91,7 @@ type ArchiveInfo struct {
 	Bytes      int64              `json:"bytes"`
 	Unpacked   int64              `json:"unpacked"`
 	HasKey     bool               `json:"hasKey"`
+	HasAvatar  bool               `json:"hasAvatar,omitempty"`
 	Legacy     bool               `json:"legacy"`
 	Chat       *ArchiveChatStat   `json:"chat,omitempty"`
 	Memory     *ArchiveMemoryStat `json:"memory,omitempty"`
@@ -122,6 +122,7 @@ type ImportReport struct {
 	MemoryLines int            `json:"memoryLines"`
 	MemoryDays  int            `json:"memoryDays"`
 	Digests     int            `json:"digests"`
+	Missing     []string       `json:"missing,omitempty"`
 	Doors       map[string]int `json:"doors,omitempty"`
 	Skipped     map[string]int `json:"skipped,omitempty"`
 	Warnings    []string       `json:"warnings,omitempty"`
@@ -221,7 +222,7 @@ func archiveCompression(name string) uint16 {
 
 // ExportAgent 保留旧签名：默认导出（不含 Key、含 modules）。
 func (s *Store) ExportAgent(slug string) (string, error) {
-	path, _, err := s.ExportAgentArchive(strings.TrimSpace(slug), ArchiveExportOptions{IncludeModules: true}, nil)
+	path, _, err := s.ExportAgentArchive(strings.TrimSpace(slug), ArchiveExportOptions{}, nil)
 	return path, err
 }
 
@@ -252,9 +253,6 @@ func (s *Store) ExportAgentArchive(slug string, opts ArchiveExportOptions, progr
 		hasKey = s.agentHasKey(dir)
 	}
 	sections := []string{"persona", "config", "memory", "state", "emotion"}
-	if opts.IncludeModules {
-		sections = append(sections, "modules")
-	}
 	manifest := ArchiveManifest{
 		Format:     archiveFormatV2,
 		App:        "BetterAIBridge",
@@ -394,9 +392,8 @@ func (s *Store) collectExportEntries(agentDir string, opts ArchiveExportOptions,
 				case "entity":
 					return nil
 				case "modules":
-					if opts.IncludeModules {
-						return nil
-					}
+					// 模组装在 <数据根>/modules/，全局一份，属于启动器而不是某个智能体，
+					// 所以永远不进存档。
 					return filepath.SkipDir
 				default:
 					return filepath.SkipDir
@@ -663,6 +660,11 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 			}
 		case name == "agent.json":
 			hasAgent = true
+		case name == "avatar",
+			name == "entity/persona/face.png",
+			name == "entity/config/face.png",
+			name == "entity/face.png":
+			info.HasAvatar = true
 		case name == "entity/persona/persona.md":
 			hasPersona = true
 			personaBytes, _ = readZipEntry(f, 4<<20)
@@ -1055,6 +1057,11 @@ func (s *Store) importArchiveV1(path string, opts ArchiveImportOptions, progress
 		if err := os.WriteFile(filepath.Join(agentDir, "avatar"), ent.face, 0o644); err == nil {
 			a.Avatar = "avatar"
 		}
+	} else {
+		report.Missing = append(report.Missing, "avatar")
+	}
+	if report.Digests == 0 {
+		report.Missing = append(report.Missing, "summary")
 	}
 	// 聊天记录。
 	chatLines, chatStat, chatSession, chatWarn := s.importLegacyChat(ent.sessions, agentDir)

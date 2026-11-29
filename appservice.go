@@ -553,7 +553,23 @@ func (s *AppService) OpenModulesDir(slug string) error {
 }
 
 func (s *AppService) ListModules() ([]ModuleView, error) {
-	return s.store.ListModules()
+	mods, err := s.store.ListModules()
+	if err != nil {
+		return nil, err
+	}
+	for i := range mods {
+		bound := strings.TrimSpace(mods[i].BoundTo)
+		if bound == "" {
+			continue
+		}
+		mods[i].BoundToMe = bound == s.slug
+		if a, err := s.store.Get(bound); err == nil && strings.TrimSpace(a.Name) != "" {
+			mods[i].BoundName = a.Name
+		} else {
+			mods[i].BoundName = bound
+		}
+	}
+	return mods, nil
 }
 
 func (s *AppService) InstallModule(path string) (ModuleView, error) {
@@ -601,6 +617,11 @@ func (s *AppService) BindModule(id string) error {
 		return fmt.Errorf("当前没有智能体")
 	}
 	return s.store.BindModule(id, s.slug)
+}
+
+// UnbindModule 解除独占模组的绑定（共享/服务模组本来就没有绑定项）。
+func (s *AppService) UnbindModule(id string) error {
+	return s.store.UnbindModule(id)
 }
 
 func (s *AppService) StartModule(id string) (ModuleView, error) {

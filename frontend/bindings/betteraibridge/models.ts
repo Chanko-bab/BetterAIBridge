@@ -93,6 +93,7 @@ export interface ArchiveInfo {
     "bytes": number;
     "unpacked": number;
     "hasKey": boolean;
+    "hasAvatar"?: boolean;
     "legacy": boolean;
     "chat"?: ArchiveChatStat | null;
     "memory"?: ArchiveMemoryStat | null;
@@ -250,6 +251,7 @@ export interface ImportReport {
     "memoryLines": number;
     "memoryDays": number;
     "digests": number;
+    "missing"?: string[] | null;
     "doors"?: { [_ in string]?: number } | null;
     "skipped"?: { [_ in string]?: number } | null;
     "warnings"?: string[] | null;
@@ -403,6 +405,8 @@ export interface ModuleView {
     "mode": string;
     "dir": string;
     "boundTo"?: string;
+    "boundName"?: string;
+    "boundToMe"?: boolean;
     "running": boolean;
     "pid"?: number;
 }

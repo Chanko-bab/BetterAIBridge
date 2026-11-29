@@ -133,3 +133,100 @@ func TestStartStopModule(t *testing.T) {
 		t.Fatal("module pid still alive after stop")
 	}
 }
+
+func TestAppServiceListModulesShowsBindingState(t *testing.T) {
+	data := t.TempDir()
+	st, err := openStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := t.TempDir()
+	writeDemoModule(t, src, "demo-exclusive", "exclusive")
+	writeDemoModule(t, src, "demo-shared", "shared")
+	writeDemoModule(t, src, "demo-service", "service")
+	if _, err := st.InstallModule(filepath.Join(src, "demo-exclusive"), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InstallModule(filepath.Join(src, "demo-shared"), false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.InstallModule(filepath.Join(src, "demo-service"), false); err != nil {
+		t.Fatal(err)
+	}
+	owner := &AppService{store: st, mode: "selector"}
+	av, err := owner.CreateAgent("阿苗", "安静", "搭档", "20", "165", "50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := owner.CreateAgent("别人", "热闹", "朋友", "21", "170", "55")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.BindModule("demo-exclusive", av.Agent.Slug); err != nil {
+		t.Fatal(err)
+	}
+
+	mine := &AppService{store: st, mode: "agent", slug: av.Agent.Slug}
+	mods, err := mine.ListModules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]ModuleView{}
+	for _, m := range mods {
+		byID[m.ID] = m
+	}
+	ex := byID["demo-exclusive"]
+	if !ex.BoundToMe || ex.BoundName != "阿苗" {
+		t.Fatalf("exclusive bound to me: %+v", ex)
+	}
+	if sh := byID["demo-shared"]; sh.BoundTo != "" || sh.BoundToMe || sh.BoundName != "" {
+		t.Fatalf("shared should have no binding: %+v", sh)
+	}
+	if svc := byID["demo-service"]; svc.BoundTo != "" || svc.BoundToMe {
+		t.Fatalf("service should have no binding: %+v", svc)
+	}
+
+	his := &AppService{store: st, mode: "agent", slug: other.Agent.Slug}
+	mods, err = his.ListModules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range mods {
+		if m.ID == "demo-exclusive" {
+			if m.BoundToMe {
+				t.Fatal("other agent must not own the exclusive binding")
+			}
+			if m.BoundName != "阿苗" {
+				t.Fatalf("other agent should see owner name, got %q", m.BoundName)
+			}
+		}
+	}
+	if err := mine.UnbindModule("demo-exclusive"); err != nil {
+		t.Fatal(err)
+	}
+	mods, err = mine.ListModules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range mods {
+		if m.ID == "demo-exclusive" && m.BoundTo != "" {
+			t.Fatalf("unbind left binding: %+v", m)
+		}
+	}
+}
+
+func TestBindingsTolerateBOM(t *testing.T) {
+	data := t.TempDir()
+	st, err := openStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 记事本保存的 JSON 常常带 BOM；不能因此把绑定全丢掉。
+	body := append([]byte{0xEF, 0xBB, 0xBF}, []byte("{\n  \"demo\": \"a1\"\n}\n")...)
+	if err := os.WriteFile(filepath.Join(data, "bindings.json"), body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.loadBindings()["demo"]; got != "a1" {
+		t.Fatalf("bindings with BOM lost: %q", got)
+	}
+}

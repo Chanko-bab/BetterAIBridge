@@ -30,6 +30,7 @@ type ArchiveInfo = {
     bytes: number;
     unpacked: number;
     hasKey: boolean;
+    hasAvatar?: boolean;
     legacy: boolean;
     chat?: ArchiveChatStat;
     memory?: ArchiveMemoryStat;
@@ -47,6 +48,7 @@ type ImportReport = {
     memoryLines: number;
     memoryDays: number;
     digests: number;
+    missing?: string[];
     doors?: Record<string, number>;
     skipped?: Record<string, number>;
     warnings?: string[];
@@ -80,6 +82,8 @@ type ModuleView = {
     mode: string;
     dir: string;
     boundTo?: string;
+    boundName?: string;
+    boundToMe?: boolean;
     running: boolean;
     pid?: number;
 };
@@ -241,6 +245,9 @@ function showArchiveImport(info: ArchiveInfo): Promise<boolean> {
                 </div>
                 ${rows}
                 ${info.legacy ? `<p class="detail-sub ax-warn">旧版存档的记忆会按门合并成单份记忆；情绪与人格会沿用旧值。</p>` : ""}
+                ${info.legacy && (!info.hasAvatar || !info.memory?.digests)
+                    ? `<p class="detail-sub ax-warn">旧存档没有${!info.hasAvatar ? "头像" : ""}${!info.hasAvatar && !info.memory?.digests ? "、" : ""}${!info.memory?.digests ? "摘要" : ""}，导入后可在设置里补。</p>`
+                    : ""}
                 ${info.warning ? `<p class="detail-sub ax-warn">${esc(info.warning)}</p>` : ""}
                 <div class="ms-foot">
                     <span class="ms-note">${esc(info.path)}</span>
@@ -1311,22 +1318,47 @@ let proactiveTimer: number | undefined;
             ${loadError ? `<div class="card empty-state">读取失败：${esc(loadError)}</div>` : ""}
             <div class="module-list">
                 ${modules.map((m) => {
-                    const locked = m.mode === "exclusive" && !!m.boundTo && m.boundTo !== slug;
+                    const mode = (m.mode || "exclusive").toLowerCase();
+                    const isExclusive = mode === "exclusive";
+                    const mine = !!m.boundToMe;
+                    const takenByOther = isExclusive && !!m.boundTo && !mine;
+                    const locked = takenByOther;
+                    let stateChip = "";
+                    let bindBtn = "";
+                    if (isExclusive) {
+                        if (mine) {
+                            stateChip = `<span class="badge green">被绑定</span>`;
+                            bindBtn = `<button class="btn ghost" data-unbind="${esc(m.id)}">解绑</button>`;
+                        } else if (takenByOther) {
+                            stateChip = `<span class="badge muted">已被「${esc(m.boundName || m.boundTo || "")}」占用</span>`;
+                        } else {
+                            stateChip = `<span class="badge muted">未绑定</span>`;
+                            bindBtn = `<button class="btn ghost" data-bind="${esc(m.id)}">绑定给我</button>`;
+                        }
+                    } else if (mode === "shared") {
+                        stateChip = `<span class="badge">全绑定（共享）</span>`;
+                    } else if (mode === "service") {
+                        stateChip = `<span class="badge">无绑定（服务）</span>`;
+                    } else {
+                        stateChip = `<span class="badge">${esc(mode)}</span>`;
+                    }
                     return `
                         <div class="card module-card${locked ? " locked" : ""}">
                             <div class="module-main">
                                 <div class="module-line">
                                     <b>${esc(m.name || m.id)}</b>
-                                    <span class="badge">${esc(m.mode)}</span>
+                                    <span class="badge">${esc(mode)}</span>
+                                    ${stateChip}
                                     ${m.running ? `<span class="badge green">运行中 · ${m.pid ?? ""}</span>` : `<span class="badge muted">未运行</span>`}
                                 </div>
                                 <div class="module-meta">v${esc(m.version || "?")} · ${esc(m.id)}${m.description ? ` · ${esc(m.description)}` : ""}</div>
-                                <div class="module-meta">${m.boundTo ? `绑定到 ${esc(m.boundTo)}` : "未绑定"}${m.port ? ` · 端口 ${m.port}` : ""}</div>
+                                <div class="module-meta">${m.port ? `端口 ${m.port}` : "未设端口"}${mine ? " · 当前智能体独占" : ""}</div>
                             </div>
                             <div class="module-actions">
+                                ${bindBtn}
                                 ${m.running
                                     ? `<button class="btn ghost" data-stop="${esc(m.id)}">停止</button>`
-                                    : `<button class="btn" data-start="${esc(m.id)}" ${locked ? "disabled" : ""}>${locked ? `已被 ${esc(m.boundTo || "")} 占用` : "启动"}</button>`}
+                                    : `<button class="btn" data-start="${esc(m.id)}" ${locked ? "disabled" : ""}>${locked ? `已被「${esc(m.boundName || m.boundTo || "")}」占用` : "启动"}</button>`}
                                 <button class="btn ghost" data-logs="${esc(m.id)}">日志</button>
                                 <button class="btn ghost" data-settings="${esc(m.id)}">设置</button>
                                 <button class="btn ghost danger-text" data-remove="${esc(m.id)}" title="停止并卸载，配置会备份">卸载</button>
@@ -1373,6 +1405,32 @@ let proactiveTimer: number | undefined;
                 try {
                     await AppService.StopModule(btn.dataset.stop || "");
                     toast("模组已停止");
+                    await renderMods();
+                } catch (err) {
+                    btn.disabled = false;
+                    toast(String(err));
+                }
+            });
+        });
+        document.querySelectorAll<HTMLButtonElement>("[data-bind]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+                btn.disabled = true;
+                try {
+                    await AppService.BindModule(btn.dataset.bind || "");
+                    toast("已绑定给当前智能体");
+                    await renderMods();
+                } catch (err) {
+                    btn.disabled = false;
+                    toast(String(err));
+                }
+            });
+        });
+        document.querySelectorAll<HTMLButtonElement>("[data-unbind]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+                btn.disabled = true;
+                try {
+                    await AppService.UnbindModule(btn.dataset.unbind || "");
+                    toast("已解绑");
                     await renderMods();
                 } catch (err) {
                     btn.disabled = false;

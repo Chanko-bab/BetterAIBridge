@@ -39,7 +39,7 @@ func (s *AppService) ExportAgentArchive(slug string, includeKey bool) (string, e
 	if slug == "" {
 		return "", fmt.Errorf("没有指定智能体")
 	}
-	opts := ArchiveExportOptions{IncludeKey: includeKey, IncludeModules: true}
+	opts := ArchiveExportOptions{IncludeKey: includeKey}
 	setArchiveProgress(ArchiveProgress{Phase: "start", Total: 1})
 	path, _, err := s.store.ExportAgentArchive(slug, opts, setArchiveProgress)
 	if err != nil {

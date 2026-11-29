@@ -49,11 +49,13 @@ func (m ModuleManifest) Mode() string {
 
 type ModuleView struct {
 	ModuleManifest
-	Mode    string `json:"mode"`
-	Dir     string `json:"dir"`
-	BoundTo string `json:"boundTo,omitempty"`
-	Running bool   `json:"running"`
-	PID     int    `json:"pid,omitempty"`
+	Mode      string `json:"mode"`
+	Dir       string `json:"dir"`
+	BoundTo   string `json:"boundTo,omitempty"`
+	BoundName string `json:"boundName,omitempty"`
+	BoundToMe bool   `json:"boundToMe,omitempty"`
+	Running   bool   `json:"running"`
+	PID       int    `json:"pid,omitempty"`
 }
 
 type moduleRunning struct {
@@ -97,7 +99,11 @@ func (s *Store) loadBindings() map[string]string {
 	if err != nil {
 		return out
 	}
-	_ = json.Unmarshal(b, &out)
+	// 用户可能用记事本/编辑器改过这个文件，UTF-8 BOM 会让 json 直接失败。
+	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
+	if err := json.Unmarshal(bytes.TrimSpace(b), &out); err != nil {
+		return map[string]string{}
+	}
 	return out
 }
 

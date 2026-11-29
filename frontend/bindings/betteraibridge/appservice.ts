@@ -487,6 +487,13 @@ export function TestNanny(apiKey: string, baseURL: string, model: string): $Canc
     return $Call.ByID(3714839490, apiKey, baseURL, model);
 }
 
+/**
+ * UnbindModule 解除独占模组的绑定（共享/服务模组本来就没有绑定项）。
+ */
+export function UnbindModule(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1077398606, id);
+}
+
 export function Uninstall(): $CancellablePromise<void> {
     return $Call.ByID(1935724156);
 }

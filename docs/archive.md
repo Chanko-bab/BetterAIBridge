@@ -19,7 +19,6 @@ entity/config/llm.json
 entity/state/chat.jsonl
 entity/memory/…
 entity/brain/…  entity/drives/…  entity/emotion/…
-modules/…            （导出时默认包含）
 ```
 
 `manifest.json`：
@@ -37,13 +36,13 @@ modules/…            （导出时默认包含）
   "has_api_key": false,
   "chat": {"lines": 4, "first_at": "…", "last_at": "…"},
   "memory": {"lines": 5, "days": 2, "digests": 0},
-  "sections": ["agent", "avatar", "entity", "modules"]
+  "sections": ["persona", "config", "memory", "state", "emotion"]
 }
 ```
 
 `section` 只是给预检面板看的概览；真正决定收哪些文件的是导出白名单：
 
-- 顶层收 `agent.json`、`avatar`、`entity/`，`modules/` 仅在勾选时收。
+- 顶层只收 `agent.json`、`avatar`、`entity/`。**模组永远不进存档**：模组装在 `<数据根>/modules/`，是启动器全局的，同一个数据根下的所有智能体看到的是同一份。
 - 跳过 `logs`、`log`、`node_modules`、`__pycache__`、`.git`、`.venv`、`venv`、`cache`、`.cache`、`tmp`、`.tmp`。
 - 跳过 `.log`、`.tmp`、`.part`、`.syso`、`.bak`、`.new`。
 
@@ -130,3 +129,12 @@ P4「交给保姆修」暂时挂起：目前只做确定性规则，报告与 `e
 
 - `archive_test.go`：v2 导出清单与剥 Key、勾选带 Key、聊天窗口 200/2000、v2 往返导入、v1 合成包（记忆合并、门映射、情绪、头像、聊天、无用户门警告）、路径穿越、伪 zip、门映射表。
 - `archive_manual_test.go`：设 `BAB_REAL_ENTITY` 指向真实旧库时，把一个 v1 包完整导入一遍（默认跳过）。
+
+## 6. 旧存档缺头像/摘要
+
+旧版存档可能没有 `entity/face.png`，也没有 `entity/memory/_summary/`。导入时**不补、不造**：
+
+- 没头像 → 导入后头像为空，设置页「更换头像」补。
+- 没摘要 → 记忆照常全量合并，摘要为空；等记忆到 450 KB 由小脑整理，或在设置里点「立即整理一次」。
+
+`entity/import-report.json` 会写 `missing: ["avatar","summary"]`，导入预检面板也会显示一行「旧存档没有头像/摘要，导入后可在设置里补」，避免被当成导入失败。

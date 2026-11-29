@@ -102,7 +102,7 @@ func TestExportArchiveStripsKeyAndWritesManifest(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "entity", "memory", "2026.11.29.txt"), "2026.11.29\n\n[10:00][BAB][聊天][用户]：你好\n[10:01][BAB][聊天][智能体]：在呢\n")
 	makeChat(t, dir, 250, time.Now())
 
-	path, manifest, err := st.ExportAgentArchive(a.Slug, ArchiveExportOptions{IncludeKey: false, IncludeModules: true}, nil)
+	path, manifest, err := st.ExportAgentArchive(a.Slug, ArchiveExportOptions{IncludeKey: false}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,5 +423,80 @@ func TestLegacyTargetMapsDoors(t *testing.T) {
 		if ok != c.ok || project != c.project || function != c.function || actor != c.actor {
 			t.Fatalf("%s => %s/%s/%s/%v", c.rel, project, function, actor, ok)
 		}
+	}
+}
+
+func TestExportArchiveSkipsModules(t *testing.T) {
+	st := newArchiveStore(t)
+	a, err := st.Create("小兰")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := st.AgentDir(a.Slug)
+	writeFile(t, filepath.Join(dir, "entity", "persona", "persona.md"), "# 小兰\n\n## 我是谁\n温柔。\n")
+	// 模组是全局的，智能体目录里就算有 modules/ 也不该进存档。
+	writeFile(t, filepath.Join(dir, "modules", "demo", "module.json"), `{"id":"demo"}`)
+	path, manifest, err := st.ExportAgentArchive(a.Slug, ArchiveExportOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, section := range manifest.Sections {
+		if section == "modules" {
+			t.Fatalf("manifest sections must not mention modules: %v", manifest.Sections)
+		}
+	}
+	for _, name := range zipMembers(t, path) {
+		if strings.HasPrefix(name, "modules/") {
+			t.Fatalf("module file leaked into archive: %s", name)
+		}
+	}
+}
+
+func TestLegacyImportReportsMissingAvatarAndSummary(t *testing.T) {
+	st := newArchiveStore(t)
+	path := filepath.Join(t.TempDir(), "bare.babpak")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	add := func(name, body string) {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("manifest.json", `{"format":"bab-archive/1"}`)
+	add("entity/persona/persona.md", "# 旧人\n\n## 我是谁\n旧的。\n")
+	add("entity/memory/internal/web_owner/2026.11.20.txt", "2026.11.20\n\n## 上午\n09:10 我：早\n")
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := st.InspectArchive(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.HasAvatar {
+		t.Fatal("legacy archive without face.png should report no avatar")
+	}
+	_, report, err := st.ImportArchiveFile(path, ArchiveImportOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(report.Missing, ",")
+	if !strings.Contains(joined, "avatar") || !strings.Contains(joined, "summary") {
+		t.Fatalf("missing = %v", report.Missing)
+	}
+	// 报告要落盘，方便用户事后查看。
+	raw := string(mustRead(t, filepath.Join(st.AgentDir(report.Slug), "entity", "import-report.json")))
+	if !strings.Contains(raw, "avatar") {
+		t.Fatalf("import-report.json = %s", raw)
 	}
 }
