@@ -446,10 +446,10 @@ export function SaveTypography(font: string, fontSize: number): $CancellableProm
 }
 
 /**
- * SaveVoiceConfig 只改两个意愿开关；引擎字段留给以后的能力层写。
+ * SaveVoiceConfig 写入整份语音配置；只做归一化与落盘，不启动任何引擎。
  */
-export function SaveVoiceConfig(enabled: boolean, readAloud: boolean): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(3753770521, enabled, readAloud);
+export function SaveVoiceConfig(payload: { [_ in string]?: any } | null): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3753770521, payload);
 }
 
 /**
@@ -477,6 +477,13 @@ export function SetPresence(state: string): $CancellablePromise<void> {
     return $Call.ByID(2576635983, state);
 }
 
+/**
+ * Speak 合成一段朗读，返回 {audio(base64), mime, engine, cached, ms}。
+ */
+export function Speak(text: string, voice: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(4157804420, text, voice);
+}
+
 export function StartModule(id: string): $CancellablePromise<$models.ModuleView> {
     return $Call.ByID(1494678990, id);
 }
@@ -490,6 +497,13 @@ export function StopModule(id: string): $CancellablePromise<void> {
  */
 export function SuggestTitles(req: $models.CreateDraft): $CancellablePromise<string[] | null> {
     return $Call.ByID(3585492895, req);
+}
+
+/**
+ * TTSCacheStats 给设置页/详情用：几个文件、多大。
+ */
+export function TTSCacheStats(): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(4210774306);
 }
 
 /**
@@ -507,6 +521,13 @@ export function TakeProactive(): $CancellablePromise<$models.ChatMessage[] | nul
  */
 export function TestNanny(apiKey: string, baseURL: string, model: string): $CancellablePromise<void> {
     return $Call.ByID(3714839490, apiKey, baseURL, model);
+}
+
+/**
+ * Transcribe 接收前端录好的 WAV（base64），返回 {text, engine, ms}。
+ */
+export function Transcribe(audioBase64: string, language: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(769206581, audioBase64, language);
 }
 
 /**
@@ -544,4 +565,18 @@ export function UseBackground(name: string): $CancellablePromise<$models.Appeara
  */
 export function VoiceConfig(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(359008346);
+}
+
+/**
+ * 给前端一个「录音上限」的数字，避免两边写死。
+ */
+export function VoiceLimits(): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(2990409748);
+}
+
+/**
+ * VoicePacks 给设置页的离线包槽位：现在一律「没有下载器」。
+ */
+export function VoicePacks(): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3488353098);
 }

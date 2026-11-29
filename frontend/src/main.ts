@@ -1101,7 +1101,112 @@ let proactiveTimer: number | undefined;
     const pageActions = document.getElementById("page-actions")!;
     const panelMain = document.querySelector<HTMLElement>(".panel-main")!;
 
-    const renderChat = () => {
+    function keyCombo(e: KeyboardEvent): string {
+    const parts: string[] = [];
+    if (e.ctrlKey) parts.push("Ctrl");
+    if (e.altKey) parts.push("Alt");
+    if (e.shiftKey) parts.push("Shift");
+    if (e.metaKey) parts.push("Meta");
+    const k = e.key;
+    if (k && !["Control", "Alt", "Shift", "Meta"].includes(k)) {
+        parts.push(k.length === 1 ? k.toUpperCase() : k);
+    }
+    return parts.join("+") || k;
+}
+
+function comboMatches(e: KeyboardEvent, combo: string): boolean {
+    if (!combo) return false;
+    const parts = combo.split("+").filter(Boolean);
+    const key = parts[parts.length - 1] || "";
+    const needCtrl = parts.includes("Ctrl");
+    const needAlt = parts.includes("Alt");
+    const needShift = parts.includes("Shift");
+    const needMeta = parts.includes("Meta");
+    if (needCtrl !== e.ctrlKey || needAlt !== e.altKey || needShift !== e.shiftKey || needMeta !== e.metaKey) return false;
+    const pressed = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+    return pressed === key.toUpperCase();
+}
+
+// ---- 语音播放与波形（模块级，聊天页与设置页共用）----
+let voiceAudio: HTMLAudioElement | null = null;
+let voiceFinish: (() => void) | null = null;
+let voiceCtx: AudioContext | null = null;
+let voiceRaf = 0;
+const VOICE_BARS = 12;
+const voiceWaveEl = () => document.getElementById("voice-wave");
+const paintVoiceWave = (levels: number[]) => {
+    const el = voiceWaveEl();
+    if (!el) return;
+    el.querySelectorAll("i").forEach((b, i) => {
+        const v = levels[i] ?? levels[levels.length - 1] ?? 0;
+        (b as HTMLElement).style.height = `${Math.max(2, Math.min(16, Math.round(v * 16)))}px`;
+    });
+};
+const showVoiceWave = (on: boolean) => {
+    const el = voiceWaveEl();
+    if (!el) return;
+    if (!el.querySelector("i")) el.innerHTML = Array.from({length: VOICE_BARS}, () => "<i></i>").join("");
+    el.hidden = !on;
+};
+const stopVoicePlayback = () => {
+    if (voiceRaf) { cancelAnimationFrame(voiceRaf); voiceRaf = 0; }
+    if (voiceAudio) {
+        try { voiceAudio.pause(); } catch { /* 已经停了 */ }
+        voiceAudio = null;
+    }
+    // 暂停不会触发 ended：手动收尾，否则等音频的调用会一直挂着。
+    const finish = voiceFinish;
+    voiceFinish = null;
+    if (finish) finish();
+    showVoiceWave(false);
+};
+const playVoiceBase64 = (b64: string, mime: string) => new Promise<void>((resolve) => {
+    const raw = atob(b64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], {type: mime || "audio/mpeg"}));
+    const audio = new Audio(url);
+    voiceAudio = audio;
+    showVoiceWave(true);
+    const finish = () => {
+        if (voiceFinish === finish) voiceFinish = null;
+        URL.revokeObjectURL(url);
+        if (voiceAudio === audio) voiceAudio = null;
+        showVoiceWave(false);
+        resolve();
+    };
+    voiceFinish = finish;
+    audio.onended = finish;
+    audio.onerror = finish;
+    try {
+        voiceCtx = voiceCtx || new AudioContext();
+        const src = voiceCtx.createMediaElementSource(audio);
+        const analyser = voiceCtx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        analyser.connect(voiceCtx.destination);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+            analyser.getByteFrequencyData(data);
+            const bars: number[] = [];
+            const span = Math.max(1, Math.floor(data.length / VOICE_BARS / 2));
+            for (let i = 0; i < VOICE_BARS; i += 1) {
+                const from = Math.floor((i * data.length) / VOICE_BARS / 2);
+                let sum = 0;
+                for (let k = from; k < from + span; k += 1) sum += data[k] || 0;
+                bars.push(sum / 255 / span);
+            }
+            paintVoiceWave(bars);
+            if (voiceAudio === audio) voiceRaf = requestAnimationFrame(tick);
+        };
+        tick();
+    } catch {
+        /* 波形不可用不影响播放 */
+    }
+    void audio.play().catch(finish);
+});
+
+const renderChat = () => {
         body.innerHTML = `
             <div class="chat-stage" id="chat-stage">
                 <section class="chat-column">
@@ -1111,7 +1216,8 @@ let proactiveTimer: number | undefined;
                             <div class="presence-switch" aria-label="状态">
                                 <button class="presence-btn" data-presence="online">在线</button>
                                 <button class="presence-btn" data-presence="busy">忙碌</button>
-                                <label class="read-toggle" title="语音还没接，等 TTS 接入后这里显示波形"><input type="checkbox" id="read-toggle"/> 朗读</label>
+                                <label class="read-toggle" title="打开后她会把回复读出来"><input type="checkbox" id="read-toggle"/> 朗读</label>
+                                <span class="voice-wave" id="voice-wave" hidden></span>
                             </div>
                         </div>
                     </div>
@@ -1120,7 +1226,7 @@ let proactiveTimer: number | undefined;
                         <div class="chat-composer">
                             <div class="chat-actions">
                                 <button class="btn ghost" data-l4="图片">图片</button>
-                                <button class="btn ghost" data-l4="语音">语音</button>
+                                <button class="btn ghost" id="chat-mic" title="按住说话（默认 Alt）">按住说话</button>
                             </div>
                             <textarea id="chat-input" rows="1" placeholder="${esc(chatPlaceholder(agent))}"></textarea>
                             <button class="btn" id="chat-send">发送</button>
@@ -1181,8 +1287,28 @@ let proactiveTimer: number | undefined;
                 toast(state === "online" ? "已切换为在线" : "已切换为忙碌");
             } catch (err) { toast(String(err)); }
         }));
-        document.getElementById("read-toggle")!.addEventListener("change", () => {
-            toast("语音还没接，等 TTS 接入后这里显示实时波形。");
+        const loadVoiceCfg = async (): Promise<VoiceCfg | null> => {
+            try {
+                voiceCfg = await AppService.VoiceConfig() as unknown as VoiceCfg;
+                return voiceCfg;
+            } catch {
+                return null;
+            }
+        };
+        const readToggle = document.getElementById("read-toggle") as HTMLInputElement;
+        void loadVoiceCfg().then((v) => {
+            if (v) readToggle.checked = !!v.readAloud;
+        });
+        readToggle.addEventListener("change", async () => {
+            try {
+                const v = await AppService.SaveVoiceConfig({readAloud: readToggle.checked}) as unknown as VoiceCfg;
+                voiceCfg = {...(voiceCfg || ({} as VoiceCfg)), ...v};
+                toast(readToggle.checked
+                    ? (v.ttsReady ? "朗读已打开" : `朗读已打开，但还不能出声：${v.ttsNote || "引擎未就绪"}`)
+                    : "朗读已关闭");
+            } catch (err) {
+                toast(String(err));
+            }
         });
         const sendBtn = document.getElementById("chat-send") as HTMLButtonElement;
         let awaiting = false;
@@ -1191,6 +1317,157 @@ let proactiveTimer: number | undefined;
         // 段间停留：没有朗读时按字数估，42 字 ≈ 2.4s；最后一段后不留。
         const pauseMs = (text: string) => Math.min(2400, Math.max(700, 500 + 45 * Array.from(text).length));
         const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+        // ---- 语音：合成 / 播放 / 录音 / 波形 ----
+        type VoiceCfg = {
+            enabled: boolean; readAloud: boolean; pttKey?: string;
+            level: {enabled: boolean};
+            tts: {engine: string; voice?: string; rate?: string};
+            asr: {engine: string; engineNote?: string; language?: string};
+            ttsReady: boolean; asrReady: boolean; ttsNote?: string; asrNote?: string;
+        };
+        let voiceCfg: VoiceCfg | null = null;
+        const paintWave = paintVoiceWave;
+        const showWave = (on: boolean) => showVoiceWave(on && (voiceCfg?.level?.enabled ?? true));
+        const stopPlayback = stopVoicePlayback;
+
+        // 录音：16 kHz 单声道 PCM WAV，0.5–90 秒。
+        type Recorder = {
+            ctx: AudioContext; stream: MediaStream; proc: ScriptProcessorNode;
+            analyser: AnalyserNode; chunks: Float32Array[]; raf: number; limit: number;
+        };
+        let recorder: Recorder | null = null;
+        const encodeWav = (chunks: Float32Array[], inRate: number): string => {
+            let frames = 0;
+            for (const c of chunks) frames += c.length;
+            if (!frames) return "";
+            const merged = new Float32Array(frames);
+            let at = 0;
+            for (const c of chunks) { merged.set(c, at); at += c.length; }
+            const outRate = 16000;
+            const outLen = Math.max(1, Math.round(frames * outRate / inRate));
+            const out = new Int16Array(outLen);
+            for (let i = 0; i < outLen; i += 1) {
+                const pos = i * inRate / outRate;
+                const i0 = Math.floor(pos);
+                const i1 = Math.min(frames - 1, i0 + 1);
+                const frac = pos - i0;
+                const sample = merged[i0] * (1 - frac) + merged[i1] * frac;
+                const v = Math.max(-1, Math.min(1, sample));
+                out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+            }
+            const header = new ArrayBuffer(44);
+            const view = new DataView(header);
+            const writeStr = (off: number, s: string) => { for (let i = 0; i < s.length; i += 1) view.setUint8(off + i, s.charCodeAt(i)); };
+            writeStr(0, "RIFF");
+            view.setUint32(4, 36 + out.length * 2, true);
+            writeStr(8, "WAVE");
+            writeStr(12, "fmt ");
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, outRate, true);
+            view.setUint32(28, outRate * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
+            writeStr(36, "data");
+            view.setUint32(40, out.length * 2, true);
+            const bytes = new Uint8Array(44 + out.length * 2);
+            bytes.set(new Uint8Array(header), 0);
+            bytes.set(new Uint8Array(out.buffer), 44);
+            let binary = "";
+            const step = 0x8000;
+            for (let i = 0; i < bytes.length; i += step) {
+                const end = Math.min(i + step, bytes.length);
+                for (let j = i; j < end; j += 1) binary += String.fromCharCode(bytes[j]);
+            }
+            return btoa(binary);
+        };
+        const stopRecorder = async (transcribe: boolean) => {
+            const rec = recorder;
+            if (!rec) return;
+            recorder = null;
+            if (rec.raf) cancelAnimationFrame(rec.raf);
+            window.clearTimeout(rec.limit);
+            try { rec.proc.disconnect(); } catch { /* 已断开 */ }
+            try { rec.stream.getTracks().forEach((t) => t.stop()); } catch { /* 已停 */ }
+            const wav = encodeWav(rec.chunks, rec.ctx.sampleRate);
+            try { await rec.ctx.close(); } catch { /* 已关闭 */ }
+            showWave(false);
+            if (!transcribe || !wav) return;
+            const seconds = rec.chunks.reduce((n, c) => n + c.length, 0) / rec.ctx.sampleRate;
+            if (seconds < 0.5) { toast("说话太短，按住再说一次。"); return; }
+            if (!voiceCfg?.asrReady) { toast(voiceCfg?.asrNote || "语音识别还没接好"); return; }
+            toast("正在识别…");
+            try {
+                const r = await AppService.Transcribe(wav, voiceCfg?.asr?.language || "") as {text?: string};
+                const text = (r?.text || "").trim();
+                if (!text) { toast("没听清，再说一次？"); return; }
+                const input = document.getElementById("chat-input") as HTMLTextAreaElement | null;
+                if (input) {
+                    input.value = input.value ? `${input.value} ${text}` : text;
+                    input.focus();
+                }
+            } catch (err) {
+                toast(String(err));
+            }
+        };
+        const startRecorder = async () => {
+            if (recorder) return;
+            if (!voiceCfg?.enabled) { toast("先在设置 → 语音里打开语音"); return; }
+            if (!voiceCfg?.asrReady) { toast(voiceCfg?.asrNote || "语音识别还没接好"); return; }
+            try {
+                stopPlayback();
+                const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true}});
+                const ctx = new AudioContext();
+                const src = ctx.createMediaStreamSource(stream);
+                const analyser = ctx.createAnalyser();
+                analyser.fftSize = 256;
+                const proc = ctx.createScriptProcessor(4096, 1, 1);
+                const chunks: Float32Array[] = [];
+                proc.onaudioprocess = (ev) => { chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
+                src.connect(analyser);
+                src.connect(proc);
+                proc.connect(ctx.destination);
+                const rec: Recorder = {ctx, stream, proc, analyser, chunks, raf: 0, limit: 0};
+                rec.limit = window.setTimeout(() => { void stopRecorder(true); }, 90000);
+                const data = new Uint8Array(analyser.frequencyBinCount);
+                const tick = () => {
+                    if (recorder !== rec) return;
+                    analyser.getByteFrequencyData(data);
+                    const bars: number[] = [];
+                    for (let i = 0; i < VOICE_BARS; i += 1) {
+                        bars.push((data[Math.floor((i * data.length) / VOICE_BARS)] || 0) / 255);
+                    }
+                    paintWave(bars);
+                    rec.raf = requestAnimationFrame(tick);
+                };
+                recorder = rec;
+                showWave(true);
+                tick();
+            } catch (err) {
+                toast(`打不开麦克风：${String(err)}`);
+            }
+        };
+
+        // 一段话说完：朗读开启时把这一段念出来（最后一段也要念，只是后面不留停顿）；
+        // 没开朗读就按字数估一个停留。
+        const speakSegment = async (text: string, last: boolean) => {
+            if (!voiceCfg) await loadVoiceCfg();
+            if (voiceCfg?.readAloud && voiceCfg?.ttsReady) {
+                try {
+                    const r = await AppService.Speak(text, voiceCfg?.tts?.voice || "") as {audio?: string; mime?: string};
+                    if (r?.audio) {
+                        await playVoiceBase64(r.audio, r.mime || "audio/mpeg");
+                        if (!last) await sleep(150);
+                        return;
+                    }
+                } catch (err) {
+                    toast(`朗读失败：${String(err)}`);
+                }
+            }
+            if (!last) await sleep(pauseMs(text));
+        };
         const paint = () => {
             log.innerHTML = messages.map((m) => `
                 <div class="chat-row ${m.who}">
@@ -1218,9 +1495,8 @@ let proactiveTimer: number | undefined;
                 state.sent = i + 1;
                 paint();
                 void AppService.AckReplySegment(state.id, i).catch(() => {});
-                if (i < segments.length - 1) {
-                    await sleep(pauseMs(segments[i]));
-                }
+                await speakSegment(segments[i], i === segments.length - 1);
+                if (state.cancelled) break;
             }
             if (activeReply === state) activeReply = null;
             if (!state.cancelled) {
@@ -1251,6 +1527,8 @@ let proactiveTimer: number | undefined;
         };
         const interrupt = () => {
             // 在"停一下"里说话 = 打断：丢弃还没发出的段，只落盘已发段。
+            stopPlayback();
+            void stopRecorder(false);
             const cur = activeReply;
             if (cur) {
                 cur.cancelled = true;
@@ -1289,6 +1567,39 @@ let proactiveTimer: number | undefined;
             // invented on the agent's behalf.
         });
         sendBtn.addEventListener("click", send);
+        // 按住说话：按住麦克风按钮，或按住配置的键（默认 Alt）。
+        const micBtn = document.getElementById("chat-mic") as HTMLButtonElement | null;
+        if (micBtn) {
+            micBtn.addEventListener("pointerdown", (ev) => {
+                ev.preventDefault();
+                micBtn.classList.add("recording");
+                void startRecorder();
+            });
+            const stopMic = () => {
+                micBtn.classList.remove("recording");
+                void stopRecorder(true);
+            };
+            micBtn.addEventListener("pointerup", stopMic);
+            micBtn.addEventListener("pointercancel", stopMic);
+            micBtn.addEventListener("pointerleave", () => { if (recorder) stopMic(); });
+        }
+        let pttDown = false;
+        const pttKey = () => (voiceCfg?.pttKey || "Alt");
+        window.addEventListener("keydown", (ev) => {
+            const target = ev.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+            if (pttDown || ev.repeat) return;
+            if (!comboMatches(ev, pttKey())) return;
+            ev.preventDefault();
+            pttDown = true;
+            void startRecorder();
+        });
+        window.addEventListener("keyup", (ev) => {
+            if (!pttDown) return;
+            if (!comboMatches(ev, pttKey())) return;
+            pttDown = false;
+            void stopRecorder(true);
+        });
         document.getElementById("chat-input")!.addEventListener("keydown", (event) => {
             const ke = event as KeyboardEvent;
             if (ke.key === "Enter" && !ke.shiftKey) {
@@ -1800,7 +2111,14 @@ let proactiveTimer: number | undefined;
         type PermFn = { id: string; displayName?: string; capabilities?: string[]; defaultIntent?: string; memory?: string };
         type PermMod = { moduleId: string; projectId: string; displayName?: string; functions?: PermFn[] };
         type PermCat = { builtin?: PermFn[]; modules?: PermMod[]; issues?: { module?: string; field?: string; message?: string }[]; note?: string };
-        type VoiceConfigView = { enabled: boolean; readAloud: boolean; engine?: string; engineReady: boolean; note: string };
+        type VoiceCfgView = {
+            enabled: boolean; readAloud: boolean; pttKey?: string;
+            tts: {engine: string; voice?: string; rate?: string; openai?: {base?: string; model?: string; voice?: string}};
+            asr: {enabled: boolean; engine: string; language?: string; openai?: {base?: string; model?: string}};
+            level: {enabled: boolean};
+            ttsReady: boolean; ttsNote?: string; asrReady: boolean; asrNote?: string;
+            ttsKeySet?: boolean; asrKeySet?: boolean; agentVoice?: string; note?: string;
+        };
         type MemoryStatsView = {
             started: boolean;
             stats: { files: number; bytes: number; lines: number; oldestDay: string; newestDay: string };
@@ -1853,11 +2171,54 @@ let proactiveTimer: number | undefined;
                 <div class="check-row">
                     <label><input id="voice-enabled" type="checkbox"/> 启用语音</label>
                     <label><input id="voice-read" type="checkbox"/> 朗读回复</label>
+                    <label><input id="voice-level" type="checkbox"/> 声音波动</label>
                     <span class="muted" id="voice-status">读取中…</span>
                 </div>
+                <div class="voice-grid">
+                    <label>朗读引擎
+                        <select id="voice-tts-engine" class="field-input">
+                            <option value="system">系统（Windows 自带）</option>
+                            <option value="openai">OpenAI 兼容</option>
+                            <option value="edge">edge（暂时不可用）</option>
+                            <option value="local">离线包（未下载）</option>
+                        </select>
+                    </label>
+                    <label>音色
+                        <input id="voice-tts-voice" class="field-input" placeholder="留空 = 智能体默认 / alloy"/>
+                    </label>
+                    <label>语速
+                        <input id="voice-tts-rate" class="field-input" placeholder="+0%"/>
+                    </label>
+                    <label>识别引擎
+                        <select id="voice-asr-engine" class="field-input">
+                            <option value="system">系统（Windows 自带）</option>
+                            <option value="openai">OpenAI 兼容</option>
+                            <option value="local">离线包（未下载）</option>
+                        </select>
+                    </label>
+                    <label>识别语言
+                        <input id="voice-asr-lang" class="field-input" placeholder="zh"/>
+                    </label>
+                    <label>按住说话的键
+                        <input id="voice-ptt" class="field-input" readonly placeholder="点一下，再按组合键"/>
+                    </label>
+                </div>
+                <details class="voice-openai">
+                    <summary>OpenAI 兼容接口（朗读与识别可以分开填）</summary>
+                    <div class="voice-grid">
+                        <label>朗读地址<input id="voice-tts-base" class="field-input" placeholder="https://api.openai.com/v1"/></label>
+                        <label>朗读 Key<input id="voice-tts-key" class="field-input" type="password" placeholder="留空 = 不修改"/></label>
+                        <label>朗读模型<input id="voice-tts-model" class="field-input" placeholder="tts-1"/></label>
+                        <label>朗读音色<input id="voice-tts-o-voice" class="field-input" placeholder="alloy"/></label>
+                        <label>识别地址<input id="voice-asr-base" class="field-input" placeholder="https://api.openai.com/v1"/></label>
+                        <label>识别 Key<input id="voice-asr-key" class="field-input" type="password" placeholder="留空 = 不修改"/></label>
+                        <label>识别模型<input id="voice-asr-model" class="field-input" placeholder="whisper-1"/></label>
+                    </div>
+                </details>
                 <div class="form-actions">
                     <button class="btn" id="voice-save">保存语音设置</button>
-                    <button class="btn ghost" id="voice-test">试听</button>
+                    <button class="btn ghost" id="voice-test">试听一句</button>
+                    <span class="muted" id="voice-cache"></span>
                 </div>
             </div>
             <div class="card">
@@ -1980,32 +2341,119 @@ let proactiveTimer: number | undefined;
                 toast(String(err));
             }
         });
+        const voiceInput = (id: string) => document.getElementById(id) as HTMLInputElement | null;
+        const voiceSelect = (id: string) => document.getElementById(id) as HTMLSelectElement | null;
         const loadVoice = async () => {
-            const on = document.getElementById("voice-enabled") as HTMLInputElement;
-            const read = document.getElementById("voice-read") as HTMLInputElement;
             const status = document.getElementById("voice-status")!;
             try {
-                const v = await AppService.VoiceConfig() as unknown as VoiceConfigView;
-                on.checked = !!v.enabled;
-                read.checked = !!v.readAloud;
-                status.textContent = v.engineReady ? "引擎已接入" : "引擎未接入";
+                const v = await AppService.VoiceConfig() as unknown as VoiceCfgView;
+                (voiceInput("voice-enabled")!).checked = !!v.enabled;
+                (voiceInput("voice-read")!).checked = !!v.readAloud;
+                (voiceInput("voice-level")!).checked = !!(v.level && v.level.enabled);
+                if (voiceSelect("voice-tts-engine")) voiceSelect("voice-tts-engine")!.value = v.tts?.engine || "system";
+                if (voiceSelect("voice-asr-engine")) voiceSelect("voice-asr-engine")!.value = v.asr?.engine || "system";
+                (voiceInput("voice-tts-voice")!).value = v.tts?.voice || "";
+                (voiceInput("voice-tts-rate")!).value = v.tts?.rate || "+0%";
+                (voiceInput("voice-asr-lang")!).value = v.asr?.language || "zh";
+                (voiceInput("voice-ptt")!).value = v.pttKey || "Alt";
+                (voiceInput("voice-tts-base")!).value = v.tts?.openai?.base || "";
+                (voiceInput("voice-tts-model")!).value = v.tts?.openai?.model || "";
+                (voiceInput("voice-tts-o-voice")!).value = v.tts?.openai?.voice || "";
+                (voiceInput("voice-asr-base")!).value = v.asr?.openai?.base || "";
+                (voiceInput("voice-asr-model")!).value = v.asr?.openai?.model || "";
+                (voiceInput("voice-tts-key")!).placeholder = v.ttsKeySet ? "已保存，留空不修改" : "未保存 Key";
+                (voiceInput("voice-asr-key")!).placeholder = v.asrKeySet ? "已保存，留空不修改" : "未保存 Key";
+                const bits = [v.ttsReady ? "朗读就绪" : `朗读：${v.ttsNote || "未就绪"}`,
+                              v.asrReady ? "识别就绪" : `识别：${v.asrNote || "未就绪"}`];
+                status.textContent = bits.join(" · ");
+                try {
+                    const cache = await AppService.TTSCacheStats() as unknown as {files?: number; bytes?: number};
+                    document.getElementById("voice-cache")!.textContent =
+                        `语音缓存 ${cache.files || 0} 段 · ${fmtBytes(Number(cache.bytes || 0))}`;
+                } catch { /* 缓存统计读不到不影响设置 */ }
             } catch (err) {
                 status.textContent = String(err);
             }
         };
         document.getElementById("voice-save")!.addEventListener("click", async () => {
-            const on = (document.getElementById("voice-enabled") as HTMLInputElement).checked;
-            const read = (document.getElementById("voice-read") as HTMLInputElement).checked;
+            const value = (id: string) => (voiceInput(id)?.value || "").trim();
+            const payload = {
+                enabled: (voiceInput("voice-enabled")!).checked,
+                readAloud: (voiceInput("voice-read")!).checked,
+                pttKey: value("voice-ptt") || "Alt",
+                level: {enabled: (voiceInput("voice-level")!).checked},
+                tts: {
+                    engine: voiceSelect("voice-tts-engine")?.value || "system",
+                    voice: value("voice-tts-voice"),
+                    rate: value("voice-tts-rate") || "+0%",
+                    openai: {
+                        base: value("voice-tts-base"),
+                        key: value("voice-tts-key"),
+                        model: value("voice-tts-model"),
+                        voice: value("voice-tts-o-voice"),
+                    },
+                },
+                asr: {
+                    enabled: true,
+                    engine: voiceSelect("voice-asr-engine")?.value || "system",
+                    language: value("voice-asr-lang") || "zh",
+                    openai: {
+                        base: value("voice-asr-base"),
+                        key: value("voice-asr-key"),
+                        model: value("voice-asr-model"),
+                    },
+                },
+            };
             try {
-                const v = await AppService.SaveVoiceConfig(on, read) as unknown as VoiceConfigView;
-                document.getElementById("voice-status")!.textContent = v.engineReady ? "引擎已接入" : "已保存 · 引擎未接入";
-                toast("语音设置已保存（引擎还没接入）");
+                const v = await AppService.SaveVoiceConfig(payload) as unknown as VoiceCfgView;
+                (voiceInput("voice-tts-key")!).value = "";
+                (voiceInput("voice-asr-key")!).value = "";
+                const bits = [v.ttsReady ? "朗读就绪" : `朗读：${v.ttsNote || "未就绪"}`,
+                              v.asrReady ? "识别就绪" : `识别：${v.asrNote || "未就绪"}`];
+                document.getElementById("voice-status")!.textContent = `已保存 · ${bits.join(" · ")}`;
+                toast("语音设置已保存");
             } catch (err) {
                 toast(String(err));
             }
         });
-        document.getElementById("voice-test")!.addEventListener("click", () => {
-            toast("语音引擎还没接入，现在发不出声音。");
+        // 按住说话的键：点一下输入框，再按一次组合键就记下。
+        const pttInput = voiceInput("voice-ptt");
+        if (pttInput) {
+            pttInput.addEventListener("focus", () => {
+                pttInput.value = "";
+                pttInput.placeholder = "请按组合键…";
+                pttInput.classList.add("capturing");
+            });
+            pttInput.addEventListener("blur", () => {
+                pttInput.classList.remove("capturing");
+                if (!pttInput.value) pttInput.value = "Alt";
+            });
+            pttInput.addEventListener("keydown", (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (ev.key === "Escape") { pttInput.value = "Alt"; pttInput.blur(); return; }
+                const combo = keyCombo(ev);
+                if (combo) {
+                    pttInput.value = combo;
+                    pttInput.blur();
+                }
+            });
+        }
+        document.getElementById("voice-test")!.addEventListener("click", async () => {
+            const btn = document.getElementById("voice-test") as HTMLButtonElement;
+            btn.disabled = true;
+            const old = btn.textContent;
+            btn.textContent = "合成中…";
+            try {
+                const r = await AppService.Speak("你好，我是这儿的智能体。语音已经接上了。", (voiceInput("voice-tts-voice")?.value || "")) as {audio?: string; mime?: string; engine?: string};
+                if (!r?.audio) throw new Error("没有拿到音频");
+                await playVoiceBase64(r.audio, r.mime || "audio/mpeg");
+            } catch (err) {
+                toast(String(err));
+            } finally {
+                btn.disabled = false;
+                btn.textContent = old;
+            }
         });
         const loadMemory = async () => {
             const stats = document.getElementById("mem-stats")!;

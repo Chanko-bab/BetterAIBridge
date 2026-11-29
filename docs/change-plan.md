@@ -312,3 +312,11 @@
 - Hub：`[BAB][大脑][智能体]`；情绪 cut_off（惊讶/羞愧/悲伤/爱意、理智 −1），基质 oa +0.05。
 - 提示层 `# 刚刚` 位于 drive 与 mood 之间，最多 2 条、10 分钟、≤120 字。
 - 验收：`go test .` 7.758s、`tsc` 0、exe 14,876,160 B。
+## 25. 语音 V1/V2：朗读、按住说话、声音波动
+
+- `voice.json` 扩成 tts/asr/level/ptt_key 四块；Key 只进不出。
+- TTS：system（SAPI）/ openai 兼容；edge 因微软 v2 令牌暂不可用、local 留槽位等下载器。
+- ASR：system（Windows 听写）/ openai 兼容；按住说话（默认 Alt，可改），16 kHz WAV，0.5–90 s。
+- 朗读按段播放，段间等音频结束 +150 ms；打断先停声再收尾。
+- 声音波动用 AnalyserNode 本地画波形。
+- 验收：tsc 0、go test 6.540s、exe 14,940,160 B / 2026-11-29 20:25:04。

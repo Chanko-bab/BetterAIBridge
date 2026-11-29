@@ -403,7 +403,11 @@ func runAgent(st *Store, slug string) error {
 		DisableResize:    true,
 		BackgroundType:   application.BackgroundTypeTransparent,
 		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
-		URL:              "/?mode=agent&slug=" + url.QueryEscape(agent.Slug) + "&name=" + url.QueryEscape(agent.Name) + startPageQuery(),
+		// 按住说话要用麦克风：直接允许，不弹 WebView2 的权限条。
+		Permissions: map[application.PermissionType]application.Permission{
+			application.PermissionMicrophone: application.PermissionAllow,
+		},
+		URL: "/?mode=agent&slug=" + url.QueryEscape(agent.Slug) + "&name=" + url.QueryEscape(agent.Name) + startPageQuery(),
 	})
 
 	// hideToTray is wired after the tray exists; the closing hook only needs
