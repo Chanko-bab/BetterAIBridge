@@ -821,6 +821,14 @@ func (k *Kernel) EmotionState() map[string]any {
 	return k.emotion.StateView()
 }
 
+// EmotionDebug returns the read-only debug snapshot (params + recent history).
+func (k *Kernel) EmotionDebug() emotionDebug {
+	if k.emotion == nil {
+		return emotionDebug{}
+	}
+	return k.emotion.Debug()
+}
+
 // BrainState proxies the substrate diagnostics to the app service without
 // exposing the engine itself.
 func (k *Kernel) BrainState() map[string]any {

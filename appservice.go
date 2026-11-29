@@ -278,6 +278,16 @@ func (s *AppService) EmotionState() map[string]any {
 	return s.kernel.EmotionState()
 }
 
+// EmotionDebug is the dev-only view: current parameters plus the in-memory
+// history ring (one point per minute, last 4 hours). It is read-only and never
+// feeds a prompt.
+func (s *AppService) EmotionDebug() emotionDebug {
+	if s.kernel == nil {
+		return emotionDebug{}
+	}
+	return s.kernel.EmotionDebug()
+}
+
 // BrainState exposes the six substrate levels (ach/glu/gaba/da/5ht/oa) for the
 // details panel. Like EmotionState it is diagnostics only: none of it is ever
 // rendered into a prompt.

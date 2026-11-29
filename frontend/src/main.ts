@@ -3057,6 +3057,107 @@ const renderChat = () => {
 
     // The details sheet is the "看现在" surface: it reads state and never
     // writes it. Nothing shown here is ever fed back into a prompt.
+    type EmotionDebugView = {
+        style?: string;
+        updatedAt?: string;
+        samples?: Array<{ at: number; values: Record<string, number>; reason: number }>;
+        params?: {
+            halfLife?: Record<string, number>;
+            bands?: number[];
+            promptEnter?: number;
+            promptExit?: number;
+            promptHold?: number;
+            promptEveryMinutes?: number;
+            reasonHigh?: number;
+            reasonLow?: number;
+            ruleCount?: number;
+            stimuliCount?: number;
+        };
+    };
+
+    const drawEmotionChart = (cv: HTMLCanvasElement, samples: Array<{ values: Record<string, number> }>): void => {
+        const ctx = cv.getContext("2d");
+        if (!ctx) return;
+        const W = cv.width;
+        const H = cv.height;
+        const pad = 8;
+        ctx.clearRect(0, 0, W, H);
+        const lo = 4000;
+        const hi = 10000;
+        const y = (v: number): number => H - pad - ((v - lo) / (hi - lo)) * (H - pad * 2);
+        ctx.font = "10px sans-serif";
+        ctx.strokeStyle = "rgba(120,140,170,.45)";
+        ctx.fillStyle = "rgba(90,110,140,.85)";
+        ctx.setLineDash([3, 3]);
+        ([
+            [7000, "7000 退"],
+            [7500, "7500 进"],
+            [9500, "9500 高原"],
+        ] as Array<[number, string]>).forEach(([v, label]) => {
+            const yy = y(v);
+            ctx.beginPath();
+            ctx.moveTo(0, yy);
+            ctx.lineTo(W, yy);
+            ctx.stroke();
+            ctx.fillText(label, 4, yy - 2);
+        });
+        ctx.setLineDash([]);
+        if (samples.length < 2) {
+            ctx.fillStyle = "rgba(90,110,140,.9)";
+            ctx.fillText("历史还不够（每 60 秒一个点）", 8, H / 2);
+            return;
+        }
+        const colors: Record<string, string> = { anger: "#d9534f", joy: "#2e9e5b", sadness: "#4a7bd0", love: "#b0559e" };
+        const x = (i: number): number => (i / (samples.length - 1)) * W;
+        Object.entries(colors).forEach(([key, color]) => {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            samples.forEach((s, i) => {
+                const v = Number(s.values?.[key] ?? 5000);
+                const px = x(i);
+                const py = y(v);
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            });
+            ctx.stroke();
+        });
+    };
+
+    const loadEmotionDebug = async (): Promise<void> => {
+        const host = document.getElementById("debug-body");
+        if (!host) return;
+        let d: EmotionDebugView | null = null;
+        try {
+            d = (await settle(AppService.EmotionDebug())) as unknown as EmotionDebugView | null;
+        } catch {
+            d = null;
+        }
+        if (!host.isConnected) return;
+        if (!d || !d.params) {
+            host.innerHTML = `<p class="detail-sub">读不到调试数据（内核可能没起）。</p>`;
+            return;
+        }
+        const p = d.params;
+        const samples = d.samples || [];
+        const halfText = Object.entries(p.halfLife || {})
+            .map(([k, v]) => `${EMOTION_LABELS[k] || k} ${v}m`)
+            .join(" · ");
+        host.innerHTML = `
+            <p class="mem-line">
+                <span>提示 ${p.promptEnter ?? "—"} 进 / ${p.promptExit ?? "—"} 退 / ${p.promptHold ?? "—"} 高原</span>
+                <span>理智 ${p.reasonHigh ?? "—"} / ${p.reasonLow ?? "—"}</span>
+                <span>规则 ${p.ruleCount ?? 0} 条 · 刺激 ${p.stimuliCount ?? 0} 种</span>
+                <span>${samples.length} 个点</span>
+            </p>
+            <p class="detail-sub">半衰期：${esc(halfText || "—")}</p>
+            <canvas id="emo-chart" class="emo-chart" width="900" height="170"></canvas>
+            <p class="detail-sub">红=愤怒 · 绿=开心 · 蓝=难过 · 紫=爱意；虚线是 7000 / 7500 / 9500，横轴每个点一分钟。</p>
+        `;
+        const cv = document.getElementById("emo-chart") as HTMLCanvasElement | null;
+        if (cv) drawEmotionChart(cv, samples);
+    };
+
     const showSettingsDetail = async () => {
         // 旧版的做法：详情就在设置页原位展开，不再开第二个窗口或遮罩。
         pageActions.innerHTML = `<button class="btn ghost" id="detail-back">返回设置</button>`;
@@ -3203,8 +3304,20 @@ const renderChat = () => {
                     </p>
                     <p class="detail-sub">${digest ? "摘要由小脑整理，原文只追加、不覆盖。" : "记忆满 450 KB 后小脑会整理一次。"}</p>
                 </section>
+
+                <section class="detail-band debug-band">
+                    <div class="band-head">
+                        <h3>情绪调试（开发）</h3>
+                        <button class="mini-btn" id="debug-refresh">刷新</button>
+                    </div>
+                    <div id="debug-body"><p class="detail-sub">读取中…</p></div>
+                </section>
             </div>
         `;
+        document.getElementById("debug-refresh")?.addEventListener("click", () => {
+            void loadEmotionDebug();
+        });
+        void loadEmotionDebug();
     };
 
     const renderPage = (key: string) => {

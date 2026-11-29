@@ -488,3 +488,32 @@ export interface UpdateInfo {
     "assetShaUrl"?: string;
     "checkedAt": string;
 }
+
+export interface emotionDebug {
+    "params": emotionDebugParams;
+    "samples": emotionSample[] | null;
+    "style": string;
+    "seedNote": string;
+    "updatedAt": string;
+}
+
+export interface emotionDebugParams {
+    "halfLife": { [_ in string]?: number } | null;
+    "bands": number[] | null;
+    "promptEnter": number;
+    "promptExit": number;
+    "promptHold": number;
+    "promptEveryMinutes": number;
+    "reasonHigh": number;
+    "reasonLow": number;
+    "reasonUpSlope": number;
+    "reasonDownSlope": number;
+    "ruleCount": number;
+    "stimuliCount": number;
+}
+
+export interface emotionSample {
+    "at": number;
+    "values": { [_ in string]?: number } | null;
+    "reason": number;
+}

@@ -171,6 +171,15 @@ export function DrivesState(): $CancellablePromise<$models.DriveSnapshot> {
 }
 
 /**
+ * EmotionDebug is the dev-only view: current parameters plus the in-memory
+ * history ring (one point per minute, last 4 hours). It is read-only and never
+ * feeds a prompt.
+ */
+export function EmotionDebug(): $CancellablePromise<$models.emotionDebug> {
+    return $Call.ByID(641883630);
+}
+
+/**
  * EmotionState exposes the hidden modulation values for diagnostics. It
  * deliberately contains no prompt text and no model-facing reason line.
  */

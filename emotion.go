@@ -263,15 +263,17 @@ type emotionState struct {
 }
 
 type EmotionEngine struct {
-	mu         sync.Mutex
-	dir        string
-	style      string
-	state      emotionState
-	profile    styleProfile
-	reasonHome float64
-	brain      *Brain
-	notices    []EngineNotice
-	clock      func() time.Time // 模拟器用；nil = time.Now
+	mu           sync.Mutex
+	dir          string
+	style        string
+	state        emotionState
+	profile      styleProfile
+	reasonHome   float64
+	brain        *Brain
+	notices      []EngineNotice
+	clock        func() time.Time // 模拟器用；nil = time.Now
+	history      []emotionSample  // 详情页调试用，只在内存
+	lastSampleAt time.Time
 }
 
 // now 是引擎里唯一的时钟入口，方便离线模拟时回放时间。
@@ -607,6 +609,7 @@ func (e *EmotionEngine) decayLocked(now time.Time) {
 	f := math.Pow(0.5, dt*rate/(24*60))
 	e.state.Reason = clamp(home+(e.state.Reason-home)*f, reasonMin, reasonMax)
 	e.state.UpdatedAt = float64(now.Unix())
+	e.maybeSampleLocked(now)
 }
 
 func (e *EmotionEngine) inhibitLocked() {
