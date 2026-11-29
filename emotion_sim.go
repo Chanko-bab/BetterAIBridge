@@ -54,6 +54,9 @@ var emotionSimScripts = map[string]simScript{
 	}},
 	"连续被骂": {Label: "连续被骂", Steps: continuousSteps("你真笨，闭嘴", 15, 2*time.Minute)},
 	"连续被夸": {Label: "连续被夸", Steps: continuousSteps("你今天真棒，干得漂亮", 15, 2*time.Minute)},
+	"一句重话": {Label: "一句重话", Steps: []simStep{
+		{At: 0, Text: "你真笨，闭嘴"},
+	}},
 }
 
 // continuousSteps 每隔 gap 发一句，用来测「持续刺激下会不会真的顶到提示线」。

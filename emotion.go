@@ -129,6 +129,9 @@ var emotionRules []eventRule
 
 func init() {
 	initEmotionRules()
+	// 代码里的表只是兜底；真正生效的是嵌入的 emotion_params.json。
+	// 旧实现漏了这一步，导致改 JSON 不生效（模拟器跑出来数字一点没变）。
+	_ = applyEmotionParams(defaultEmotionParams())
 }
 
 func initEmotionRules() {
