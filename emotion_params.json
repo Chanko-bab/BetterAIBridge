@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "note": "情绪机制的可调参数。改这个文件后重启启动器生效；缺项或越界会退回默认值并在 debug.log 里记一行。",
+  "halfLife": {
+    "joy": 40, "love": 720, "pride": 120, "anger": 8,
+    "anxiety": 25, "fear": 12, "sadness": 180, "shame": 40,
+    "disgust": 30, "envy": 120, "surprise": 2, "confusion": 10
+  },
+  "bands": [6000, 7250, 8500, 9500],
+  "prompt": {
+    "enter": 7500,
+    "exit": 7000,
+    "hold": 9500,
+    "everyMinutes": 15
+  },
+  "reason": {
+    "high": 70,
+    "low": -70,
+    "upSlope": 0.0035,
+    "downSlope": 0.0045,
+    "upClamp": [0.55, 1.0],
+    "downClamp": [1.0, 1.6]
+  },
+  "inhibit": [
+    {"src": "anger", "dst": "anxiety", "weight": 0.35},
+    {"src": "love", "dst": "anger", "weight": 0.2},
+    {"src": "anxiety", "dst": "fear", "weight": 0.0},
+    {"src": "love", "dst": "fear", "weight": 0.15},
+    {"src": "joy", "dst": "sadness", "weight": 0.2},
+    {"src": "shame", "dst": "anger", "weight": 0.15},
+    {"src": "disgust", "dst": "love", "weight": 0.15},
+    {"src": "pride", "dst": "shame", "weight": 0.1},
+    {"src": "confusion", "dst": "pride", "weight": 0.05}
+  ],
+  "rules": [
+    {"pattern": "你.{0,6}(笨|蠢|傻|废物|垃圾|没用)|脑子(坏|有病)|闭嘴|滚(开|蛋)?|别烦我|烦死", "emotion": "anger", "delta": 0.42, "why": "被骂"},
+    {"pattern": "(真|太)?(棒|厉害|牛|强|聪明|可爱|好看|好听)了?|干得漂亮|不错啊|挺好的", "emotion": "joy", "delta": 0.26, "why": "被夸"},
+    {"pattern": "喜欢你|爱你|想你|抱抱|亲亲|乖|宝贝|小家伙", "emotion": "love", "delta": 0.3, "why": "被亲近"},
+    {"pattern": "谢谢|多谢|辛苦了|麻烦你了", "emotion": "love", "delta": 0.18, "why": "被感谢"},
+    {"pattern": "对不起|抱歉|我错了|别生气", "emotion": "reason", "delta": 0.22, "why": "被道歉"},
+    {"pattern": "哈哈|笑死|绷不住|太好笑|乐死", "emotion": "joy", "delta": 0.16, "why": "被逗"},
+    {"pattern": "真的假的|居然|没想到|不会吧|卧槽|啊？", "emotion": "surprise", "delta": 0.28, "why": "意外"},
+    {"pattern": "为什么|怎么办|咋办|不懂|没明白|什么意思|\\?\\?+", "emotion": "confusion", "delta": 0.2, "why": "没听懂"},
+    {"pattern": "删了|封号|拉黑|举报|报警|完蛋|来不及了", "emotion": "anxiety", "delta": 0.3, "why": "威胁"},
+    {"pattern": "失败|报错|崩了|挂了|没成功|又坏了", "emotion": "sadness", "delta": 0.22, "why": "受挫"},
+    {"pattern": "成功了|搞定了|通了|过了|拿到了|赢了", "emotion": "pride", "delta": 0.26, "why": "成了"},
+    {"pattern": "不理你|不想说|随便你|算了|无所谓", "emotion": "sadness", "delta": 0.2, "why": "被晾"},
+    {"pattern": "你(好)?恶心|讨厌你|受不了你|烦人", "emotion": "disgust", "delta": 0.3, "why": "被嫌"},
+    {"pattern": "别人(家|的)?的?(机器人|无名|助手)|你看人家", "emotion": "envy", "delta": 0.26, "why": "被比较"},
+    {"pattern": "你(自己)?(说|觉得)呢|你猜|不知道", "emotion": "confusion", "delta": 0.1, "why": "被反问"},
+    {"pattern": "有(血|刀|枪)|流(血|好多血)|死人|尸体|杀人|恐怖|吓死|吓人|太可怕|好可怕", "emotion": "fear", "delta": 0.4, "why": "被吓到"},
+    {"pattern": "你敢|弄死你|打死你|揍你|报警抓你|删了你|封了你|别让我看见你", "emotion": "fear", "delta": 0.34, "why": "被威胁"}
+  ],
+  "stimuli": {
+    "owner_msg": [["love", 0.03], ["reason", 0.01]],
+    "other_msg": [["reason", 0.005]],
+    "group_msg": [["reason", 0.005]],
+    "qzone_like": [["pride", 0.1], ["joy", 0.08]],
+    "qzone_reply": [["joy", 0.1], ["surprise", 0.04]],
+    "sticker": [["joy", 0.03]],
+    "idle": [["reason", 0.01]],
+    "error": [["anxiety", 0.14], ["confusion", 0.08]],
+    "success": [["pride", 0.14], ["joy", 0.1]],
+    "neglect": [["sadness", 0.06], ["reason", -0.02]],
+    "cut_off": [["surprise", 0.05], ["shame", 0.04], ["sadness", 0.03], ["love", 0.02], ["reason", -0.01]],
+    "threat": [["fear", 0.4], ["anxiety", 0.15], ["reason", -0.05]],
+    "humiliation": [["shame", 0.3], ["anger", 0.2], ["reason", -0.06]],
+    "betrayal": [["sadness", 0.35], ["anger", 0.25], ["reason", -0.08]],
+    "horror": [["fear", 0.3]]
+  }
+}

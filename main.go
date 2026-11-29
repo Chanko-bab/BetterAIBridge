@@ -45,8 +45,22 @@ func main() {
 		// WebView2 will not create a second controller on a user-data folder that
 		// a live process still holds, so wait for the parent to exit first.
 		waitPID = flag.Int("wait-pid", 0, "wait for this PID to exit before opening windows")
+
+		simStyle  = flag.String("emotion-sim", "", "run the offline emotion simulator for one style and exit")
+		simScript = flag.String("script", "被骂", "simulator script: 被夸/被骂/被冷落/被吓/亲密/道歉")
+		simHours  = flag.Float64("hours", 6, "simulator length in hours")
 	)
 	flag.Parse()
+
+	if *simStyle != "" {
+		rep, err := runEmotionSim(*simStyle, *simScript, *simHours)
+		if err != nil {
+			log.Fatal(err)
+		}
+		raw, _ := json.MarshalIndent(rep, "", "  ")
+		fmt.Println(string(raw))
+		return
+	}
 
 	if *selector && *waitPID > 0 {
 		deadline := time.Now().Add(20 * time.Second)
@@ -366,6 +380,15 @@ func runAgent(st *Store, slug string) error {
 		return err
 	}
 	defer st.ClearRunning(slug)
+
+	// 情绪参数：数据根下没有文件就用默认值；有就把提示写进 debug.log。
+	if warns, e := LoadEmotionParams(filepath.Join(st.Root, "emotion_params.json")); e != nil {
+		debugLog(st, "emotion_params: %v", e)
+	} else {
+		for _, w := range warns {
+			debugLog(st, "%s", w)
+		}
+	}
 
 	kernel, err := NewKernel(st, slug)
 	if err != nil {

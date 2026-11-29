@@ -27,15 +27,24 @@ const (
 	reasonMin      = -100.0
 	reasonMax      = 100.0
 
+	// reason lines only produce an event when crossed; the number itself is
+	// never written into a prompt.
+)
+
+// 这些是默认值；运行时可被数据根下的 emotion_params.json 覆盖。
+var (
 	promptEnter = 7500.0
 	promptExit  = 7000.0
 	promptHold  = 9500.0
 	promptEvery = 15 * time.Minute
 
-	// reason lines only produce an event when crossed; the number itself is
-	// never written into a prompt.
 	reasonHighLine = 70.0
 	reasonLowLine  = -70.0
+
+	reasonUpSlope   = 0.0035
+	reasonDownSlope = 0.0045
+	reasonUpClamp   = [2]float64{0.55, 1.0}
+	reasonDownClamp = [2]float64{1.0, 1.6}
 
 	// substrateDeltaNotice is the smallest body shift worth logging.
 	substrateDeltaNotice = 0.10
@@ -259,6 +268,15 @@ type EmotionEngine struct {
 	reasonHome float64
 	brain      *Brain
 	notices    []EngineNotice
+	clock      func() time.Time // 模拟器用；nil = time.Now
+}
+
+// now 是引擎里唯一的时钟入口，方便离线模拟时回放时间。
+func (e *EmotionEngine) now() time.Time {
+	if e.clock != nil {
+		return e.clock()
+	}
+	return time.Now()
 }
 
 // EngineNotice is one thing the body did that the hub may want to know about.
@@ -383,9 +401,9 @@ func (e *EmotionEngine) blank() emotionState {
 		Reason:      e.reasonHome,
 		ReasonHome:  e.reasonHome,
 		ReasonModel: "reason-v1",
-		UpdatedAt:   float64(time.Now().Unix()),
+		UpdatedAt:   float64(e.now().Unix()),
 		Habit:       map[string]emotionHabit{},
-		Day:         time.Now().Format("2006-01-02"),
+		Day:         e.now().Format("2006-01-02"),
 	}
 	for _, k := range emotionKeys {
 		st.Values[k] = emotionNeutral
@@ -415,7 +433,7 @@ func (e *EmotionEngine) seedLocked() {
 	e.state.SeedStyle = e.style
 	e.state.Unit = "act10000"
 	e.state.Version = 2
-	e.state.UpdatedAt = float64(time.Now().Unix())
+	e.state.UpdatedAt = float64(e.now().Unix())
 	e.saveLocked()
 }
 
@@ -426,7 +444,7 @@ func (e *EmotionEngine) Save() error {
 }
 
 func (e *EmotionEngine) saveLocked() error {
-	e.state.UpdatedAt = float64(time.Now().Unix())
+	e.state.UpdatedAt = float64(e.now().Unix())
 	if err := os.MkdirAll(e.dir, 0o755); err != nil {
 		return err
 	}
@@ -530,10 +548,10 @@ func (e *EmotionEngine) sensitivity(key string) float64 {
 func (e *EmotionEngine) reasonGainFactor() float64 {
 	r := e.state.Reason
 	if r > 0 {
-		return clamp(1-0.0035*r, 0.55, 1)
+		return clamp(1-reasonUpSlope*r, reasonUpClamp[0], reasonUpClamp[1])
 	}
 	if r < 0 {
-		return clamp(1+0.0045*(-r), 1, 1.6)
+		return clamp(1+reasonDownSlope*(-r), reasonDownClamp[0], reasonDownClamp[1])
 	}
 	return 1
 }
@@ -618,7 +636,7 @@ func (e *EmotionEngine) applyLocked(emo string, delta float64, why, source strin
 	if delta == 0 {
 		return
 	}
-	now := time.Now()
+	now := e.now()
 	e.decayLocked(now)
 	if emo == "reason" {
 		e.applyReasonLocked(delta, why, source, scale)
@@ -667,7 +685,7 @@ func (e *EmotionEngine) applyReasonLocked(delta float64, why, source string, sca
 	}
 	h := e.state.Habit["reason:"+why]
 	h.Count++
-	h.Last = time.Now().Unix()
+	h.Last = e.now().Unix()
 	e.state.Habit["reason:"+why] = h
 }
 
@@ -730,7 +748,7 @@ func (e *EmotionEngine) NoteMessage(text string, isOwner bool) {
 	// 基质先动：这一轮的情绪变化读到的就是刚被消息推起来的体内状态。
 	if e.brain != nil {
 		before := e.brain.Snapshot()
-		now := time.Now()
+		now := e.now()
 		if isOwner {
 			e.brain.Apply(subEvOwnerMsg, now)
 		}
@@ -766,9 +784,9 @@ func (e *EmotionEngine) ApplyStimulus(kind string) {
 		before := e.brain.Snapshot()
 		switch kind {
 		case subEvThreat, subEvNeglect, subEvComfort, subEvPraise, subEvConflict, subEvCutOff:
-			e.brain.Apply(kind, time.Now())
+			e.brain.Apply(kind, e.now())
 		case "insult":
-			e.brain.Apply(subEvConflict, time.Now())
+			e.brain.Apply(subEvConflict, e.now())
 		}
 		e.noteSubstrateLocked(before)
 	}
@@ -809,10 +827,10 @@ func fallLine(key string, tier int) string {
 func (e *EmotionEngine) PromptBlock() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.decayLocked(time.Now())
+	e.decayLocked(e.now())
 	prev := e.state.Prompt
 	var lines []string
-	now := time.Now()
+	now := e.now()
 	var topKey string
 	var topVal float64
 	for _, k := range emotionKeys {
@@ -918,7 +936,7 @@ func (e *EmotionEngine) BrainState() map[string]any {
 	if e.brain == nil {
 		return map[string]any{}
 	}
-	e.brain.Advance(time.Now())
+	e.brain.Advance(e.now())
 	levels := e.brain.Snapshot()
 	out := make(map[string]float64, len(levels))
 	for k, v := range levels {
@@ -936,7 +954,7 @@ func (e *EmotionEngine) BrainState() map[string]any {
 func (e *EmotionEngine) StateView() map[string]any {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.decayLocked(time.Now())
+	e.decayLocked(e.now())
 	values := map[string]float64{}
 	display := map[string]float64{}
 	levels := map[string]int{}
