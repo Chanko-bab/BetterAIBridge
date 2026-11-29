@@ -61,6 +61,8 @@ const (
 	subEvComfort  = "comfort"
 	subEvRepeat   = "repeat"
 	subEvNight    = "night"
+	// subEvCutOff 是「说到一半被打断」：只抬一点去甲肾上腺素，不当作冲突。
+	subEvCutOff = "cut_off"
 )
 
 // substrateDelta 是 v1 定稿（emotion-substrate-design.md §3.1）。
@@ -73,6 +75,7 @@ var substrateDelta = map[string][6]float64{
 	subEvComfort:  {0, -0.03, 0.05, 0.03, 0.08, -0.04},
 	subEvRepeat:   {0, 0, 0, -0.05, 0, -0.02},
 	subEvNight:    {-0.02, -0.03, 0.04, -0.02, 0, -0.03},
+	subEvCutOff:   {0, 0, 0, 0, 0, 0.05},
 }
 
 // 增益矩阵 G（正 = 该基质上调时这种情绪更容易起来）。

@@ -139,7 +139,7 @@ func TestCheckModuleRequiresMissingFileWarnsOnly(t *testing.T) {
 
 func TestCheckModuleDirBlocksOnMissingRequirement(t *testing.T) {
 	dir := t.TempDir()
-	manifest := `{"id":"dep","name":"依赖模组","version":"0.1.0","entry":"run.cmd","requires":{"executables":["definitely-not-a-real-binary-xyz"]}}`
+	manifest := `{"app": "0.7.0", "id":"dep","name":"依赖模组","version":"0.1.0","entry":"run.cmd","requires":{"executables":["definitely-not-a-real-binary-xyz"]}}`
 	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestCheckModuleDirPortBusyDoesNotBlock(t *testing.T) {
 	defer ln.Close()
 	port := ln.Addr().(*net.TCPAddr).Port
 	dir := t.TempDir()
-	manifest := `{"id":"p","name":"端口模组","version":"0.1.0","entry":"run.cmd","requires":{"ports":[` + itoa(port) + `]}}`
+	manifest := `{"app": "0.7.0", "id":"p","name":"端口模组","version":"0.1.0","entry":"run.cmd","requires":{"ports":[` + itoa(port) + `]}}`
 	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}

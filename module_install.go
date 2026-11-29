@@ -81,6 +81,14 @@ func checkModuleDir(dir string) ModuleCheck {
 		check.Warnings = append(check.Warnings, "module.json 没有 version")
 	}
 
+	// 模组必须声明它对应的启动器版本，且严格相等：不同步的模组一律拒绝。
+	switch app := strings.TrimSpace(m.App); {
+	case app == "":
+		check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "app", Message: "module.json 缺少 app（需要启动器 " + appVersion + "）"})
+	case app != appVersion:
+		check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "app", Message: "版本不匹配：模组要求 " + app + "，当前启动器 " + appVersion})
+	}
+
 	entry := strings.TrimSpace(m.Entry)
 	switch {
 	case entry == "":

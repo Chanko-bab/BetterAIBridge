@@ -135,9 +135,11 @@ func TestChatHistoryPersistsAcrossKernelRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := startTestKernel(t, st, a.Slug)
-	if _, err := k.Chat(context.Background(), "记得这句话"); err != nil {
+	reply, err := k.Chat(context.Background(), "记得这句话")
+	if err != nil {
 		t.Fatal(err)
 	}
+	finishReplyForTest(t, k, reply)
 	if len(k.History()) != 2 {
 		t.Fatalf("in-memory history = %d", len(k.History()))
 	}

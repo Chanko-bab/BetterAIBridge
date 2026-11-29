@@ -749,7 +749,7 @@ func (e *EmotionEngine) ApplyStimulus(kind string) {
 	if e.brain != nil {
 		before := e.brain.Snapshot()
 		switch kind {
-		case subEvThreat, subEvNeglect, subEvComfort, subEvPraise, subEvConflict:
+		case subEvThreat, subEvNeglect, subEvComfort, subEvPraise, subEvConflict, subEvCutOff:
 			e.brain.Apply(kind, time.Now())
 		case "insult":
 			e.brain.Apply(subEvConflict, time.Now())

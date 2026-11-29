@@ -32,7 +32,7 @@ func writeModule(t *testing.T, root, id, manifest string, files map[string]strin
 
 func TestCheckModuleDirAcceptsMinimalModule(t *testing.T) {
 	root := t.TempDir()
-	dir := writeModule(t, root, "hello", `{"id":"hello","name":"Hello","version":"0.1.0","entry":"run.cmd"}`, map[string]string{
+	dir := writeModule(t, root, "hello", `{"app": "0.7.0", "id":"hello","name":"Hello","version":"0.1.0","entry":"run.cmd"}`, map[string]string{
 		"run.cmd": "@echo off",
 	})
 	check := checkModuleDir(dir)
@@ -49,7 +49,7 @@ func TestCheckModuleDirAcceptsMinimalModule(t *testing.T) {
 
 func TestCheckModuleDirRejectsMissingEntry(t *testing.T) {
 	root := t.TempDir()
-	dir := writeModule(t, root, "broken", `{"id":"broken","name":"Broken","entry":"nope.exe"}`, nil)
+	dir := writeModule(t, root, "broken", `{"app": "0.7.0", "id":"broken","name":"Broken","entry":"nope.exe"}`, nil)
 	check := checkModuleDir(dir)
 	if check.OK {
 		t.Fatal("声明的入口不存在，应当失败")
@@ -61,7 +61,7 @@ func TestCheckModuleDirRejectsMissingEntry(t *testing.T) {
 
 func TestCheckModuleDirAllowsMissingEntryWithWarning(t *testing.T) {
 	root := t.TempDir()
-	dir := writeModule(t, root, "data-only", `{"id":"data-only","name":"Data"}`, nil)
+	dir := writeModule(t, root, "data-only", `{"app": "0.7.0", "id":"data-only","name":"Data"}`, nil)
 	check := checkModuleDir(dir)
 	if !check.OK {
 		t.Fatalf("没有 entry 只是警告：%+v", check)
@@ -74,8 +74,8 @@ func TestCheckModuleDirAllowsMissingEntryWithWarning(t *testing.T) {
 func TestCheckModuleDirReportsBrokenBridgeAsWarning(t *testing.T) {
 	root := t.TempDir()
 	dir := writeModule(t, root, "bridge-bad", `{
-		"id":"bridge-bad","name":"Bridge",
-		"bridge":{"display_name":"桥","functions":[{"id":"f1","capabilities":["callable"],"defaultIntent":"call"}]}
+		"app": "0.7.0", "id":"bridge-bad","name":"Bridge",
+		"bridge":{"display_name":"桥","functions":[{"app": "0.7.0", "id":"f1","capabilities":["callable"],"defaultIntent":"call"}]}
 	}`, nil)
 	check := checkModuleDir(dir)
 	if !check.OK {
@@ -97,7 +97,7 @@ func TestInstallRejectsInvalidModule(t *testing.T) {
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(src, "module.json"), []byte(`{"id":"bad","name":"Bad","entry":"missing.exe"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(src, "module.json"), []byte(`{"app": "0.7.0", "id":"bad","name":"Bad","entry":"missing.exe"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.InstallModule(src, false); err == nil {
@@ -114,7 +114,7 @@ func TestUninstallRemovesDirAndBacksUpConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeModule(t, root, "hello", `{"id":"hello","name":"Hello","version":"0.1.0"}`, map[string]string{
+	writeModule(t, root, "hello", `{"app": "0.7.0", "id":"hello","name":"Hello","version":"0.1.0"}`, map[string]string{
 		"config.json": `{"token":"abc"}`,
 		"data/x.txt":  "keep me out of the backup",
 	})
@@ -167,7 +167,7 @@ func TestCheckModuleSourceDoesNotInstall(t *testing.T) {
 	if err := os.MkdirAll(src, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(src, "module.json"), []byte(`{"id":"peek","name":"Peek"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(src, "module.json"), []byte(`{"app": "0.7.0", "id":"peek","name":"Peek"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	check, err := st.CheckModuleSource(src)
@@ -188,7 +188,7 @@ func TestValidateInstalled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeModule(t, root, "hello", `{"id":"hello","name":"Hello"}`, nil)
+	writeModule(t, root, "hello", `{"app": "0.7.0", "id":"hello","name":"Hello"}`, nil)
 	check, err := st.ValidateInstalled("hello")
 	if err != nil {
 		t.Fatal(err)

@@ -137,9 +137,11 @@ func TestHubStatsGroups(t *testing.T) {
 
 func TestKernelChatHubFieldsAndMemory(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
-	if _, err := k.Chat(context.Background(), "今天好累"); err != nil {
+	reply, err := k.Chat(context.Background(), "今天好累")
+	if err != nil {
 		t.Fatal(err)
 	}
+	finishReplyForTest(t, k, reply)
 	var user *HubEvent
 	for i, e := range k.hub.Recent(10) {
 		if e.Function == FuncChat && e.Actor == ActorUser {
@@ -164,9 +166,11 @@ func TestRecallWritesSummaryNotVerbatim(t *testing.T) {
 	if err := k.mem.Append(yesterday, ProjectBAB, FuncChat, ActorUser, "我昨天说想去看海"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Chat(context.Background(), "你还记得昨天吗"); err != nil {
+	reply, err := k.Chat(context.Background(), "你还记得昨天吗")
+	if err != nil {
 		t.Fatal(err)
 	}
+	finishReplyForTest(t, k, reply)
 	lines := k.mem.Recent(2)
 	joined := strings.Join(lines, "\n")
 	if !strings.Contains(joined, "[BAB][回忆][智能体]：") {

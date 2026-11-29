@@ -394,6 +394,30 @@ func (s *AppService) SendChat(text string) (ChatReply, error) {
 	return s.kernel.Chat(ctx, text)
 }
 
+// AckReplySegment 由前端在"这一段已经显示出来"时调用。助手行要等到
+// 全部显示完（或被"打断"收尾）才写进历史：没发出去的话不该出现。
+func (s *AppService) AckReplySegment(id string, index int) error {
+	if s.kernel == nil {
+		return fmt.Errorf("内核还没启动")
+	}
+	return s.kernel.AckSegment(id, index)
+}
+
+// FinishReply 收尾一条回复；interrupted 表示用户在她说完之前说话了。
+func (s *AppService) FinishReply(id string, sentCount int, interrupted bool) error {
+	if s.kernel == nil {
+		return fmt.Errorf("内核还没启动")
+	}
+	return s.kernel.FinishReply(id, sentCount, interrupted)
+}
+
+// AbortChat 取消还在生成中的回复（用户没等第一段出来就说话了）。
+func (s *AppService) AbortChat() {
+	if s.kernel != nil {
+		s.kernel.AbortChat()
+	}
+}
+
 // ChatHistory returns persisted turns so reopening a control panel restores
 // the conversation instead of starting from a blank page.
 func (s *AppService) ChatHistory() ([]ChatMessage, error) {

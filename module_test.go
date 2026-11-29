@@ -13,7 +13,7 @@ func writeDemoModule(t *testing.T, root, id, mode string) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"id":"` + id + `","name":"` + id + `","version":"0.1.0","binding":{"mode":"` + mode + `"},"entry":"run.cmd"}`
+	manifest := `{"app": "0.7.0", "id":"` + id + `","name":"` + id + `","version":"0.1.0","binding":{"mode":"` + mode + `"},"entry":"run.cmd"}`
 	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestInstallModuleZipAndRejectTraversal(t *testing.T) {
 	}
 	zw := zip.NewWriter(f)
 	w, _ := zw.Create("module.json")
-	_, _ = w.Write([]byte(`{"id":"zip-demo","name":"Zip Demo","version":"1.0.0","binding":{"mode":"service"}}`))
+	_, _ = w.Write([]byte(`{"app": "0.7.0", "id":"zip-demo","name":"Zip Demo","version":"1.0.0","binding":{"mode":"service"}}`))
 	w, _ = zw.Create("README.md")
 	_, _ = w.Write([]byte("demo"))
 	_ = zw.Close()

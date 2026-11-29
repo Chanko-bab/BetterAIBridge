@@ -17,6 +17,7 @@ const (
 	moodBudgetRunes     = 400
 	presenceBudgetRunes = 200
 	driveBudgetRunes    = 80
+	hintsBudgetRunes    = 120
 )
 
 // Every program-written sentence in the prompt is a template. Values that the
@@ -77,18 +78,28 @@ func BuildPromptWithState(a Agent, persona, memory, mood, recall, presence strin
 // is strong enough and has not been repeated recently, so most turns do not
 // carry this layer at all.
 func BuildPromptWithDrive(a Agent, persona, memory, mood, recall, presence, drive string, timeExtra []string, now time.Time) Prompt {
+	return BuildPromptWithHints(a, persona, memory, mood, recall, presence, drive, nil, timeExtra, now)
+}
+
+// BuildPromptWithHints adds the "刚刚" layer: at most two short lines about
+// what just happened to her (being interrupted, for now). It sits between the
+// drive hint and the current mood, so it reads as a recent fact rather than a
+// standing rule.
+func BuildPromptWithHints(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, timeExtra []string, now time.Time) Prompt {
 	persona = strings.TrimSpace(persona)
 	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
 	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)
 	recall = tailRunes(strings.TrimSpace(recall), recallBudgetRunes)
 	presence = trimRunes(strings.TrimSpace(presence), presenceBudgetRunes)
 	drive = trimRunes(strings.TrimSpace(drive), driveBudgetRunes)
+	hintBody := hintsBlock(hints)
 
 	rest := []PromptLayer{
 		newLayer("relation", "我和对方", relationBlock(a)),
 		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
 		newLayer("presence", "对方现在的状态", presence),
 		newLayer("drive", "现在想干什么", driveBlock(drive)),
+		newLayer("hints", "刚刚", hintBody),
 		newLayer("mood", "此刻", moodBlock(mood)),
 		newLayer("memory", "我记得的最近", memoryBlock(memory)),
 		newLayer("recall", "我想起来了", recallBlock(recall)),
@@ -237,6 +248,24 @@ func driveBlock(drive string) string {
 		return ""
 	}
 	return renderBlock(tplDrive, map[string]string{"drive": drive})
+}
+
+// hintsBlock is the "刚刚" layer: short first-person facts, at most two lines
+// and 120 runes in total. It carries no numbers, no scores and no system
+// narration — only what she could know from having just lived it.
+func hintsBlock(hints []string) string {
+	lines := make([]string, 0, len(hints))
+	for _, h := range hints {
+		h = strings.TrimSpace(h)
+		if h != "" {
+			lines = append(lines, "- "+h)
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	body := trimRunes(strings.Join(lines, "\n"), hintsBudgetRunes)
+	return "# 刚刚\n" + body
 }
 
 func memoryBlock(memory string) string {

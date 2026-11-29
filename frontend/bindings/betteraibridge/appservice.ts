@@ -15,8 +15,23 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * AbortChat 取消还在生成中的回复（用户没等第一段出来就说话了）。
+ */
+export function AbortChat(): $CancellablePromise<void> {
+    return $Call.ByID(1542187466);
+}
+
 export function About(): $CancellablePromise<$models.AboutInfo> {
     return $Call.ByID(1224228707);
+}
+
+/**
+ * AckReplySegment 由前端在"这一段已经显示出来"时调用。助手行要等到
+ * 全部显示完（或被"打断"收尾）才写进历史：没发出去的话不该出现。
+ */
+export function AckReplySegment(id: string, index: number): $CancellablePromise<void> {
+    return $Call.ByID(2775992906, id, index);
 }
 
 /**
@@ -164,6 +179,13 @@ export function ExportAgent(slug: string): $CancellablePromise<string> {
  */
 export function ExportAgentArchive(slug: string, includeKey: boolean): $CancellablePromise<string> {
     return $Call.ByID(3189107009, slug, includeKey);
+}
+
+/**
+ * FinishReply 收尾一条回复；interrupted 表示用户在她说完之前说话了。
+ */
+export function FinishReply(id: string, sentCount: number, interrupted: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2608278647, id, sentCount, interrupted);
 }
 
 export function GetAgent(): $CancellablePromise<$models.AgentView> {

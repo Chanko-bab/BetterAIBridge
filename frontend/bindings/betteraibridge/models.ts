@@ -157,6 +157,7 @@ export interface ChatMessage {
 export interface ChatReply {
     "text": string;
     "mode": string;
+    "messageId"?: string;
     "segments"?: string[] | null;
 }
 
@@ -390,6 +391,11 @@ export interface ModuleView {
     "id": string;
     "name": string;
     "version": string;
+
+    /**
+     * 需要的启动器版本；必须与 appVersion 严格相等
+     */
+    "app"?: string;
     "description"?: string;
     "kind"?: string;
     "entry"?: string;
@@ -409,6 +415,8 @@ export interface ModuleView {
     "boundToMe"?: boolean;
     "running": boolean;
     "pid"?: number;
+    "appRequired"?: string;
+    "appOk": boolean;
 }
 
 /**

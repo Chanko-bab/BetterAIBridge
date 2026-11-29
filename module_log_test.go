@@ -23,7 +23,7 @@ func newLogStore(t *testing.T) (*Store, string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"id":"logger","name":"日志模组","version":"0.1.0","entry":"run.cmd"}`
+	manifest := `{"app": "0.7.0", "id":"logger","name":"日志模组","version":"0.1.0","entry":"run.cmd"}`
 	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}

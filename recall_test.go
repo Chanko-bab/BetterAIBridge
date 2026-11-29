@@ -161,9 +161,11 @@ func TestKernelRecallTurnRecordsRecallFunction(t *testing.T) {
 	if err := k.mem.Append(yesterday, ProjectBAB, FuncChat, ActorUser, "我们说好周末去看海"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Chat(context.Background(), "你还记得昨天说好的事吗"); err != nil {
+	reply, err := k.Chat(context.Background(), "你还记得昨天说好的事吗")
+	if err != nil {
 		t.Fatal(err)
 	}
+	finishReplyForTest(t, k, reply)
 	if !strings.Contains(body, "# 我想起来了") || !strings.Contains(body, "我们说好周末去看海") {
 		t.Fatalf("请求里没有回忆层：%s", body)
 	}

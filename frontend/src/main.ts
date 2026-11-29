@@ -84,6 +84,9 @@ type ModuleView = {
     boundTo?: string;
     boundName?: string;
     boundToMe?: boolean;
+    app?: string;
+    appRequired?: string;
+    appOk?: boolean;
     running: boolean;
     pid?: number;
 };
@@ -966,7 +969,7 @@ const PAGES = [
 
 type ChatMessage = { who: "agent" | "user"; text: string };
 type HistoryTurn = { role: string; content: string; at: string };
-type ChatReply = { text: string; mode: string; segments?: string[] };
+type ChatReply = { text: string; mode: string; messageId?: string; segments?: string[] };
 type LLMConfig = { baseUrl: string; model: string; hasKey: boolean; keyHint: string };
 
 async function renderAgent() {
@@ -1182,46 +1185,93 @@ let proactiveTimer: number | undefined;
             toast("语音还没接，等 TTS 接入后这里显示实时波形。");
         });
         const sendBtn = document.getElementById("chat-send") as HTMLButtonElement;
-        let busy = false;
+        let awaiting = false;
+        let turnSeq = 0;
+        let activeReply: { id: string; segments: string[]; sent: number; cancelled: boolean } | null = null;
+        // 段间停留：没有朗读时按字数估，42 字 ≈ 2.4s；最后一段后不留。
+        const pauseMs = (text: string) => Math.min(2400, Math.max(700, 500 + 45 * Array.from(text).length));
+        const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
         const paint = () => {
             log.innerHTML = messages.map((m) => `
                 <div class="chat-row ${m.who}">
                     <div class="chat-bubble">${esc(m.text)}</div>
                 </div>
-            `).join("") + (busy ? `
+            `).join("") + (awaiting && !activeReply ? `
                 <div class="chat-row agent">
                     <div class="chat-bubble typing">正在想…</div>
                 </div>
             ` : "");
             log.scrollTop = log.scrollHeight;
         };
+        // 一段一段地说：每显示一段回执一次，全部说完才把助手行写进历史。
+        const speak = async (reply: ChatReply) => {
+            const segments = reply.segments && reply.segments.length ? reply.segments : [reply.text];
+            if (!reply.messageId) {
+                for (const s of segments) { messages.push({who: "agent", text: s}); paint(); }
+                return;
+            }
+            const state = {id: reply.messageId, segments, sent: 0, cancelled: false};
+            activeReply = state;
+            for (let i = 0; i < segments.length; i += 1) {
+                if (state.cancelled) break;
+                messages.push({who: "agent", text: segments[i]});
+                state.sent = i + 1;
+                paint();
+                void AppService.AckReplySegment(state.id, i).catch(() => {});
+                if (i < segments.length - 1) {
+                    await sleep(pauseMs(segments[i]));
+                }
+            }
+            if (activeReply === state) activeReply = null;
+            if (!state.cancelled) {
+                void AppService.FinishReply(state.id, state.sent, false).catch(() => {});
+            }
+        };
+        const runTurn = async (value: string) => {
+            const my = ++turnSeq;
+            awaiting = true;
+            paint();
+            let reply: ChatReply;
+            try {
+                reply = await AppService.SendChat(value) as ChatReply;
+            } catch (err) {
+                awaiting = false;
+                if (my !== turnSeq) return; // 已被新消息打断，错误不显示
+                messages.push({who: "agent", text: `内核出错：${String(err)}`});
+                paint();
+                return;
+            }
+            awaiting = false;
+            if (my !== turnSeq) {
+                // 生成阶段就被打断：她还没开口，什么都不该落盘。
+                if (reply.messageId) void AppService.FinishReply(reply.messageId, 0, true).catch(() => {});
+                return;
+            }
+            await speak(reply);
+        };
+        const interrupt = () => {
+            // 在"停一下"里说话 = 打断：丢弃还没发出的段，只落盘已发段。
+            const cur = activeReply;
+            if (cur) {
+                cur.cancelled = true;
+                activeReply = null;
+                void AppService.FinishReply(cur.id, cur.sent, true).catch(() => {});
+            }
+            if (awaiting) {
+                turnSeq += 1; // 让在途请求的结果被丢弃
+                awaiting = false;
+                AppService.AbortChat();
+            }
+        };
         const send = async () => {
-            if (busy) return;
             const input = document.getElementById("chat-input") as HTMLTextAreaElement;
             const value = input.value.trim();
             if (!value) return;
+            interrupt();
             messages.push({who: "user", text: value});
             input.value = "";
-            busy = true;
-            sendBtn.disabled = true;
             paint();
-            try {
-                const reply = await AppService.SendChat(value) as ChatReply;
-                const segments = reply.segments && reply.segments.length ? reply.segments : [reply.text];
-                for (let i = 0; i < segments.length; i += 1) {
-                    messages.push({who: "agent", text: segments[i]});
-                    paint();
-                    if (i < segments.length - 1) {
-                        await new Promise((resolve) => setTimeout(resolve, 260));
-                    }
-                }
-            } catch (err) {
-                messages.push({who: "agent", text: `内核出错：${String(err)}`});
-            } finally {
-                busy = false;
-                sendBtn.disabled = false;
-                paint();
-            }
+            void runTurn(value);
         };
         paint();
         void AppService.ChatHistory().then((turns) => {
@@ -1322,7 +1372,8 @@ let proactiveTimer: number | undefined;
                     const isExclusive = mode === "exclusive";
                     const mine = !!m.boundToMe;
                     const takenByOther = isExclusive && !!m.boundTo && !mine;
-                    const locked = takenByOther;
+                    const appMismatch = m.appOk === false;
+                    const locked = takenByOther || appMismatch;
                     let stateChip = "";
                     let bindBtn = "";
                     if (isExclusive) {
@@ -1349,10 +1400,11 @@ let proactiveTimer: number | undefined;
                                     <b>${esc(m.name || m.id)}</b>
                                     <span class="badge">${esc(mode)}</span>
                                     ${stateChip}
+                                    ${appMismatch ? `<span class="badge muted">版本不匹配（需 ${esc(m.appRequired || "?")}）</span>` : ""}
                                     ${m.running ? `<span class="badge green">运行中 · ${m.pid ?? ""}</span>` : `<span class="badge muted">未运行</span>`}
                                 </div>
-                                <div class="module-meta">v${esc(m.version || "?")} · ${esc(m.id)}${m.description ? ` · ${esc(m.description)}` : ""}</div>
-                                <div class="module-meta">${m.port ? `端口 ${m.port}` : "未设端口"}</div>
+                                <div class="module-meta">v${esc(m.version || "?")} · ${esc(m.id)}${m.app ? ` · 对应启动器 ${esc(m.app)}` : ""}${m.description ? ` · ${esc(m.description)}` : ""}</div>
+                                <div class="module-meta">${m.port ? `端口 ${m.port}` : "未设端口"}${appMismatch ? " · 与当前启动器版本不同步，不能启动" : ""}</div>
                             </div>
                             <div class="module-actions">
                                 ${bindBtn}

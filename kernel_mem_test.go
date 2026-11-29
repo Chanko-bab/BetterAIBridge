@@ -30,9 +30,11 @@ func newTestKernel(t *testing.T, nickname string) *Kernel {
 
 func TestKernelWritesMemoryLines(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
-	if _, err := k.Chat(context.Background(), "你好呀"); err != nil {
+	reply, err := k.Chat(context.Background(), "你好呀")
+	if err != nil {
 		t.Fatal(err)
 	}
+	finishReplyForTest(t, k, reply)
 	lines := k.mem.Recent(1)
 	joined := strings.Join(lines, "\n")
 	if !strings.Contains(joined, "[BAB][聊天][用户]：你好呀") {
@@ -45,12 +47,16 @@ func TestKernelWritesMemoryLines(t *testing.T) {
 
 func TestKernelMeetingLineOnlyOnce(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
-	if _, err := k.Chat(context.Background(), "早上好"); err != nil {
+	reply, err := k.Chat(context.Background(), "早上好")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := k.Chat(context.Background(), "中午好"); err != nil {
+	finishReplyForTest(t, k, reply)
+	reply2, err := k.Chat(context.Background(), "中午好")
+	if err != nil {
 		t.Fatal(err)
 	}
+	finishReplyForTest(t, k, reply2)
 	lines := k.mem.Recent(1)
 	meet := "[BAB][大脑][智能体]：今天，我开始认识「阿辰」。"
 	n := 0
@@ -83,9 +89,11 @@ func TestKernelMeetingLineOnlyOnce(t *testing.T) {
 
 func TestKernelMeetingFallsBackToUserWord(t *testing.T) {
 	k := newTestKernel(t, "")
-	if _, err := k.Chat(context.Background(), "在吗"); err != nil {
+	reply, err := k.Chat(context.Background(), "在吗")
+	if err != nil {
 		t.Fatal(err)
 	}
+	finishReplyForTest(t, k, reply)
 	joined := strings.Join(k.mem.Recent(1), "\n")
 	if !strings.Contains(joined, "今天，我开始认识「用户」。") {
 		t.Fatalf("没有昵称时没有回落：%s", joined)

@@ -31,6 +31,7 @@ func TestKernelWritesHubAndEmotionState(t *testing.T) {
 	if reply.Mode != "local" {
 		t.Fatalf("mode = %q", reply.Mode)
 	}
+	finishReplyForTest(t, k, reply)
 	events := k.hub.Recent(10)
 	if len(events) < 2 {
 		t.Fatalf("events = %#v", events)

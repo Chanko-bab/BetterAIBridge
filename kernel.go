@@ -54,9 +54,10 @@ type LLMConfigView struct {
 
 // ChatReply is the small result the chat page needs.
 type ChatReply struct {
-	Text     string   `json:"text"`
-	Mode     string   `json:"mode"`
-	Segments []string `json:"segments,omitempty"`
+	Text      string   `json:"text"`
+	Mode      string   `json:"mode"`
+	MessageID string   `json:"messageId,omitempty"`
+	Segments  []string `json:"segments,omitempty"`
 }
 
 // ChatMessage is one persisted turn. It is exported because Wails bindings
@@ -100,6 +101,20 @@ type Kernel struct {
 	// never talks to the renderer directly.
 	pending       []ChatMessage
 	lastProactive time.Time
+
+	// 分段回复的"已发段"会话。助手行不再在 Chat 里立刻写盘，而是等前端
+	// 逐段回执后由 finishReply 落盘：没发出去的段不该出现在历史里。
+	replyMu  sync.Mutex
+	replies  map[string]*pendingReply
+	replySeq int64
+
+	// 打断的"刚刚"提示：最近发生在她身上的事，下一轮提示里用一次就清。
+	hintsMu sync.Mutex
+	hints   []hintLine
+
+	// 生成阶段的取消句柄。用户在请求返回前就说话时，前端调 AbortChat 取消。
+	cancelMu   sync.Mutex
+	chatCancel context.CancelFunc
 
 	// presenceMu guards the status-event coalescing below. A state that has
 	// just been written is not written again within a minute, so flipping the
@@ -387,6 +402,18 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.chatMu.Lock()
 	defer k.chatMu.Unlock()
 
+	// 生成阶段的取消：用户在请求返回前就说话时，前端调 AbortChat。
+	ctx, cancel := context.WithCancel(ctx)
+	k.cancelMu.Lock()
+	k.chatCancel = cancel
+	k.cancelMu.Unlock()
+	defer func() {
+		cancel()
+		k.cancelMu.Lock()
+		k.chatCancel = nil
+		k.cancelMu.Unlock()
+	}()
+
 	now := time.Now()
 	userMessage := ChatMessage{Role: "user", Content: text, At: now.Format(time.RFC3339)}
 	k.mu.Lock()
@@ -430,12 +457,13 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	// current; persona/relation stay stable and only change on disk.
 	mood := k.emotion.PromptBlock()
 	k.drainNotices()
-	prompt := BuildPromptWithState(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, timeExtra, now)
+	hints := k.takeHints()
+	prompt := BuildPromptWithHints(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, "", hints, timeExtra, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
 	emoIn, subIn := k.emotion.DriveInputs(now)
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
-		prompt = BuildPromptWithDrive(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, timeExtra, now)
+		prompt = BuildPromptWithHints(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, hints, timeExtra, now)
 		k.record(HubEvent{
 			At: now.Format("2006-01-02 15:04"), Function: FuncSmallBrain, Actor: ActorAgent, Intent: IntentCall,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -453,22 +481,30 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 
 	if strings.TrimSpace(cfg.APIKey) == "" {
 		reply := fmt.Sprintf("我是%s。Go 内核已经接上了，但还没配 API Key；刚才这句我先记在本机：%s", k.name, text)
-		k.appendAssistantWith(replyFunc, reply, window.Label)
+		segments := splitReply(reply)
+		id := k.startReply(segments, replyFunc, window.Label, now)
 		k.maybeDigest()
-		return ChatReply{Text: reply, Mode: "local", Segments: splitReply(reply)}, nil
+		return ChatReply{Text: reply, Mode: "local", MessageID: id, Segments: segments}, nil
 	}
 
 	reply, err := callChatCompletion(ctx, cfg, prompt.System, history)
 	if err != nil {
+		// 被她自己取消（用户先说话）时记一条"我还没开口"：这不是错误气泡，
+		// 而是下一轮她该知道的事。
+		if ctx.Err() != nil {
+			k.noteInterrupted(true)
+			return ChatReply{}, fmt.Errorf("已打断")
+		}
 		return ChatReply{}, err
 	}
 	// Saying something out loud is what satisfies "表达", not merely feeling it.
 	if strings.TrimSpace(reply) != "" {
 		k.drives.Satisfy("share", now)
 	}
-	k.appendAssistantWith(replyFunc, reply, window.Label)
+	segments := splitReply(reply)
+	id := k.startReply(segments, replyFunc, window.Label, now)
 	k.maybeDigest()
-	return ChatReply{Text: reply, Mode: "llm", Segments: splitReply(reply)}, nil
+	return ChatReply{Text: reply, Mode: "llm", MessageID: id, Segments: segments}, nil
 }
 
 // record is the single entry point into the hub and the memory gate. The hub

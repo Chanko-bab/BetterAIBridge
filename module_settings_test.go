@@ -14,7 +14,7 @@ func writeSettingsModule(t *testing.T, root, id, schema, config string) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(`{"id":"`+id+`","name":"`+id+`"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(`{"app": "0.7.0", "id":"`+id+`","name":"`+id+`"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if schema != "" {

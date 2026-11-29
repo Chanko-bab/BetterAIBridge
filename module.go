@@ -22,6 +22,7 @@ type ModuleManifest struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Version     string `json:"version"`
+	App         string `json:"app,omitempty"` // 需要的启动器版本；必须与 appVersion 严格相等
 	Description string `json:"description,omitempty"`
 	Kind        string `json:"kind,omitempty"`
 	Entry       string `json:"entry,omitempty"`
@@ -49,13 +50,15 @@ func (m ModuleManifest) Mode() string {
 
 type ModuleView struct {
 	ModuleManifest
-	Mode      string `json:"mode"`
-	Dir       string `json:"dir"`
-	BoundTo   string `json:"boundTo,omitempty"`
-	BoundName string `json:"boundName,omitempty"`
-	BoundToMe bool   `json:"boundToMe,omitempty"`
-	Running   bool   `json:"running"`
-	PID       int    `json:"pid,omitempty"`
+	Mode        string `json:"mode"`
+	Dir         string `json:"dir"`
+	BoundTo     string `json:"boundTo,omitempty"`
+	BoundName   string `json:"boundName,omitempty"`
+	BoundToMe   bool   `json:"boundToMe,omitempty"`
+	Running     bool   `json:"running"`
+	PID         int    `json:"pid,omitempty"`
+	AppRequired string `json:"appRequired,omitempty"`
+	AppOK       bool   `json:"appOk"`
 }
 
 type moduleRunning struct {
@@ -136,6 +139,8 @@ func (s *Store) ListModules() ([]ModuleView, error) {
 			continue
 		}
 		view := ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: dir, BoundTo: bindings[m.ID]}
+		view.AppRequired = strings.TrimSpace(m.App)
+		view.AppOK = view.AppRequired == appVersion
 		if pid, ok := s.moduleRunningPID(m.ID); ok {
 			view.Running = true
 			view.PID = pid
@@ -144,6 +149,16 @@ func (s *Store) ListModules() ([]ModuleView, error) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// moduleDataDir 决定模组运行数据放哪：独占跟模组走，共享按智能体分目录，
+// 服务模组是全局一份。配置（config.json）不在这里，仍然是模组级设置。
+func (s *Store) moduleDataDir(m ModuleManifest, slug string) string {
+	base := filepath.Join(s.ModuleDir(m.ID), "data")
+	if m.Mode() == "shared" && slug != "" {
+		return filepath.Join(base, slug)
+	}
+	return base
 }
 
 func (s *Store) moduleRunningPID(id string) (int, bool) {
@@ -378,6 +393,9 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 	if check := checkModuleDir(s.ModuleDir(m.ID)); !check.OK {
 		return ModuleView{}, fmt.Errorf("模组不能启动：%s", check.summary())
 	}
+	if strings.TrimSpace(m.App) != appVersion {
+		return ModuleView{}, fmt.Errorf("模组版本不匹配：需要启动器 %s，当前 %s", strings.TrimSpace(m.App), appVersion)
+	}
 	if m.Entry == "" {
 		return ModuleView{}, errors.New("module.json 没有 entry，无法启动")
 	}
@@ -393,11 +411,16 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		cmd = exec.Command(entry)
 	}
 	cmd.Dir = s.ModuleDir(m.ID)
+	dataDir := s.moduleDataDir(m, slug)
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return ModuleView{}, fmt.Errorf("建模组数据目录失败：%w", err)
+	}
 	env := append(os.Environ(),
 		"BAB_DATA_ROOT="+s.Root,
 		"BAB_AGENT_ROOT="+s.AgentDir(slug),
 		"BAB_ENTITY="+filepath.Join(s.AgentDir(slug), "entity"),
 		"BAB_MODULE_ID="+m.ID,
+		"BAB_MODULE_DATA="+dataDir,
 	)
 	if m.Port > 0 {
 		env = append(env, fmt.Sprintf("BAB_MODULE_PORT=%d", m.Port))
