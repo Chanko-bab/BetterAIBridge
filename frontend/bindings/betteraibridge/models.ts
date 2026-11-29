@@ -185,6 +185,26 @@ export interface CreateDraft {
     "style": string;
     "customStyle": string;
     "voice": string;
+
+    /**
+     * CustomProfile 是向导里保姆生成好的情绪底子（JSON 字符串）。为空表示
+     * 不是自定义性格，或者这轮没生成。
+     */
+    "customProfile"?: string;
+}
+
+export interface CustomStyleProfile {
+    "version": number;
+    "source"?: string;
+    "generatedAt"?: string;
+    "model"?: string;
+    "summary"?: string;
+    "logic"?: string;
+    "rationale"?: string;
+    "seeds": { [_ in string]?: number } | null;
+    "reasonHome": number;
+    "delta": { [_ in string]?: number } | null;
+    "half_life": { [_ in string]?: number } | null;
 }
 
 /**

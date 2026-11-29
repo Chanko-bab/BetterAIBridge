@@ -20,6 +20,7 @@ export type {
     ChatMessage,
     ChatReply,
     CreateDraft,
+    CustomStyleProfile,
     DriveSnapshot,
     DriveValue,
     FunctionSpec,

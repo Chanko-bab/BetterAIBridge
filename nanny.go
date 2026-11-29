@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -29,6 +30,9 @@ type CreateDraft struct {
 	Style        string `json:"style"`
 	CustomStyle  string `json:"customStyle"`
 	Voice        string `json:"voice"`
+	// CustomProfile 是向导里保姆生成好的情绪底子（JSON 字符串）。为空表示
+	// 不是自定义性格，或者这轮没生成。
+	CustomProfile string `json:"customProfile,omitempty"`
 }
 
 func nannyConfig(req CreateDraft) (KernelConfig, error) {
@@ -268,5 +272,154 @@ func (s *AppService) CreateAgentFromDraft(req CreateDraft, persona string) (Agen
 	if err != nil {
 		return AgentView{}, err
 	}
+	// 自定义性格在向导里生成过的情绪底子，跟着智能体一起落盘；解析失败就
+	// 不写，绝不悄悄生成一份替身。
+	if raw := strings.TrimSpace(req.CustomProfile); raw != "" && a.Style == styleNameCustom {
+		var p CustomStyleProfile
+		if err := json.Unmarshal([]byte(raw), &p); err == nil && len(p.Seeds) > 0 {
+			p.fillMissing()
+			_ = writeCustomStyle(s.store.AgentDir(created.Slug), &p)
+		}
+	}
 	return s.agentView(created), nil
+}
+
+// AnalyzeCustomStyle 让保姆把用户写的自定义性格转成一套情绪底子。
+// 没有 Key 时直接报「未加载模型，无法生成！」，不写任何文件。
+func (s *AppService) AnalyzeCustomStyle(req CreateDraft) (*CustomStyleProfile, error) {
+	if strings.TrimSpace(req.APIKey) == "" {
+		return nil, fmt.Errorf("未加载模型，无法生成！")
+	}
+	if err := validateDraft(req); err != nil {
+		return nil, err
+	}
+	source := strings.TrimSpace(req.CustomStyle)
+	if source == "" {
+		source = strings.TrimSpace(req.Personality)
+	}
+	if len([]rune(source)) < 30 {
+		return nil, fmt.Errorf("自定义性格至少写 30 字，保姆才看得出脾气")
+	}
+	cfg, err := nannyConfig(req)
+	if err != nil {
+		return nil, err
+	}
+	system := `你是 BAB 的保姆程序。把用户写下的性格，转成一套情绪底子，只输出 JSON。
+12 个情绪：joy 开心、love 喜欢、pride 自豪、anger 生气、anxiety 焦虑、fear 害怕、
+sadness 难过、shame 羞耻、disgust 厌恶、envy 嫉妒、surprise 惊讶、confusion 困惑。
+规则：
+- seeds 是初始值（−10…40）：普通人 0–20，极端性格才更高；至少要 3 项 |值| ≥ 8，尽量分开，不要都高。
+- delta 是敏感度（0.6…1.4）：1.0 普通，越高越容易被这类事带动。
+- half_life 是回落倍率（0.8…1.25）：越容易被带动、退得越快，填小一点；越慢热填大一点。
+- reasonHome 是理智基线（−45…55）：越高越克制。
+- summary 一句话概括；logic 一句话说清“什么情况下会怎么反应”；rationale 一句话说明数值为什么这么配。
+- 只输出一个 JSON 对象，不要代码块、不要解释。格式：
+{"summary":"","logic":"","rationale":"","seeds":{"joy":0,"love":0,"pride":0,"anger":0,"anxiety":0,"fear":0,"sadness":0,"shame":0,"disgust":0,"envy":0,"surprise":0,"confusion":0},"reasonHome":0,"delta":{"joy":1.0,...12 个},"half_life":{"joy":1.0,...12 个}}`
+	prompt := "名字：" + strings.TrimSpace(req.Name) + "\n"
+	if v := strings.TrimSpace(req.Gender); v != "" {
+		prompt += "性别：" + v + "\n"
+	}
+	if v := strings.TrimSpace(req.Relation); v != "" && v != RelationStranger {
+		prompt += "和用户的关系：" + v + "\n"
+	}
+	prompt += "用户写的性格：\n" + source
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	reply, err := callChatCompletion(ctx, cfg, system, []ChatMessage{{Role: "user", Content: prompt}})
+	if err != nil {
+		return nil, err
+	}
+	raw := extractJSONObject(reply)
+	if raw == "" {
+		return nil, fmt.Errorf("保姆这次没有给出可用的数值，再试一次")
+	}
+	var p CustomStyleProfile
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return nil, fmt.Errorf("保姆这次没有给出可用的数值，再试一次")
+	}
+	if err := validateGenerated(&p); err != nil {
+		return nil, err
+	}
+	p.Version = 2
+	p.Source = "generated"
+	p.GeneratedAt = nowStamp()
+	p.Model = cfg.Model
+	return &p, nil
+}
+
+// extractJSONObject 取回复里第一个看起来完整的 {...}。
+func extractJSONObject(s string) string {
+	start := strings.Index(s, "{")
+	if start < 0 {
+		return ""
+	}
+	depth := 0
+	inStr := false
+	esc := false
+	for i := start; i < len(s); i++ {
+		c := s[i]
+		if inStr {
+			if esc {
+				esc = false
+				continue
+			}
+			if c == '\\' {
+				esc = true
+				continue
+			}
+			if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return s[start : i+1]
+			}
+		}
+	}
+	return ""
+}
+
+// GetCustomStyle 读当前智能体的情绪底子（没有就返回 nil）。
+func (s *AppService) GetCustomStyle(slug string) (*CustomStyleProfile, error) {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		return nil, fmt.Errorf("缺少智能体")
+	}
+	dir := s.store.AgentDir(slug)
+	if p, ok := loadCustomStyle(dir); ok {
+		return p, nil
+	}
+	return nil, nil
+}
+
+// RegenerateCustomStyle 用智能体已保存的模型设置重新生成一次情绪底子。
+func (s *AppService) RegenerateCustomStyle(slug string) (*CustomStyleProfile, error) {
+	a, err := s.store.Get(slug)
+	if err != nil {
+		return nil, err
+	}
+	cfg := readKernelConfig(s.store.AgentDir(slug))
+	req := CreateDraft{
+		APIKey: cfg.APIKey, BaseURL: cfg.BaseURL, Model: cfg.Model,
+		Name: a.Name, UserNickname: a.UserNickname, Gender: a.Gender,
+		Relation: a.Relation, Style: a.Style, CustomStyle: a.CustomStyle,
+		Personality: a.Personality,
+	}
+	p, err := s.AnalyzeCustomStyle(req)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeCustomStyle(s.store.AgentDir(slug), p); err != nil {
+		return nil, err
+	}
+	return p, nil
 }

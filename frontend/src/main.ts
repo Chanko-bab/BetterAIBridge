@@ -7,6 +7,7 @@ type AgentView = {
     avatar?: string;
     avatarData?: string;
     personality?: string;
+    style?: string;
     relation?: string;
     gender?: string;
     age?: string;
@@ -55,6 +56,26 @@ type ImportReport = {
 };
 type ImportResult = {agent: AgentView; report: ImportReport};
 type ArchiveProgress = {phase: string; done: number; total: number; files: number; note?: string};
+
+type CustomStyleProfile = {
+    version: number;
+    source?: string;
+    generatedAt?: string;
+    model?: string;
+    summary?: string;
+    logic?: string;
+    rationale?: string;
+    seeds: Record<string, number>;
+    reasonHome: number;
+    delta: Record<string, number>;
+    half_life: Record<string, number>;
+};
+
+const EMOTION_LABELS: Record<string, string> = {
+    joy: "开心", love: "喜欢", pride: "自豪", anger: "生气",
+    anxiety: "焦虑", fear: "害怕", sadness: "难过", shame: "羞耻",
+    disgust: "厌恶", envy: "嫉妒", surprise: "惊讶", confusion: "困惑",
+};
 
 type RuntimeInfo = {
     pid: number;
@@ -149,9 +170,16 @@ function toast(message: string) {
         el.className = "toast";
         document.body.appendChild(el);
     }
-    el.textContent = message;
+    el.textContent = errText(message);
     el.classList.add("show");
     window.setTimeout(() => el?.classList.remove("show"), 2600);
+}
+
+// Wails 把后端错误包成 RuntimeError: …；界面上只留人话。
+function errText(value: unknown): string {
+    return String(value)
+        .replace(/^RuntimeError:\s*/i, "")
+        .replace(/^Error:\s*/i, "");
 }
 
 function archiveSize(n: number): string {
@@ -585,9 +613,11 @@ function renderCreate() {
         userTitle: "", age: "", height: "", weight: "", likes: "", supplement: "",
         personality: "",
         style: "温柔共情", customStyle: "", voice: "zh-CN-XiaoxiaoNeural",
+        customProfile: "",
     };
     let step = 0;
     let persona = "";
+    let styleProfile: CustomStyleProfile | null = null;
     let busy = false;
     let error = "";
     let avatarData = "";
@@ -718,6 +748,22 @@ function renderCreate() {
                         ${voices.map(([name, id]) => `<option value="${id}" ${id === draft.voice ? "selected" : ""}>${name}</option>`).join("")}
                     </select></label>
                 </div>
+                ${draft.style === "自定义" && styleProfile ? `
+                <div class="style-profile">
+                    <div class="sp-head"><b>情绪底色</b>
+                        <span>保姆按你写的脾气配的，不能在界面里改。</span>
+                        <button class="mini-btn" id="w-style-regen" ${busy ? "disabled" : ""}>重新生成</button></div>
+                    <p class="sp-summary">${esc(styleProfile.summary || "")}</p>
+                    ${styleProfile.logic ? `<p class="sp-line">${esc(styleProfile.logic)}</p>` : ""}
+                    <div class="sp-grid">
+                        ${Object.keys(EMOTION_LABELS).map((key) => {
+                            const v = Number(styleProfile?.seeds?.[key] ?? 0);
+                            return `<div class="sp-cell"><span>${EMOTION_LABELS[key]}</span><b>${v > 0 ? "+" + v : v}</b></div>`;
+                        }).join("")}
+                    </div>
+                    <p class="sp-line">理智基线 <b>${styleProfile.reasonHome > 0 ? "+" + styleProfile.reasonHome : styleProfile.reasonHome}</b>
+                        ${styleProfile.rationale ? `　${esc(styleProfile.rationale)}` : ""}</p>
+                </div>` : ""}
                 <div class="wizard-actions"><button class="btn ghost" id="w-generate" ${busy ? "disabled" : ""}>${busy ? "保姆在写…" : "让保姆整理"}</button>
                     <span class="grow"></span>
                     <button class="btn" id="w-back" ${busy ? "disabled" : ""}>上一步</button>
@@ -786,7 +832,7 @@ function renderCreate() {
             if (advance) step = 1;
             paint();
         } catch (e) {
-            busy = false; error = String(e); paint();
+            busy = false; error = errText(e); paint();
         }
     };
 
@@ -828,7 +874,7 @@ function renderCreate() {
             titleIdeas = String(await AppService.SuggestTitles(draft)).split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 4);
             busy = false; paint();
         } catch (e) {
-            busy = false; error = String(e); paint();
+            busy = false; error = errText(e); paint();
         }
     };
 
@@ -840,9 +886,34 @@ function renderCreate() {
         busy = true; error = ""; paint();
         try {
             persona = String(await AppService.CompilePersona(draft));
+            if (draft.style === "自定义") {
+                try {
+                    styleProfile = await AppService.AnalyzeCustomStyle(draft) as unknown as CustomStyleProfile;
+                    draft.customProfile = JSON.stringify(styleProfile);
+                } catch (e) {
+                    styleProfile = null;
+                    draft.customProfile = "";
+                    error = `人物写好了，但情绪底子没生成：${errText(e)}`;
+                }
+            } else {
+                styleProfile = null;
+                draft.customProfile = "";
+            }
             busy = false; paint();
         } catch (e) {
-            busy = false; error = String(e); paint();
+            busy = false; error = errText(e); paint();
+        }
+    };
+
+    const regenerateStyle = async () => {
+        collectStyle();
+        busy = true; error = ""; paint();
+        try {
+            styleProfile = await AppService.AnalyzeCustomStyle(draft) as unknown as CustomStyleProfile;
+            draft.customProfile = JSON.stringify(styleProfile);
+            busy = false; paint();
+        } catch (e) {
+            busy = false; error = errText(e); paint();
         }
     };
 
@@ -855,13 +926,16 @@ function renderCreate() {
         const el = document.getElementById("w-persona") as HTMLTextAreaElement | null;
         if (el) persona = el.value.trim();
         if (!persona) { toast("人物还没生成，先让保姆整理。"); return; }
+        if (draft.style === "自定义" && !styleProfile) {
+            error = "自定义性格还没有情绪底色：让保姆重新整理一次（需要模型）。"; paint(); return;
+        }
         busy = true; error = ""; paint();
         try {
             const created = await AppService.CreateAgentFromDraft(draft, persona) as unknown as AgentView;
             if (avatarData) await AppService.SetAvatar(created.slug, avatarData);
             await close();
         } catch (e) {
-            busy = false; error = String(e); paint();
+            busy = false; error = errText(e); paint();
         }
     };
 
@@ -873,6 +947,7 @@ function renderCreate() {
         document.getElementById("w-skip")?.addEventListener("click", () => { collectDetails(); step = 3; paint(); });
         document.getElementById("w-think")?.addEventListener("click", () => void think());
         document.getElementById("w-generate")?.addEventListener("click", () => void generate());
+        document.getElementById("w-style-regen")?.addEventListener("click", () => void regenerateStyle());
         document.getElementById("w-create")?.addEventListener("click", () => void create());
         document.querySelectorAll<HTMLButtonElement>(".chip").forEach((chip) => {
             chip.addEventListener("click", () => {
@@ -2166,6 +2241,10 @@ const renderChat = () => {
                     <span class="muted" id="llm-status">读取中…</span>
                 </div>
             </div>
+            <div class="card" id="style-profile-card" style="display:none">
+                <h2 class="card-title">情绪底色</h2>
+                <div id="style-profile-body"><p class="muted">读取中…</p></div>
+            </div>
             <div class="card">
                 <h2 class="card-title">语音</h2>
                 <div class="check-row">
@@ -2524,10 +2603,57 @@ const renderChat = () => {
                 box.innerHTML = `<p class="muted">${esc(String(err))}</p>`;
             }
         };
+        const loadStyleProfile = async () => {
+            const card = document.getElementById("style-profile-card");
+            const box = document.getElementById("style-profile-body");
+            if (!card || !box) return;
+            const style = String((agent as unknown as {style?: string})?.style || "");
+            if (style !== "自定义") { card.style.display = "none"; return; }
+            card.style.display = "";
+            const paintProfile = (p: CustomStyleProfile | null) => {
+                if (!p) {
+                    box.innerHTML = `<p class="muted">还没有情绪底色：让保姆生成一次（需要模型）。</p>
+                        <div class="form-actions"><button class="btn" id="sp-gen">生成</button></div>`;
+                } else {
+                    box.innerHTML = `
+                        <p class="sp-summary">${esc(p.summary || "")}</p>
+                        ${p.logic ? `<p class="sp-line">${esc(p.logic)}</p>` : ""}
+                        <div class="sp-grid">${Object.keys(EMOTION_LABELS).map((key) => {
+                            const v = Number(p.seeds?.[key] ?? 0);
+                            return `<div class="sp-cell"><span>${EMOTION_LABELS[key]}</span><b>${v > 0 ? "+" + v : v}</b></div>`;
+                        }).join("")}</div>
+                        <p class="sp-line">理智基线 <b>${p.reasonHome > 0 ? "+" + p.reasonHome : p.reasonHome}</b>
+                            ${p.rationale ? `　${esc(p.rationale)}` : ""}</p>
+                        <div class="form-actions"><button class="btn ghost" id="sp-gen">重新生成</button>
+                            <span class="muted">生成的数值不能在界面里改；要改就自己开存档文件。</span></div>`;
+                }
+                document.getElementById("sp-gen")!.addEventListener("click", async () => {
+                    const btn = document.getElementById("sp-gen") as HTMLButtonElement;
+                    btn.disabled = true;
+                    btn.textContent = "保姆在想…";
+                    try {
+                        const p2 = await AppService.RegenerateCustomStyle(agent!.slug) as unknown as CustomStyleProfile;
+                        paintProfile(p2);
+                        toast("情绪底色已重新生成");
+                    } catch (err) {
+                        btn.disabled = false;
+                        btn.textContent = "重新生成";
+                        toast(String(err));
+                    }
+                });
+            };
+            try {
+                const p = await AppService.GetCustomStyle(agent!.slug) as unknown as CustomStyleProfile | null;
+                paintProfile(p);
+            } catch (err) {
+                box.innerHTML = `<p class="muted">${esc(String(err))}</p>`;
+            }
+        };
         void loadLLM();
         void loadVoice();
         void loadMemory();
         void loadBridgePerm();
+        void loadStyleProfile();
     };
 
     const renderAppearance = async () => {

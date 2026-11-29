@@ -182,10 +182,11 @@ type styleProfile struct {
 }
 
 var (
-	styleOnce    sync.Once
-	styleTable   map[string]styleProfile
-	styleErr     error
-	styleDefault = "温柔共情"
+	styleOnce       sync.Once
+	styleTable      map[string]styleProfile
+	styleErr        error
+	styleDefault    = "温柔共情"
+	styleNameCustom = "自定义"
 )
 
 func loadStyleTable() error {
@@ -250,13 +251,14 @@ type emotionState struct {
 }
 
 type EmotionEngine struct {
-	mu      sync.Mutex
-	dir     string
-	style   string
-	state   emotionState
-	profile styleProfile
-	brain   *Brain
-	notices []EngineNotice
+	mu         sync.Mutex
+	dir        string
+	style      string
+	state      emotionState
+	profile    styleProfile
+	reasonHome float64
+	brain      *Brain
+	notices    []EngineNotice
 }
 
 // EngineNotice is one thing the body did that the hub may want to know about.
@@ -328,10 +330,18 @@ func NewEmotionEngine(agentDir, style string) (*EmotionEngine, error) {
 		style = styleDefault
 	}
 	e := &EmotionEngine{
-		dir:     filepath.Join(agentDir, "entity", "emotion"),
-		style:   style,
-		profile: styleOf(style),
-		brain:   NewBrain(agentDir),
+		dir:        filepath.Join(agentDir, "entity", "emotion"),
+		style:      style,
+		profile:    styleOf(style),
+		reasonHome: styleReason(style),
+		brain:      NewBrain(agentDir),
+	}
+	// 自定义性格：如果保姆写过 profile.json，就用它，而不是退回预设。
+	if style == styleNameCustom {
+		if p, ok := loadCustomStyle(agentDir); ok {
+			e.profile = p.styleProfile()
+			e.reasonHome = p.ReasonHome
+		}
 	}
 	if err := e.Load(); err != nil {
 		return nil, err
@@ -370,8 +380,8 @@ func (e *EmotionEngine) blank() emotionState {
 	st := emotionState{
 		Version: 2, Unit: "act10000",
 		Values:      map[string]float64{},
-		Reason:      styleReason(e.style),
-		ReasonHome:  styleReason(e.style),
+		Reason:      e.reasonHome,
+		ReasonHome:  e.reasonHome,
 		ReasonModel: "reason-v1",
 		UpdatedAt:   float64(time.Now().Unix()),
 		Habit:       map[string]emotionHabit{},
@@ -388,11 +398,17 @@ func (e *EmotionEngine) seedLocked() {
 		e.state.Values = map[string]float64{}
 	}
 	e.profile = styleOf(e.style)
+	if e.style == styleNameCustom {
+		if p, ok := loadCustomStyle(filepath.Dir(filepath.Dir(e.dir))); ok {
+			e.profile = p.styleProfile()
+			e.reasonHome = p.ReasonHome
+		}
+	}
 	for _, k := range emotionKeys {
 		p := e.profile.Seeds[k]
 		e.state.Values[k] = toEmotionUnit(k, p)
 	}
-	e.state.ReasonHome = clamp(styleReason(e.style), -45, 55)
+	e.state.ReasonHome = clamp(e.reasonHome, -45, 55)
 	e.state.Reason = e.state.ReasonHome
 	e.state.ReasonModel = "reason-v1"
 	e.state.Started = true

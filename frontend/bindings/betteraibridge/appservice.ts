@@ -35,6 +35,14 @@ export function AckReplySegment(id: string, index: number): $CancellablePromise<
 }
 
 /**
+ * AnalyzeCustomStyle 让保姆把用户写的自定义性格转成一套情绪底子。
+ * 没有 Key 时直接报「未加载模型，无法生成！」，不写任何文件。
+ */
+export function AnalyzeCustomStyle(req: $models.CreateDraft): $CancellablePromise<$models.CustomStyleProfile | null> {
+    return $Call.ByID(474923858, req);
+}
+
+/**
  * Appearance reports the active backdrop, typography and gallery size.
  */
 export function Appearance(): $CancellablePromise<{ [_ in string]?: any } | null> {
@@ -194,6 +202,13 @@ export function GetAgent(): $CancellablePromise<$models.AgentView> {
 
 export function GetAgentBySlug(slug: string): $CancellablePromise<$models.AgentView> {
     return $Call.ByID(217733265, slug);
+}
+
+/**
+ * GetCustomStyle 读当前智能体的情绪底子（没有就返回 nil）。
+ */
+export function GetCustomStyle(slug: string): $CancellablePromise<$models.CustomStyleProfile | null> {
+    return $Call.ByID(392150654, slug);
 }
 
 /**
@@ -394,6 +409,13 @@ export function QuitControl(): $CancellablePromise<void> {
  */
 export function ReadLog(limit: number): $CancellablePromise<string[] | null> {
     return $Call.ByID(2650266520, limit);
+}
+
+/**
+ * RegenerateCustomStyle 用智能体已保存的模型设置重新生成一次情绪底子。
+ */
+export function RegenerateCustomStyle(slug: string): $CancellablePromise<$models.CustomStyleProfile | null> {
+    return $Call.ByID(2861685484, slug);
 }
 
 /**
