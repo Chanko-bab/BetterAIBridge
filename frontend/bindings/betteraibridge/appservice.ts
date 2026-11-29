@@ -33,6 +33,13 @@ export function AppearanceGallery(): $CancellablePromise<$models.AppearanceImage
     return $Call.ByID(3980828846);
 }
 
+/**
+ * ArchiveProgress 返回当前导出/导入进度，前端轮询用。
+ */
+export function ArchiveProgress(): $CancellablePromise<$models.ArchiveProgress> {
+    return $Call.ByID(2363565011);
+}
+
 export function BindModule(id: string): $CancellablePromise<void> {
     return $Call.ByID(4008117457, id);
 }
@@ -152,6 +159,13 @@ export function ExportAgent(slug: string): $CancellablePromise<string> {
     return $Call.ByID(572850569, slug);
 }
 
+/**
+ * ExportAgentArchive 打包并返回 .babpak 路径。includeKey=false 是默认口径。
+ */
+export function ExportAgentArchive(slug: string, includeKey: boolean): $CancellablePromise<string> {
+    return $Call.ByID(3189107009, slug, includeKey);
+}
+
 export function GetAgent(): $CancellablePromise<$models.AgentView> {
     return $Call.ByID(344674195);
 }
@@ -176,8 +190,22 @@ export function HubEvents(limit: number): $CancellablePromise<({ [_ in string]?:
     return $Call.ByID(1689388712, limit);
 }
 
+/**
+ * ImportArchive 导入预检过的存档；返回新智能体与报告。
+ */
+export function ImportArchive(path: string): $CancellablePromise<$models.ImportResult> {
+    return $Call.ByID(4195976919, path);
+}
+
 export function ImportArchiveDialog(): $CancellablePromise<$models.AgentView> {
     return $Call.ByID(4128992243);
+}
+
+/**
+ * InspectArchivePath 给已经拿到路径的调用方（测试/命令行）用。
+ */
+export function InspectArchivePath(path: string): $CancellablePromise<$models.ArchiveInfo> {
+    return $Call.ByID(2745220971, path);
 }
 
 export function InstallModule(path: string): $CancellablePromise<$models.ModuleView> {
@@ -305,6 +333,13 @@ export function OpenRootDir(): $CancellablePromise<void> {
  */
 export function OpenURL(raw: string): $CancellablePromise<void> {
     return $Call.ByID(790318107, raw);
+}
+
+/**
+ * PickArchive 让用户选一个存档并立刻预检。取消选择时返回 nil, nil。
+ */
+export function PickArchive(): $CancellablePromise<$models.ArchiveInfo | null> {
+    return $Call.ByID(2417999843);
 }
 
 /**

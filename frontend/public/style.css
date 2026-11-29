@@ -1198,3 +1198,26 @@ body[data-theme="dark"] .panel-main::-webkit-scrollbar-thumb { background: rgba(
 /* 2：拖拽改尺寸期间先把整窗背景藏起来，少一层全屏重绘 */
 body.is-resizing::after { opacity: 0 !important; }
 body.is-resizing .card, body.is-resizing .panel-side, body.is-resizing .winbar { box-shadow: none !important; }
+/* ---- 存档：导出/导入面板 ---- */
+.ax-sheet { max-width: 560px; }
+.ax-row {
+    display: flex; justify-content: space-between; gap: 16px;
+    padding: 7px 0; border-bottom: 1px dashed var(--line);
+    font-size: 13px;
+}
+.ax-row:last-of-type { border-bottom: none; }
+.ax-row span { color: var(--ink-3); flex: none; }
+.ax-row b { font-weight: 600; text-align: right; word-break: break-all; }
+.ax-check { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; font-size: 14px; }
+.ax-check input { width: 16px; height: 16px; }
+.ax-warn { color: var(--ink-3); font-size: 12px; margin: 6px 0 0; }
+.ax-bar {
+    height: 8px; border-radius: 999px; overflow: hidden;
+    background: rgba(31, 45, 70, .08); margin-top: 14px;
+}
+.ax-bar i {
+    display: block; height: 100%; width: 0; border-radius: 999px;
+    background: var(--accent); transition: width .2s ease;
+}
+body[data-theme="dark"] .ax-bar { background: rgba(255, 255, 255, .10); }
+body[data-theme="dark"] .ax-row { border-color: rgba(255, 255, 255, .08); }

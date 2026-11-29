@@ -72,6 +72,54 @@ export interface AppearanceImage {
 }
 
 /**
+ * ArchiveChatStat 是包内聊天记录的范围，给导入预检看。
+ */
+export interface ArchiveChatStat {
+    "lines": number;
+    "first_at"?: string;
+    "last_at"?: string;
+}
+
+/**
+ * ArchiveInfo 是导入前预检看到的东西。
+ */
+export interface ArchiveInfo {
+    "path": string;
+    "format": string;
+    "name": string;
+    "appVersion"?: string;
+    "created"?: string;
+    "files": number;
+    "bytes": number;
+    "unpacked": number;
+    "hasKey": boolean;
+    "legacy": boolean;
+    "chat"?: ArchiveChatStat | null;
+    "memory"?: ArchiveMemoryStat | null;
+    "warning"?: string;
+}
+
+/**
+ * ArchiveMemoryStat 是包内记忆的规模（行数按事件行算，不含日期头）。
+ */
+export interface ArchiveMemoryStat {
+    "lines": number;
+    "days": number;
+    "digests": number;
+}
+
+/**
+ * ArchiveProgress 通过回调推给 UI（每处理一个文件一次）。
+ */
+export interface ArchiveProgress {
+    "phase": string;
+    "done": number;
+    "total": number;
+    "files": number;
+    "note"?: string;
+}
+
+/**
  * BridgeBlock is the optional `bridge` object inside module.json.
  */
 export interface BridgeBlock {
@@ -183,6 +231,36 @@ export interface FunctionSpec {
     "memory": string;
     "aggregateMs"?: number;
     "maxBatch"?: number;
+}
+
+/**
+ * ImportReport 落到 entity/import-report.json，导入后可以回看做了什么。
+ */
+export interface ImportReport {
+    "at": string;
+    "format": string;
+    "name": string;
+    "slug": string;
+    "legacy": boolean;
+    "persona": boolean;
+    "chatLines": number;
+    "chatFirst"?: string;
+    "chatLast"?: string;
+    "chatSession"?: string;
+    "memoryLines": number;
+    "memoryDays": number;
+    "digests": number;
+    "doors"?: { [_ in string]?: number } | null;
+    "skipped"?: { [_ in string]?: number } | null;
+    "warnings"?: string[] | null;
+}
+
+/**
+ * ImportResult 是给前端的导入结果：新智能体 + 报告。
+ */
+export interface ImportResult {
+    "agent": AgentView;
+    "report": ImportReport;
 }
 
 /**

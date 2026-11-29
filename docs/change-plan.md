@@ -288,3 +288,10 @@
 - 选择器启动智能体后只 `Hide()`，进程常驻；退出控制面板时 `focusExistingSelector` 直接把它显示回来，省掉进程冷启动 + WebView2 初始化。
 - 选择器与智能体各用一个 WebView2 用户目录，避免 profile 冲突（0x8007139F）。
 - 退出路径：托盘退出 = 彻底退出、不弹选择器；面板退出 = 叫回常驻选择器。
+## 23. M23：存档适配（v2 格式 + 旧版 v1 导入）
+
+- 新增 `archive.go`、`archive_service.go`、`archive_windows.go`：v2 清单、流式导出（`.part` + rename）、默认剥 Key、聊天窗口 14 天/200/2000、磁盘与压缩比保护。
+- 旧版 `bab-archive/1` 导入：persona/配置（丢 Key）/关系/性格/情绪/自我档案/头像，分门记忆按门映射合并成单线记忆，`sessions.json` 只取用户门并按窗口裁剪；写 `entity/import-report.json`。
+- 前端：导出面板（含「包含 API Key」勾选）、导入预检面板（格式/大小/记忆/聊天/Key）、进度面板；导入会新建智能体，不覆盖现有的。
+- 存档目录：`Documents\BetterAIBridge 存档`，`BAB_ARCHIVE_DIR` 仅测试用；扩展名 `.babpak`，文件选择器同时认 `.zip`。
+- 验收：`go test .` 4.587s（archive 10 例 + 手工真库用例）；`go vet .` 干净；`tsc` 0；exe 14,848,512 B / 2026-11-29 16:04:24；真库 `bab-migrate-xiaochen` 导入 580 行记忆 / 8 天 / 98 条聊天 / 门映射 5 类，Key 已丢弃。

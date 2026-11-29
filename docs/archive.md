@@ -1,0 +1,132 @@
+# 存档格式与导入规则
+
+存档是「把整个智能体带走」的唯一格式：扩展名 `.babpak`，本质是 zip。新版写 `bab-archive/2`，旧 Python 版是 `bab-archive/1`，导入同时认这两种，也认直接改名的 `.zip`。
+
+## 1. 放在哪
+
+- 默认目录：`%USERPROFILE%\Documents\BetterAIBridge 存档`（没有「文档」就退回用户主目录；再失败退回 `<数据根>/archives`）。
+- 文件名：`存档-<名字>-<YYYYMMDD-HHMM>.babpak`，名字里的 `\ / : * ? " < > |` 与控制字符会被去掉。
+- 环境变量 `BAB_ARCHIVE_DIR` 只给测试/便携场景改目录用，普通用户不用管。
+
+## 2. v2 包里有什么
+
+```
+manifest.json
+agent.json
+avatar
+entity/persona/persona.md
+entity/config/llm.json
+entity/state/chat.jsonl
+entity/memory/…
+entity/brain/…  entity/drives/…  entity/emotion/…
+modules/…            （导出时默认包含）
+```
+
+`manifest.json`：
+
+```json
+{
+  "format": "bab-archive/2",
+  "app": "BetterAIBridge",
+  "app_version": "0.7.0",
+  "name": "小兰",
+  "note": "",
+  "created": "2026-11-29T15:57:04+08:00",
+  "files": 19,
+  "bytes": 833505,
+  "has_api_key": false,
+  "chat": {"lines": 4, "first_at": "…", "last_at": "…"},
+  "memory": {"lines": 5, "days": 2, "digests": 0},
+  "sections": ["agent", "avatar", "entity", "modules"]
+}
+```
+
+`section` 只是给预检面板看的概览；真正决定收哪些文件的是导出白名单：
+
+- 顶层收 `agent.json`、`avatar`、`entity/`，`modules/` 仅在勾选时收。
+- 跳过 `logs`、`log`、`node_modules`、`__pycache__`、`.git`、`.venv`、`venv`、`cache`、`.cache`、`tmp`、`.tmp`。
+- 跳过 `.log`、`.tmp`、`.part`、`.syso`、`.bak`、`.new`。
+
+## 3. API Key
+
+- 默认**不带走**：打包时把 `entity/config/llm.json` 里的 `api_key` 置空，`has_api_key=false`。
+- 只有导出面板勾选「包含 API Key」才带上；拿到存档的人也能用这份额度，面板里有这句提示。
+- 旧版（v1）存档不论有没有 Key，导入时一律丢弃，并在报告里写一条警告。
+
+## 4. 聊天记录只带最近一段
+
+聊天记录不是记忆，智能体读的是记忆与摘要；存档里的聊天只用来「下次打开知道聊到哪」。
+
+- 窗口：最近 **14 天**，至少 **200 条**，最多 **2000 条**。
+- 先按时间切 14 天；剩下的不足 200 条就从更早补到 200；超过 2000 只留最新 2000。
+- 导出只改包内副本，不动本机 `chat.jsonl`。
+
+## 5. 保护阈值
+
+导入前会检查，不合格直接拒绝，不会解出半个目录：
+
+| 检查 | 规则 |
+| --- | --- |
+| 成员数 | ≤ 200,000 |
+| 路径 | 拒绝 `..`、绝对路径、卷名、symlink |
+| 单文件 | > 256 MB 且压缩比 > 1000:1 → 拒绝 |
+| 解压总量 | ≤ 目标盘可用空间 × 0.9 |
+| 磁盘预检（导出） | 目标盘剩余 < 总量 × 0.6 + 1 MB → 报「磁盘空间不足」 |
+
+导出先写 `.part`，成功后 `os.Rename`；失败删掉 `.part`。zip 由 Go 标准库自动切 zip64，不做体积硬上限。
+
+## 6. 旧版（v1）导入
+
+v1 是旧 Python 版的 `entity/` 白名单包。导入会在本机新建一个智能体，不覆盖现有的：
+
+1. 人格：`entity/persona/persona.md` 直传；没有就拒绝导入。
+2. 配置：`entity/config/llm.json` 取 `api_base`、`model`、`entity_name`、`relation`、`user_title`、`style`、`gender`；**Key 丢空**。
+3. 关系：`主人 / 朋友 / 家人 / 恋人 / 搭档 / 老师` 保留，空也保留，其它一律「陌生」。
+4. 性格：`style` 命中 16 套才写 `Style`，否则进 `Personality`。
+5. 记忆：`internal/<门>/YYYY.MM.DD.txt` 与 `external/<program>/<分类>/…` 全量合并成单线记忆，行格式 `[HH:MM][项目][功能][人物]：原文`。
+6. `.raw/*.jsonl` 只在同一天没有 `.txt` 时用来补空缺，避免重复。
+7. `_summary/*.md` 原样复制到 `entity/memory/_summary/`。
+8. 情绪：`entity/emotion/state.json` 原样落盘，读取时由情绪引擎把旧的 `act1000` 与 `calm` 换算成 `act10000` 与 `reason`。
+9. 自我档案：`entity/self/` 整目录复制。
+10. 头像：`entity/face.png`（或 `persona/face.png`、`config/face.png`）写成 `avatar`。
+11. 聊天：`entity/state/sessions.json` 只取用户门，优先级 `web:owner → qq:owner → bili:owner`；没有用户门就退到条数最多的 session 并在报告里写明。时间归一成带 `+08:00` 的 RFC3339，只留 `role/content`，相邻重复去重，同样套 14 天/200/2000 窗口。
+
+### 门 → 项目/功能/人物
+
+| 旧目录 | 项目 | 功能 | 人物 |
+| --- | --- | --- | --- |
+| `internal/owner`、`internal/web_owner` | BAB | 聊天 | 用户 |
+| `internal/qq_owner` | QQ | 私聊 | 用户 |
+| `internal/bili_owner` | B站 | 私信 | 用户 |
+| `internal/qq_group_<号>` | QQ | 群聊 | 第三方 |
+| `internal/qq_friend_<号>` | QQ | 私聊 | 第三方 |
+| `internal/bili_other_<mid>` | B站 | 私信 | 第三方 |
+| `external/program_qq/<分类>` | QQ | `<分类>` | 第三方 |
+| `external/program_bilibili/<分类>` | B站 | `<分类>` | 第三方 |
+| 其它、未知 | BAB | 聊天 | 第三方 |
+
+`owner` 与 `web_owner` 是旧版同一扇门的两种叫法（旧版叫「主人门」是历史疏漏，现在统一叫「用户门」）。
+
+### 确定性规则
+
+- 编码：UTF-8 直接读；否则按 GBK 解。
+- 坏行：问号过半的行跳过，计入 `skipped`。
+- 空行、`#` 开头、日期/时段头、`-—·、` 前缀都按旧格式处理。
+- 同日「人物 + 正文」重复只留第一条。
+- 无法识别的目录计入 `skipped["未知目录"]`，不阻断导入。
+
+## 7. 导入报告
+
+每个被导入的智能体都会写 `entity/import-report.json`，包括：
+
+- `format / legacy / name / slug / persona`
+- `chatLines / chatFirst / chatLast / chatSession`
+- `memoryLines / memoryDays / digests`
+- `doors`（每个旧门进了多少行）、`skipped`（每种跳过原因计数）、`warnings`
+
+P4「交给保姆修」暂时挂起：目前只做确定性规则，报告与 `entity/memory/_repair/` 目录位留给以后的保姆。
+
+## 8. 测试
+
+- `archive_test.go`：v2 导出清单与剥 Key、勾选带 Key、聊天窗口 200/2000、v2 往返导入、v1 合成包（记忆合并、门映射、情绪、头像、聊天、无用户门警告）、路径穿越、伪 zip、门映射表。
+- `archive_manual_test.go`：设 `BAB_REAL_ENTITY` 指向真实旧库时，把一个 v1 包完整导入一遍（默认跳过）。

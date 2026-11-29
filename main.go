@@ -254,7 +254,7 @@ func runSelector(st *Store) error {
 	}
 	svc.pickArchive = func() (string, error) {
 		return app.Dialog.OpenFile().
-			AddFilter("BAB 智能体存档", "*.zip").
+			AddFilter("BAB 智能体存档", "*.babpak;*.zip").
 			SetTitle("选择智能体存档").
 			PromptForSingleSelection()
 	}

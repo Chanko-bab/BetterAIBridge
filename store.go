@@ -1,13 +1,11 @@
 package main
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -555,145 +553,6 @@ func (s *Store) ClearRunning(slug string) { _ = os.Remove(s.runningPath(slug)) }
 
 func (s *Store) AgentDir(slug string) string {
 	return filepath.Join(s.Root, "agents", slug)
-}
-
-// ExportAgent writes a portable zip of one agent's directory into exports/.
-// It deliberately does not include running/show/lock state.
-func (s *Store) ExportAgent(slug string) (string, error) {
-	a, err := s.Get(slug)
-	if err != nil {
-		return "", err
-	}
-	dir := s.AgentDir(slug)
-	if err := writeAgentFile(dir, a); err != nil {
-		return "", err
-	}
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return "", fmt.Errorf("智能体目录不存在：%s", slug)
-	}
-	outDir := filepath.Join(s.Root, "exports")
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		return "", err
-	}
-	name := fmt.Sprintf("%s-%s.zip", slug, time.Now().Format("20060102-150405"))
-	out := filepath.Join(outDir, name)
-	f, err := os.Create(out)
-	if err != nil {
-		return "", err
-	}
-	zw := zip.NewWriter(f)
-	walkErr := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		w, err := zw.Create(filepath.ToSlash(rel))
-		if err != nil {
-			return err
-		}
-		src, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		_, copyErr := io.Copy(w, src)
-		closeErr := src.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		return closeErr
-	})
-	if walkErr != nil {
-		_ = zw.Close()
-		_ = f.Close()
-		_ = os.Remove(out)
-		return "", walkErr
-	}
-	if err := zw.Close(); err != nil {
-		_ = f.Close()
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		return "", err
-	}
-	return out, nil
-}
-
-// ImportAgentArchive restores a zip produced by ExportAgent. The archive's
-// agent.json supplies the profile; the restored copy always gets a fresh slug so
-// importing the same backup twice never overwrites the original agent.
-func (s *Store) ImportAgentArchive(path string) (Agent, error) {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return Agent{}, errors.New("没有选择存档")
-	}
-	tmp, err := os.MkdirTemp(s.Root, ".import-")
-	if err != nil {
-		return Agent{}, err
-	}
-	defer os.RemoveAll(tmp)
-	if err := unzipSafe(path, tmp); err != nil {
-		return Agent{}, fmt.Errorf("读取存档失败: %w", err)
-	}
-	metaPath := filepath.Join(tmp, "agent.json")
-	b, err := os.ReadFile(metaPath)
-	if err != nil {
-		return Agent{}, errors.New("存档里没有 agent.json")
-	}
-	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
-	var meta Agent
-	if err := json.Unmarshal(b, &meta); err != nil {
-		return Agent{}, fmt.Errorf("agent.json 解析失败: %w", err)
-	}
-	name := strings.TrimSpace(meta.Name)
-	if name == "" {
-		name = "导入的智能体"
-	}
-	a, err := s.Create(name)
-	if err != nil {
-		return Agent{}, err
-	}
-	if err := copyTree(tmp, s.AgentDir(a.Slug)); err != nil {
-		s.rollbackImport(a.Slug)
-		return Agent{}, fmt.Errorf("写入导入文件失败: %w", err)
-	}
-	a.Personality = meta.Personality
-	a.Relation = meta.Relation
-	a.Age = meta.Age
-	a.Height = meta.Height
-	a.Weight = meta.Weight
-	a.Avatar = meta.Avatar
-	a.IsNew = true
-	origJSON, _ := json.MarshalIndent(a, "", "  ")
-	if err := os.WriteFile(filepath.Join(s.AgentDir(a.Slug), "agent.json"), append(origJSON, '\n'), 0o644); err != nil {
-		s.rollbackImport(a.Slug)
-		return Agent{}, err
-	}
-	s.mu.Lock()
-	agents, err := s.load()
-	if err != nil {
-		s.mu.Unlock()
-		s.rollbackImport(a.Slug)
-		return Agent{}, err
-	}
-	for i := range agents {
-		if agents[i].Slug == a.Slug {
-			agents[i] = a
-			break
-		}
-	}
-	if err := s.save(agents); err != nil {
-		s.mu.Unlock()
-		s.rollbackImport(a.Slug)
-		return Agent{}, err
-	}
-	s.mu.Unlock()
-	return a, nil
 }
 
 // rollbackImport removes a half-created agent after a failed archive import.
