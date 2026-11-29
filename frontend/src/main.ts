@@ -1327,13 +1327,13 @@ let proactiveTimer: number | undefined;
                     let bindBtn = "";
                     if (isExclusive) {
                         if (mine) {
-                            stateChip = `<span class="badge green">被绑定</span>`;
+                            stateChip = `<span class="badge green">已绑定</span>`;
                             bindBtn = `<button class="btn ghost" data-unbind="${esc(m.id)}">解绑</button>`;
                         } else if (takenByOther) {
-                            stateChip = `<span class="badge muted">已被「${esc(m.boundName || m.boundTo || "")}」占用</span>`;
+                            stateChip = `<span class="badge muted">已绑定「${esc(m.boundName || m.boundTo || "")}」</span>`;
                         } else {
                             stateChip = `<span class="badge muted">未绑定</span>`;
-                            bindBtn = `<button class="btn ghost" data-bind="${esc(m.id)}">绑定给我</button>`;
+                            bindBtn = `<button class="btn ghost" data-bind="${esc(m.id)}">绑定</button>`;
                         }
                     } else if (mode === "shared") {
                         stateChip = `<span class="badge">全绑定（共享）</span>`;
@@ -1352,13 +1352,13 @@ let proactiveTimer: number | undefined;
                                     ${m.running ? `<span class="badge green">运行中 · ${m.pid ?? ""}</span>` : `<span class="badge muted">未运行</span>`}
                                 </div>
                                 <div class="module-meta">v${esc(m.version || "?")} · ${esc(m.id)}${m.description ? ` · ${esc(m.description)}` : ""}</div>
-                                <div class="module-meta">${m.port ? `端口 ${m.port}` : "未设端口"}${mine ? " · 当前智能体独占" : ""}</div>
+                                <div class="module-meta">${m.port ? `端口 ${m.port}` : "未设端口"}</div>
                             </div>
                             <div class="module-actions">
                                 ${bindBtn}
                                 ${m.running
                                     ? `<button class="btn ghost" data-stop="${esc(m.id)}">停止</button>`
-                                    : `<button class="btn" data-start="${esc(m.id)}" ${locked ? "disabled" : ""}>${locked ? `已被「${esc(m.boundName || m.boundTo || "")}」占用` : "启动"}</button>`}
+                                    : `<button class="btn" data-start="${esc(m.id)}" ${locked ? "disabled" : ""}>启动</button>`}
                                 <button class="btn ghost" data-logs="${esc(m.id)}">日志</button>
                                 <button class="btn ghost" data-settings="${esc(m.id)}">设置</button>
                                 <button class="btn ghost danger-text" data-remove="${esc(m.id)}" title="停止并卸载，配置会备份">卸载</button>
