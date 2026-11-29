@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "piper-zh",
+      "kind": "tts",
+      "name": "离线语音 · Piper 中文",
+      "version": "2023.11.14-2",
+      "page": "https://github.com/rhasspy/piper/releases/tag/2023.11.14-2",
+      "note": "下载后可在语音设置里选「离线包」，不联网也能朗读。",
+      "files": [
+        {
+          "name": "piper_windows_amd64.zip",
+          "url": "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip",
+          "bytes": 22477236,
+          "sha256": "",
+          "extract": true
+        },
+        {
+          "name": "voices/zh_CN-huayan-medium.onnx",
+          "url": "https://hf-mirror.com/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx",
+          "bytes": 63201294,
+          "sha256": ""
+        },
+        {
+          "name": "voices/zh_CN-huayan-medium.onnx.json",
+          "url": "https://hf-mirror.com/rhasspy/piper-voices/resolve/main/zh/zh_CN/huayan/medium/zh_CN-huayan-medium.onnx.json",
+          "bytes": 4822,
+          "sha256": ""
+        }
+      ]
+    }
+  ]
+}

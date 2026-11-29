@@ -111,6 +111,7 @@ func openStore(root string) (*Store, error) {
 			return nil, err
 		}
 	}
+	packsSetRoot(root)
 	return s, nil
 }
 

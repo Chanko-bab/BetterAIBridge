@@ -106,7 +106,7 @@ func (s *AppService) synthesize(ctx context.Context, text string, voiceOverride 
 	model := cfg.TTS.OpenAI.Model
 	key := ttsCacheKey(cfg.TTS.Engine, model, voice, cfg.TTS.Rate, text)
 	ext := ".mp3"
-	if cfg.TTS.Engine == ttsEngineSystem {
+	if cfg.TTS.Engine == ttsEngineSystem || cfg.TTS.Engine == ttsEngineLocal {
 		ext = ".wav"
 	}
 	out := filepath.Join(ttsCacheDir(dir), key+ext)
@@ -121,6 +121,8 @@ func (s *AppService) synthesize(ctx context.Context, text string, voiceOverride 
 		err = synthSystemTTS(ctx, text, voice, parsePercent(cfg.TTS.Rate), out)
 	case ttsEngineOpenAI:
 		err = synthOpenAITTS(ctx, cfg.TTS.OpenAI, text, voice, cfg.TTS.Rate, out)
+	case ttsEngineLocal:
+		err = s.synthLocalTTS(ctx, text, out)
 	default:
 		err = fmt.Errorf("TTS 引擎 %s 还不可用", cfg.TTS.Engine)
 	}
@@ -134,6 +136,37 @@ func (s *AppService) synthesize(ctx context.Context, text string, voiceOverride 
 	}
 	cleanTTSCache(dir)
 	return ttsResult{Path: out, ContentType: ttsMIME(ext), Engine: cfg.TTS.Engine}, nil
+}
+
+// synthLocalTTS 用下载器装好的 piper 离线包合成 WAV。
+// 包目录里 piper.exe 在最外层或子目录里，模型在 voices/ 下，都用文件名找。
+func (s *AppService) synthLocalTTS(ctx context.Context, text, out string) error {
+	root := s.store.Root
+	if !packInstalled(root, "piper-zh") {
+		return fmt.Errorf("离线语音还没下载：到设置 → 下载器里下载一次（约 80 MB）")
+	}
+	exe := findPackFile(root, "piper-zh", "piper.exe")
+	if exe == "" {
+		return fmt.Errorf("离线语音包里没有 piper.exe，删掉重新下载一次")
+	}
+	model := findPackFile(root, "piper-zh", "zh_CN-huayan-medium.onnx")
+	if model == "" {
+		return fmt.Errorf("离线语音包里没有中文模型，删掉重新下载一次")
+	}
+	cmd := exec.CommandContext(ctx, exe, "--model", model, "--output_file", out)
+	cmd.Dir = filepath.Dir(exe)
+	cmd.Stdin = strings.NewReader(text)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("离线语音失败：%s", msg)
+	}
+	return nil
 }
 
 func ttsMIME(ext string) string {

@@ -147,10 +147,10 @@ func ttsAvailable(cfg VoiceConfig) (bool, string) {
 	case ttsEngineEdge:
 		return false, "edge 在线语音暂时不可用（微软换了防滥用令牌）：请改用「系统」或 OpenAI 兼容引擎"
 	case ttsEngineLocal:
-		if cfg.TTS.Local.Pack == "" {
-			return false, "离线包还没下载（下载器将在后续版本提供）"
+		if packInstalledGlobal("piper-zh") {
+			return true, ""
 		}
-		return false, "离线语音还在接入中"
+		return false, "离线包还没下载：到设置 → 下载器里下载一次（约 80 MB）"
 	default:
 		return false, "未知的语音引擎"
 	}

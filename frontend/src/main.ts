@@ -56,6 +56,11 @@ type ImportReport = {
 };
 type ImportResult = {agent: AgentView; report: ImportReport};
 type ArchiveProgress = {phase: string; done: number; total: number; files: number; note?: string};
+type PackProgressView = {id: string; phase: string; done: number; total: number; speed: number; err: string};
+type PackRow = {
+    id: string; kind: string; name: string; version: string; page: string; note: string;
+    bytes: number; installed: boolean; status: string; label: string; progress?: PackProgressView;
+};
 
 type CustomStyleProfile = {
     version: number;
@@ -2299,6 +2304,13 @@ const renderChat = () => {
                     <button class="btn ghost" id="voice-test">试听一句</button>
                     <span class="muted" id="voice-cache"></span>
                 </div>
+                <p class="muted" id="voice-local-hint" style="display:none">
+                    离线语音还没下载。 <button class="text-btn" id="voice-go-pack">去下载</button>
+                </p>
+            </div>
+            <div class="card" id="packs-card">
+                <h2 class="card-title">下载器</h2>
+                <div id="pack-list"><p class="muted">读取中…</p></div>
             </div>
             <div class="card">
                 <h2 class="card-title">记忆与归档</h2>
@@ -2445,6 +2457,8 @@ const renderChat = () => {
                 const bits = [v.ttsReady ? "朗读就绪" : `朗读：${v.ttsNote || "未就绪"}`,
                               v.asrReady ? "识别就绪" : `识别：${v.asrNote || "未就绪"}`];
                 status.textContent = bits.join(" · ");
+                const hint = document.getElementById("voice-local-hint");
+                if (hint) hint.style.display = (v.tts?.engine === "local" && !v.ttsReady) ? "" : "none";
                 try {
                     const cache = await AppService.TTSCacheStats() as unknown as {files?: number; bytes?: number};
                     document.getElementById("voice-cache")!.textContent =
@@ -2534,6 +2548,91 @@ const renderChat = () => {
                 btn.textContent = old;
             }
         });
+        // 下载器：一行一个包；下载中每 600ms 自己刷新一次。
+        let packTimer: number | undefined;
+        const paintPacks = async () => {
+            window.clearTimeout(packTimer);
+            const box = document.getElementById("pack-list");
+            if (!box) return;
+            let list: PackRow[] = [];
+            try {
+                list = await AppService.Packs() as unknown as PackRow[];
+            } catch (err) {
+                box.innerHTML = `<p class="muted">${esc(errText(err))}</p>`;
+                return;
+            }
+            if (!list.length) {
+                box.innerHTML = `<p class="muted">没有可下载的包。</p>`;
+                return;
+            }
+            const busy = list.some((p) => p.status === "downloading");
+            box.innerHTML = list.map((p) => {
+                const size = archiveSize(p.bytes || 0);
+                const pr = p.progress;
+                const pct = pr && pr.total > 0 ? Math.min(100, Math.round((pr.done / pr.total) * 100)) : 0;
+                if (p.status === "downloading" && pr) {
+                    const speed = pr.speed > 0 ? ` · ${archiveSize(pr.speed)}/s` : "";
+                    const phase = pr.phase === "verify" ? "校验中" : pr.phase === "extract" ? "解包中" : `${pct}%${speed}`;
+                    return `<div class="pack-row" data-pack="${esc(p.id)}">
+                        <div class="pack-main">
+                            <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
+                            <div class="pack-bar"><i style="width:${pct}%"></i></div>
+                            <div class="pack-note">${esc(phase)}</div>
+                        </div>
+                        <button class="btn ghost" data-pack-cancel="${esc(p.id)}">取消</button>
+                    </div>`;
+                }
+                if (p.status === "installed") {
+                    return `<div class="pack-row" data-pack="${esc(p.id)}">
+                        <div class="pack-main">
+                            <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
+                            <div class="pack-note">已安装 · ${esc(p.version || "")}</div>
+                        </div>
+                        <button class="btn ghost danger-text" data-pack-remove="${esc(p.id)}">删除</button>
+                    </div>`;
+                }
+                const why = p.status === "failed" ? (p.progress?.err || "下载失败") : (p.note || "");
+                return `<div class="pack-row" data-pack="${esc(p.id)}">
+                    <div class="pack-main">
+                        <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
+                        <div class="pack-note">${esc(why)}</div>
+                    </div>
+                    <button class="btn" data-pack-start="${esc(p.id)}">下载</button>
+                </div>`;
+            }).join("");
+            box.querySelectorAll<HTMLButtonElement>("[data-pack-start]").forEach((b) => {
+                b.addEventListener("click", async () => {
+                    b.disabled = true;
+                    try {
+                        await AppService.StartPack(b.dataset.packStart!);
+                    } catch (err) {
+                        toast(errText(err));
+                        b.disabled = false;
+                    }
+                    void paintPacks();
+                });
+            });
+            box.querySelectorAll<HTMLButtonElement>("[data-pack-cancel]").forEach((b) => {
+                b.addEventListener("click", async () => {
+                    b.disabled = true;
+                    try { await AppService.CancelPack(b.dataset.packCancel!); } catch (err) { toast(errText(err)); }
+                    void paintPacks();
+                });
+            });
+            box.querySelectorAll<HTMLButtonElement>("[data-pack-remove]").forEach((b) => {
+                b.addEventListener("click", async () => {
+                    if (!window.confirm("删掉这个离线包？下次要用得重新下载。")) return;
+                    b.disabled = true;
+                    try { await AppService.RemovePack(b.dataset.packRemove!); } catch (err) { toast(errText(err)); }
+                    void paintPacks();
+                });
+            });
+            if (busy) packTimer = window.setTimeout(() => void paintPacks(), 600);
+        };
+        document.getElementById("voice-go-pack")?.addEventListener("click", () => {
+            document.getElementById("packs-card")?.scrollIntoView({ block: "center" });
+        });
+        void paintPacks();
         const loadMemory = async () => {
             const stats = document.getElementById("mem-stats")!;
             const digest = document.getElementById("mem-digest")!;

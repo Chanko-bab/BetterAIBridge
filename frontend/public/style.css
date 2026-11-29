@@ -1258,3 +1258,13 @@ body[data-theme="dark"] .sp-cell { background: rgba(28, 38, 52, .9); }
     border-radius: 10px;
 }
 body[data-theme="dark"] .emo-chart { background: rgba(255, 255, 255, .05); }
+/* 下载器：一行一个包 */
+.pack-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.pack-row:first-child{border-top:0}
+.pack-main{flex:1;min-width:0}
+.pack-name{display:flex;align-items:baseline;gap:8px;font-weight:600}
+.pack-size{font-weight:400;font-size:12px;color:var(--muted)}
+.pack-note{margin-top:4px;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pack-bar{height:6px;margin-top:8px;border-radius:999px;background:rgba(31,45,70,.10);overflow:hidden}
+.pack-bar>i{display:block;height:100%;border-radius:inherit;background:var(--accent,#4b7bec);transition:width .2s linear}
+body[data-theme="dark"] .pack-bar{background:rgba(255,255,255,.12)}

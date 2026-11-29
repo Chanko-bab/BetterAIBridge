@@ -84,6 +84,13 @@ export function BridgeCatalog(): $CancellablePromise<{ [_ in string]?: any } | n
 }
 
 /**
+ * CancelPack 取消正在进行的下载；已下载的部分留在 .tmp 里，下次续传。
+ */
+export function CancelPack(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(3461247865, id);
+}
+
+/**
  * ChatHistory returns persisted turns so reopening a control panel restores
  * the conversation instead of starting from a blank page.
  */
@@ -382,6 +389,20 @@ export function OpenURL(raw: string): $CancellablePromise<void> {
 }
 
 /**
+ * PackProgress 返回当前下载进度（没有下载时是 idle）。
+ */
+export function PackProgress(): $CancellablePromise<$models.PackProgress> {
+    return $Call.ByID(3162282076);
+}
+
+/**
+ * Packs 返回给界面的包列表：目录信息 + 安装状态。
+ */
+export function Packs(): $CancellablePromise<({ [_ in string]?: any } | null)[] | null> {
+    return $Call.ByID(2042700048);
+}
+
+/**
  * PickArchive 让用户选一个存档并立刻预检。取消选择时返回 nil, nil。
  */
 export function PickArchive(): $CancellablePromise<$models.ArchiveInfo | null> {
@@ -433,6 +454,13 @@ export function RegenerateCustomStyle(slug: string): $CancellablePromise<$models
  */
 export function ReloadKernel(): $CancellablePromise<$models.LLMConfigView> {
     return $Call.ByID(4187482710);
+}
+
+/**
+ * RemovePack 删除已安装的包（连同模型文件）。
+ */
+export function RemovePack(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(1582499447, id);
 }
 
 /**
@@ -517,6 +545,13 @@ export function Speak(text: string, voice: string): $CancellablePromise<{ [_ in 
 
 export function StartModule(id: string): $CancellablePromise<$models.ModuleView> {
     return $Call.ByID(1494678990, id);
+}
+
+/**
+ * StartPack 开始下载一个包；同一时间只允许一个。
+ */
+export function StartPack(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(123400155, id);
 }
 
 export function StopModule(id: string): $CancellablePromise<void> {

@@ -341,3 +341,9 @@
 - 后端：`EmotionEngine` 内存环形历史（240 点、每分钟一个）、`Debug()`；`Kernel/AppService.EmotionDebug()`；绑定 92 Methods / 35 Models。
 - 16 套三句剧本体检：排序与描述一致，未改 delta / half_life；唯一待议是「直率火爆」一句重话 +51 会单句跨线（可降到 0.85 让它两句才跨）。
 - 文档：`docs/emotion-tuning.md` §9 体检表。
+## 29. 下载器（离线包）
+
+- `packs.go`：内嵌目录、断点续传、sha256 校验、zip 解压（越界防护）、安装标记、取消与删除；`packs.json` 内置 Piper 中文包。
+- 设置页新增「下载器」：一行一个包，下载/取消/删除/重试，600ms 轮询进度。
+- `voice.go` 的 local 引擎改为检查 `piper-zh` 是否安装；`tts.go` 新增 `synthLocalTTS`（piper.exe + onnx）。
+- 测试 4 例；本轮哈希未固定（开发版），正式发布前补。

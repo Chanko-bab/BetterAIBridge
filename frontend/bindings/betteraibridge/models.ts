@@ -440,6 +440,18 @@ export interface ModuleView {
 }
 
 /**
+ * PackProgress 是给界面轮询的运行时进度。
+ */
+export interface PackProgress {
+    "id": string;
+    "phase": string;
+    "done": number;
+    "total": number;
+    "speed": number;
+    "err": string;
+}
+
+/**
  * RuntimeInfo is the small amount of process state the control panel may show
  * without pretending that the kernel is already connected.
  */
