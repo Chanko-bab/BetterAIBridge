@@ -446,3 +446,15 @@
 - 仍可改的部分不变：头像、模型与 Key、语音、外观、模组。
 - 验收：`wails3 generate bindings` 101 Methods；`npx tsc --noEmit` 0；`go vet` 0；`go test .` 5.708s；CDP 实机确认设置页 8 行只读、`#profile-save` 不存在。
 - 出包 0.7.0 见进度日志。
+
+## 38. 保姆第 4 步：保姆栏事实流（2026-12-01）
+
+- 标题从「保姆程序」改成「保姆栏」，去掉「还没有提醒。」这句杂字。
+- 新增 `nanny_feed.go`：`AppService.NannyFacts() []NannyFact`，八条事实（内核/模型/记忆/语音/模组/桥/离线包/更新），全部由 Go 侧读现有状态得到，不调用模型、不拼情绪句子。
+- 更新检查走 30 分钟缓存 + 后台协程，`NannyFacts` 不阻塞；没有缓存时先显示「在查新版本」。
+- 每条事实变化时追加到 `<数据根>/state/nanny_feed.jsonl`（`{at,id,level,text}`，UTF-8）；面板每 5 秒轮询不会刷屏。
+- 「清空」只清视图：记住每条事实的签名，状态变了才重新出现，不删日志。
+- 前端：`NannyFact` 类型、`.nanny-item/.nanny-dot/.nanny-text` 样式，`level` 决定圆点颜色。
+- 测试：`TestNannyFactsReportsCoreAndDedupes`（8 条、无内核时第一条为 bad、首次写 8 行、不变不写、变化追加 1 行）。
+- 验收：`wails3 generate bindings` 102 Methods；`npx tsc --noEmit` 0；`go vet` 0；`go test .` 5.937s；CDP 实机确认八条、清空后只剩「都清掉了」、日志文件带 UTF-8 中文。
+- 文档：新增 `docs/nanny-bar.md`。

@@ -65,6 +65,9 @@ type PackRow = {
     installed: boolean; status: string; label: string; unpinned?: boolean; progress?: PackProgressView;
 };
 
+// 保姆栏的一行事实：由 Go 侧根据启动器状态生成，前端只负责摆出来。
+type NannyFact = {id: string; level: "ok" | "warn" | "bad"; title: string; note?: string};
+
 type CustomStyleProfile = {
     version: number;
     source?: string;
@@ -1468,14 +1471,14 @@ const renderChat = () => {
                 </section>
                 <aside class="nanny-card" id="nanny-card">
                     <div class="nanny-head">
-                        <span class="nanny-title">保姆程序</span>
+                        <span class="nanny-title">保姆栏</span>
                         <span class="nanny-head-actions">
                             <button class="mini-btn" id="nanny-clear">清空</button>
                             <button class="btn ghost nanny-open active" id="nanny-open" title="收起保姆栏">收起</button>
                         </span>
                     </div>
                     <div class="nanny-log" id="nanny-log">
-                        <div class="nanny-empty" id="nanny-empty">还没有提醒。</div>
+                        <div class="nanny-empty">读取中…</div>
                     </div>
                 </aside>
             </div>
@@ -1490,14 +1493,37 @@ const renderChat = () => {
         };
         nannyOpen.addEventListener("click", toggleNanny);
         const nannyLog = document.getElementById("nanny-log")!;
-        document.getElementById("nanny-clear")!.addEventListener("click", () => {
-            const items = nannyLog.querySelectorAll(".nanny-item");
-            if (items.length === 0) {
-                toast("保姆还没有提醒。");
+        let nannyFacts: NannyFact[] = [];
+        let nannyHidden = new Map<string, string>();
+        const factSig = (f: NannyFact) => `${f.level}|${f.title}|${f.note || ""}`;
+        const paintNanny = () => {
+            const shown = nannyFacts.filter((f) => nannyHidden.get(f.id) !== factSig(f));
+            if (shown.length === 0) {
+                nannyLog.innerHTML = `<div class="nanny-empty">都清掉了；状态再变会重新报。</div>`;
                 return;
             }
-            items.forEach((item) => item.remove());
-            toast("保姆日志已清空");
+            nannyLog.innerHTML = shown.map((f) => `
+                <div class="nanny-item level-${esc(f.level)}">
+                    <span class="nanny-dot"></span>
+                    <div class="nanny-text">
+                        <strong>${esc(f.title)}</strong>
+                        ${f.note ? `<span>${esc(f.note)}</span>` : ""}
+                    </div>
+                </div>`).join("");
+        };
+        const loadNanny = async () => {
+            try {
+                const facts = await AppService.NannyFacts() as unknown as NannyFact[];
+                nannyFacts = Array.isArray(facts) ? facts : [];
+                paintNanny();
+            } catch { /* 内核还没起来时静默，等下一轮 */ }
+        };
+        void loadNanny();
+        window.setInterval(() => void loadNanny(), 5000);
+        document.getElementById("nanny-clear")!.addEventListener("click", () => {
+            nannyHidden = new Map(nannyFacts.map((f) => [f.id, factSig(f)]));
+            paintNanny();
+            toast("保姆栏已清空，状态再变会重新报");
         });
         const log = document.getElementById("chat-log")!;
         // 在线 / 忙碌 / 离开 are written to entity/state/presence.json by the

@@ -366,6 +366,14 @@ export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSe
 }
 
 /**
+ * NannyFacts 汇总启动器这一侧的事实：内核、模型、记忆、语音、模组、桥、下载、更新。
+ * 不调用模型；更新检查走 30 分钟缓存，缺缓存时后台补一次，不阻塞面板。
+ */
+export function NannyFacts(): $CancellablePromise<$models.NannyFact[] | null> {
+    return $Call.ByID(1247980913);
+}
+
+/**
  * OpenCreateWindow opens the standalone "new agent" window. The selector
  * stays alive underneath; the create window is a sibling, not a modal.
  */

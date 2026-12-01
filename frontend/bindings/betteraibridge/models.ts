@@ -443,6 +443,23 @@ export interface ModuleView {
 }
 
 /**
+ * NannyFact 是保姆栏的一行事实。
+ * 
+ * 保姆栏只负责「把启动器看得见的状态摆出来」，不生成任何情绪或小脑的句子；
+ * 情绪数值在详情面板里看，这里只报与运行相关的事。
+ */
+export interface NannyFact {
+    "id": string;
+
+    /**
+     * ok | warn | bad
+     */
+    "level": string;
+    "title": string;
+    "note"?: string;
+}
+
+/**
  * PackProgress 是给界面轮询的运行时进度。
  */
 export interface PackProgress {

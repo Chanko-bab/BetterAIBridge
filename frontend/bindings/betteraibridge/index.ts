@@ -36,6 +36,7 @@ export type {
     ModuleSettingsView,
     ModuleUninstallResult,
     ModuleView,
+    NannyFact,
     PackProgress,
     RuntimeInfo,
     SmallBrainResult,
