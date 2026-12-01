@@ -3031,26 +3031,21 @@ const renderChat = () => {
             <div class="card">
                 <div class="mod-head">
                     <div>
-                        <h2 class="card-title">信息统筹（只读）</h2>
+                        <h2 class="card-title">信息统筹（日志）</h2>
                     </div>
                     <div class="panel-head-actions">
                         <input class="hub-search" id="hub-search" placeholder="搜索事件…"/>
                         <button class="btn ghost" id="hub-refresh">刷新</button>
                     </div>
                 </div>
-                <div class="hub-chips" id="hub-chips">
-                    <button class="chip active" data-intent="all">全部</button>
-                    <button class="chip" data-intent="reply">回复</button>
-                    <button class="chip" data-intent="hint">提示</button>
-                    <button class="chip" data-intent="call">调用</button>
-                    <button class="chip" data-intent="write">写记忆</button>
-                </div>
-                <div class="hub-list" id="hub-list">读取中…</div>
+                <div class="hub-log" id="hub-log"><p class="muted">读取中…</p></div>
+                <p class="muted hub-log-note">最近 3 天，最多 1000 条；悬停一行看原始字段。</p>
             </div>
             <div class="card">
                 <div class="mod-head">
                     <div>
                         <h2 class="card-title">功能与桥（壳）</h2>
+                        <p class="muted">临时保留，后期删除。</p>
                     </div>
                     <button class="btn ghost" id="bridge-refresh">刷新</button>
                 </div>
@@ -3073,82 +3068,49 @@ const renderChat = () => {
             seq: number; at: string; project: string; function: string; actor: string; text: string;
             intent: string; references?: string[]; memory: string; visibility: string; importance: number; knowledge: string;
         };
-        const hubList = document.getElementById("hub-list")!;
+        const hubLog = document.getElementById("hub-log")!;
         const hubSearch = document.getElementById("hub-search") as HTMLInputElement;
-        const hubChips = document.getElementById("hub-chips")!;
         let hubRows: HubRow[] = [];
-        let hubFilter = "all";
         const intentLabel = (i: string) => i === "reply" ? "回复" : i === "hint" ? "提示" : i === "call" ? "调用" : i || "回复";
         const memoryLabel = (m: string) => m === "write" ? "写记忆" : m === "digest" ? "只归档" : "内部";
-        // 一条事件对智能体意味着什么：不猜数值，只说它落到哪一层。
-        const effectLabel = (r: HubRow): string => {
-            if (r.function === "聊天") return "进对话";
-            if (r.function === "回忆") return "进回忆";
-            if (r.function === "大脑") return "进提示词";
-            if (r.function === "状态") return "改状态";
-            if (r.function === "小脑") return r.memory === "write" ? "进记忆" : "攒念头";
-            if (r.function === "系统") return "只记录";
-            return "只记录";
+        // 日志只写规范行：[时间][项目][功能][对象]：事件；其余字段只进悬停。
+        const hubLine = (r: HubRow): string => {
+            const at = (r.at || "").trim();
+            const clock = at.length >= 16 ? at.slice(11, 16) : at;
+            const head = `[${clock}][${r.project}][${r.function}][${r.actor}]`;
+            const meta = JSON.stringify({
+                seq: r.seq, at: r.at, intent: r.intent, memory: r.memory,
+                knowledge: r.knowledge, importance: r.importance,
+                visibility: r.visibility, references: r.references || [],
+            });
+            return `<div class="hub-line" title="${esc(meta)}">${esc(head)}：${esc(r.text)}</div>`;
         };
         const paintHub = () => {
             const q = hubSearch.value.trim().toLowerCase();
-            const shown = hubRows.filter((r) => {
-                if (hubFilter === "write" && r.memory !== "write") return false;
-                if (hubFilter !== "all" && hubFilter !== "write" && r.intent !== hubFilter) return false;
-                if (!q) return true;
-                return (`${r.text} ${r.function} ${r.actor} ${r.project}`).toLowerCase().includes(q);
-            });
+            const shown = hubRows.filter((r) => !q
+                || (`${r.at} ${r.project} ${r.function} ${r.actor} ${r.text}`).toLowerCase().includes(q));
+            const atBottom = hubLog.scrollHeight - hubLog.scrollTop - hubLog.clientHeight < 24;
+            const keepTop = hubLog.scrollTop;
             if (!shown.length) {
-                hubList.innerHTML = `<div class="empty-state">没有符合条件的事件。</div>`;
+                hubLog.innerHTML = `<p class="muted">还没有事件。</p>`;
                 return;
             }
-            const groups = new Map<string, HubRow[]>();
-            for (const r of shown) {
-                const key = `${r.project}|${r.function}`;
-                const list = groups.get(key);
-                if (list) list.push(r); else groups.set(key, [r]);
-            }
-            hubList.innerHTML = Array.from(groups.entries()).map(([key, rows]) => {
-                const [project, fn] = key.split("|");
-                return `
-                    <div class="hub-group">
-                        <div class="hub-group-head">
-                            <span class="hub-group-name">${esc(`${project} · ${fn}`)}</span>
-                            <span class="hub-group-count">${rows.length}</span>
-                        </div>
-                        ${rows.map((r) => `
-                            <div class="hub-row ${esc(r.memory)}">
-                                <span class="hub-at">${esc((r.at || "").slice(11) || r.at || "")}</span>
-                                <span class="hub-intent ${esc(r.intent)}">${intentLabel(r.intent)}</span>
-                                <span class="hub-actor">${esc(r.actor)}</span>
-                                <span class="hub-badge ${esc(r.memory)}">${memoryLabel(r.memory)}</span>
-                                <span class="hub-effect">${effectLabel(r)}</span>
-                                <span class="hub-text">${esc(r.text)}${r.references && r.references.length ? `<span class="hub-ref"> ↳ ${r.references.length} 条引用</span>` : ""}</span>
-                            </div>
-                        `).join("")}
-                    </div>
-                `;
-            }).join("");
+            hubLog.innerHTML = shown.map(hubLine).join("");
+            // 跟日志一样：停在底部就跟着新行走，翻上去看旧的就别把人拽回来。
+            hubLog.scrollTop = atBottom ? hubLog.scrollHeight : keepTop;
         };
         const loadHub = async () => {
             try {
-                hubRows = await AppService.HubEvents(160) as unknown as HubRow[];
+                hubRows = await AppService.HubLog(1000, 3) as unknown as HubRow[];
                 paintHub();
             } catch (err) {
-                hubList.innerHTML = `<div class="empty-state">${esc(String(err))}</div>`;
+                hubLog.innerHTML = `<p class="muted">${esc(errText(err))}</p>`;
             }
         };
-        hubChips.addEventListener("click", (ev) => {
-            const btn = (ev.target as HTMLElement).closest("button[data-intent]") as HTMLButtonElement | null;
-            if (!btn) return;
-            hubFilter = btn.dataset.intent || "all";
-            hubChips.querySelectorAll(".chip").forEach((el) => el.classList.toggle("active", el === btn));
-            paintHub();
-        });
         hubSearch.addEventListener("input", paintHub);
         document.getElementById("hub-refresh")!.addEventListener("click", () => void loadHub());
         await loadHub();
-        // 信息统筹是「正在发生」的东西，停在这一页时每 2 秒自动看一次。
+        // 日志是「正在发生」的东西，停在这一页时每 2 秒自动看一次。
         hubPollTimer = window.setInterval(() => void loadHub(), 2000);
 
         type FunctionRow = {

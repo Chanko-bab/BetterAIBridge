@@ -381,6 +381,40 @@ func (s *AppService) OpenMemoryDir() error {
 // HubEvents is the read-only event stream shown on the logs page. It never
 // mutates the hub and never feeds the prompt: it exists so a human can see what
 // the agent noticed without opening message_hub.jsonl.
+// HubLog is the log page's read path: a window of the event log (last `days`
+// days, at most `limit` lines), canonical fields plus the raw metadata used by
+// the hover tooltip. The log itself stays a log: no grouping, no derived labels.
+func (s *AppService) HubLog(limit, days int) []map[string]any {
+	if limit <= 0 {
+		limit = 1000
+	}
+	if days <= 0 {
+		days = 3
+	}
+	cutoff := time.Now().AddDate(0, 0, -days)
+	events := NewHub(s.store.AgentDir(s.slug)).RecentSince(limit, cutoff)
+	out := make([]map[string]any, 0, len(events))
+	for _, e := range events {
+		item := map[string]any{
+			"seq":        e.Seq,
+			"at":         e.At,
+			"project":    e.Project,
+			"function":   e.Function,
+			"actor":      e.Actor,
+			"text":       e.Text,
+			"intent":     e.Intent,
+			"references": e.References,
+			"knowledge":  e.Knowledge,
+			"importance": e.Importance,
+			"visibility": e.Visibility,
+			"memory":     e.Memory,
+			"source":     e.Source,
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func (s *AppService) HubEvents(limit int) []map[string]any {
 	events := NewHub(s.store.AgentDir(s.slug)).Recent(limit)
 	out := make([]map[string]any, 0, len(events))

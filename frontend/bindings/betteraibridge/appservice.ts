@@ -243,13 +243,20 @@ export function GetLLMConfig(): $CancellablePromise<$models.LLMConfigView> {
     return $Call.ByID(3854013859);
 }
 
+export function HubEvents(limit: number): $CancellablePromise<({ [_ in string]?: any } | null)[] | null> {
+    return $Call.ByID(1689388712, limit);
+}
+
 /**
  * HubEvents is the read-only event stream shown on the logs page. It never
  * mutates the hub and never feeds the prompt: it exists so a human can see what
  * the agent noticed without opening message_hub.jsonl.
+ * HubLog is the log page's read path: a window of the event log (last `days`
+ * days, at most `limit` lines), canonical fields plus the raw metadata used by
+ * the hover tooltip. The log itself stays a log: no grouping, no derived labels.
  */
-export function HubEvents(limit: number): $CancellablePromise<({ [_ in string]?: any } | null)[] | null> {
-    return $Call.ByID(1689388712, limit);
+export function HubLog(limit: number, days: number): $CancellablePromise<({ [_ in string]?: any } | null)[] | null> {
+    return $Call.ByID(2890284621, limit, days);
 }
 
 /**

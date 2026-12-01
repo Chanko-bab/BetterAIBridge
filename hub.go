@@ -353,6 +353,47 @@ func (e *HubEvent) normalize() {
 	}
 }
 
+// RecentSince returns at most n events from the last `cutoff` onwards, oldest
+// first. The log page is a window over the file, not the whole file.
+func (h *Hub) RecentSince(n int, cutoff time.Time) []HubEvent {
+	if h == nil {
+		return nil
+	}
+	if n <= 0 {
+		n = 1000
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b, err := os.ReadFile(h.path)
+	if err != nil {
+		return nil
+	}
+	lines := bytes.Split(b, []byte{'\n'})
+	out := make([]HubEvent, 0, n)
+	for i := len(lines) - 1; i >= 0 && len(out) < n; i-- {
+		line := bytes.TrimSpace(lines[i])
+		if len(line) == 0 {
+			continue
+		}
+		var e HubEvent
+		if json.Unmarshal(line, &e) != nil {
+			continue
+		}
+		if !cutoff.IsZero() {
+			if at, ok := parseArchiveTime(e.At); !ok || at.Before(cutoff) {
+				continue
+			}
+		}
+		e.normalize()
+		out = append(out, e)
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
+// Recent returns the last n events in chronological order.
 func (h *Hub) Recent(n int) []HubEvent {
 	if h == nil {
 		return nil
