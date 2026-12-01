@@ -467,3 +467,12 @@
 - 绑定：`AppService.OpenNannyWindow()`（102 → 103 Methods），选择器进程里没有这个窗口的宿主，调用会报「当前窗口不能打开保姆」。
 - 验收：`go build .` 0；`npx tsc --noEmit` 0；`go vet` 0；`go test .` 5.915s；CDP 实测发送命令后出现 `?mode=nanny` 目标、窗口内八条事实齐全；截图 `docs/shot-step5-nanny-window.png`。
 - 本轮不含模型回合；下一步再给保姆接提示词与会话（同 Key、同 Base、同模型），读聊天与日志、只读不改。
+## 40. 日志第四格改渲染名字（2026-12-01）
+
+- 数据层不动：`message_hub.jsonl` 与记忆日文件继续写角色词 `用户/智能体/第三方`，老数据零迁移。
+- 新增 `actor.go`：`actorName(Agent, actor)` 把角色词换成名字（智能体→档案名，用户→昵称，昵称空时用称呼，`您/你` 这类代词跳过，拿不到就退回角色词）；`localizeEventText/localizeEventLines` 只改行里「][角色]：」这一格，正文不动。
+- `AppService.HubLog` 返回的 `actor` 已是名字，另加 `role` 保留原始角色词（悬停 JSON 可见）。
+- 回忆路径同样处理：`kernel.go` 里 `RangeText` 的结果先过 `localizeEventText` 再进提示词。
+- 状态事件（上线/忙碌/离开）改为写 `用户`，显示仍是昵称；此前它直接写昵称，数据层不一致。
+- 测试：`actor_test.go` 覆盖名字映射、SelfName 兜底、代词不当地名、只改角色槽不改正文、批量保持顺序。
+- 验收：`go vet` 0、`go test .` 5.782s、`npx tsc --noEmit` 0；实机日志显示 `[22:48][BAB][聊天][阿辰]` / `[22:48][BAB][聊天][小兰]`，而落盘仍是 `[用户]` / `[智能体]`。

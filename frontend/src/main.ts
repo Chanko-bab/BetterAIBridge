@@ -3190,7 +3190,7 @@ const renderChat = () => {
         await load();
 
         type HubRow = {
-            seq: number; at: string; project: string; function: string; actor: string; text: string;
+            seq: number; at: string; project: string; function: string; actor: string; role?: string; text: string;
             intent: string; references?: string[]; memory: string; visibility: string; importance: number; knowledge: string;
         };
         const hubLog = document.getElementById("hub-log")!;
@@ -3204,7 +3204,7 @@ const renderChat = () => {
             const clock = at.length >= 16 ? at.slice(11, 16) : at;
             const head = `[${clock}][${r.project}][${r.function}][${r.actor}]`;
             const meta = JSON.stringify({
-                seq: r.seq, at: r.at, intent: r.intent, memory: r.memory,
+                seq: r.seq, at: r.at, role: r.role || "", intent: r.intent, memory: r.memory,
                 knowledge: r.knowledge, importance: r.importance,
                 visibility: r.visibility, references: r.references || [],
             });

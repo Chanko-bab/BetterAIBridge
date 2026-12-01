@@ -396,6 +396,9 @@ func (s *AppService) HubLog(limit, days int) []map[string]any {
 	}
 	cutoff := time.Now().AddDate(0, 0, -days)
 	events := NewHub(s.store.AgentDir(s.slug)).RecentSince(limit, cutoff)
+	// The log is read by people and, later, by the agent itself: show names,
+	// keep the role word in `role` for debugging and filtering.
+	who, _ := s.store.Get(s.slug)
 	out := make([]map[string]any, 0, len(events))
 	for _, e := range events {
 		item := map[string]any{
@@ -403,7 +406,8 @@ func (s *AppService) HubLog(limit, days int) []map[string]any {
 			"at":         e.At,
 			"project":    e.Project,
 			"function":   e.Function,
-			"actor":      e.Actor,
+			"actor":      actorName(who, e.Actor),
+			"role":       e.Actor,
 			"text":       e.Text,
 			"intent":     e.Intent,
 			"references": e.References,

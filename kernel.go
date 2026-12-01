@@ -443,8 +443,9 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	recall := ""
 	if isRecall {
 		// Only this turn reads the episode; the resident prompt still carries
-		// just the newest digest.
-		recall = k.mem.RangeText(window.From, window.To, 40, recallBudgetRunes)
+		// just the newest digest. Memory keeps role words on disk; the model
+		// gets names, so 「谁说的」 survives the trip.
+		recall = localizeEventText(k.agent, k.mem.RangeText(window.From, window.To, 40, recallBudgetRunes))
 	}
 	// One gate for both hub and memory: a chat turn is always memory material,
 	// the text is copied verbatim.
@@ -558,13 +559,11 @@ func (k *Kernel) NotePresence(state string) {
 	k.lastPresenceAt = now
 	k.presenceMu.Unlock()
 
-	actor := strings.TrimSpace(k.agent.UserNickname)
-	if actor == "" {
-		actor = ActorUser
-	}
+	// Store the role word, not the nickname: every reader renders the name
+	// through actorName, so renaming the user does not split the timeline.
 	k.record(HubEvent{
 		At: now.Format("2006-01-02 15:04"), Project: ProjectBAB,
-		Function: FuncPresence, Actor: actor, Text: text,
+		Function: FuncPresence, Actor: ActorUser, Text: text,
 		Knowledge: KnowledgeObserved, Importance: 1,
 		Visibility: VisibilityAgent, Memory: MemorySkip,
 		Cooldown: "presence:" + state, Source: "presence",
