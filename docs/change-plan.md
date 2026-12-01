@@ -416,5 +416,5 @@
 - 向导：第 2 步（名字/性别那页）加「种族」下拉（正常人类 / 亚兽人 / 兽人 / 精灵 / 妖族 / 机器人 / 魔族 / 其他）与「身份」输入；选「其他」时出现「自定义种族」，落盘的 `race` 用自填值；身份标签随种族变（正常人类→职业、亚兽人→族属、其余→身份），placeholder 同步换。
 - 文案：第 3 步副标题改为「这部分可跳过；生成后不能再改。」；「让保姆整理」在已生成过一次后显示「让其重新整理」。
 - 展示：详情面板加「种族」「身份」两行（空值不显示）；`AgentView` 类型补字段。
-- 验收：`wails3 generate bindings` 102 Methods、`npx tsc --noEmit` 0、`go vet` 0、`go test .`（含新增 `TestCompilePersonaCarriesRaceAndIdentity`）、`wails3 build` exe 15,116,288 B / 20:01:36；CDP 实机确认第 2 步渲染八个种族、切亚兽人显示「族属」、切其他显示自定义输入与「身份」。
+- 验收：`wails3 generate bindings` 102 Methods、`npx tsc --noEmit` 0、`go vet` 0、`go test .`（含新增 `TestCompilePersonaCarriesRaceAndIdentity`）、`wails3 build` exe 15,116,800 B / 20:06:35；CDP 实机确认第 2 步渲染八个种族、切亚兽人显示「族属」、切其他显示自定义输入与「身份」。
 - 未做（后续阶段）：设置页资料卡只读 + 摘 `AppService.UpdateProfile` 的内部暴露（P3）、`/wake up bab_nanny` 小窗（P4）、保姆栏（P5）、人格提示词定稿（P2，仍压在本文件 §32 之外的待定里）。
