@@ -14,6 +14,7 @@ const (
 	promptBudgetRunes   = 6800
 	personaBudgetRunes  = 4000
 	memoryBudgetRunes   = 1500
+	hubBudgetRunes      = 900
 	moodBudgetRunes     = 400
 	presenceBudgetRunes = 200
 	driveBudgetRunes    = 80
@@ -92,20 +93,21 @@ func BuildPromptWithDrive(a Agent, persona, memory, mood, recall, presence, driv
 // drive hint and the current mood, so it reads as a recent fact rather than a
 // standing rule.
 func BuildPromptWithHints(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, timeExtra []string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", timeExtra, now)
 }
 
 // BuildPromptWithFirstMeet is BuildPromptWithHints plus the "初见" layer: the
 // first three hours after the first chat, where the preset relation is real but
 // the familiarity is not. metAt is the lifecycle meeting time; a zero value
 // (never talked to, bad file) simply drops the layer.
-func BuildPromptWithFirstMeet(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, metAt time.Time, timeExtra []string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, firstMeetBlock(a, metAt, now), timeExtra, now)
+func BuildPromptWithFirstMeet(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, hub string, metAt time.Time, timeExtra []string, now time.Time) Prompt {
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, hub, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
-func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, firstMeet string, timeExtra []string, now time.Time) Prompt {
+func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, hub string, firstMeet string, timeExtra []string, now time.Time) Prompt {
 	persona = strings.TrimSpace(persona)
 	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
+	hub = tailLines(strings.TrimSpace(hub), hubBudgetRunes)
 	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)
 	recall = tailRunes(strings.TrimSpace(recall), recallBudgetRunes)
 	presence = trimRunes(strings.TrimSpace(presence), presenceBudgetRunes)
@@ -120,6 +122,7 @@ func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string,
 		newLayer("drive", "现在想干什么", driveBlock(drive)),
 		newLayer("hints", "刚刚", hintBody),
 		newLayer("mood", "此刻", moodBlock(mood)),
+		newLayer("hub", "信息统筹", hubBlock(hub)),
 		newLayer("memory", "我记得的最近", memoryBlock(memory)),
 		newLayer("recall", "我想起来了", recallBlock(recall)),
 		newLayer("ability", "能做与不能做", abilityBlock()),
@@ -316,6 +319,29 @@ func memoryBlock(memory string) string {
 		return ""
 	}
 	return renderBlock(tplMemory, map[string]string{"summary": memory})
+}
+
+// tailLines trims from the front but only whole lines, so the oldest surviving
+// event keeps its [HH:MM] and never shows up as a headless fragment.
+func tailLines(s string, maxRunes int) string {
+	if runeLen(s) <= maxRunes {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	for len(lines) > 1 && runeLen(strings.Join(lines, "\n")) > maxRunes {
+		lines = lines[1:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// hubBlock is the information hub itself: the recent timeline, verbatim and in
+// order. It is the only window she has on what happened outside the chat, so it
+// gets no summary, no scoring and no filtering beyond the tail budget.
+func hubBlock(hub string) string {
+	if hub == "" {
+		return ""
+	}
+	return "# 信息统筹\n最近发生的事，按时间顺序：\n" + hub
 }
 
 // recallBlock is the one-off layer for a remembered episode. It is not a

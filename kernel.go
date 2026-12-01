@@ -19,6 +19,11 @@ import (
 const (
 	kernelEngine  = "go"
 	kernelVersion = "0.1.0"
+
+	// The prompt keeps the recent slice of the information hub: a day is
+	// enough to know what just happened, and forty lines fit the layer budget.
+	hubPromptWindow = 24 * time.Hour
+	hubPromptEvents = 40
 )
 
 // KernelConfig is deliberately the same shape as the old Python BAB
@@ -89,8 +94,12 @@ type Kernel struct {
 	emotion *EmotionEngine
 	hub     *Hub
 	mem     *MemStore
-	small   *SmallBrain
-	drives  *Drives
+
+	// lastUserEvent is the id of the turn's user line, so the reply can cite
+	// what it answers instead of floating free on the timeline.
+	lastUserEvent string
+	small         *SmallBrain
+	drives        *Drives
 
 	// bootNotice is the once-per-process "距离上一次关闭启动器已经…" line. It is
 	// consumed by the first chat turn so a restart never repeats it.
@@ -448,11 +457,14 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		recall = localizeEventText(k.agent, k.mem.RangeText(window.From, window.To, 40, recallBudgetRunes))
 	}
 	// One gate for both hub and memory: a chat turn is always memory material,
-	// the text is copied verbatim.
-	k.record(HubEvent{
+	// the text is copied verbatim. The id is kept so the reply can cite it.
+	userEventID, _, _ := k.recordRef(HubEvent{
 		At: now.Format("2006-01-02 15:04"), Function: FuncChat, Actor: ActorUser,
 		Text: text, Knowledge: KnowledgeTold, Importance: 2, Memory: MemoryWrite, Source: "chat",
 	})
+	k.mu.Lock()
+	k.lastUserEvent = userEventID
+	k.mu.Unlock()
 	k.emotion.NoteMessage(text, true)
 	// The prompt is rebuilt every turn so the clock and the emotion line are
 	// current; persona/relation stay stable and only change on disk.
@@ -460,12 +472,13 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.drainNotices()
 	hints := k.takeHints()
 	metAt := k.metAtTime()
-	prompt := BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, "", hints, metAt, timeExtra, now)
+	hub := k.hubPromptText(now)
+	prompt := BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, "", hints, hub, metAt, timeExtra, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
 	emoIn, subIn := k.emotion.DriveInputs(now)
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
-		prompt = BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, hints, metAt, timeExtra, now)
+		prompt = BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, hints, hub, metAt, timeExtra, now)
 		k.record(HubEvent{
 			At: now.Format("2006-01-02 15:04"), Function: FuncSmallBrain, Actor: ActorAgent, Intent: IntentCall,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -512,24 +525,31 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 // write comes first; only events the gate marks as memory material are copied
 // into entity/memory. Neither failure may break a chat turn.
 func (k *Kernel) record(e HubEvent) (hubOK bool, memOK bool) {
+	_, hubOK, memOK = k.recordRef(e)
+	return hubOK, memOK
+}
+
+// recordRef is record plus the event id, so callers that need to cite the line
+// (a reply pointing at the message it answers) can keep the reference.
+func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 	if k.hub == nil || k.mem == nil {
-		return false, false
+		return "", false, false
 	}
-	ok, err := k.hub.Emit(e)
+	ok, err := k.hub.EmitRef(&e)
 	if err != nil || !ok {
-		return false, false
+		return "", false, false
 	}
 	if !MemoryWorthy(e) {
-		return true, false
+		return e.ID, true, false
 	}
 	at := time.Now()
 	if t, err := time.ParseInLocation("2006-01-02 15:04", e.At, time.Local); err == nil {
 		at = t
 	}
 	if err := k.mem.Append(at, fallback(e.Project, ProjectBAB), e.Function, e.Actor, e.Text); err != nil {
-		return true, false
+		return e.ID, true, false
 	}
-	return true, true
+	return e.ID, true, true
 }
 
 // NotePresence writes a hint-only status event. It is the only producer of
@@ -637,10 +657,17 @@ func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
 		body = recallMemoryLine(text, recallLabel)
 		knowledge = KnowledgeInteroception
 	}
-	k.record(HubEvent{
+	k.mu.Lock()
+	refs := k.lastUserEvent
+	k.mu.Unlock()
+	reply := HubEvent{
 		At: now.Format("2006-01-02 15:04"), Function: function, Actor: ActorAgent,
 		Text: body, Knowledge: knowledge, Importance: 2, Memory: MemoryWrite, Source: "chat",
-	})
+	}
+	if refs != "" {
+		reply.References = []string{refs}
+	}
+	k.record(reply)
 	k.drainNotices()
 	k.mu.Lock()
 	k.history = append(k.history, m)
@@ -874,6 +901,24 @@ func (k *Kernel) handleEmotion(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "emotion": k.EmotionState()})
 }
 
+// hubPromptText renders the recent timeline for the prompt. The information hub
+// is the agent's only window on what happened outside the chat, so the lines go
+// in verbatim and in order: no scoring, no filtering, only the tail budget.
+func (k *Kernel) hubPromptText(now time.Time) string {
+	if k.hub == nil {
+		return ""
+	}
+	events := k.hub.RecentSince(hubPromptEvents, now.Add(-hubPromptWindow))
+	if len(events) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(events))
+	for _, e := range events {
+		lines = append(lines, localizeEventText(k.agent, e.Line()))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // PromptPreview returns the resident prompt as it would be sent right now.
 // It never mutates emotion state (no prompt bookkeeping, no save), so the
 // docs/CLI preview cannot swallow a real "此刻" line.
@@ -891,7 +936,7 @@ func (k *Kernel) PromptPreview() Prompt {
 	if k.bootNotice != "" && !k.bootNoticeUsed {
 		timeExtra = append(timeExtra, k.bootNotice)
 	}
-	return BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, "", presence, "", nil, k.metAtTime(), timeExtra, now)
+	return BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, "", presence, "", nil, k.hubPromptText(now), k.metAtTime(), timeExtra, now)
 }
 
 func (k *Kernel) handlePrompt(w http.ResponseWriter, r *http.Request) {

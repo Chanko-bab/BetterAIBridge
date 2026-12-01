@@ -206,3 +206,69 @@ func TestKernelCallsOpenAICompatibleEndpoint(t *testing.T) {
 		t.Fatalf("request auth/model: %q %q", gotAuth, gotModel)
 	}
 }
+
+// TestChatReplyReferencesUserEvent keeps the timeline self-describing: the
+// assistant line must cite the user line it answers, and both stay memory
+// material. The segment ack path (finishReply) is what calls appendAssistant in
+// production, so the test drives the same two calls directly.
+func TestChatReplyReferencesUserEvent(t *testing.T) {
+	data := t.TempDir()
+	st, err := openStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.Create("小岚")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := startTestKernel(t, st, a.Slug)
+
+	userID, hubOK, _ := k.recordRef(HubEvent{
+		Function: FuncChat, Actor: ActorUser, Text: "你好",
+		Knowledge: KnowledgeTold, Importance: 2, Memory: MemoryWrite, Source: "chat",
+	})
+	if !hubOK || userID == "" {
+		t.Fatalf("user event not recorded: %v", hubOK)
+	}
+	k.mu.Lock()
+	k.lastUserEvent = userID
+	k.mu.Unlock()
+	k.appendAssistant("我是小岚。")
+
+	events := readHubEvents(t, data, a.Slug)
+	var reply HubEvent
+	for _, e := range events {
+		if e.Actor == ActorAgent && e.Function == FuncChat {
+			reply = e
+		}
+	}
+	if reply.ID == "" {
+		t.Fatalf("missing reply event: %#v", events)
+	}
+	if len(reply.References) != 1 || reply.References[0] != userID {
+		t.Fatalf("reply references = %#v, want %q", reply.References, userID)
+	}
+	if reply.Memory != MemoryWrite {
+		t.Fatalf("reply memory = %q, want write", reply.Memory)
+	}
+}
+func readHubEvents(t *testing.T, data, slug string) []HubEvent {
+	t.Helper()
+	path := filepath.Join(data, "agents", slug, "entity", "state", "message_hub.jsonl")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []HubEvent
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var e HubEvent
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("bad hub line %q: %v", line, err)
+		}
+		out = append(out, e)
+	}
+	return out
+}

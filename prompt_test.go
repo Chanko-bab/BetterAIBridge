@@ -108,7 +108,7 @@ func TestBuildPromptFirstMeetWindow(t *testing.T) {
 	a := sampleAgent()
 	a.Relation = "搭档"
 
-	p := BuildPromptWithFirstMeet(a, "# 我是谁\n我是小兰。", "", "", "", "", "", nil, now.Add(-2*time.Hour), nil, now)
+	p := BuildPromptWithFirstMeet(a, "# 我是谁\n我是小兰。", "", "", "", "", "", nil, "", now.Add(-2*time.Hour), nil, now)
 	if !strings.Contains(p.System, "# 初见") || !strings.Contains(p.System, "搭档") {
 		t.Fatalf("初见层该在 3 小时内出现并带上身份:\n%s", p.System)
 	}
@@ -116,12 +116,12 @@ func TestBuildPromptFirstMeetWindow(t *testing.T) {
 		t.Fatalf("初见层缺少行为约束:\n%s", p.System)
 	}
 
-	gone := BuildPromptWithFirstMeet(a, "# 我是谁\n我是小兰。", "", "", "", "", "", nil, now.Add(-4*time.Hour), nil, now)
+	gone := BuildPromptWithFirstMeet(a, "# 我是谁\n我是小兰。", "", "", "", "", "", nil, "", now.Add(-4*time.Hour), nil, now)
 	if strings.Contains(gone.System, "# 初见") {
 		t.Fatalf("超过 3 小时不该还有初见层:\n%s", gone.System)
 	}
 
-	never := BuildPromptWithFirstMeet(a, "# 我是谁\n我是小兰。", "", "", "", "", "", nil, time.Time{}, nil, now)
+	never := BuildPromptWithFirstMeet(a, "# 我是谁\n我是小兰。", "", "", "", "", "", nil, "", time.Time{}, nil, now)
 	if strings.Contains(never.System, "# 初见") {
 		t.Fatalf("没聊过不该有初见层:\n%s", never.System)
 	}
@@ -131,7 +131,7 @@ func TestBuildPromptFirstMeetWithoutRelation(t *testing.T) {
 	now := time.Date(2026, 12, 1, 20, 0, 0, 0, time.Local)
 	a := sampleAgent()
 	a.Relation = RelationStranger
-	p := BuildPromptWithFirstMeet(a, "# 我是谁\n我是小兰。", "", "", "", "", "", nil, now.Add(-time.Hour), nil, now)
+	p := BuildPromptWithFirstMeet(a, "# 我是谁\n我是小兰。", "", "", "", "", "", nil, "", now.Add(-time.Hour), nil, now)
 	if !strings.Contains(p.System, "还没给对方定下身份") {
 		t.Fatalf("没有身份时初见层该说明只知道称呼:\n%s", p.System)
 	}

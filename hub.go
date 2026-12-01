@@ -145,6 +145,23 @@ type HubEvent struct {
 	Source     string   `json:"source,omitempty"`
 }
 
+// Line renders one event the way the timeline shows it:
+// [HH:MM][项目][功能][对象]：事件. The prompt reuses it verbatim so that what
+// the agent reads and what the user reads are the same line.
+func (e HubEvent) Line() string {
+	clock := e.At
+	if t, err := time.Parse("2006-01-02 15:04", e.At); err == nil {
+		clock = t.Format("15:04")
+	} else if len(e.At) >= 5 {
+		clock = e.At[len(e.At)-5:]
+	}
+	project := e.Project
+	if project == "" {
+		project = "BAB"
+	}
+	return fmt.Sprintf("[%s][%s][%s][%s]：%s", clock, project, e.Function, e.Actor, e.Text)
+}
+
 // Hub is a tiny append-only JSONL event log plus the memory gate. It has no
 // model or network dependency: writing an event and deciding whether it may
 // become a memory are both local and deterministic.
@@ -190,6 +207,19 @@ func (h *Hub) Emit(e HubEvent) (bool, error) {
 	if h == nil {
 		return false, nil
 	}
+	return h.emit(&e)
+}
+
+// EmitRef is Emit for callers that need the assigned id, so a reply can point
+// back at the event it answers.
+func (h *Hub) EmitRef(e *HubEvent) (bool, error) {
+	if h == nil || e == nil {
+		return false, nil
+	}
+	return h.emit(e)
+}
+
+func (h *Hub) emit(e *HubEvent) (bool, error) {
 	now := time.Now()
 	if strings.TrimSpace(e.At) == "" {
 		e.At = now.Format("2006-01-02 15:04")
@@ -210,13 +240,13 @@ func (h *Hub) Emit(e HubEvent) (bool, error) {
 		e.Visibility = VisibilityAgent
 	}
 	if !validIntent(strings.TrimSpace(e.Intent)) {
-		e.Intent = defaultIntent(e)
+		e.Intent = defaultIntent(*e)
 	}
 	if strings.TrimSpace(e.Memory) == "" {
 		if spec, ok := functionSpecFor(e.Function); ok {
 			e.Memory = spec.Memory
 		} else {
-			e.Memory = classifyMemory(e)
+			e.Memory = classifyMemory(*e)
 		}
 		// A pure hint is not a memory line: if the function would normally
 		// write, a hint event degrades to digest. An explicit Memory=write is

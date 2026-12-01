@@ -475,4 +475,12 @@
 - 回忆路径同样处理：`kernel.go` 里 `RangeText` 的结果先过 `localizeEventText` 再进提示词。
 - 状态事件（上线/忙碌/离开）改为写 `用户`，显示仍是昵称；此前它直接写昵称，数据层不一致。
 - 测试：`actor_test.go` 覆盖名字映射、SelfName 兜底、代词不当地名、只改角色槽不改正文、批量保持顺序。
-- 验收：`go vet` 0、`go test .` 5.782s、`npx tsc --noEmit` 0；实机日志显示 `[22:48][BAB][聊天][阿辰]` / `[22:48][BAB][聊天][小兰]`，而落盘仍是 `[用户]` / `[智能体]`。
+- 验收：`go vet` 0、`go test .` 5.782s、`npx tsc --noEmit` 0；实机日志显示 `[22:48][BAB][聊天][阿辰]` / `[22:48][BAB][聊天][小兰]`，而落盘仍是 `[用户]` / `[智能体]`。## 41. 信息统筹接进提示词，回复带引用（2026-12-01）
+
+- 按最初方案（`模组安装方案.txt`）把事件树当成智能体的信息面：提示词新增「信息统筹」层，正文就是时间线原文 `[HH:MM][项目][功能][对象]：事件`，时间正序，从旧到新按预算截断，且只截整行（`prompt.go:tailLines`）。
+- 预算：`hubBudgetRunes = 900`；取样窗口 `hubPromptWindow = 24h`、`hubPromptEvents = 40`（`kernel.go`）；不做筛选、摘要、折叠——方案怎么写就怎么给。
+- 行渲染统一走 `HubEvent.Line()`（`hub.go`），与日志页同一格式；名字走 `localizeEventText`，所以盘上仍是角色词，模型看到的是「阿辰 / 小兰」。
+- 回复仍是「功能层」：`[BAB][聊天][小兰]：…`，并带 `references` 指向被回应的用户事件 id；`memory` 沿用三级 write/digest/skip。
+- 为此把 `Hub.Emit` 拆成 `Emit`（拷贝）与 `EmitRef(*HubEvent)`（回填 `Seq`/`ID`），`Kernel.record` 加 `recordRef` 返回事件 id，`lastUserEvent` 记住本轮用户事件。
+- 验收：`--print-prompt` 从 716 → 1532 字，其中信息统筹 917 字；聊天事件 id `20261201T225922-119`，回复事件的 `references` 正好指向它。
+- 已知现象：一天里反复重启启动器会堆出一串「上线了」，当前占满整层；方案里状态属于 hint 事件，不做折叠，等后续再议。
