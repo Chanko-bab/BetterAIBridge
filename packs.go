@@ -545,19 +545,45 @@ func (s *AppService) ImportPackFolder(id, dir string) (map[string]any, error) {
 		ID: id, Version: spec.Version, Kind: spec.Kind,
 		At: time.Now().Format("2006-01-02 15:04:05"), Source: "local-folder",
 	}
-	var total int64
+	seen := map[string]bool{}
 	for _, f := range spec.Files {
-		if strings.TrimSpace(f.SHA256) == "" {
-			m.Unpinned = append(m.Unpinned, f.Name)
-		}
 		p := found[f.Name]
 		if p == "" {
 			continue
 		}
 		size, sum := fileSizeAndHash(p)
 		m.Files = append(m.Files, packManifestFile{Name: f.Name, Bytes: size, SHA256: sum})
-		total += size
+		seen[f.Name] = true
+		if strings.TrimSpace(f.SHA256) == "" {
+			m.Unpinned = append(m.Unpinned, f.Name)
+		}
 	}
+	// 清单里只固定了下载件（引擎 zip）的哈希，解压后的文件（piper.exe 等）没有固定值：
+	// 记下它们的实际大小与哈希，至少让用户能在 pack.json 里看到装了什么。
+	for _, want := range spec.Required {
+		if seen[want] {
+			continue
+		}
+		p := found[want]
+		if p == "" {
+			continue
+		}
+		size, sum := fileSizeAndHash(p)
+		m.Files = append(m.Files, packManifestFile{Name: want, Bytes: size, SHA256: sum})
+		seen[want] = true
+		pinned := false
+		for _, f := range spec.Files {
+			if f.Name == want && strings.TrimSpace(f.SHA256) != "" {
+				pinned = true
+			}
+		}
+		if !pinned {
+			m.Unpinned = append(m.Unpinned, want)
+		}
+	}
+	// 文件夹导入装的是整棵树，体积按实际占用算，别只算清单里点名的几个文件。
+	total := treeBytes(target)
+	_ = os.RemoveAll(filepath.Join(root, "packs", ".import"))
 	if err := writeFileAtomic(filepath.Join(target, "pack.json"), mustJSON(m), 0o644); err != nil {
 		return nil, err
 	}
@@ -607,6 +633,21 @@ func fileSizeAndHash(path string) (int64, string) {
 	h := sha256.New()
 	n, _ := io.Copy(h, f)
 	return n, hex.EncodeToString(h.Sum(nil))
+}
+
+// treeBytes 数一个目录里所有普通文件的字节数。
+func treeBytes(dir string) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
 }
 
 // ensurePackSpace 检查数据根所在磁盘的剩余空间：压缩体积 + 解压后体积 + 10%。

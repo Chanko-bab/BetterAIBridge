@@ -431,6 +431,14 @@ func runAgent(st *Store, slug string) error {
 			SetTitle("选择模组包").
 			PromptForSingleSelection()
 	}
+	// 「导入解压好的离线包文件夹」也要在智能体窗口里能用，不能只挂在选择器上。
+	svc.pickPackFolder = func() (string, error) {
+		return app.Dialog.OpenFile().
+			CanChooseFiles(false).
+			CanChooseDirectories(true).
+			SetTitle("选择已解压的离线包文件夹").
+			PromptForSingleSelection()
+	}
 
 	// 下载器：设置页头部那个「下载」按钮打开的独立窗口。同一时间只开一个，
 	// 已开着就把它提到前面；下载本身由需要包的功能够触发。
