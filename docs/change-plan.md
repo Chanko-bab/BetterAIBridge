@@ -429,3 +429,11 @@
 - 起算点：`lifecycle.json` 的 `metAt`（第一条用户消息写入），不是创建时间；`kernel.go` 新增 `metAtTime()` 读取，`Chat` 与 `PromptPreview` 都改走 `BuildPromptWithFirstMeet`，所以 `--print-prompt` 与实际发送一致。
 - 测试：`TestBuildPromptFirstMeetWindow`（2 小时内出现、4 小时后消失、没聊过不出现）、`TestBuildPromptFirstMeetWithoutRelation`。
 - 验收：`go vet` 0、`go test .` 5.585s、`npx tsc --noEmit` 0、`wails3 build` exe 15,120,896 B / 21:06:09；`--print-prompt` 实机确认「## 初见 · 70 字」出现，把 metAt 改到 4 小时前后该层消失；向导第 4 步实机确认七项预设无「陌生」、副标题与新标签生效。
+
+## 36. 保姆第 2 步：换生成提示词 v2（2026-12-01）
+
+- `nanny.go` 顶部新增 `nannyPersonaSystem` 常量，内容与桌面 `人格提示词-定稿.txt` 一致（红队后修订版）：五个 `#` 一级标题、每节字数上限、300–900 字只算正文、具体细节只能取自材料、材料没位置时写「不知道怎么定义对方」、十一条失败判据（含对读者下指令/威胁、跟踪监控、自伤换回应、形容词结论、种族堆砌、列表人物卡）。
+- `CompilePersona` 改为直接使用该常量；删掉 `sections` / `knowsRelation` 与旧的「陌生时不写关系小节」分支——关系段现在是固定结构，由提示词里的「材料没给位置时」兜底。材料行仍只在 `relation` 非空且不是「陌生」时写「TA 把您当作：」。
+- 测试：`TestCompilePersonaFromMock` 改断言「材料里没有 TA 把您当作」+ 提示词含五段结构与 300–900 字；`TestCompilePersonaPresetRelationAsksForSection` 改断言材料含「TA 把您当作：搭档」且提示词含 `# 我和对方的关系`。
+- 验收：`go vet` 0、`go test .` 5.714s、`wails3 build` exe 15,122,944 B / 21:09:42；用 httptest 抓到的请求体已确认是 v2 全文。
+- 未做：真人真 Key 抽测（红队建议的 4 个用例：急诊医生 / 精灵图书管理员 / 机械司机 / 犬人学徒），留给用户自己跑。

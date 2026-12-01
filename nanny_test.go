@@ -47,11 +47,13 @@ func TestCompilePersonaFromMock(t *testing.T) {
 	if strings.Contains(out, "```") || !strings.Contains(out, "我是 Nova") {
 		t.Fatalf("bad persona: %q", out)
 	}
-	if strings.Contains(seenBody, "我和你的关系 / 我的资料") || strings.Contains(seenBody, "和用户的关系：") {
-		t.Fatalf("陌生关系不该要求关系小节：%s", seenBody)
+	if strings.Contains(seenBody, "TA 把您当作：") {
+		t.Fatalf("没有关系时不该写关系材料：%s", seenBody)
 	}
-	if !strings.Contains(seenBody, "还没认识") {
-		t.Fatalf("陌生关系缺少禁止关系的说明：%s", seenBody)
+	for _, need := range []string{"# 我和对方的关系", "材料没给位置时", "300–900 字"} {
+		if !strings.Contains(seenBody, need) {
+			t.Fatalf("生成提示词缺少 %q：%s", need, seenBody)
+		}
 	}
 }
 
@@ -71,8 +73,11 @@ func TestCompilePersonaPresetRelationAsksForSection(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(seenBody, "我和你的关系") || !strings.Contains(seenBody, "TA 把您当作：搭档") {
-		t.Fatalf("预设关系应要求关系小节：%s", seenBody)
+	if !strings.Contains(seenBody, "TA 把您当作：搭档") {
+		t.Fatalf("预设身份应写进材料：%s", seenBody)
+	}
+	if !strings.Contains(seenBody, "# 我和对方的关系") {
+		t.Fatalf("生成提示词应固定五段结构：%s", seenBody)
 	}
 }
 
