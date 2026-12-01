@@ -408,7 +408,7 @@ async function renderDownloads() {
             ${titlebarMarkup("下载器", "", "")}
             <div class="dlg-body">
                 <div class="dlg-list" id="dlg-list"><p class="muted">读取中…</p></div>
-                <p class="muted dlg-foot">装好之后，对应的功能才会出现。</p>
+                <p class="muted dlg-foot">关掉窗口不会中断下载。</p>
             </div>
         </div>
     `;
@@ -423,12 +423,15 @@ async function renderDownloads() {
             list.innerHTML = `<p class="muted">${esc(errText(err))}</p>`;
             return;
         }
-        if (!rows.length) {
-            list.innerHTML = `<p class="muted">还没有需要下载的东西。</p>`;
+        // 下载器只是传输列表：已下好的、正在下的、失败待重试的。
+        // 没开始下载的包属于「谁需要它」的那个功能，不在这里提前出现。
+        const visible = rows.filter((p) => p.status === "installed" || p.status === "downloading" || p.status === "failed");
+        if (!visible.length) {
+            list.innerHTML = `<p class="muted">还没有下载任务。</p>`;
             return;
         }
-        const busy = rows.some((p) => p.status === "downloading");
-        list.innerHTML = rows.map((p) => {
+        const busy = visible.some((p) => p.status === "downloading");
+        list.innerHTML = visible.map((p) => {
             const size = archiveSize(p.bytes || 0);
             const pr = p.progress;
             const pct = pr && pr.total > 0 ? Math.min(100, Math.round((pr.done / pr.total) * 100)) : 0;
@@ -450,18 +453,19 @@ async function renderDownloads() {
                 return `<div class="pack-row" data-pack="${esc(p.id)}">
                     <div class="pack-main">
                         <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
-                        <div class="pack-note">已安装 · ${esc(p.version || "")}</div>
+                        <div class="pack-note">已下载 · ${esc(p.version || "")}</div>
                     </div>
                     <button class="btn ghost danger-text" data-pack-remove="${esc(p.id)}">删除</button>
                 </div>`;
             }
-            const why = p.status === "failed" ? (p.progress?.err || "下载失败") : (p.note || "");
+            const why = p.progress?.err ? `失败：${p.progress.err}` : "下载失败";
             return `<div class="pack-row" data-pack="${esc(p.id)}">
                 <div class="pack-main">
                     <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
                     <div class="pack-note">${esc(why)}</div>
                 </div>
-                <button class="btn" data-pack-start="${esc(p.id)}">下载</button>
+                <button class="btn ghost" data-pack-start="${esc(p.id)}">重试</button>
+                <button class="btn ghost danger-text" data-pack-remove="${esc(p.id)}">删除</button>
             </div>`;
         }).join("");
 
@@ -2624,6 +2628,8 @@ const renderChat = () => {
                 const bits = [v.ttsReady ? "朗读就绪" : `朗读：${v.ttsNote || "未就绪"}`,
                               v.asrReady ? "识别就绪" : `识别：${v.asrNote || "未就绪"}`];
                 document.getElementById("voice-status")!.textContent = `已保存 · ${bits.join(" · ")}`;
+                const hint = document.getElementById("voice-local-hint");
+                if (hint) hint.style.display = (v.tts?.engine === "local" && !v.ttsReady) ? "" : "none";
                 toast("语音设置已保存");
             } catch (err) {
                 toast(String(err));
@@ -2677,6 +2683,9 @@ const renderChat = () => {
                 toast(state === "installed" ? "离线语音已经装好了"
                     : state === "busy" ? "正在下载别的包，等它完成"
                         : "下载已开始");
+                if (state !== "installed") {
+                    try { await AppService.OpenDownloadsWindow(); } catch { /* 窗口打不开就算了，任务已经在跑 */ }
+                }
             } catch (err) {
                 toast(errText(err));
             } finally {
