@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -32,7 +34,7 @@ func driveByID(s DriveSnapshot, id string) DriveValue {
 
 func newTestDrives(t *testing.T, now time.Time) *Drives {
 	t.Helper()
-	d := &Drives{agentDir: t.TempDir(), battery: driveBatteryStart, satisfiedAt: map[string]int64{}, hintAt: map[string]int64{}}
+	d := &Drives{agentDir: t.TempDir(), satisfiedAt: map[string]int64{}, hintAt: map[string]int64{}}
 	d.updatedAt = now.Unix()
 	return d
 }
@@ -43,7 +45,7 @@ func TestDriveReachFromLoveAndTime(t *testing.T) {
 	emo := zeroEmotions()
 	emo["love"] = 1
 
-	// 刚说过话：只有 love 的 0.6，低于 0.55 阈值之上一点点。
+	// 刚说过话：只有 love 的 0.6，略高于阈值。
 	snap := d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now)
 	if got := driveByID(snap, "reach").Value; got < 55 || got > 65 {
 		t.Fatalf("reach value = %v, want about 60", got)
@@ -73,16 +75,17 @@ func TestDriveRecognizeBlend(t *testing.T) {
 	}
 }
 
-func TestDriveRestFromBattery(t *testing.T) {
+func TestDriveHasNoRestOrBattery(t *testing.T) {
 	now := time.Now()
 	d := newTestDrives(t, now)
-	d.battery = 30
-	v := driveByID(d.Snapshot(now, zeroEmotions(), zeroSubstrates(), Presence{State: PresenceOnline}, now), "rest")
-	if v.Value < 49 || v.Value > 51 {
-		t.Fatalf("battery 30 时 rest 值 = %v, want 50", v.Value)
+	snap := d.Snapshot(now, zeroEmotions(), zeroSubstrates(), Presence{State: PresenceOnline}, now)
+	if len(snap.Values) != 4 {
+		t.Fatalf("drives = %d, want 4", len(snap.Values))
 	}
-	if v.Urgency <= 0 {
-		t.Fatalf("battery 30 时 rest 应该起念，urgency=%v", v.Urgency)
+	for _, v := range snap.Values {
+		if v.ID == "rest" {
+			t.Fatal("rest 维度应已删除")
+		}
 	}
 }
 
@@ -100,7 +103,6 @@ func TestDriveCooldownSilences(t *testing.T) {
 	if v.Urgency != 0 || !v.Cooled {
 		t.Fatalf("冷却中 share 应为 0 且 cooled，got %+v", v)
 	}
-	// 30 分钟冷却结束后恢复。
 	later := now.Add(31 * time.Minute)
 	v = driveByID(d.Snapshot(later, emo, zeroSubstrates(), Presence{State: PresenceOnline}, later), "share")
 	if v.Urgency == 0 {
@@ -117,70 +119,60 @@ func TestDriveGateBusyAndFear(t *testing.T) {
 	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceBusy}, now), "reach"); v.Urgency != 0 {
 		t.Fatalf("忙碌时 reach 应静音，got %v", v.Urgency)
 	}
-	// 休息不被忙碌压掉。
-	d.battery = 20
-	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceBusy}, now), "rest"); v.Urgency == 0 {
-		t.Fatal("忙碌时 rest 仍应起念")
-	}
-
 	emo["fear"] = 0.9
-	d.battery = 20
-	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now), "rest"); v.Urgency != 0 {
-		t.Fatalf("fear 高时全部静音，rest got %v", v.Urgency)
+	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now), "reach"); v.Urgency != 0 {
+		t.Fatalf("fear 高时全部静音，reach got %v", v.Urgency)
 	}
 }
 
-func TestBatteryDrainAndRecover(t *testing.T) {
+func TestDriveTurnOnlyTouchesUpdatedAt(t *testing.T) {
 	now := time.Now()
 	d := newTestDrives(t, now)
-	d.updatedAt = now.Add(-time.Hour).Unix()
-	d.battery = 85
-
-	// 活跃会话（5 分钟前说过话）：一小时掉 10。
-	d.Snapshot(now, zeroEmotions(), zeroSubstrates(), Presence{State: PresenceOnline}, now.Add(-5*time.Minute))
-	if d.battery < 74.9 || d.battery > 75.1 {
-		t.Fatalf("活跃一小时 battery = %v, want 75", d.battery)
+	before := d.updatedAt
+	d.Turn(now.Add(time.Minute))
+	if d.updatedAt <= before {
+		t.Fatalf("Turn 应刷新 updated_at，got %d", d.updatedAt)
 	}
-
-	// 空闲两小时：按白天速率每小时 +6（固定下午两点，避开夜间加速）。
-	noon := time.Date(2026, 11, 28, 14, 0, 0, 0, time.Local)
-	d2 := &Drives{agentDir: t.TempDir(), battery: 40, satisfiedAt: map[string]int64{}, updatedAt: noon.Add(-2 * time.Hour).Unix()}
-	d2.Snapshot(noon, zeroEmotions(), zeroSubstrates(), Presence{State: PresenceOnline}, noon.Add(-3*time.Hour))
-	if d2.battery < 51.9 || d2.battery > 52.1 {
-		t.Fatalf("空闲两小时 battery = %v, want 52", d2.battery)
-	}
-}
-
-func TestBatteryClamp(t *testing.T) {
-	now := time.Now()
-	d := &Drives{agentDir: t.TempDir(), battery: 99, satisfiedAt: map[string]int64{}, updatedAt: now.Add(-10 * time.Hour).Unix()}
-	d.Snapshot(now, zeroEmotions(), zeroSubstrates(), Presence{State: PresenceOnline}, now.Add(-11*time.Hour))
-	if d.battery != driveBatteryMax {
-		t.Fatalf("battery 上限 = %v", d.battery)
-	}
-}
-
-func TestDriveTurnCost(t *testing.T) {
-	now := time.Now()
-	d := newTestDrives(t, now)
-	d.battery = 50
-	d.Turn(now, now)
-	if d.battery > 49.95 || d.battery < 49.93 {
-		t.Fatalf("一次来回后 battery = %v, want 49.94", d.battery)
+	if len(d.satisfiedAt) != 0 {
+		t.Fatal("Turn 不应影响冷却表")
 	}
 }
 
 func TestDriveStateRoundTrip(t *testing.T) {
 	now := time.Now()
 	dir := t.TempDir()
-	d := &Drives{agentDir: dir, battery: 63.5, satisfiedAt: map[string]int64{}, updatedAt: now.Unix()}
+	d := &Drives{agentDir: dir, satisfiedAt: map[string]int64{}, hintAt: map[string]int64{}, updatedAt: now.Unix()}
 	d.Satisfy("reach", now)
 	loaded := NewDrives(dir)
-	if loaded.battery != 63.5 {
-		t.Fatalf("battery 读回 = %v", loaded.battery)
-	}
 	if loaded.satisfiedAt["reach"] == 0 {
 		t.Fatal("冷却时间没读回")
+	}
+}
+
+func TestDriveStateIgnoresLegacyBatteryAndRest(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "entity", "drives", "state.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{"battery":12.5,"satisfied_at":{"reach":1700000000,"rest":1700000000},"updated_at":1700000000}`
+	if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := NewDrives(dir)
+	if _, ok := d.satisfiedAt["rest"]; ok {
+		t.Fatal("旧 state 里的 rest 应被丢弃")
+	}
+	if d.satisfiedAt["reach"] == 0 {
+		t.Fatal("reach 的冷却应保留")
+	}
+	d.Turn(time.Now())
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) == legacy {
+		t.Fatal("保存后不应再写回 battery")
 	}
 }
 

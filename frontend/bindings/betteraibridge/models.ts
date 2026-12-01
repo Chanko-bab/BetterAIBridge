@@ -211,7 +211,6 @@ export interface CustomStyleProfile {
  * DriveSnapshot is the read-only view for the panel and the prompt.
  */
 export interface DriveSnapshot {
-    "battery": number;
     "values": DriveValue[] | null;
     "currentId": string;
     "currentText": string;

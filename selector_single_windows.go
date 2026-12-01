@@ -6,8 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sys/windows"
 )
 
@@ -160,4 +162,51 @@ func focusExistingSelector(root string) bool {
 	procSetWindowPos.Call(hwnd, hwndNotTopmost, 0, 0, 0, 0, flags)
 	procSetForegroundWin.Call(hwnd)
 	return true
+}
+
+func selectorVisible(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	r, _, _ := procIsWindowVisible.Call(hwnd)
+	return r != 0
+}
+
+// watchSelectorVisibility repairs the picker after a long nap. WebView2 stops
+// painting while the window is hidden, so restoring it with ShowWindow can
+// bring back the frame but not the page: a transparent empty rectangle.
+// Every hidden -> visible transition reloads the page when the nap was long
+// enough, then probes once for content and reloads again if the page is blank.
+func watchSelectorVisibility(w *application.WebviewWindow) {
+	hwnd := selectorWindowByPID(uint32(os.Getpid()))
+	if hwnd == 0 {
+		return
+	}
+	const (
+		interval = 600 * time.Millisecond
+		napLimit = 90 * time.Second
+	)
+	visible := selectorVisible(hwnd)
+	var hiddenAt time.Time
+	for {
+		time.Sleep(interval)
+		now := selectorVisible(hwnd)
+		if now == visible {
+			continue
+		}
+		visible = now
+		if !now {
+			hiddenAt = time.Now()
+			continue
+		}
+		if !hiddenAt.IsZero() && time.Since(hiddenAt) > napLimit {
+			// 选择器没有本地状态，重载是最省心的修复。
+			w.Reload()
+			time.Sleep(500 * time.Millisecond)
+		}
+		hiddenAt = time.Time{}
+		time.AfterFunc(1200*time.Millisecond, func() {
+			w.ExecJS(`(function(){try{var n=document.querySelectorAll('.agent-card').length;var about=document.querySelector('.selector-heading');if(n===0&&!about){location.reload();}}catch(e){}})()`)
+		})
+	}
 }

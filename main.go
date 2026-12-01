@@ -332,6 +332,9 @@ func runSelector(st *Store) error {
 	// 显式 Show 一次：如果父进程用 SW_HIDE 之类的启动信息拉起我们，
 	// 框架的默认显示会被它盖掉，选择器就成了「活着但看不见」的窗。
 	selectorWin.Show()
+	// 隐藏久了 WebView2 会停止绘制，重新 Show 时只剩一层空窗。
+	// 在进程内盯着窗口可见性，醒来后按需重载并探测内容。
+	go watchSelectorVisibility(selectorWin)
 	// After the create window finishes it asks the selector to come back to
 	// the front, so the user sees the new card immediately.
 	svc.onFocusSelector = func() {
@@ -414,6 +417,32 @@ func runAgent(st *Store, slug string) error {
 			AddFilter("BAB 模组", "*.pbab;*.zip").
 			SetTitle("选择模组包").
 			PromptForSingleSelection()
+	}
+
+	// 下载器：设置页头部那个「下载」按钮打开的独立窗口。同一时间只开一个，
+	// 已开着就把它提到前面；下载本身由需要包的功能够触发。
+	var packsWin *application.WebviewWindow
+	svc.openPacks = func() error {
+		if packsWin != nil {
+			packsWin.Show().Focus()
+			return nil
+		}
+		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Title:            "下载器",
+			Width:            560,
+			Height:           520,
+			Frameless:        true,
+			DisableResize:    true,
+			BackgroundType:   application.BackgroundTypeTransparent,
+			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+			URL:              "/?mode=downloads",
+		})
+		packsWin = w
+		w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+			debugLog(st, "packs window: closing hook")
+			packsWin = nil
+		})
+		return nil
 	}
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{

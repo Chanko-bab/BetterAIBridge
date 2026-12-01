@@ -211,6 +211,29 @@ func (s *AppService) Packs() []map[string]any {
 	return out
 }
 
+// EnsurePack is the "this feature needs a pack" entry: it starts the download
+// only when the pack is missing and nothing else is running, and reports what
+// happened so the caller can show a toast or open the downloader.
+func (s *AppService) EnsurePack(id string) (string, error) {
+	root := s.store.Root
+	if packInstalled(root, id) {
+		return "installed", nil
+	}
+	packsRT.mu.Lock()
+	busy := packsRT.busyID
+	packsRT.mu.Unlock()
+	if busy == id {
+		return "downloading", nil
+	}
+	if busy != "" {
+		return "busy", fmt.Errorf("正在下载别的包，等它完成再试")
+	}
+	if _, err := s.StartPack(id); err != nil {
+		return "error", err
+	}
+	return "started", nil
+}
+
 // PackProgress 返回当前下载进度（没有下载时是 idle）。
 func (s *AppService) PackProgress() PackProgress {
 	packsRT.mu.Lock()

@@ -140,11 +140,12 @@ type ModuleCheckView = {
 const app = document.getElementById("app")!;
 const params = new URLSearchParams(location.search);
 const rawMode = params.get("mode");
-const mode: "selector" | "agent" | "create" | "detail" =
+const mode: "selector" | "agent" | "create" | "detail" | "downloads" =
     rawMode === "agent" ? "agent"
         : rawMode === "create" ? "create"
             : rawMode === "detail" ? "detail"
-                : "selector";
+                : rawMode === "downloads" ? "downloads"
+                    : "selector";
 const initialSlug = params.get("slug") || "";
 const initialName = params.get("name") || "";
 const initialPage = ["chat", "services", "mods", "settings", "appearance", "logs"].includes(params.get("page") || "")
@@ -390,9 +391,111 @@ async function boot() {
         renderCreate();
     } else if (mode === "detail") {
         await renderDetail();
+    } else if (mode === "downloads") {
+        await renderDownloads();
     } else {
         renderSelector();
     }
+}
+
+// 下载器是一个独立小窗：只显示「要下的东西」和进度；下载本身由需要包的
+// 功能触发（例如语音里选「离线包」），这里只负责看和取消。
+let downloadsTimer: number | undefined;
+
+async function renderDownloads() {
+    app.innerHTML = `
+        <div class="dlg-shell">
+            ${titlebarMarkup("下载器", "", "")}
+            <div class="dlg-body">
+                <div class="dlg-list" id="dlg-list"><p class="muted">读取中…</p></div>
+                <p class="muted dlg-foot">装好之后，对应的功能才会出现。</p>
+            </div>
+        </div>
+    `;
+    const list = document.getElementById("dlg-list")!;
+
+    const paint = async () => {
+        window.clearTimeout(downloadsTimer);
+        let rows: PackRow[] = [];
+        try {
+            rows = await AppService.Packs() as unknown as PackRow[];
+        } catch (err) {
+            list.innerHTML = `<p class="muted">${esc(errText(err))}</p>`;
+            return;
+        }
+        if (!rows.length) {
+            list.innerHTML = `<p class="muted">还没有需要下载的东西。</p>`;
+            return;
+        }
+        const busy = rows.some((p) => p.status === "downloading");
+        list.innerHTML = rows.map((p) => {
+            const size = archiveSize(p.bytes || 0);
+            const pr = p.progress;
+            const pct = pr && pr.total > 0 ? Math.min(100, Math.round((pr.done / pr.total) * 100)) : 0;
+            if (p.status === "downloading" && pr) {
+                const speed = pr.speed > 0 ? ` · ${archiveSize(pr.speed)}/s` : "";
+                const phase = pr.phase === "verify" ? "校验中"
+                    : pr.phase === "extract" ? "解包中"
+                        : `${pct}%${speed}`;
+                return `<div class="pack-row" data-pack="${esc(p.id)}">
+                    <div class="pack-main">
+                        <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
+                        <div class="pack-bar"><i style="width:${pct}%"></i></div>
+                        <div class="pack-note">${esc(phase)}</div>
+                    </div>
+                    <button class="btn ghost" data-pack-cancel="${esc(p.id)}">取消</button>
+                </div>`;
+            }
+            if (p.status === "installed") {
+                return `<div class="pack-row" data-pack="${esc(p.id)}">
+                    <div class="pack-main">
+                        <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
+                        <div class="pack-note">已安装 · ${esc(p.version || "")}</div>
+                    </div>
+                    <button class="btn ghost danger-text" data-pack-remove="${esc(p.id)}">删除</button>
+                </div>`;
+            }
+            const why = p.status === "failed" ? (p.progress?.err || "下载失败") : (p.note || "");
+            return `<div class="pack-row" data-pack="${esc(p.id)}">
+                <div class="pack-main">
+                    <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
+                    <div class="pack-note">${esc(why)}</div>
+                </div>
+                <button class="btn" data-pack-start="${esc(p.id)}">下载</button>
+            </div>`;
+        }).join("");
+
+        list.querySelectorAll<HTMLButtonElement>("[data-pack-start]").forEach((b) => {
+            b.addEventListener("click", async () => {
+                b.disabled = true;
+                try {
+                    await AppService.StartPack(b.dataset.packStart!);
+                } catch (err) {
+                    toast(errText(err));
+                    b.disabled = false;
+                }
+                void paint();
+            });
+        });
+        list.querySelectorAll<HTMLButtonElement>("[data-pack-cancel]").forEach((b) => {
+            b.addEventListener("click", async () => {
+                b.disabled = true;
+                try { await AppService.CancelPack(b.dataset.packCancel!); } catch (err) { toast(errText(err)); }
+                void paint();
+            });
+        });
+        list.querySelectorAll<HTMLButtonElement>("[data-pack-remove]").forEach((b) => {
+            b.addEventListener("click", async () => {
+                if (!window.confirm("删掉这个离线包？下次要用得重新下载。")) return;
+                b.disabled = true;
+                try { await AppService.RemovePack(b.dataset.packRemove!); } catch (err) { toast(errText(err)); }
+                void paint();
+            });
+        });
+        if (busy) downloadsTimer = window.setTimeout(() => void paint(), 600);
+    };
+
+    await paint();
 }
 
 function renderSelector() {
@@ -1056,6 +1159,7 @@ async function renderAgent() {
     let agent: AgentView | null = null;
     let runtime: RuntimeInfo | null = null;
 let proactiveTimer: number | undefined;
+let hubPollTimer: number | undefined;
     try {
         agent = await AppService.GetAgent() as unknown as AgentView;
     } catch {
@@ -2205,8 +2309,28 @@ const renderChat = () => {
             digest: string;
         };
         pageActions.innerHTML = `
+            <button class="btn ghost" id="downloads-open">下载</button>
             <button class="btn" id="settings-detail">查看详情</button>
         `;
+        document.getElementById("downloads-open")!.addEventListener("click", async () => {
+            try {
+                await AppService.OpenDownloadsWindow();
+            } catch (err) {
+                toast(errText(err));
+            }
+        });
+        void (async () => {
+            // 有下载在跑时给按钮加一个点，省得用户不知道下载器里还有事。
+            try {
+                const rows = await AppService.Packs() as unknown as PackRow[];
+                if (rows.some((p) => p.status === "downloading")) {
+                    const btn = document.getElementById("downloads-open");
+                    if (btn) btn.textContent = "下载 ●";
+                }
+            } catch {
+                // 读不到就保持普通按钮。
+            }
+        })();
         document.getElementById("settings-detail")!.addEventListener("click", () => void showSettingsDetail());
         body.innerHTML = `
             <div class="card">
@@ -2305,12 +2429,8 @@ const renderChat = () => {
                     <span class="muted" id="voice-cache"></span>
                 </div>
                 <p class="muted" id="voice-local-hint" style="display:none">
-                    离线语音还没下载。 <button class="text-btn" id="voice-go-pack">去下载</button>
+                    离线语音还没下载（约 82 MB）。 <button class="text-btn" id="voice-go-pack">下载</button>
                 </p>
-            </div>
-            <div class="card" id="packs-card">
-                <h2 class="card-title">下载器</h2>
-                <div id="pack-list"><p class="muted">读取中…</p></div>
             </div>
             <div class="card">
                 <h2 class="card-title">记忆与归档</h2>
@@ -2548,91 +2668,21 @@ const renderChat = () => {
                 btn.textContent = old;
             }
         });
-        // 下载器：一行一个包；下载中每 600ms 自己刷新一次。
-        let packTimer: number | undefined;
-        const paintPacks = async () => {
-            window.clearTimeout(packTimer);
-            const box = document.getElementById("pack-list");
-            if (!box) return;
-            let list: PackRow[] = [];
+        // 离线语音：点一下就开始下载，剩下的交给下载器窗口。
+        document.getElementById("voice-go-pack")?.addEventListener("click", async () => {
+            const btn = document.getElementById("voice-go-pack") as HTMLButtonElement;
+            btn.disabled = true;
             try {
-                list = await AppService.Packs() as unknown as PackRow[];
+                const state = await AppService.EnsurePack("piper-zh");
+                toast(state === "installed" ? "离线语音已经装好了"
+                    : state === "busy" ? "正在下载别的包，等它完成"
+                        : "下载已开始");
             } catch (err) {
-                box.innerHTML = `<p class="muted">${esc(errText(err))}</p>`;
-                return;
+                toast(errText(err));
+            } finally {
+                btn.disabled = false;
             }
-            if (!list.length) {
-                box.innerHTML = `<p class="muted">没有可下载的包。</p>`;
-                return;
-            }
-            const busy = list.some((p) => p.status === "downloading");
-            box.innerHTML = list.map((p) => {
-                const size = archiveSize(p.bytes || 0);
-                const pr = p.progress;
-                const pct = pr && pr.total > 0 ? Math.min(100, Math.round((pr.done / pr.total) * 100)) : 0;
-                if (p.status === "downloading" && pr) {
-                    const speed = pr.speed > 0 ? ` · ${archiveSize(pr.speed)}/s` : "";
-                    const phase = pr.phase === "verify" ? "校验中" : pr.phase === "extract" ? "解包中" : `${pct}%${speed}`;
-                    return `<div class="pack-row" data-pack="${esc(p.id)}">
-                        <div class="pack-main">
-                            <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
-                            <div class="pack-bar"><i style="width:${pct}%"></i></div>
-                            <div class="pack-note">${esc(phase)}</div>
-                        </div>
-                        <button class="btn ghost" data-pack-cancel="${esc(p.id)}">取消</button>
-                    </div>`;
-                }
-                if (p.status === "installed") {
-                    return `<div class="pack-row" data-pack="${esc(p.id)}">
-                        <div class="pack-main">
-                            <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
-                            <div class="pack-note">已安装 · ${esc(p.version || "")}</div>
-                        </div>
-                        <button class="btn ghost danger-text" data-pack-remove="${esc(p.id)}">删除</button>
-                    </div>`;
-                }
-                const why = p.status === "failed" ? (p.progress?.err || "下载失败") : (p.note || "");
-                return `<div class="pack-row" data-pack="${esc(p.id)}">
-                    <div class="pack-main">
-                        <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
-                        <div class="pack-note">${esc(why)}</div>
-                    </div>
-                    <button class="btn" data-pack-start="${esc(p.id)}">下载</button>
-                </div>`;
-            }).join("");
-            box.querySelectorAll<HTMLButtonElement>("[data-pack-start]").forEach((b) => {
-                b.addEventListener("click", async () => {
-                    b.disabled = true;
-                    try {
-                        await AppService.StartPack(b.dataset.packStart!);
-                    } catch (err) {
-                        toast(errText(err));
-                        b.disabled = false;
-                    }
-                    void paintPacks();
-                });
-            });
-            box.querySelectorAll<HTMLButtonElement>("[data-pack-cancel]").forEach((b) => {
-                b.addEventListener("click", async () => {
-                    b.disabled = true;
-                    try { await AppService.CancelPack(b.dataset.packCancel!); } catch (err) { toast(errText(err)); }
-                    void paintPacks();
-                });
-            });
-            box.querySelectorAll<HTMLButtonElement>("[data-pack-remove]").forEach((b) => {
-                b.addEventListener("click", async () => {
-                    if (!window.confirm("删掉这个离线包？下次要用得重新下载。")) return;
-                    b.disabled = true;
-                    try { await AppService.RemovePack(b.dataset.packRemove!); } catch (err) { toast(errText(err)); }
-                    void paintPacks();
-                });
-            });
-            if (busy) packTimer = window.setTimeout(() => void paintPacks(), 600);
-        };
-        document.getElementById("voice-go-pack")?.addEventListener("click", () => {
-            document.getElementById("packs-card")?.scrollIntoView({ block: "center" });
         });
-        void paintPacks();
         const loadMemory = async () => {
             const stats = document.getElementById("mem-stats")!;
             const digest = document.getElementById("mem-digest")!;
@@ -3030,6 +3080,16 @@ const renderChat = () => {
         let hubFilter = "all";
         const intentLabel = (i: string) => i === "reply" ? "回复" : i === "hint" ? "提示" : i === "call" ? "调用" : i || "回复";
         const memoryLabel = (m: string) => m === "write" ? "写记忆" : m === "digest" ? "只归档" : "内部";
+        // 一条事件对智能体意味着什么：不猜数值，只说它落到哪一层。
+        const effectLabel = (r: HubRow): string => {
+            if (r.function === "聊天") return "进对话";
+            if (r.function === "回忆") return "进回忆";
+            if (r.function === "大脑") return "进提示词";
+            if (r.function === "状态") return "改状态";
+            if (r.function === "小脑") return r.memory === "write" ? "进记忆" : "攒念头";
+            if (r.function === "系统") return "只记录";
+            return "只记录";
+        };
         const paintHub = () => {
             const q = hubSearch.value.trim().toLowerCase();
             const shown = hubRows.filter((r) => {
@@ -3062,6 +3122,7 @@ const renderChat = () => {
                                 <span class="hub-intent ${esc(r.intent)}">${intentLabel(r.intent)}</span>
                                 <span class="hub-actor">${esc(r.actor)}</span>
                                 <span class="hub-badge ${esc(r.memory)}">${memoryLabel(r.memory)}</span>
+                                <span class="hub-effect">${effectLabel(r)}</span>
                                 <span class="hub-text">${esc(r.text)}${r.references && r.references.length ? `<span class="hub-ref"> ↳ ${r.references.length} 条引用</span>` : ""}</span>
                             </div>
                         `).join("")}
@@ -3087,6 +3148,8 @@ const renderChat = () => {
         hubSearch.addEventListener("input", paintHub);
         document.getElementById("hub-refresh")!.addEventListener("click", () => void loadHub());
         await loadHub();
+        // 信息统筹是「正在发生」的东西，停在这一页时每 2 秒自动看一次。
+        hubPollTimer = window.setInterval(() => void loadHub(), 2000);
 
         type FunctionRow = {
             project: string; id: string; displayName: string;
@@ -3272,29 +3335,26 @@ const renderChat = () => {
             settle(AppService.DrivesState()),
         ]);
         const driveValues = (dr?.values as Array<Record<string, any>>) || [];
-        const battery = Math.round(Number(dr?.battery ?? 0));
-        const batteryText = battery > 70 ? "还好" : battery > 40 ? "有点累" : battery > 15 ? "累了" : "快没电了";
         const currentID = String(dr?.currentId || "");
         const currentText = String(dr?.currentText || "").trim();
         const driveRows = driveValues
             .map((item) => {
-                const value = Math.max(0, Math.min(100, Number(item.value ?? 0)));
+                const value = Math.round(Math.max(0, Math.min(100, Number(item.value ?? 0))));
                 const urgency = Number(item.urgency ?? 0);
                 const cooled = Boolean(item.cooled);
                 const hot = String(item.id) === currentID && urgency > 0 ? " hot" : cooled ? " cooled" : "";
-                const tail = cooled ? "刚做过" : urgency > 0 ? `${Math.round(value)}` : "—";
-                return `<div class="drive-row${hot}"><span class="drive-name">${esc(String(item.name || item.id))}</span><span class="drive-bar"><i style="width:${value.toFixed(1)}%"></i></span><b class="drive-val">${esc(tail)}</b></div>`;
+                return `<div class="drive-row${hot}"><span class="drive-name">${esc(String(item.name || item.id))}</span><span class="drive-bar"><i style="width:${value}%"></i></span><b class="drive-val">${value}</b></div>`;
             })
             .join("");
         const names = (emo?.names as Record<string, string>) || {};
         const values = (emo?.values as Record<string, number>) || {};
         const levels = (emo?.levels as Record<string, number>) || {};
-        // 对外只给旧版的刻度：5000 以下映射到 -10…0，以上映射到 0…100。
+        // 对外只给旧版的刻度：5000 以下映射到 -10…0，以上映射到 0…100，取整。
         const showEmotion = (raw: number): number => {
             const out = raw >= 5000 ? (raw - 5000) / 50 : (raw - 5000) / 500;
-            return Math.round(out * 10) / 10;
+            return Math.round(out);
         };
-        const fmtVal = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixed(1));
+        const fmtVal = (v: number): string => String(Math.round(v));
         const pct = (v: number, min: number, max: number): number =>
             Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100));
         const basicKeys = ["joy", "sadness", "anger", "fear", "disgust", "surprise"];
@@ -3372,17 +3432,12 @@ const renderChat = () => {
                         <div class="meter-row calm">
                             <span class="meter-name">理智</span>
                             <span class="meter reason"><i style="width:${reasonWidth}%"></i></span>
-                            <b class="meter-val">${reason > 0 ? "+" + reason : reason}</b>
+                            <b class="meter-val">${reason}</b>
                         </div>
                     </section>
 
                     <section class="detail-band thought-band">
                         <div class="band-head"><h3>念头</h3></div>
-                        <div class="drive-row battery">
-                            <span class="drive-name">力气</span>
-                            <span class="drive-bar"><i style="width:${battery.toFixed(0)}%"></i></span>
-                            <b class="drive-val">${battery} · ${batteryText}</b>
-                        </div>
                         ${driveRows || `<p class="detail-sub">还没开始——说第一句话之后，这几栏才开始动。</p>`}
                         <p class="detail-sub drive-thought">${currentText ? esc(currentText) : "现在没什么特别想干的。"}</p>
                     </section>
@@ -3427,6 +3482,10 @@ const renderChat = () => {
         if (proactiveTimer) {
             window.clearInterval(proactiveTimer);
             proactiveTimer = undefined;
+        }
+        if (hubPollTimer) {
+            window.clearInterval(hubPollTimer);
+            hubPollTimer = undefined;
         }
         panelMain.classList.toggle("chat-mode", key === "chat");
         document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((btn) => {

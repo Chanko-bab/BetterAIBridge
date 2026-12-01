@@ -194,6 +194,15 @@ export function EmotionState(): $CancellablePromise<{ [_ in string]?: any } | nu
     return $Call.ByID(2056471488);
 }
 
+/**
+ * EnsurePack is the "this feature needs a pack" entry: it starts the download
+ * only when the pack is missing and nothing else is running, and reports what
+ * happened so the caller can show a toast or open the downloader.
+ */
+export function EnsurePack(id: string): $CancellablePromise<string> {
+    return $Call.ByID(1741102373, id);
+}
+
 export function ExportAgent(slug: string): $CancellablePromise<string> {
     return $Call.ByID(572850569, slug);
 }
@@ -352,6 +361,14 @@ export function OpenDataDir(slug: string): $CancellablePromise<void> {
  */
 export function OpenDetailWindow(slug: string): $CancellablePromise<void> {
     return $Call.ByID(1922222043, slug);
+}
+
+/**
+ * OpenDownloadsWindow opens the one downloader window. Downloads themselves are
+ * started by features that need a pack (EnsurePack); this window only watches.
+ */
+export function OpenDownloadsWindow(): $CancellablePromise<void> {
+    return $Call.ByID(363132283);
 }
 
 /**

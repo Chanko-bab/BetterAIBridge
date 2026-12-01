@@ -470,9 +470,8 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 			Memory: MemorySkip, Cooldown: "drive:" + driveID, Source: "drives",
 		})
 	}
-	// One exchange spends one drive turn; the battery is charged locally and
-	// never blocks the reply.
-	k.drives.Turn(now, lastSeen)
+	// One exchange marks the drive clock; there is no energy budget any more.
+	k.drives.Turn(now)
 	replyFunc := FuncChat
 	if isRecall && recall != "" {
 		replyFunc = FuncRecall

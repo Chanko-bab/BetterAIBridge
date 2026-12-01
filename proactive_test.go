@@ -7,7 +7,6 @@ import (
 
 func testSnapshot(id string, urgency float64) DriveSnapshot {
 	return DriveSnapshot{
-		Battery:     50,
 		Values:      []DriveValue{{ID: id, Urgency: urgency}},
 		CurrentID:   id,
 		CurrentText: "有点想找你说说话。",

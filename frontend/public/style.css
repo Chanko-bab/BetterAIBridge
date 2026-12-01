@@ -313,7 +313,7 @@ button { cursor: pointer; }
 }
 .create-avatar img, .settings-avatar img,
 .agent-avatar img, .panel-avatar img, .detail-avatar img {
-    width: 100%; height: 100%; object-fit: cover; display: block;
+    width: 100%; height: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block; border-radius: inherit;
 }
 .avatar-pick { cursor: pointer; }
 .settings-avatar-row { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
@@ -864,7 +864,7 @@ body::after { transition: opacity var(--t-fade) var(--ease); }
 .hub-group-name { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--muted); text-transform: none; }
 .hub-group-count { font-size: 10px; color: var(--muted); background: rgba(31, 45, 70, .06); border-radius: 999px; padding: 1px 7px; }
 .hub-row {
-    display: grid; grid-template-columns: 44px 40px 52px 58px minmax(0, 1fr);
+    display: grid; grid-template-columns: 44px 40px 52px 58px 76px minmax(0, 1fr);
     gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 10px;
     background: rgba(255, 255, 255, .55); font-size: 12px;
 }
@@ -882,6 +882,7 @@ body::after { transition: opacity var(--t-fade) var(--ease); }
 .hub-badge.write { background: #e8f4ff; color: var(--blue); }
 .hub-badge.digest { background: #f2f0ff; color: #6b5bd2; }
 .hub-text { overflow-wrap: anywhere; }
+.hub-effect { font-size: 11px; color: #4d6b90; }
 .hub-ref { color: var(--muted); font-size: 11px; }
 .bridge-view { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 .bridge-sub { font-size: 12px; font-weight: 600; color: var(--muted); margin: 8px 0 2px; }
@@ -977,7 +978,7 @@ body[data-theme="dark"] .kv-grid div { border-color: var(--line); }
     font-size: 12px;
 }
 .meter-name { color: var(--muted); }
-.meter-val { text-align: right; font-variant-numeric: tabular-nums; }
+.meter-val { text-align: left; font-variant-numeric: tabular-nums; }
 .meter { position: relative; height: 8px; border-radius: 999px; background: rgba(31, 45, 70, .10); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 999px; background: #9aa7b4; }
 .meter.b1 i { background: #8fb9d9; }
@@ -1010,8 +1011,7 @@ body[data-theme="dark"] .meter.reason i { background: linear-gradient(90deg, #6f
 .drive-bar i { display: block; height: 100%; border-radius: 999px; background: #7d9bd6; transition: width .3s var(--ease); }
 .drive-row.hot .drive-bar i { background: #e2913f; }
 .drive-row.cooled .drive-bar i { background: #b9c3d3; }
-.drive-val { text-align: right; font-size: 12px; color: var(--ink-soft); font-weight: 600; }
-.drive-row.battery .drive-bar i { background: #67a97c; }
+.drive-val { text-align: left; font-size: 12px; color: var(--ink-soft); font-weight: 600; }
 .drive-thought { margin-top: 8px; }
 [data-theme="dark"] .drive-bar { background: rgba(255,255,255,.10); }
 [data-theme="dark"] .drive-row.hot .drive-bar i { background: #e0a35c; }
@@ -1268,3 +1268,22 @@ body[data-theme="dark"] .emo-chart { background: rgba(255, 255, 255, .05); }
 .pack-bar{height:6px;margin-top:8px;border-radius:999px;background:rgba(31,45,70,.10);overflow:hidden}
 .pack-bar>i{display:block;height:100%;border-radius:inherit;background:var(--accent,#4b7bec);transition:width .2s linear}
 body[data-theme="dark"] .pack-bar{background:rgba(255,255,255,.12)}
+/* 头像统一：固定方形、圆角裁切，任何比例的图都不出框 */
+.agent-avatar, .panel-avatar, .detail-avatar, .create-avatar, .settings-avatar {
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    flex: 0 0 auto;
+}
+/* 下载器小窗（独立窗口，560×520，frameless） */
+.dlg-shell{height:100%;display:flex;flex-direction:column;background:transparent}
+.dlg-body{flex:1;min-height:0;overflow:auto;padding:16px 20px 18px;background:var(--bg-plain,rgba(255,255,255,.92));border-radius:0 0 14px 14px;display:flex;flex-direction:column;gap:10px}
+.dlg-list{display:flex;flex-direction:column;gap:4px}
+.dlg-foot{margin-top:auto;font-size:12px}
+body[data-theme="dark"] .dlg-body{background:rgba(22,30,42,.95)}
+/* 头像统一为「方形固定框」：1:1 裁切、14px 圆角，不再用正圆 */
+.agent-avatar, .panel-avatar, .detail-avatar, .create-avatar, .settings-avatar { border-radius: 14px; }
+.create-avatar img, .settings-avatar img, .agent-avatar img, .panel-avatar img, .detail-avatar img { border-radius: 14px; }
+.create-avatar.has-image img { border-radius: 14px; }
+/* 情绪/念头数值：紧贴进度条、左对齐，整数，不加 + */
+.meter-row, .drive-row { grid-template-columns: 64px minmax(0, 1fr) 44px; }
+.meter-val, .drive-val { text-align: left; justify-self: start; font-variant-numeric: tabular-nums; }

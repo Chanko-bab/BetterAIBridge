@@ -42,6 +42,7 @@ type AppService struct {
 	closeCreate func() error
 	openDetail  func(slug string) error
 	closeDetail func() error
+	openPacks   func() error
 	pickModule  func() (string, error)
 	pickArchive func() (string, error)
 	kernel      *Kernel
@@ -83,6 +84,15 @@ func (s *AppService) OpenDetailWindow(slug string) error {
 		return fmt.Errorf("当前窗口不能打开详情")
 	}
 	return s.openDetail(slug)
+}
+
+// OpenDownloadsWindow opens the one downloader window. Downloads themselves are
+// started by features that need a pack (EnsurePack); this window only watches.
+func (s *AppService) OpenDownloadsWindow() error {
+	if s.openPacks == nil {
+		return fmt.Errorf("当前窗口不能打开下载器")
+	}
+	return s.openPacks()
 }
 
 func (s *AppService) CloseDetailWindow() error {
@@ -302,7 +312,7 @@ func (s *AppService) BrainState() map[string]any {
 // kernel, so it answers with an empty snapshot instead of an error.
 func (s *AppService) DrivesState() DriveSnapshot {
 	if s.kernel == nil {
-		return DriveSnapshot{Battery: 0, Values: []DriveValue{}}
+		return DriveSnapshot{Values: []DriveValue{}}
 	}
 	return s.kernel.DrivesState()
 }
