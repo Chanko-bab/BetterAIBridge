@@ -251,15 +251,6 @@ func (s *AppService) DeleteAgent(slug string) error {
 	return s.store.DeleteAgent(strings.TrimSpace(slug))
 }
 
-func (s *AppService) UpdateProfile(slug, name, personality, relation, age, height, weight string) (AgentView, error) {
-	slug = strings.TrimSpace(slug)
-	a, err := s.store.UpdateProfile(slug, name, personality, relation, age, height, weight)
-	if err != nil {
-		return AgentView{}, err
-	}
-	return s.agentView(a), nil
-}
-
 func (s *AppService) RuntimeInfo() RuntimeInfo {
 	info := RuntimeInfo{
 		PID:       os.Getpid(),

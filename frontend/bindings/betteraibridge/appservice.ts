@@ -654,10 +654,6 @@ export function UninstallModule(id: string): $CancellablePromise<$models.ModuleU
     return $Call.ByID(3456833364, id);
 }
 
-export function UpdateProfile(slug: string, name: string, personality: string, relation: string, age: string, height: string, weight: string): $CancellablePromise<$models.AgentView> {
-    return $Call.ByID(3923320108, slug, name, personality, relation, age, height, weight);
-}
-
 /**
  * UseBackground switches to one gallery image; empty = shipped default.
  */

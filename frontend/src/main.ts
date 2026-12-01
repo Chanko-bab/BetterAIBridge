@@ -1070,6 +1070,11 @@ function renderCreate() {
         if (draft.style === "自定义" && !styleProfile) {
             error = "自定义性格还没有情绪底色：让保姆重新整理一次（需要模型）。"; paint(); return;
         }
+        const ok = window.confirm(
+            "创建后，人格与身份就固定了，启动器里不能再改。\n" +
+            "不满意只能删掉这个智能体、重新创建。\n\n现在完成吗？",
+        );
+        if (!ok) return;
         busy = true; error = ""; paint();
         try {
             const created = await AppService.CreateAgentFromDraft(draft, persona) as unknown as AgentView;
@@ -2388,16 +2393,18 @@ const renderChat = () => {
             </div>
             <div class="card">
                 <h2 class="card-title">资料</h2>
-                <div class="form-grid">
-                    <label>名字<input id="profile-name" value="${esc(agent?.name || name)}"/></label>
-                    <label>性格<input id="profile-personality" value="${esc(agent?.personality || "")}" placeholder="例如：安静、嘴硬心软"/></label>
-                    <label>关系<input id="profile-relation" value="${esc(agent?.relation || "")}" placeholder="例如：搭档"/></label>
-                    <label>年龄<input id="profile-age" value="${esc(agent?.age || "")}"/></label>
-                    <label>身高<input id="profile-height" value="${esc(agent?.height || "")}"/></label>
-                    <label>体重<input id="profile-weight" value="${esc(agent?.weight || "")}"/></label>
-                </div>
+                <p class="muted">人格与身份在创建时固定下来，之后不能再改；不满意只能删掉重新创建。</p>
+                <dl class="profile-facts">
+                    <div><dt>名字</dt><dd>${esc(agent?.name || name)}</dd></div>
+                    <div><dt>种族</dt><dd>${esc(agent?.race || "—")}</dd></div>
+                    <div><dt>身份</dt><dd>${esc(agent?.identity || "—")}</dd></div>
+                    <div><dt>性格</dt><dd>${esc(agent?.personality || "—")}</dd></div>
+                    <div><dt>关系</dt><dd>${esc(agent?.relation || "—")}</dd></div>
+                    <div><dt>年龄</dt><dd>${esc(agent?.age || "—")}</dd></div>
+                    <div><dt>身高</dt><dd>${esc(agent?.height || "—")}</dd></div>
+                    <div><dt>体重</dt><dd>${esc(agent?.weight || "—")}</dd></div>
+                </dl>
                 <div class="form-actions">
-                    <button class="btn" id="profile-save">保存资料</button>
                     <button class="btn ghost" id="open-data-dir">打开数据目录</button>
                 </div>
             </div>
@@ -2535,27 +2542,6 @@ const renderChat = () => {
                 }
             };
             reader.readAsDataURL(file);
-        });
-        document.getElementById("profile-save")!.addEventListener("click", async () => {
-            const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value.trim();
-            try {
-                const updated = await AppService.UpdateProfile(
-                    slug,
-                    value("profile-name"),
-                    value("profile-personality"),
-                    value("profile-relation"),
-                    value("profile-age"),
-                    value("profile-height"),
-                    value("profile-weight"),
-                ) as unknown as AgentView;
-                agent = updated;
-                name = updated.name;
-                const side = document.getElementById("side-name");
-                if (side) side.textContent = name;
-                toast("资料已保存");
-            } catch (err) {
-                toast(String(err));
-            }
         });
         const loadLLM = async () => {
             const base = document.getElementById("llm-base") as HTMLInputElement;

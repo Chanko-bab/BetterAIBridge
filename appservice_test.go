@@ -118,7 +118,7 @@ func TestCannotDeleteRunningAgent(t *testing.T) {
 	}
 }
 
-func TestUpdateProfileAndRuntime(t *testing.T) {
+func TestStoreUpdateProfileAndRuntime(t *testing.T) {
 	st, err := openStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -128,12 +128,12 @@ func TestUpdateProfileAndRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := &AppService{store: st, mode: "agent", slug: a.Slug}
-	updated, err := svc.UpdateProfile(a.Slug, "新名字", "安静", "搭档", "20", "165", "50")
+	updated, err := st.UpdateProfile(a.Slug, "新名字", "安静", "搭档", "20", "165", "50")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if updated.Name != "新名字" || updated.Personality != "安静" || updated.Relation != "搭档" {
-		t.Fatalf("profile not updated: %+v", updated.Agent)
+		t.Fatalf("profile not updated: %+v", updated)
 	}
 	info := svc.RuntimeInfo()
 	if info.Mode != "agent" || info.AgentRoot != st.AgentDir(a.Slug) || info.PID <= 0 {
@@ -146,7 +146,7 @@ func TestUpdateProfileAndRuntime(t *testing.T) {
 	if err != nil || len(lines) != 2 || lines[1] != "c" {
 		t.Fatalf("log tail: %#v %v", lines, err)
 	}
-	if _, err := svc.UpdateProfile(a.Slug, " ", "", "", "", "", ""); err == nil {
+	if _, err := st.UpdateProfile(a.Slug, " ", "", "", "", "", ""); err == nil {
 		t.Fatal("empty name should fail")
 	}
 }

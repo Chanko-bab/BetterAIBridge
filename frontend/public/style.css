@@ -1297,3 +1297,14 @@ body[data-theme="dark"] .dlg-body{background:rgba(22,30,42,.95)}
 .hub-log-note { margin-top: 8px; font-size: 11px; }
 body[data-theme="dark"] .hub-log { background: rgba(255, 255, 255, .05); }
 body[data-theme="dark"] .hub-line:hover { background: rgba(255, 255, 255, .08); }
+/* 设置页「资料」只读区：人格与身份创建后固定 */
+.profile-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 26px;
+    margin: 6px 0 16px;
+}
+.profile-facts div { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.profile-facts dt { color: var(--muted); font-size: 13px; flex: none; min-width: 34px; }
+.profile-facts dd { margin: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body[data-theme="dark"] .profile-facts dt { color: var(--muted); }
