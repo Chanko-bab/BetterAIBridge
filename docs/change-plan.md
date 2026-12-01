@@ -368,3 +368,10 @@
 - 设置页语音卡：引擎为「离线包」且未下载时显示提示与「下载」；点击后 EnsurePack + toast + 打开下载器。
 - 空状态「还没有下载任务。」；失败行提供「重试 / 删除」。
 - 验收：tsc 0、CDP 实测（空列表 → 点语音下载 → 5% / 46 KB/s → 取消回空）。
+## 31. 下载器窗口按钮、选择器最小化常驻（v0.7.0 修订）
+
+- 下载器窗口：enderDownloads() 渲染标题栏后补调 indWindowButtons()——此前只有选择器/创建/详情/控制面板四处绑定，下载器的最小化与关闭是死按钮。
+- 选择器常驻：启动智能体后不再 Hide()，改为 Minimise()。WebView2 在隐藏窗上停止绘制，ShowWindow 回来的是透明空框；最小化保留合成表面，恢复即重绘。
+- ocusExistingSelector 恢复顺序改为 SW_RESTORE → SW_SHOW（反序对最小化窗不生效，只会把它“显示”成仍然最小化），随后 topmost 往返 + SetForegroundWindow。
+- watchSelectorVisibility 去掉 90 秒门槛：每次 hidden→visible 都 Reload()，1.5 秒后再探测 .agent-card / .selector-heading，仍空则 location.reload() 兜底。
+- 验收：go vet 干净、go test . 6.106s、wails3 build exe 15,076,352 B / 15:52:19；CDP 实测（退出控制面板后 selector iconic=False、visible=True，列表正常绘制；下载器 × 关窗、– 最小化）。

@@ -220,14 +220,16 @@ func runSelector(st *Store) error {
 	app := newApplication(svc, filepath.Join(st.Root, "webview", "selector"))
 	svc.quit = app.Quit
 	// The picker is a launcher, not a hub: once an agent is picked it steps
-	// aside. 这里不再 app.Quit()：选择器进程留在后台（窗口 Hide），退出控制面板
+	// aside. 这里不再 app.Quit()：选择器进程留在后台（最小化），退出控制面板
 	// 时直接叫回同一个进程，省掉一次 WebView2 冷启动。
+	// 注意不能用 Hide()：WebView2 在隐藏窗上会停止绘制，之后 ShowWindow
+	// 只回来一个空框（透明矩形）；最小化则保留合成表面，恢复时能正常重绘。
 	var selectorWin *application.WebviewWindow
 	svc.onLaunched = func() {
 		time.AfterFunc(500*time.Millisecond, func() {
-			debugLog(st, "selector: agent picked, hiding picker")
+			debugLog(st, "selector: agent picked, minimising picker")
 			if selectorWin != nil {
-				selectorWin.Hide()
+				selectorWin.Minimise()
 			}
 		})
 	}

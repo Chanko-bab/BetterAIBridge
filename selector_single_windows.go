@@ -153,10 +153,10 @@ func focusExistingSelector(root string) bool {
 	)
 	flags := uintptr(swpNoSize | swpNoMove | swpNoActivate)
 	procAllowSetForegroundWindow.Call(asfwAny)
-	// 选择器在启动智能体后只是 Hide，不退出；从别的进程恢复时先 SW_SHOW
-	// 再 SW_RESTORE，才能把隐藏窗重新画出来。
-	procShowWindow.Call(hwnd, swShow)
+	// 选择器在启动智能体后只是最小化，不退出。先 SW_RESTORE 把最小化/隐藏
+	// 的窗口还原（顺序反过来对最小化窗无效），再 SW_SHOW 保证可见，然后才置前。
 	procShowWindow.Call(hwnd, swRestore)
+	procShowWindow.Call(hwnd, swShow)
 	procBringWindowToTop.Call(hwnd)
 	procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, flags)
 	procSetWindowPos.Call(hwnd, hwndNotTopmost, 0, 0, 0, 0, flags)
@@ -172,22 +172,19 @@ func selectorVisible(hwnd uintptr) bool {
 	return r != 0
 }
 
-// watchSelectorVisibility repairs the picker after a long nap. WebView2 stops
+// watchSelectorVisibility repairs the picker after a nap. WebView2 stops
 // painting while the window is hidden, so restoring it with ShowWindow can
 // bring back the frame but not the page: a transparent empty rectangle.
-// Every hidden -> visible transition reloads the page when the nap was long
-// enough, then probes once for content and reloads again if the page is blank.
+// The picker has no local state, so every hidden -> visible transition reloads
+// it; a probe 1.5s later gives a second chance if the first reload landed
+// before the compositor woke up.
 func watchSelectorVisibility(w *application.WebviewWindow) {
 	hwnd := selectorWindowByPID(uint32(os.Getpid()))
 	if hwnd == 0 {
 		return
 	}
-	const (
-		interval = 600 * time.Millisecond
-		napLimit = 90 * time.Second
-	)
+	const interval = 400 * time.Millisecond
 	visible := selectorVisible(hwnd)
-	var hiddenAt time.Time
 	for {
 		time.Sleep(interval)
 		now := selectorVisible(hwnd)
@@ -196,16 +193,11 @@ func watchSelectorVisibility(w *application.WebviewWindow) {
 		}
 		visible = now
 		if !now {
-			hiddenAt = time.Now()
 			continue
 		}
-		if !hiddenAt.IsZero() && time.Since(hiddenAt) > napLimit {
-			// 选择器没有本地状态，重载是最省心的修复。
-			w.Reload()
-			time.Sleep(500 * time.Millisecond)
-		}
-		hiddenAt = time.Time{}
-		time.AfterFunc(1200*time.Millisecond, func() {
+		// 每次重新显示都重载：选择器只是一张本地列表，没有需要保留的状态。
+		w.Reload()
+		time.AfterFunc(1500*time.Millisecond, func() {
 			w.ExecJS(`(function(){try{var n=document.querySelectorAll('.agent-card').length;var about=document.querySelector('.selector-heading');if(n===0&&!about){location.reload();}}catch(e){}})()`)
 		})
 	}

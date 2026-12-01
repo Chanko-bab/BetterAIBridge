@@ -412,6 +412,7 @@ async function renderDownloads() {
             </div>
         </div>
     `;
+    bindWindowButtons();
     const list = document.getElementById("dlg-list")!;
 
     const paint = async () => {
