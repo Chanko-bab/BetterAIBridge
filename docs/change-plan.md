@@ -375,3 +375,20 @@
 - `focusExistingSelector` 恢复顺序改为 `SW_RESTORE` → `SW_SHOW`（反序对最小化窗不生效，只会把它“显示”成仍然最小化），随后 topmost 往返 + `SetForegroundWindow`。
 - `watchSelectorVisibility` 去掉 90 秒门槛：每次 hidden→visible 都 `Reload()`，1.5 秒后再探测 `.agent-card` / `.selector-heading`，仍空则 `location.reload()` 兜底。
 - 验收：`go vet` 干净、`go test .` 6.106s、`wails3 build` exe 15,076,352 B / 15:52:19；CDP 实测（退出控制面板后 selector iconic=False、visible=True，列表正常绘制；下载器 × 关窗、– 最小化）。
+## 32. 提示词两层重构（暂缓，2026-12-01）
+
+状态：设计已对齐，实现未动；用户拍板「先往下走」，本项排到后面。
+
+目标形态（用户原话）：常驻 + 实时两套提示词。
+
+- 常驻：人格、功能信息、最近记忆、摘要记忆。人格/模组变化才重建，作为稳定前缀。
+- 实时：某功能刚刚调用的结果、某功能发来的提示、情绪/念头变化后小脑发来的「自我」形式提示。
+
+现状偏差（已核实）：
+
+- `prompt.go:88` 每轮把十层拼成一整块 system（`kernel.go:461` 每轮重建），常驻/实时没有拆分。
+- 小脑在 `smallbrain.go:19` 只做记忆压缩；情绪的第一人称句在 `emotion.go:75 promptLines`、`:90 holdLines`、`:820 fallLine` 里由情绪引擎直接生成，念头提示 `drives.go` 是意图句——「自我」提示没走小脑。
+- hub 只写不读：`presence.go:presenceBlock` 手写三句状态话术，与 hub 的 `[状态]` 事件是两套；「某功能刚刚调用的结果」只有回忆是特例。
+- 常驻缺「最近记忆」：只有 `readMemoryDigest()` 的摘要，且 `prompt.go:271 memoryBlock` 把摘要标成「我记得的最近」。
+
+待定：①「最近记忆」取 memory 文件最近 N 行还是最近 N 轮聊天；②小脑的自我提示是否同时覆盖念头。
