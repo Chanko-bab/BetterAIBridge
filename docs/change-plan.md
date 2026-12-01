@@ -484,3 +484,21 @@
 - 为此把 `Hub.Emit` 拆成 `Emit`（拷贝）与 `EmitRef(*HubEvent)`（回填 `Seq`/`ID`），`Kernel.record` 加 `recordRef` 返回事件 id，`lastUserEvent` 记住本轮用户事件。
 - 验收：`--print-prompt` 从 716 → 1532 字，其中信息统筹 917 字；聊天事件 id `20261201T225922-119`，回复事件的 `references` 正好指向它。
 - 已知现象：一天里反复重启启动器会堆出一串「上线了」，当前占满整层；方案里状态属于 hint 事件，不做折叠，等后续再议。
+
+## 42. 信息统筹规则定稿：调试通道与「大脑」只放想法（2026-12-01）
+
+- 用户指出 `[BAB][大脑][小兰]：体内 ach -0.10 …` 不该出现在智能体面前：人无法感知自己的递质浓度；「大脑」应当是想法来源，不是仪表盘。据此定下六条规则（已写入 `docs/info-hub.md` §6.3）：
+  - R1 只有 `visibility=agent` 进提示词；`debug` 只进日志、永不进提示词与记忆；
+  - R2 功能名名副其实：大脑=想法、小脑=后台动作、系统=启动器/网络、调试=数值；
+  - R3 一条事件必须是一句人话；R4 数值只进详情页/调试面板；
+  - R5 对象栏写名字、项目栏只写 BAB 或模组 id；R6 同一件事只挂一个功能、只出现一次。
+- 代码落点：
+  - `kernel.go:hubPromptText` 跳过 `VisibilityDebug` 行（真 bug：此前 40 条里混进了基质读数，靠这条堵住）；
+  - 新增 `FuncDebug = "调试"`（`vocab.go`）并登记进 `builtinFunctions`（7 个功能），`defaultIntent` 归 `hint`；
+  - `drainNotices` 改用 `noticeFunction(n)`：debug 通知挂「调试」，其余挂「大脑」，不再一律 `FuncBrain`；
+  - 小脑摘要事件正文从「读了 %d 字节，分成 %d 块…」改成「我把最近这段记忆整理成了一段摘要。」（字节数留在小脑账本里）；
+  - 打断事件加 `Cooldown: "interrupt"` + `Cool: 1 分钟`；`HubEvent` 新增 `Cool time.Duration`（`json:"-"`），`emit` 用它覆盖默认 10 分钟冷却；
+  - 日志页 debug 行加 `.hub-debug`（opacity .55），照旧可见、不和想法一样醒目。
+- 测试：`info_rules_test.go` 三例——`noticeFunction` 分流、`hubPromptText` 不含 `ach`/「调试」、连续三次打断只落一条。
+- 验收：`gofmt` 干净、`go vet` 0、`go test .` 5.595s、`tsc` 0、`wails3 build` exe 15,156,736 B / 23:19:07；`--print-prompt` 里 `has_ach=False`、`has_chat=True`、`has_hub=True`；CDP 实测日志里 2 条旧 debug 行 opacity 0.55，新增行显示 `[BAB][调试][小兰]：…`；截图 `docs/shot-debug-grey.png`。
+- 旧数据不迁移：历史行仍写「大脑」，新行才叫「调试」（日志只追加，不回头改）。

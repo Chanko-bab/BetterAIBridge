@@ -22,6 +22,10 @@ const (
 	FuncSmallBrain = "小脑"
 	FuncRecall     = "回忆"
 	FuncSystem     = "系统"
+	// FuncDebug is the instrument channel: substrate levels, token counts and
+	// other numbers the agent can never feel. It is written to the timeline for
+	// diagnosis only — never memory, never the prompt.
+	FuncDebug = "调试"
 	// FuncPresence is the panel's online/busy/away switch. It is a hint-only
 	// function: the event tells the timeline that the user showed up or left,
 	// it never becomes memory and never enters the prompt.

@@ -73,6 +73,7 @@ var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncBrain, DisplayName: "大脑", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
 	{Project: ProjectBAB, ID: FuncSmallBrain, DisplayName: "小脑", Capabilities: []string{CapCallable, CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "系统", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncDebug, DisplayName: "调试", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncPresence, DisplayName: "状态", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 }
 
@@ -119,7 +120,7 @@ func defaultIntent(e HubEvent) string {
 	switch e.Function {
 	case FuncChat, FuncRecall:
 		return IntentReply
-	case FuncBrain, FuncSmallBrain, FuncSystem, FuncPresence:
+	case FuncBrain, FuncSmallBrain, FuncSystem, FuncDebug, FuncPresence:
 		return IntentHint
 	}
 	return IntentReply
@@ -142,7 +143,10 @@ type HubEvent struct {
 	Visibility string   `json:"visibility,omitempty"`
 	Memory     string   `json:"memory,omitempty"`
 	Cooldown   string   `json:"cooldown,omitempty"`
-	Source     string   `json:"source,omitempty"`
+	// Cool overrides the default cooldown window for this event only. Zero
+	// means hubCooldownWindow; it is not persisted.
+	Cool   time.Duration `json:"-"`
+	Source string        `json:"source,omitempty"`
 }
 
 // Line renders one event the way the timeline shows it:
@@ -267,7 +271,11 @@ func (h *Hub) emit(e *HubEvent) (bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if e.Cooldown != "" && e.Importance < 3 {
-		if last, ok := h.cooldown[e.Cooldown]; ok && now.Sub(last) < hubCooldownWindow {
+		window := hubCooldownWindow
+		if e.Cool > 0 {
+			window = e.Cool
+		}
+		if last, ok := h.cooldown[e.Cooldown]; ok && now.Sub(last) < window {
 			return false, nil
 		}
 	}

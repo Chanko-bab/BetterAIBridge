@@ -163,6 +163,8 @@ func (k *Kernel) noteInterrupted(beforeSpeak bool) {
 		Knowledge:  KnowledgeInteroception,
 		Importance: 2,
 		Memory:     MemoryDigest,
+		Cooldown:   "interrupt",
+		Cool:       time.Minute,
 		Source:     "interrupt",
 	})
 }

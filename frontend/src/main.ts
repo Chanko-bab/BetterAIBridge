@@ -3208,7 +3208,9 @@ const renderChat = () => {
                 knowledge: r.knowledge, importance: r.importance,
                 visibility: r.visibility, references: r.references || [],
             });
-            return `<div class="hub-line" title="${esc(meta)}">${esc(head)}：${esc(r.text)}</div>`;
+            // 调试行是仪器读数：照旧显示，但压暗，和「想法」区分开。
+            const cls = r.visibility === "debug" ? "hub-line hub-debug" : "hub-line";
+            return `<div class="${cls}" title="${esc(meta)}">${esc(head)}：${esc(r.text)}</div>`;
         };
         const paintHub = () => {
             const q = hubSearch.value.trim().toLowerCase();

@@ -598,12 +598,22 @@ func (k *Kernel) drainNotices() {
 	}
 	for _, n := range k.emotion.TakeNotices() {
 		k.record(HubEvent{
-			Function: FuncBrain, Actor: ActorAgent, Text: n.Text,
+			Function: noticeFunction(n), Actor: ActorAgent, Text: n.Text,
 			Knowledge: n.Knowledge, Importance: n.Importance,
 			Visibility: n.Visibility, Memory: n.Memory,
 			Cooldown: n.Cooldown, Source: "emotion",
 		})
 	}
+}
+
+// noticeFunction names a notice after what it is, not after who emitted it: a
+// substrate reading is instrument output (调试), everything else is a thought
+// (大脑). Keeping this in one place is what stops "大脑" from becoming a bin.
+func noticeFunction(n EngineNotice) string {
+	if n.Visibility == VisibilityDebug {
+		return FuncDebug
+	}
+	return FuncBrain
 }
 
 // DigestMemory runs one small-brain digest right now. It only reads memory
@@ -633,8 +643,9 @@ func (k *Kernel) maybeDigest() {
 		}
 		k.record(HubEvent{
 			Function: FuncSmallBrain, Actor: ActorAgent, Knowledge: KnowledgeCapability,
-			Text: fmt.Sprintf("整理了一段记忆：读了 %d 字节，分成 %d 块，写下 %d 字摘要。",
-				res.Bytes, res.Chunks, len([]rune(res.Digest))),
+			// A person remembers "I tidied up my memory", not the byte counts.
+			// The numbers stay in the small-brain ledger for diagnosis.
+			Text:       "我把最近这段记忆整理成了一段摘要。",
 			Importance: 1, Memory: MemorySkip, Source: "smallbrain",
 		})
 	}()
@@ -914,7 +925,15 @@ func (k *Kernel) hubPromptText(now time.Time) string {
 	}
 	lines := make([]string, 0, len(events))
 	for _, e := range events {
+		// Debug rows are instrument readings; a person cannot feel their own
+		// substrate levels, so they must never reach the agent's eyes.
+		if e.Visibility == VisibilityDebug {
+			continue
+		}
 		lines = append(lines, localizeEventText(k.agent, e.Line()))
+	}
+	if len(lines) == 0 {
+		return ""
 	}
 	return strings.Join(lines, "\n")
 }
