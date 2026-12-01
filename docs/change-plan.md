@@ -418,3 +418,14 @@
 - 展示：详情面板加「种族」「身份」两行（空值不显示）；`AgentView` 类型补字段。
 - 验收：`wails3 generate bindings` 102 Methods、`npx tsc --noEmit` 0、`go vet` 0、`go test .`（含新增 `TestCompilePersonaCarriesRaceAndIdentity`）、`wails3 build` exe 15,116,800 B / 20:06:35；CDP 实机确认第 2 步渲染八个种族、切亚兽人显示「族属」、切其他显示自定义输入与「身份」。
 - 未做（后续阶段）：设置页资料卡只读 + 摘 `AppService.UpdateProfile` 的内部暴露（P3）、`/wake up bab_nanny` 小窗（P4）、保姆栏（P5）、人格提示词定稿（P2，仍压在本文件 §32 之外的待定里）。
+
+## 35. 保姆第 1 步：身份改名、删陌生、初见三小时（2026-12-01）
+
+来源：m13026「开始吧！」；上一轮定稿的五步清单只做第 1 步。
+
+- 删陌生（界面层）：向导第 4 步预设改为 `搭档 / 主人 / 朋友 / 家人 / 恋人 / 老师`（去掉「陌生」），草稿默认 `relation: "搭档"`；标题下副标题改「身份只是预设；第一次见面 TA 会重新认识您。」；自定义输入标签改「自定义身份」。旧数据里 `relation=陌生` 仍按「还不认识」处理（`relationBlock` 的 stranger 分支保留），不动存档。
+- 身份措辞：生成人格与情绪底子的材料行由「和用户的关系：」改为「TA 把您当作：」，把方向写死（问的是「TA 把您当作什么」，答案才是主人/搭档/老师）。
+- 初见层：`prompt.go` 新增 `firstMeetWindow = 3h`、`firstMeetBlock(a, metAt, now)`，层 id `firstmeet`、标题「初见」，插在「我和对方」之后；3 小时内写「认识还不到三个小时 + 身份是预设 + 会观察试探、不会自来熟、不把没发生的事当回忆」，无身份时改写「还没给对方定下身份，只知道该怎么称呼」。
+- 起算点：`lifecycle.json` 的 `metAt`（第一条用户消息写入），不是创建时间；`kernel.go` 新增 `metAtTime()` 读取，`Chat` 与 `PromptPreview` 都改走 `BuildPromptWithFirstMeet`，所以 `--print-prompt` 与实际发送一致。
+- 测试：`TestBuildPromptFirstMeetWindow`（2 小时内出现、4 小时后消失、没聊过不出现）、`TestBuildPromptFirstMeetWithoutRelation`。
+- 验收：`go vet` 0、`go test .` 5.585s、`npx tsc --noEmit` 0、`wails3 build` exe 15,120,896 B / 21:06:09；`--print-prompt` 实机确认「## 初见 · 70 字」出现，把 metAt 改到 4 小时前后该层消失；向导第 4 步实机确认七项预设无「陌生」、副标题与新标签生效。

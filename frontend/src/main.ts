@@ -738,7 +738,7 @@ function identityHint(race: string): string {
 function renderCreate() {
     const draft = {
         apiKey: "", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
-        userNickname: "", name: "", gender: "女", race: "正常人类", identity: "", selfName: "我", relation: "陌生",
+        userNickname: "", name: "", gender: "女", race: "正常人类", identity: "", selfName: "我", relation: "搭档",
         userTitle: "", age: "", height: "", weight: "", likes: "", supplement: "",
         personality: "",
         style: "温柔共情", customStyle: "", voice: "zh-CN-XiaoxiaoNeural",
@@ -843,11 +843,11 @@ function renderCreate() {
                     <button class="btn ghost" id="w-skip">跳过</button>
                     <button class="btn primary" id="w-next">下一步</button></div>`;
         } else if (step === 3) {
-            const presets = ["陌生", "主人", "朋友", "家人", "恋人", "搭档", "老师"];
+            const presets = ["搭档", "主人", "朋友", "家人", "恋人", "老师"];
             const current = presets.includes(draft.relation) ? draft.relation : (draft.relation ? "自定义" : "陌生");
             const customRelation = current === "自定义" ? draft.relation : "";
             body = `
-                ${head("TA 该怎么称呼您？", "关系只是预设；就算填了，第一次见面 TA 也要重新认识您。")}
+                ${head("TA 该怎么称呼您？", "身份只是预设；第一次见面 TA 会重新认识您。")}
                 <div class="wizard-fields two">
                     <label class="field-label">TA 把您当作<select id="w-relation" class="field-input">
                         ${presets.map((v) => `<option ${v === current ? "selected" : ""}>${v}</option>`).join("")}
@@ -857,7 +857,7 @@ function renderCreate() {
                         value="${esc(draft.userTitle)}" placeholder="您 / 名字，可写多个"/></label>
                 </div>
                 <label class="field-label wide" id="w-relation-custom-wrap" style="${current === "自定义" ? "" : "display:none"}">
-                    自定义关系<input id="w-relation-custom" class="field-input" value="${esc(customRelation)}"
+                    自定义身份<input id="w-relation-custom" class="field-input" value="${esc(customRelation)}"
                         placeholder="例如：同班同学、邻居、网友"/></label>
                 <div class="title-row">
                     <button class="btn ghost" id="w-think" ${busy ? "disabled" : ""}>${busy ? "保姆在想…" : "让保姆想"}</button>

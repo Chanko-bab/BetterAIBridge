@@ -71,7 +71,7 @@ func TestCompilePersonaPresetRelationAsksForSection(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(seenBody, "我和你的关系") || !strings.Contains(seenBody, "和用户的关系：搭档") {
+	if !strings.Contains(seenBody, "我和你的关系") || !strings.Contains(seenBody, "TA 把您当作：搭档") {
 		t.Fatalf("预设关系应要求关系小节：%s", seenBody)
 	}
 }

@@ -35,6 +35,12 @@ const (
 	tplEventLine = "[{{time}}][{{project}}][{{function}}][{{actor}}]：{{text}}"
 )
 
+// firstMeetWindow is how long the agent still counts as "just met". It starts
+// at the first chat (lifecycle.json metAt), not at creation: an agent that sat
+// in the picker for a week still gets its first three hours when someone talks
+// to it. Wall clock, not talk time — 初见 is a sense of time, not a counter.
+const firstMeetWindow = 3 * time.Hour
+
 // PromptLayer is one block of the system prompt.
 type PromptLayer struct {
 	ID    string `json:"id"`
@@ -86,6 +92,18 @@ func BuildPromptWithDrive(a Agent, persona, memory, mood, recall, presence, driv
 // drive hint and the current mood, so it reads as a recent fact rather than a
 // standing rule.
 func BuildPromptWithHints(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, timeExtra []string, now time.Time) Prompt {
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", timeExtra, now)
+}
+
+// BuildPromptWithFirstMeet is BuildPromptWithHints plus the "初见" layer: the
+// first three hours after the first chat, where the preset relation is real but
+// the familiarity is not. metAt is the lifecycle meeting time; a zero value
+// (never talked to, bad file) simply drops the layer.
+func BuildPromptWithFirstMeet(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, metAt time.Time, timeExtra []string, now time.Time) Prompt {
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, firstMeetBlock(a, metAt, now), timeExtra, now)
+}
+
+func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, firstMeet string, timeExtra []string, now time.Time) Prompt {
 	persona = strings.TrimSpace(persona)
 	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
 	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)
@@ -96,6 +114,7 @@ func BuildPromptWithHints(a Agent, persona, memory, mood, recall, presence, driv
 
 	rest := []PromptLayer{
 		newLayer("relation", "我和对方", relationBlock(a)),
+		newLayer("firstmeet", "初见", firstMeet),
 		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
 		newLayer("presence", "对方现在的状态", presence),
 		newLayer("drive", "现在想干什么", driveBlock(drive)),
@@ -186,6 +205,30 @@ func relationBlock(a Agent) string {
 }
 
 var promptWeekdays = []string{"日", "一", "二", "三", "四", "五", "六"}
+
+// firstMeetBlock is the first-three-hours layer. Relation and familiarity are
+// separate things: the preset says what the user is to this agent, 初见 says
+// how much the agent actually knows about them yet. Without this layer a
+// freshly created "搭档" answers like a ten-year companion on turn one.
+func firstMeetBlock(a Agent, metAt, now time.Time) string {
+	if metAt.IsZero() {
+		return ""
+	}
+	elapsed := now.Sub(metAt)
+	if elapsed < 0 || elapsed >= firstMeetWindow {
+		return ""
+	}
+	rel := strings.TrimSpace(a.Relation)
+	var b strings.Builder
+	b.WriteString("# 初见\n")
+	if rel == "" || rel == RelationStranger {
+		b.WriteString("你和对方认识还不到三个小时，还没给对方定下身份，只知道该怎么称呼对方。\n")
+	} else {
+		b.WriteString("你和对方认识还不到三个小时。身份是你一开始就认下的（" + rel + "），但你还不知道对方的习惯、边界、说话方式。\n")
+	}
+	b.WriteString("你会观察、会试探，不会自来熟，也不会把没发生的事当成回忆。")
+	return b.String()
+}
 
 // timeBlock gives the model a clock. Without it the persona drifts into
 // "always the same evening" and cannot answer "现在几点". Extra lines are the

@@ -458,12 +458,13 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	mood := k.emotion.PromptBlock()
 	k.drainNotices()
 	hints := k.takeHints()
-	prompt := BuildPromptWithHints(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, "", hints, timeExtra, now)
+	metAt := k.metAtTime()
+	prompt := BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, "", hints, metAt, timeExtra, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
 	emoIn, subIn := k.emotion.DriveInputs(now)
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
-		prompt = BuildPromptWithHints(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, hints, timeExtra, now)
+		prompt = BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, hints, metAt, timeExtra, now)
 		k.record(HubEvent{
 			At: now.Format("2006-01-02 15:04"), Function: FuncSmallBrain, Actor: ActorAgent, Intent: IntentCall,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -699,6 +700,24 @@ func (k *Kernel) lifecyclePath() string {
 	return filepath.Join(k.agentDir, "entity", "state", "lifecycle.json")
 }
 
+// metAtTime reads the "we met" marker for the 初见 layer. A missing or broken
+// file returns the zero time, which drops the layer instead of blocking chat.
+func (k *Kernel) metAtTime() time.Time {
+	b, err := os.ReadFile(k.lifecyclePath())
+	if err != nil {
+		return time.Time{}
+	}
+	var lc lifecycleState
+	if err := json.Unmarshal(b, &lc); err != nil {
+		return time.Time{}
+	}
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(lc.MetAt))
+	if err != nil {
+		return time.Time{}
+	}
+	return at
+}
+
 // ensureMeeting writes the meeting line exactly once, the first time this agent
 // is talked to. It is a small-brain memory line: first person, no hub event, no
 // cooldown logic. metAt in lifecycle.json is the guard, so the line survives a
@@ -873,7 +892,7 @@ func (k *Kernel) PromptPreview() Prompt {
 	if k.bootNotice != "" && !k.bootNoticeUsed {
 		timeExtra = append(timeExtra, k.bootNotice)
 	}
-	return BuildPromptWithState(agent, persona, readMemoryDigest(k.agentDir), mood, "", presence, timeExtra, now)
+	return BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, "", presence, "", nil, k.metAtTime(), timeExtra, now)
 }
 
 func (k *Kernel) handlePrompt(w http.ResponseWriter, r *http.Request) {

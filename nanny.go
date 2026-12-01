@@ -148,7 +148,7 @@ func (s *AppService) CompilePersona(req CreateDraft) (string, error) {
 		b.WriteString("称呼用户：" + v + "\n")
 	}
 	if v := strings.TrimSpace(req.Relation); v != "" && knowsRelation {
-		b.WriteString("和用户的关系：" + v + "\n")
+		b.WriteString("TA 把您当作：" + v + "\n")
 	}
 	if v := strings.TrimSpace(req.Personality); v != "" {
 		b.WriteString("性格关键词：" + v + "\n")
@@ -336,7 +336,7 @@ sadness 难过、shame 羞耻、disgust 厌恶、envy 嫉妒、surprise 惊讶�
 		prompt += "身份：" + v + "\n"
 	}
 	if v := strings.TrimSpace(req.Relation); v != "" && v != RelationStranger {
-		prompt += "和用户的关系：" + v + "\n"
+		prompt += "TA 把您当作：" + v + "\n"
 	}
 	prompt += "用户写的性格：\n" + source
 
