@@ -392,3 +392,18 @@
 - 常驻缺「最近记忆」：只有 `readMemoryDigest()` 的摘要，且 `prompt.go:271 memoryBlock` 把摘要标成「我记得的最近」。
 
 待定：①「最近记忆」取 memory 文件最近 N 行还是最近 N 轮聊天；②小脑的自我提示是否同时覆盖念头。
+
+## 33. 离线包加固（2026-12-01，全权交办）
+
+范围（我按「分析里最重要的一段」自定）：哈希固定 + 手动导入已解压文件夹 + 下盘前空间检查 + 使用中禁删 + 多源镜像 + catalog 覆盖。
+
+- `packs.json` v2：三文件 sha256 固定；每文件 `urls` 双源（GitHub → ghfast.top；hf-mirror → huggingface.co）；补 `homepage`、`license`（Piper MIT / huayan CC BY 4.0）、`unpackedBytes`、`required`。
+- 目录覆盖：`<数据根>/packs/catalog.json` 优先，坏文件回落内嵌；注意 BOM 会让 JSON 解析失败。
+- 多源：`downloadPackFile` 按 `urls` 顺序重试，记录最终成功来源到 `pack.json`；只放行 https（回环 http 例外）。
+- 空间：`ensurePackSpace`（压缩 + 解压 + 10%）下盘前拦截。
+- 导入：设置 → 语音 →「导入解压好的文件夹」→ `ImportPackDialog` → `ImportPackFolder`；按 `required` 找文件、按目录哈希核对、`.import` 暂存后原子改名。
+- 删除保护：有智能体语音引擎停在 `local` 时拒绝删除离线包。
+- 真 bug：`packsRT.root` 以前只在拉列表/开始下载时才赋值，新进程启动后 `packInstalledGlobal` 恒 false → 已装好却提示「还没下载 / 朗读未就绪」；现在 `runAgent`/`runSelector` 启动即 `packsSetRoot`。
+- 测试：`packs_test.go` 新增目录覆盖/坏 JSON、文件夹导入成功/哈希不符/缺文件、使用中禁删、多源回落、运行时根。
+- 验收：`go vet` 0、`go test .` 6.503s、`wails3 build` exe 15,107,072 B / 17:07:07；实机用回环目录完整装一遍（364 文件 / 102,052,998 B），piper 手工合成与「试听一句」均出声，删除被拒。
+- 未做：zip 导入（用户先解压）、多线程下载、安装后完整性自检（`repair`）。

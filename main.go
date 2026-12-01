@@ -217,6 +217,7 @@ func runSelector(st *Store) error {
 	writeSelectorPID(st.Root)
 	defer removeSelectorPID(st.Root)
 	svc := &AppService{store: st, mode: "selector"}
+	packsSetRoot(st.Root)
 	app := newApplication(svc, filepath.Join(st.Root, "webview", "selector"))
 	svc.quit = app.Quit
 	// The picker is a launcher, not a hub: once an agent is picked it steps
@@ -272,6 +273,13 @@ func runSelector(st *Store) error {
 		return app.Dialog.OpenFile().
 			AddFilter("BAB 智能体存档", "*.babpak;*.zip").
 			SetTitle("选择智能体存档").
+			PromptForSingleSelection()
+	}
+	svc.pickPackFolder = func() (string, error) {
+		return app.Dialog.OpenFile().
+			CanChooseFiles(false).
+			CanChooseDirectories(true).
+			SetTitle("选择已解压的离线包文件夹").
 			PromptForSingleSelection()
 	}
 
@@ -410,6 +418,9 @@ func runAgent(st *Store, slug string) error {
 	agentDir := st.AgentDir(slug)
 
 	svc := &AppService{store: st, mode: "agent", slug: slug, kernel: kernel}
+	// 语音引擎可用性、下载器状态都靠这个全局数据根；启动时先定下来，
+	// 否则 packInstalledGlobal 在第一次拉列表前永远返回 false。
+	packsSetRoot(st.Root)
 	// A fresh process means the user just opened this panel: online. The hide
 	// hook below flips it to busy when the window goes to the tray.
 	_ = svc.setPresence(PresenceOnline, "boot")

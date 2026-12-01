@@ -271,6 +271,21 @@ export function ImportArchiveDialog(): $CancellablePromise<$models.AgentView> {
 }
 
 /**
+ * ImportPackDialog 让用户选一个已经解压好的包文件夹并安装。
+ */
+export function ImportPackDialog(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(2171400674, id);
+}
+
+/**
+ * ImportPackFolder 把用户自己解压好的文件夹认成已安装的包：先按目录里的 required
+ * 找文件、有哈希就核对，再整体复制到 packs/<id>/，最后写安装标记。
+ */
+export function ImportPackFolder(id: string, dir: string): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(2318189770, id, dir);
+}
+
+/**
  * InspectArchivePath 给已经拿到路径的调用方（测试/命令行）用。
  */
 export function InspectArchivePath(path: string): $CancellablePromise<$models.ArchiveInfo> {

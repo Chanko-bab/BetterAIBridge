@@ -10,6 +10,7 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -46,22 +47,75 @@ const (
 
 // PackFile 是包里的一个文件：引擎压缩包（解压）或模型文件（原样落盘）。
 type PackFile struct {
-	Name    string `json:"name"`
-	URL     string `json:"url"`
-	Bytes   int64  `json:"bytes"`
-	SHA256  string `json:"sha256"`
-	Extract bool   `json:"extract,omitempty"`
+	Name    string   `json:"name"`
+	URL     string   `json:"url"`
+	URLs    []string `json:"urls,omitempty"`
+	Bytes   int64    `json:"bytes"`
+	SHA256  string   `json:"sha256"`
+	Extract bool     `json:"extract,omitempty"`
 }
 
-// PackSpec 是一个可下载的包；目录来自内嵌的 packs.json。
+// sources 返回这个文件的候选地址：显式 urls 优先，其次 url；顺序就是重试顺序。
+// 只认 https；本机回环地址额外放行，方便测试与本地镜像。
+func (f PackFile) sources() []string {
+	out := make([]string, 0, len(f.URLs)+1)
+	seen := map[string]bool{}
+	for _, u := range append(append([]string{}, f.URLs...), f.URL) {
+		u = strings.TrimSpace(u)
+		if u == "" || seen[u] || !packSourceAllowed(u) {
+			continue
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	return out
+}
+
+func packSourceAllowed(u string) bool {
+	if strings.HasPrefix(u, "https://") {
+		return true
+	}
+	for _, prefix := range []string{"http://127.0.0.1", "http://localhost", "http://[::1]"} {
+		if strings.HasPrefix(u, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// PackSpec 是一个可下载的包；目录来自内嵌的 packs.json（可被数据根里的覆盖）。
 type PackSpec struct {
-	ID      string     `json:"id"`
-	Kind    string     `json:"kind"`
-	Name    string     `json:"name"`
-	Version string     `json:"version"`
-	Page    string     `json:"page"`
-	Note    string     `json:"note"`
-	Files   []PackFile `json:"files"`
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Page     string `json:"page"`
+	Homepage string `json:"homepage,omitempty"`
+	License  string `json:"license,omitempty"`
+	Note     string `json:"note"`
+	// UnpackedBytes 是解压后大致的落盘体积，只用于下载前的磁盘检查。
+	UnpackedBytes int64 `json:"unpackedBytes,omitempty"`
+	// Required 是手动导入时必须在文件夹里找到的文件（相对包目录的路径或文件名）。
+	Required []string   `json:"required,omitempty"`
+	Files    []PackFile `json:"files"`
+}
+
+// packManifestFile 是装好之后写在 pack.json 里的一个文件记录。
+type packManifestFile struct {
+	Name   string `json:"name"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+// packManifest 是安装标记：版本、来源、每个文件的哈希，以及是否没固定哈希。
+type packManifest struct {
+	ID       string             `json:"id"`
+	Version  string             `json:"version"`
+	Kind     string             `json:"kind"`
+	At       string             `json:"at"`
+	Source   string             `json:"source,omitempty"`
+	Unpinned []string           `json:"unpinned,omitempty"`
+	Files    []packManifestFile `json:"files,omitempty"`
 }
 
 type packCatalog struct {
@@ -110,12 +164,51 @@ func packsSetRoot(root string) {
 	packsRT.root = root
 }
 
+// packsLoadCatalog 读内嵌目录；测试与没有数据根的场景用它。
 func packsLoadCatalog() []PackSpec {
+	return packsCatalogFor("")
+}
+
+// packsCatalogFor 读目录：优先 <root>/packs/catalog.json（离线手放、热修目录），
+// 读不到或解析失败时回落内嵌的 packs.json。坏文件不会让下载器整体失效。
+func packsCatalogFor(root string) []PackSpec {
+	raw := packsCatalogJSON
+	if strings.TrimSpace(root) != "" {
+		p := filepath.Join(root, "packs", "catalog.json")
+		if b, err := os.ReadFile(p); err == nil && len(bytes.TrimSpace(b)) > 0 {
+			if looksLikePackCatalog(b) {
+				raw = b
+			}
+		}
+	}
 	var c packCatalog
-	if err := json.Unmarshal(packsCatalogJSON, &c); err != nil {
+	if err := json.Unmarshal(raw, &c); err != nil {
+		if len(raw) != len(packsCatalogJSON) {
+			var fallback packCatalog
+			if json.Unmarshal(packsCatalogJSON, &fallback) == nil {
+				return fallback.Packs
+			}
+		}
 		return nil
 	}
 	return c.Packs
+}
+
+func looksLikePackCatalog(b []byte) bool {
+	var probe struct {
+		Packs []json.RawMessage `json:"packs"`
+	}
+	return json.Unmarshal(b, &probe) == nil && len(probe.Packs) > 0
+}
+
+func packsFind(root, id string) *PackSpec {
+	for _, p := range packsCatalogFor(root) {
+		if p.ID == id {
+			cp := p
+			return &cp
+		}
+	}
+	return nil
 }
 
 func (rt *packsRuntime) packDir(root, id string) string {
@@ -172,22 +265,25 @@ func (s *AppService) Packs() []map[string]any {
 
 	st := packsRT.loadState(root)
 	out := []map[string]any{}
-	for _, p := range packsLoadCatalog() {
+	for _, p := range packsCatalogFor(root) {
 		var total int64
 		for _, f := range p.Files {
 			total += f.Bytes
 		}
 		item := map[string]any{
-			"id":        p.ID,
-			"kind":      p.Kind,
-			"name":      p.Name,
-			"version":   p.Version,
-			"page":      p.Page,
-			"note":      p.Note,
-			"bytes":     total,
-			"installed": false,
-			"status":    packStatusNotReady,
-			"label":     "未下载",
+			"id":            p.ID,
+			"kind":          p.Kind,
+			"name":          p.Name,
+			"version":       p.Version,
+			"page":          p.Page,
+			"homepage":      p.Homepage,
+			"license":       p.License,
+			"note":          p.Note,
+			"bytes":         total,
+			"unpackedBytes": p.UnpackedBytes,
+			"installed":     false,
+			"status":        packStatusNotReady,
+			"label":         "未下载",
 		}
 		if ins, ok := st.Installed[p.ID]; ok && packInstalled(root, p.ID) {
 			item["installed"] = true
@@ -195,6 +291,9 @@ func (s *AppService) Packs() []map[string]any {
 			item["label"] = "已安装"
 			item["version"] = ins.Version
 			item["installedAt"] = ins.At
+			if m, err := readPackManifest(root, p.ID); err == nil && len(m.Unpinned) > 0 {
+				item["unpinned"] = true
+			}
 		}
 		if busy == p.ID && (prog.Phase == packPhaseDownload || prog.Phase == packPhaseVerify || prog.Phase == packPhaseExtract) {
 			item["status"] = packStatusBusy
@@ -209,6 +308,17 @@ func (s *AppService) Packs() []map[string]any {
 		out = append(out, item)
 	}
 	return out
+}
+
+// readPackManifest 读安装标记；坏文件按「没有标记」处理。
+func readPackManifest(root, id string) (packManifest, error) {
+	var m packManifest
+	b, err := os.ReadFile(filepath.Join(root, "packs", id, "pack.json"))
+	if err != nil {
+		return m, err
+	}
+	err = json.Unmarshal(b, &m)
+	return m, err
 }
 
 // EnsurePack is the "this feature needs a pack" entry: it starts the download
@@ -244,18 +354,16 @@ func (s *AppService) PackProgress() PackProgress {
 // StartPack 开始下载一个包；同一时间只允许一个。
 func (s *AppService) StartPack(id string) (map[string]any, error) {
 	root := s.store.Root
-	var spec *PackSpec
-	for _, p := range packsLoadCatalog() {
-		p := p
-		if p.ID == id {
-			spec = &p
-		}
-	}
+	spec := packsFind(root, id)
 	if spec == nil {
 		return nil, fmt.Errorf("没有这个包：%s", id)
 	}
 	if packInstalled(root, id) {
 		return map[string]any{"ok": true, "already": true}, nil
+	}
+	// 下载前先看盘：压缩大小 + 解压后体积，不够就别开始。
+	if err := ensurePackSpace(root, *spec); err != nil {
+		return nil, err
 	}
 
 	packsRT.mu.Lock()
@@ -316,6 +424,9 @@ func (s *AppService) RemovePack(id string) (map[string]any, error) {
 	if busy == id {
 		return nil, errors.New("这个包正在下载，先取消再删")
 	}
+	if users := packInUseBy(root, id); len(users) > 0 {
+		return nil, fmt.Errorf("「%s」正在用这个包，先在语音设置里换回系统引擎再删", users[0])
+	}
 	if err := os.RemoveAll(filepath.Join(root, "packs", id)); err != nil {
 		return nil, err
 	}
@@ -323,6 +434,200 @@ func (s *AppService) RemovePack(id string) (map[string]any, error) {
 	delete(st.Installed, id)
 	_ = packsRT.saveState(root, st)
 	return map[string]any{"ok": true}, nil
+}
+
+// packInUseBy 扫一遍所有智能体的语音配置，找出正在用离线语音的（返回智能体目录名）。
+// 现在只有 tts 包；以后识别包接进来时按 kind 再细分。
+func packInUseBy(root, id string) []string {
+	if id != "piper-zh" {
+		return nil
+	}
+	base := filepath.Join(root, "agents")
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return nil
+	}
+	var users []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		cfg := loadVoiceConfig(filepath.Join(base, e.Name()))
+		if cfg.TTS.Engine == ttsEngineLocal {
+			users = append(users, e.Name())
+		}
+	}
+	return users
+}
+
+// ImportPackDialog 让用户选一个已经解压好的包文件夹并安装。
+func (s *AppService) ImportPackDialog(id string) (map[string]any, error) {
+	if s.pickPackFolder == nil {
+		return nil, errors.New("当前窗口不能导入离线包")
+	}
+	dir, err := s.pickPackFolder()
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(dir) == "" {
+		return nil, errors.New("没有选择文件夹")
+	}
+	return s.ImportPackFolder(id, dir)
+}
+
+// ImportPackFolder 把用户自己解压好的文件夹认成已安装的包：先按目录里的 required
+// 找文件、有哈希就核对，再整体复制到 packs/<id>/，最后写安装标记。
+func (s *AppService) ImportPackFolder(id, dir string) (map[string]any, error) {
+	root := s.store.Root
+	spec := packsFind(root, id)
+	if spec == nil {
+		return nil, fmt.Errorf("没有这个包：%s", id)
+	}
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return nil, errors.New("没有选择文件夹")
+	}
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() {
+		return nil, errors.New("那个路径不是文件夹")
+	}
+	if packInstalled(root, id) {
+		return nil, errors.New("这个包已经装好了；要换成本地文件夹先删掉再导入")
+	}
+	packsRT.mu.Lock()
+	busy := packsRT.busyID
+	packsRT.mu.Unlock()
+	if busy != "" {
+		return nil, errors.New("正在下载，等它结束再导入")
+	}
+
+	found, err := resolvePackRequired(dir, *spec)
+	if err != nil {
+		return nil, err
+	}
+	packsRT.mu.Lock()
+	packsRT.prog = PackProgress{ID: id, Phase: packPhaseVerify}
+	packsRT.mu.Unlock()
+	defer func() {
+		packsRT.mu.Lock()
+		packsRT.prog = PackProgress{ID: id, Phase: packPhaseIdle}
+		packsRT.mu.Unlock()
+	}()
+
+	// 有固定哈希的文件先核对，避免把改过的文件当成离线包。
+	for _, f := range spec.Files {
+		if strings.TrimSpace(f.SHA256) == "" {
+			continue
+		}
+		p := found[f.Name]
+		if p == "" {
+			continue
+		}
+		if err := verifySHA256(p, f.SHA256); err != nil {
+			return nil, fmt.Errorf("%s 和目录里的哈希对不上：%v", filepath.Base(p), err)
+		}
+	}
+
+	target := filepath.Join(root, "packs", id)
+	tmp := filepath.Join(root, "packs", ".import", id)
+	_ = os.RemoveAll(tmp)
+	if err := copyTree(dir, tmp); err != nil {
+		_ = os.RemoveAll(tmp)
+		return nil, fmt.Errorf("复制文件夹失败：%v", err)
+	}
+	_ = os.RemoveAll(target)
+	if err := os.Rename(tmp, target); err != nil {
+		_ = os.RemoveAll(tmp)
+		return nil, fmt.Errorf("安装失败：%v", err)
+	}
+
+	m := packManifest{
+		ID: id, Version: spec.Version, Kind: spec.Kind,
+		At: time.Now().Format("2006-01-02 15:04:05"), Source: "local-folder",
+	}
+	var total int64
+	for _, f := range spec.Files {
+		if strings.TrimSpace(f.SHA256) == "" {
+			m.Unpinned = append(m.Unpinned, f.Name)
+		}
+		p := found[f.Name]
+		if p == "" {
+			continue
+		}
+		size, sum := fileSizeAndHash(p)
+		m.Files = append(m.Files, packManifestFile{Name: f.Name, Bytes: size, SHA256: sum})
+		total += size
+	}
+	if err := writeFileAtomic(filepath.Join(target, "pack.json"), mustJSON(m), 0o644); err != nil {
+		return nil, err
+	}
+	st := packsRT.loadState(root)
+	st.Installed[id] = packInstall{Version: spec.Version, At: m.At, Bytes: total}
+	if err := packsRT.saveState(root, st); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "id": id, "files": len(m.Files), "bytes": total}, nil
+}
+
+// resolvePackRequired 在目录里按名字找 required 文件（不区分大小写、允许在子目录里）。
+func resolvePackRequired(dir string, spec PackSpec) (map[string]string, error) {
+	found := map[string]string{}
+	if len(spec.Required) == 0 {
+		return found, nil
+	}
+	have := map[string]string{}
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		have[strings.ToLower(d.Name())] = path
+		return nil
+	})
+	var missing []string
+	for _, want := range spec.Required {
+		base := strings.ToLower(filepath.Base(want))
+		if p, ok := have[base]; ok {
+			found[want] = p
+			continue
+		}
+		missing = append(missing, filepath.Base(want))
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("文件夹里缺少：%s", strings.Join(missing, "、"))
+	}
+	return found, nil
+}
+
+func fileSizeAndHash(path string) (int64, string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, _ := io.Copy(h, f)
+	return n, hex.EncodeToString(h.Sum(nil))
+}
+
+// ensurePackSpace 检查数据根所在磁盘的剩余空间：压缩体积 + 解压后体积 + 10%。
+func ensurePackSpace(root string, spec PackSpec) error {
+	var total int64
+	for _, f := range spec.Files {
+		total += f.Bytes
+	}
+	if total <= 0 {
+		return nil
+	}
+	need := total + spec.UnpackedBytes
+	need += need / 10
+	free, err := diskFreeBytes(root)
+	if err != nil || free <= 0 {
+		return nil // 查不到就不拦，交给下载失败处理
+	}
+	if free < need {
+		return fmt.Errorf("磁盘空间不够：要 %s，剩 %s", packHumanBytes(need), packHumanBytes(free))
+	}
+	return nil
 }
 
 func runPackInstall(ctx context.Context, root string, spec PackSpec) error {
@@ -337,23 +642,37 @@ func runPackInstall(ctx context.Context, root string, spec PackSpec) error {
 
 	var baseDone int64
 	var unpinned []string
+	manifest := packManifest{
+		ID: spec.ID, Version: spec.Version, Kind: spec.Kind,
+		At: time.Now().Format("2006-01-02 15:04:05"),
+	}
 	for _, f := range spec.Files {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("已取消")
 		}
-		part := filepath.Join(tmp, f.Name+".part")
-		dest := filepath.Join(tmp, f.Name)
-		if err := downloadPackFile(ctx, packsRT.http, f.URL, part, dest, f.Bytes, baseDone, len(spec.Files) > 1); err != nil {
+		rel := filepath.FromSlash(f.Name)
+		part := filepath.Join(tmp, rel+".part")
+		dest := filepath.Join(tmp, rel)
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
 		}
+		used, err := downloadPackFile(ctx, packsRT.http, f.sources(), part, dest, f.Bytes, baseDone)
+		if err != nil {
+			return err
+		}
+		if manifest.Source == "" {
+			manifest.Source = used
+		}
 		setPackPhase(packPhaseVerify, f.Name)
+		size, sum := fileSizeAndHash(dest)
 		if strings.TrimSpace(f.SHA256) == "" {
-			// 开发版：目录里还没固定哈希，跳过校验但在 pack.json 里记一笔。
+			// 目录里还没固定哈希（开发版）：跳过校验，但在 pack.json 里记一笔。
 			unpinned = append(unpinned, f.Name)
 		} else if err := verifySHA256(dest, f.SHA256); err != nil {
 			_ = os.Remove(dest)
 			return fmt.Errorf("%s 校验失败：%v", f.Name, err)
 		}
+		manifest.Files = append(manifest.Files, packManifestFile{Name: f.Name, Bytes: size, SHA256: sum})
 		if f.Extract {
 			setPackPhase(packPhaseExtract, f.Name)
 			if err := unzipPack(dest, target); err != nil {
@@ -361,7 +680,7 @@ func runPackInstall(ctx context.Context, root string, spec PackSpec) error {
 			}
 			_ = os.Remove(dest)
 		} else {
-			dst := filepath.Join(target, filepath.FromSlash(f.Name))
+			dst := filepath.Join(target, rel)
 			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 				return err
 			}
@@ -372,11 +691,8 @@ func runPackInstall(ctx context.Context, root string, spec PackSpec) error {
 		baseDone += f.Bytes
 	}
 
-	marker := map[string]any{
-		"id": spec.ID, "version": spec.Version, "kind": spec.Kind,
-		"at": time.Now().Format("2006-01-02 15:04:05"), "unpinned": unpinned,
-	}
-	if err := writeFileAtomic(filepath.Join(target, "pack.json"), mustJSON(marker), 0o644); err != nil {
+	manifest.Unpinned = unpinned
+	if err := writeFileAtomic(filepath.Join(target, "pack.json"), mustJSON(manifest), 0o644); err != nil {
 		return err
 	}
 	_ = os.RemoveAll(tmp)
@@ -399,8 +715,30 @@ func setPackPhase(phase, note string) {
 	}
 }
 
-// downloadPackFile 支持断点续传：先看 .part 大小，再发 Range 请求；服务器不支持就从头下。
-func downloadPackFile(ctx context.Context, c *http.Client, url, part, dest string, want int64, baseDone int64, multi bool) error {
+// downloadPackFile 按候选地址依次尝试，返回最后成功的地址；全部失败时返回最后一个错误。
+func downloadPackFile(ctx context.Context, c *http.Client, urls []string, part, dest string, want int64, baseDone int64) (string, error) {
+	if len(urls) == 0 {
+		return "", fmt.Errorf("没有可用的下载地址")
+	}
+	var lastErr error
+	for i, u := range urls {
+		if err := ctx.Err(); err != nil {
+			return "", fmt.Errorf("已取消")
+		}
+		err := downloadPackFileOnce(ctx, c, u, part, dest, want, baseDone)
+		if err == nil {
+			return u, nil
+		}
+		lastErr = fmt.Errorf("第 %d 个地址失败：%w", i+1, err)
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("已取消")
+		}
+	}
+	return "", lastErr
+}
+
+// downloadPackFileOnce 支持断点续传：先看 .part 大小，再发 Range 请求；服务器不支持就从头下。
+func downloadPackFileOnce(ctx context.Context, c *http.Client, url, part, dest string, want int64, baseDone int64) error {
 	var have int64
 	if fi, err := os.Stat(part); err == nil {
 		have = fi.Size()
@@ -438,7 +776,6 @@ func downloadPackFile(ctx context.Context, c *http.Client, url, part, dest strin
 		}
 	}()
 
-	start := time.Now()
 	var lastReport = time.Now()
 	var lastBytes int64
 	buf := make([]byte, 256<<10)
@@ -473,12 +810,14 @@ func downloadPackFile(ctx context.Context, c *http.Client, url, part, dest strin
 		return cerr
 	}
 	closed = true
-	if rerr := os.Rename(part, dest); rerr != nil {
-		return rerr
+	// 已知大小时多下/少下都算坏文件，宁可失败让用户重试。
+	if want > 0 {
+		if fi, err := os.Stat(part); err == nil && fi.Size() != want {
+			_ = os.Remove(part)
+			return fmt.Errorf("文件大小不对（期望 %d，实际 %d）", want, fi.Size())
+		}
 	}
-	_ = start
-	_ = multi
-	return nil
+	return os.Rename(part, dest)
 }
 
 func verifySHA256(path, want string) error {

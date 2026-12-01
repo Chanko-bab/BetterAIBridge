@@ -1264,6 +1264,9 @@ body[data-theme="dark"] .emo-chart { background: rgba(255, 255, 255, .05); }
 .pack-main{flex:1;min-width:0}
 .pack-name{display:flex;align-items:baseline;gap:8px;font-weight:600}
 .pack-size{font-weight:400;font-size:12px;color:var(--muted)}
+.pack-tag{margin-left:8px;padding:1px 6px;border-radius:6px;font-weight:400;font-size:11px;
+  color:#8a5a00;background:rgba(180,120,0,.12);border:1px solid rgba(180,120,0,.24)}
+.hint-sep{margin:0 6px;color:var(--muted)}
 .pack-note{margin-top:4px;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pack-bar{height:6px;margin-top:8px;border-radius:999px;background:rgba(31,45,70,.10);overflow:hidden}
 .pack-bar>i{display:block;height:100%;border-radius:inherit;background:var(--accent,#4b7bec);transition:width .2s linear}

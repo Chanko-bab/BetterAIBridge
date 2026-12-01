@@ -59,7 +59,8 @@ type ArchiveProgress = {phase: string; done: number; total: number; files: numbe
 type PackProgressView = {id: string; phase: string; done: number; total: number; speed: number; err: string};
 type PackRow = {
     id: string; kind: string; name: string; version: string; page: string; note: string;
-    bytes: number; installed: boolean; status: string; label: string; progress?: PackProgressView;
+    bytes: number; unpackedBytes?: number; homepage?: string; license?: string;
+    installed: boolean; status: string; label: string; unpinned?: boolean; progress?: PackProgressView;
 };
 
 type CustomStyleProfile = {
@@ -451,9 +452,10 @@ async function renderDownloads() {
                 </div>`;
             }
             if (p.status === "installed") {
+                const tag = p.unpinned ? `<span class="pack-tag">未校验</span>` : "";
                 return `<div class="pack-row" data-pack="${esc(p.id)}">
                     <div class="pack-main">
-                        <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span></div>
+                        <div class="pack-name">${esc(p.name)}<span class="pack-size">${size}</span>${tag}</div>
                         <div class="pack-note">已下载 · ${esc(p.version || "")}</div>
                     </div>
                     <button class="btn ghost danger-text" data-pack-remove="${esc(p.id)}">删除</button>
@@ -2435,6 +2437,8 @@ const renderChat = () => {
                 </div>
                 <p class="muted" id="voice-local-hint" style="display:none">
                     离线语音还没下载（约 82 MB）。 <button class="text-btn" id="voice-go-pack">下载</button>
+                    <span class="hint-sep">·</span>
+                    <button class="text-btn" id="voice-import-pack">导入解压好的文件夹</button>
                 </p>
             </div>
             <div class="card">
@@ -2689,6 +2693,21 @@ const renderChat = () => {
                 }
             } catch (err) {
                 toast(errText(err));
+            } finally {
+                btn.disabled = false;
+            }
+        });
+        // 已有解压好的离线包？不用重新下，直接认。
+        document.getElementById("voice-import-pack")?.addEventListener("click", async () => {
+            const btn = document.getElementById("voice-import-pack") as HTMLButtonElement;
+            btn.disabled = true;
+            try {
+                const r = await AppService.ImportPackDialog("piper-zh");
+                toast(r && (r as any).files ? "离线语音已装好" : "导入完成");
+                await loadVoice();
+            } catch (err) {
+                const msg = errText(err);
+                if (!/没有选择文件夹/.test(msg)) toast(msg);
             } finally {
                 btn.disabled = false;
             }

@@ -45,7 +45,9 @@ type AppService struct {
 	openPacks   func() error
 	pickModule  func() (string, error)
 	pickArchive func() (string, error)
-	kernel      *Kernel
+	// pickPackFolder 让用户选一个已经解压好的离线包文件夹。
+	pickPackFolder func() (string, error)
+	kernel         *Kernel
 	// onLaunched is only set by the selector window: after the user picks an
 	// agent the selector steps aside instead of staying behind the new panel.
 	onLaunched func()
