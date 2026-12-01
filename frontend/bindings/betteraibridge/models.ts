@@ -20,6 +20,8 @@ export interface AgentView {
     "personality"?: string;
     "relation"?: string;
     "gender"?: string;
+    "race"?: string;
+    "identity"?: string;
     "selfName"?: string;
     "userTitle"?: string;
     "age"?: string;
@@ -173,6 +175,8 @@ export interface CreateDraft {
     "name": string;
     "userNickname": string;
     "gender": string;
+    "race": string;
+    "identity": string;
     "selfName": string;
     "userTitle": string;
     "relation": string;

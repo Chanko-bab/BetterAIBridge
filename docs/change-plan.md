@@ -407,3 +407,14 @@
 - 测试：`packs_test.go` 新增目录覆盖/坏 JSON、文件夹导入成功/哈希不符/缺文件、使用中禁删、多源回落、运行时根。
 - 验收：`go vet` 0、`go test .` 6.503s、`wails3 build` exe 15,107,072 B / 17:07:07；实机用回环目录完整装一遍（364 文件 / 102,052,998 B），piper 手工合成与「试听一句」均出声，删除被拒。
 - 未做：zip 导入（用户先解压）、多线程下载、安装后完整性自检（`repair`）。
+
+## 34. 保姆 P1：种族 / 身份字段（2026-12-01）
+
+来源：用户 m12662「未定部分留白。开始吧。」，按设计稿的 P1 先做最小可验证的一步。
+
+- 数据：`store.go` 的 `Agent` 在 `Gender` 后加 `Race`、`Identity`（`race,omitempty` / `identity,omitempty`）；`nanny.go` 的 `CreateDraft` 与 `CreateAgentFromDraft` 同步透传；`CompilePersona` 与 `AnalyzeCustomStyle` 的材料在「性别」后加「种族：」「身份：」。
+- 向导：第 2 步（名字/性别那页）加「种族」下拉（正常人类 / 亚兽人 / 兽人 / 精灵 / 妖族 / 机器人 / 魔族 / 其他）与「身份」输入；选「其他」时出现「自定义种族」，落盘的 `race` 用自填值；身份标签随种族变（正常人类→职业、亚兽人→族属、其余→身份），placeholder 同步换。
+- 文案：第 3 步副标题改为「这部分可跳过；生成后不能再改。」；「让保姆整理」在已生成过一次后显示「让其重新整理」。
+- 展示：详情面板加「种族」「身份」两行（空值不显示）；`AgentView` 类型补字段。
+- 验收：`wails3 generate bindings` 102 Methods、`npx tsc --noEmit` 0、`go vet` 0、`go test .`（含新增 `TestCompilePersonaCarriesRaceAndIdentity`）、`wails3 build` exe 15,116,288 B / 20:01:36；CDP 实机确认第 2 步渲染八个种族、切亚兽人显示「族属」、切其他显示自定义输入与「身份」。
+- 未做（后续阶段）：设置页资料卡只读 + 摘 `AppService.UpdateProfile` 的内部暴露（P3）、`/wake up bab_nanny` 小窗（P4）、保姆栏（P5）、人格提示词定稿（P2，仍压在本文件 §32 之外的待定里）。

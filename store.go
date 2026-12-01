@@ -24,6 +24,8 @@ type Agent struct {
 	Personality  string `json:"personality,omitempty"`
 	Relation     string `json:"relation,omitempty"`
 	Gender       string `json:"gender,omitempty"`
+	Race         string `json:"race,omitempty"`
+	Identity     string `json:"identity,omitempty"`
 	SelfName     string `json:"selfName,omitempty"`
 	UserTitle    string `json:"userTitle,omitempty"`
 	Age          string `json:"age,omitempty"`

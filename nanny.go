@@ -18,6 +18,8 @@ type CreateDraft struct {
 	Name         string `json:"name"`
 	UserNickname string `json:"userNickname"`
 	Gender       string `json:"gender"`
+	Race         string `json:"race"`
+	Identity     string `json:"identity"`
 	SelfName     string `json:"selfName"`
 	UserTitle    string `json:"userTitle"`
 	Relation     string `json:"relation"`
@@ -132,6 +134,12 @@ func (s *AppService) CompilePersona(req CreateDraft) (string, error) {
 	}
 	if v := strings.TrimSpace(req.Gender); v != "" {
 		b.WriteString("性别：" + v + "\n")
+	}
+	if v := strings.TrimSpace(req.Race); v != "" {
+		b.WriteString("种族：" + v + "\n")
+	}
+	if v := strings.TrimSpace(req.Identity); v != "" {
+		b.WriteString("身份：" + v + "\n")
 	}
 	if v := strings.TrimSpace(req.SelfName); v != "" {
 		b.WriteString("自称：" + v + "\n")
@@ -254,6 +262,8 @@ func (s *AppService) CreateAgentFromDraft(req CreateDraft, persona string) (Agen
 	a := Agent{
 		Name:         strings.TrimSpace(req.Name),
 		Gender:       strings.TrimSpace(req.Gender),
+		Race:         strings.TrimSpace(req.Race),
+		Identity:     strings.TrimSpace(req.Identity),
 		SelfName:     strings.TrimSpace(req.SelfName),
 		UserTitle:    strings.TrimSpace(req.UserTitle),
 		Relation:     strings.TrimSpace(req.Relation),
@@ -318,6 +328,12 @@ sadness 难过、shame 羞耻、disgust 厌恶、envy 嫉妒、surprise 惊讶�
 	prompt := "名字：" + strings.TrimSpace(req.Name) + "\n"
 	if v := strings.TrimSpace(req.Gender); v != "" {
 		prompt += "性别：" + v + "\n"
+	}
+	if v := strings.TrimSpace(req.Race); v != "" {
+		prompt += "种族：" + v + "\n"
+	}
+	if v := strings.TrimSpace(req.Identity); v != "" {
+		prompt += "身份：" + v + "\n"
 	}
 	if v := strings.TrimSpace(req.Relation); v != "" && v != RelationStranger {
 		prompt += "和用户的关系：" + v + "\n"

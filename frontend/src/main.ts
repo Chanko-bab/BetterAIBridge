@@ -10,6 +10,8 @@ type AgentView = {
     style?: string;
     relation?: string;
     gender?: string;
+    race?: string;
+    identity?: string;
     age?: string;
     height?: string;
     weight?: string;
@@ -721,10 +723,22 @@ function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promis
     }, 0);
 }
 
+const RACES = ["正常人类", "亚兽人", "兽人", "精灵", "妖族", "机器人", "魔族", "其他"];
+function identityLabel(race: string): string {
+    if (race === "正常人类") return "职业";
+    if (race === "亚兽人") return "族属";
+    return "身份";
+}
+function identityHint(race: string): string {
+    if (race === "正常人类") return "例：高中生、医生、咖啡店店员";
+    if (race === "亚兽人") return "例：猫人 · 咖啡店店员";
+    return "例：狼族战士、家用机器人、见习魔女";
+}
+
 function renderCreate() {
     const draft = {
         apiKey: "", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
-        userNickname: "", name: "", gender: "女", selfName: "我", relation: "陌生",
+        userNickname: "", name: "", gender: "女", race: "正常人类", identity: "", selfName: "我", relation: "陌生",
         userTitle: "", age: "", height: "", weight: "", likes: "", supplement: "",
         personality: "",
         style: "温柔共情", customStyle: "", voice: "zh-CN-XiaoxiaoNeural",
@@ -799,6 +813,13 @@ function renderCreate() {
                     <label class="field-label">性别<select id="w-gender" class="field-input">
                         ${[["女", "女（她）"], ["男", "男（他）"], ["无性别", "无性别（它）"], ["不设定", "不设定（祂）"]].map(([value, label]) => `<option value="${value}" ${value === draft.gender ? "selected" : ""}>${label}</option>`).join("")}
                     </select></label>
+                    <label class="field-label">种族<select id="w-race" class="field-input">
+                        ${RACES.map((r) => `<option ${(RACES.includes(draft.race) ? r === draft.race : r === "其他") ? "selected" : ""}>${r}</option>`).join("")}
+                    </select></label>
+                    <label class="field-label" id="w-race-custom-label" style="${RACES.includes(draft.race) ? "display:none" : ""}">自定义种族<input id="w-race-custom" class="field-input"
+                        value="${esc(RACES.includes(draft.race) ? "" : draft.race)}" placeholder="例：海底族、梦魇"/></label>
+                    <label class="field-label" id="w-identity-label"><span id="w-identity-text">${identityLabel(draft.race)}</span><input id="w-identity" class="field-input"
+                        value="${esc(draft.identity)}" placeholder="${identityHint(draft.race)}"/></label>
                     <label class="field-label wide">自称（可多个，用 / 分开）<input id="w-self" class="field-input"
                         value="${esc(draft.selfName)}" placeholder="我 / 本人 / 本小姐"/></label>
                 </div>
@@ -807,7 +828,7 @@ function renderCreate() {
                     <button class="btn primary" id="w-next">下一步</button></div>`;
         } else if (step === 2) {
             body = `
-                ${head("再补一点详细资料", "这部分可跳过，之后在设置里也能改。")}
+                ${head("再补一点详细资料", "这部分可跳过；生成后不能再改。")}
                 <div class="wizard-fields two">
                     <label class="field-label">年龄<input id="w-age" class="field-input" value="${esc(draft.age)}"/></label>
                     <label class="field-label">身高<input id="w-height" class="field-input" value="${esc(draft.height)}" placeholder="cm"/></label>
@@ -879,7 +900,7 @@ function renderCreate() {
                     <p class="sp-line">理智基线 <b>${styleProfile.reasonHome > 0 ? "+" + styleProfile.reasonHome : styleProfile.reasonHome}</b>
                         ${styleProfile.rationale ? `　${esc(styleProfile.rationale)}` : ""}</p>
                 </div>` : ""}
-                <div class="wizard-actions"><button class="btn ghost" id="w-generate" ${busy ? "disabled" : ""}>${busy ? "保姆在写…" : "让保姆整理"}</button>
+                <div class="wizard-actions"><button class="btn ghost" id="w-generate" ${busy ? "disabled" : ""}>${busy ? "保姆在写…" : (persona ? "让其重新整理" : "让保姆整理")}</button>
                     <span class="grow"></span>
                     <button class="btn" id="w-back" ${busy ? "disabled" : ""}>上一步</button>
                     <button class="btn primary" id="w-create" ${busy ? "disabled" : ""}>完成</button></div>
@@ -910,6 +931,11 @@ function renderCreate() {
     const collectBasic = () => {
         draft.name = (document.getElementById("w-name") as HTMLInputElement).value.trim();
         draft.gender = (document.getElementById("w-gender") as HTMLSelectElement).value;
+        const raceSel = (document.getElementById("w-race") as HTMLSelectElement).value;
+        const raceCustom = (document.getElementById("w-race-custom") as HTMLInputElement | null)?.value.trim() ?? "";
+        // 选“其他”时，落盘的是自填的种族名；没填就保留“其他”。
+        draft.race = raceSel === "其他" ? (raceCustom || "其他") : raceSel;
+        draft.identity = (document.getElementById("w-identity") as HTMLInputElement).value.trim();
         draft.selfName = (document.getElementById("w-self") as HTMLInputElement).value.trim();
     };
     const collectDetails = () => {
@@ -1080,6 +1106,15 @@ function renderCreate() {
         rel?.addEventListener("change", () => {
             if (relWrap) relWrap.style.display = rel.value === "自定义" ? "" : "none";
         });
+        const race = document.getElementById("w-race") as HTMLSelectElement | null;
+        const raceCustomLabel = document.getElementById("w-race-custom-label");
+        const identityText = document.getElementById("w-identity-text");
+        const identityInput = document.getElementById("w-identity") as HTMLInputElement | null;
+        race?.addEventListener("change", () => {
+            if (raceCustomLabel) raceCustomLabel.style.display = race.value === "其他" ? "" : "none";
+            if (identityText) identityText.textContent = identityLabel(race.value);
+            if (identityInput) identityInput.placeholder = identityHint(race.value);
+        });
         const personaBox = document.getElementById("w-persona") as HTMLTextAreaElement | null;
         personaBox?.addEventListener("input", (e) => { persona = (e.target as HTMLTextAreaElement).value; });
         const avatar = document.getElementById("w-avatar") as HTMLInputElement | null;
@@ -1127,6 +1162,8 @@ async function renderDetail() {
                     <div class="detail-row"><span>状态</span><b>${agent.running ? "正在运行" : "未运行"}</b></div>
                     ${agent.personality ? `<div class="detail-row"><span>性格</span><b>${esc(agent.personality)}</b></div>` : ""}
                     ${agent.relation ? `<div class="detail-row"><span>关系</span><b>${esc(agent.relation)}</b></div>` : ""}
+                    ${agent.race ? `<div class="detail-row"><span>种族</span><b>${esc(agent.race)}</b></div>` : ""}
+                    ${agent.identity ? `<div class="detail-row"><span>身份</span><b>${esc(agent.identity)}</b></div>` : ""}
                     ${agent.age ? `<div class="detail-row"><span>年龄</span><b>${esc(agent.age)}</b></div>` : ""}
                     ${agent.height ? `<div class="detail-row"><span>身高</span><b>${esc(agent.height)}</b></div>` : ""}
                     ${agent.weight ? `<div class="detail-row"><span>体重</span><b>${esc(agent.weight)}</b></div>` : ""}

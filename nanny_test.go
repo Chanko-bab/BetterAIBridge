@@ -76,6 +76,30 @@ func TestCompilePersonaPresetRelationAsksForSection(t *testing.T) {
 	}
 }
 
+func TestCompilePersonaCarriesRaceAndIdentity(t *testing.T) {
+	var seenBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		seenBody = string(body)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 我是谁\nNova"}}]}`)
+	}))
+	defer srv.Close()
+	svc := &AppService{}
+	if _, err := svc.CompilePersona(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock",
+		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情", Relation: "陌生",
+		Gender: "女", Race: "亚兽人", Identity: "猫人 · 咖啡店店员",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"种族：亚兽人", "身份：猫人 · 咖啡店店员"} {
+		if !strings.Contains(seenBody, want) {
+			t.Fatalf("提示词缺少 %q：%s", want, seenBody)
+		}
+	}
+}
+
 func TestValidateDraftRequiresThreeFacts(t *testing.T) {
 	base := CreateDraft{Name: "Nova", UserNickname: "阿辰", Style: "温柔共情"}
 	if err := validateDraft(base); err != nil {
