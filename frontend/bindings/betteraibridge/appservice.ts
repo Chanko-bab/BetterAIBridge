@@ -423,6 +423,14 @@ export function OpenModulesDir(slug: string): $CancellablePromise<void> {
     return $Call.ByID(1861305766, slug);
 }
 
+/**
+ * OpenNannyWindow 打开保姆本体的小窗。只有聊天里整行输入 /wake up bab_nanny
+ * 才会走到这里；它不需要模型，也不改任何东西。
+ */
+export function OpenNannyWindow(): $CancellablePromise<void> {
+    return $Call.ByID(2245737526);
+}
+
 export function OpenRootDir(): $CancellablePromise<void> {
     return $Call.ByID(2986330653);
 }

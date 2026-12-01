@@ -146,12 +146,13 @@ type ModuleCheckView = {
 const app = document.getElementById("app")!;
 const params = new URLSearchParams(location.search);
 const rawMode = params.get("mode");
-const mode: "selector" | "agent" | "create" | "detail" | "downloads" =
+const mode: "selector" | "agent" | "create" | "detail" | "downloads" | "nanny" =
     rawMode === "agent" ? "agent"
         : rawMode === "create" ? "create"
             : rawMode === "detail" ? "detail"
                 : rawMode === "downloads" ? "downloads"
-                    : "selector";
+                    : rawMode === "nanny" ? "nanny"
+                        : "selector";
 const initialSlug = params.get("slug") || "";
 const initialName = params.get("name") || "";
 const initialPage = ["chat", "services", "mods", "settings", "appearance", "logs"].includes(params.get("page") || "")
@@ -399,9 +400,45 @@ async function boot() {
         await renderDetail();
     } else if (mode === "downloads") {
         await renderDownloads();
+    } else if (mode === "nanny") {
+        await renderNanny();
     } else {
         renderSelector();
     }
+}
+
+// 保姆本体的小窗。这一步只做「开得出来 + 看得到启动器事实」，
+// 还没有模型回合；聊天里整行 /wake up bab_nanny 才会打开它。
+async function renderNanny() {
+    app.innerHTML = `
+        <div class="dlg-shell nanny-shell">
+            ${titlebarMarkup("保姆")}
+            <div class="dlg-body">
+                <p class="nanny-note">现在只能看启动器的事实；接上模型后，这里才聊得起来。</p>
+                <div class="nanny-facts" id="nanny-facts"><p class="muted">读取中…</p></div>
+                <p class="muted dlg-foot">保姆不改任何东西：不改代码、不改文件、不改智能体的资料。</p>
+            </div>
+        </div>
+    `;
+    bindWindowButtons();
+    const box = document.getElementById("nanny-facts")!;
+    const paint = async () => {
+        try {
+            const facts = await AppService.NannyFacts() as unknown as NannyFact[];
+            box.innerHTML = (facts || []).map((f) => `
+                <div class="nanny-item level-${esc(f.level)}">
+                    <span class="nanny-dot"></span>
+                    <div class="nanny-text">
+                        <strong>${esc(f.title)}</strong>
+                        ${f.note ? `<span>${esc(f.note)}</span>` : ""}
+                    </div>
+                </div>`).join("");
+        } catch (err) {
+            box.innerHTML = `<p class="muted">${esc(errText(err))}</p>`;
+        }
+    };
+    void paint();
+    window.setInterval(() => void paint(), 5000);
 }
 
 // 下载器是一个独立小窗：只显示「要下的东西」和进度；下载本身由需要包的
@@ -1804,6 +1841,16 @@ const renderChat = () => {
             const input = document.getElementById("chat-input") as HTMLTextAreaElement;
             const value = input.value.trim();
             if (!value) return;
+            // 整行 /wake up bab_nanny 不是聊天：它只打开保姆本体的小窗，不写记忆、不进模型。
+            if (value === "/wake up bab_nanny") {
+                input.value = "";
+                try {
+                    await AppService.OpenNannyWindow();
+                } catch (err) {
+                    toast(String(err));
+                }
+                return;
+            }
             interrupt();
             messages.push({who: "user", text: value});
             input.value = "";

@@ -43,6 +43,7 @@ type AppService struct {
 	openDetail  func(slug string) error
 	closeDetail func() error
 	openPacks   func() error
+	openNanny   func() error
 	pickModule  func() (string, error)
 	pickArchive func() (string, error)
 	// pickPackFolder 让用户选一个已经解压好的离线包文件夹。
@@ -95,6 +96,15 @@ func (s *AppService) OpenDownloadsWindow() error {
 		return fmt.Errorf("当前窗口不能打开下载器")
 	}
 	return s.openPacks()
+}
+
+// OpenNannyWindow 打开保姆本体的小窗。只有聊天里整行输入 /wake up bab_nanny
+// 才会走到这里；它不需要模型，也不改任何东西。
+func (s *AppService) OpenNannyWindow() error {
+	if s.openNanny == nil {
+		return fmt.Errorf("当前窗口不能打开保姆")
+	}
+	return s.openNanny()
 }
 
 func (s *AppService) CloseDetailWindow() error {

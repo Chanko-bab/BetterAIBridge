@@ -466,6 +466,33 @@ func runAgent(st *Store, slug string) error {
 		return nil
 	}
 
+	// 保姆本体：只认聊天里整行 `/wake up bab_nanny`。这一步只开窗、摆事实，
+	// 不接模型回合，所以它不需要聊天上下文。
+	var nannyWin *application.WebviewWindow
+	svc.openNanny = func() error {
+		if nannyWin != nil {
+			nannyWin.Show().Focus()
+			return nil
+		}
+		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Title:            "保姆",
+			Width:            560,
+			Height:           620,
+			Frameless:        true,
+			DisableResize:    true,
+			BackgroundType:   application.BackgroundTypeTransparent,
+			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+			URL:              "/?mode=nanny",
+		})
+		nannyWin = w
+		debugLog(st, "openNanny: created %p", w)
+		w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+			debugLog(st, "nanny window: closing hook")
+			nannyWin = nil
+		})
+		return nil
+	}
+
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "BetterAIBridge · " + agent.Name,
 		Width:     1180,

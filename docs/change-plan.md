@@ -458,3 +458,12 @@
 - 测试：`TestNannyFactsReportsCoreAndDedupes`（8 条、无内核时第一条为 bad、首次写 8 行、不变不写、变化追加 1 行）。
 - 验收：`wails3 generate bindings` 102 Methods；`npx tsc --noEmit` 0；`go vet` 0；`go test .` 5.937s；CDP 实机确认八条、清空后只剩「都清掉了」、日志文件带 UTF-8 中文。
 - 文档：新增 `docs/nanny-bar.md`。
+
+## 39. 保姆第 5 步：入口窗口（2026-12-01）
+
+- 聊天输入框整行 `/wake up bab_nanny` 打开保姆本体窗口：这一行不进聊天记录、不写记忆、不发给模型；多一个字就按普通消息处理。
+- 窗口挂在智能体进程里（`runAgent`），因为事实要读内核与数据根：560×620、无边框、不可缩放、透明底、标题「保姆」，关闭即销毁，再输一次命令重开。
+- 窗口内容只读：说明一句「现在只能看启动器的事实；接上模型后，这里才聊得起来。」+ 与保姆栏同源的八条事实 + 页脚「保姆不改任何东西：不改代码、不改文件、不改智能体的资料。」；每 5 秒刷新。
+- 绑定：`AppService.OpenNannyWindow()`（102 → 103 Methods），选择器进程里没有这个窗口的宿主，调用会报「当前窗口不能打开保姆」。
+- 验收：`go build .` 0；`npx tsc --noEmit` 0；`go vet` 0；`go test .` 5.915s；CDP 实测发送命令后出现 `?mode=nanny` 目标、窗口内八条事实齐全；截图 `docs/shot-step5-nanny-window.png`。
+- 本轮不含模型回合；下一步再给保姆接提示词与会话（同 Key、同 Base、同模型），读聊天与日志、只读不改。
