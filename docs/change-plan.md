@@ -502,3 +502,18 @@
 - 测试：`info_rules_test.go` 三例——`noticeFunction` 分流、`hubPromptText` 不含 `ach`/「调试」、连续三次打断只落一条。
 - 验收：`gofmt` 干净、`go vet` 0、`go test .` 5.595s、`tsc` 0、`wails3 build` exe 15,156,736 B / 23:19:07；`--print-prompt` 里 `has_ach=False`、`has_chat=True`、`has_hub=True`；CDP 实测日志里 2 条旧 debug 行 opacity 0.55，新增行显示 `[BAB][调试][小兰]：…`；截图 `docs/shot-debug-grey.png`。
 - 旧数据不迁移：历史行仍写「大脑」，新行才叫「调试」（日志只追加，不回头改）。
+
+## 43. 保姆栏改成「只报要动手的事」：过滤、落盘、推送（2026-12-02）
+
+- 用户看图指出：保姆栏把内核在线、模型已配置、记忆行数、版本号全写进去，等于体检表；「清空」之后 5 秒又自己回来。定下四条：只收 warn/bad、不常驻正常项、文案去掉端口/行数/版本号、清空落盘、状态变化才推。
+- `nanny_feed.go` 重写：
+  - `NannyFacts()` 先组装八类事实，再只留 `warn`/`bad`；`ok` 一律丢弃，空列表就是「一切正常」。
+  - 文案去数字：内核不再报端口，模型不再报 Base URL 长度，记忆不再报天数/行数/字节，更新不再报版本号。
+  - 新增 `nannyFactSig = level|title`（备注不参与签名）；`<数据根>/state/nanny_dismissed.json` 记 `id → 签名`；`DismissNannyFacts()` 写盘并推空列表。
+  - 新增 `emitNanny` 钩子：状态变化时 `app.Event.Emit("nanny:facts", facts)`；`NotifyNanny()` 供模组启停、保存模型/语音、下载完成/失败/删除/导入、更新检查调用。
+  - `writeNannyFeed` 只记真正显示过的 warn/bad。
+- 前端 `frontend/src/main.ts`：删掉 5 秒 `setInterval`、删掉内存里的 `nannyHidden`；改为 `Events.On("nanny:facts")` 收推送 + 启动时拉一次；空栏渲染为空字符串（不再写「都清掉了」）。
+- 测试 `nanny_feed_test.go` 重写：无内核+无 Key 只出两条、且不含 `:`（端口）；feed 只写两行；重复调用不追加；清空后返回空且文件存在；**同一 ID 从 warn 变 bad 会重新冒出来**；推送只在内容变化时发一次、清空再发一次空列表。
+- 验收：`go vet` 0、`go test .` 11.460s（含并发用例）、bindings 105 Methods / 37 Models、`tsc` 0、`wails3 build` exe 15,161,856 B / 23:38:03 sha `e39e96a32dcff7341c1aacc2e13ebe661111478ddcc3f646a83dbd530dd7b89e`。
+- 实机：`devdata5` 面板只剩一条「模型还没 Key」；点清空 → 0 条，`nanny_dismissed.json` 写入 `{"model":"warn|模型还没 Key"}`，刷新页面仍为 0；删掉该文件再刷新 → 那条重新出现。截图 `docs/shot-nanny-warn.png`。
+- 已知边界：模组掉线（`Running=true` 但端口不通）在 `ModuleView` 里还没有字段，暂时进不了保姆栏，等模组桥补。

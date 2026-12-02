@@ -44,6 +44,9 @@ type AppService struct {
 	closeDetail func() error
 	openPacks   func() error
 	openNanny   func() error
+	// emitNanny pushes warn/bad facts to the open panel; nil in windows that
+	// have no panel (the selector) or before the app is wired.
+	emitNanny func([]NannyFact)
 	pickModule  func() (string, error)
 	pickArchive func() (string, error)
 	// pickPackFolder 让用户选一个已经解压好的离线包文件夹。
@@ -502,7 +505,9 @@ func (s *AppService) SaveLLMConfig(apiKey, baseURL, model string) (LLMConfigView
 	if s.kernel == nil {
 		return LLMConfigView{}, fmt.Errorf("内核还没启动")
 	}
-	return s.kernel.SaveConfig(apiKey, baseURL, model)
+	v, err := s.kernel.SaveConfig(apiKey, baseURL, model)
+	s.NotifyNanny()
+	return v, err
 }
 
 // ReadLog returns the tail of the control-plane debug log. It is intentionally
@@ -713,11 +718,15 @@ func (s *AppService) StartModule(id string) (ModuleView, error) {
 	if s.slug == "" {
 		return ModuleView{}, fmt.Errorf("当前没有智能体")
 	}
-	return s.store.StartModule(id, s.slug)
+	v, err := s.store.StartModule(id, s.slug)
+	s.NotifyNanny()
+	return v, err
 }
 
 func (s *AppService) StopModule(id string) error {
-	return s.store.StopModule(id)
+	err := s.store.StopModule(id)
+	s.NotifyNanny()
+	return err
 }
 
 // UninstallModule removes a module after stopping it; its config is backed up

@@ -386,20 +386,25 @@ func (s *AppService) StartPack(id string) (map[string]any, error) {
 	go func() {
 		err := runPackInstall(ctx, root, *spec)
 		packsRT.mu.Lock()
-		defer packsRT.mu.Unlock()
 		packsRT.cancel = nil
 		packsRT.busyID = ""
 		if err != nil {
 			if ctx.Err() != nil {
 				packsRT.prog = PackProgress{ID: id, Phase: packPhaseIdle}
+				packsRT.mu.Unlock()
+				s.NotifyNanny()
 				return
 			}
 			packsRT.prog.Phase = packPhaseFailed
 			packsRT.prog.Err = err.Error()
+			packsRT.mu.Unlock()
+			s.NotifyNanny()
 			return
 		}
 		packsRT.prog.Phase = packPhaseDone
 		packsRT.prog.Done = packsRT.prog.Total
+		packsRT.mu.Unlock()
+		s.NotifyNanny()
 	}()
 	return map[string]any{"ok": true, "started": true}, nil
 }
@@ -433,6 +438,7 @@ func (s *AppService) RemovePack(id string) (map[string]any, error) {
 	st := packsRT.loadState(root)
 	delete(st.Installed, id)
 	_ = packsRT.saveState(root, st)
+	s.NotifyNanny()
 	return map[string]any{"ok": true}, nil
 }
 
@@ -592,6 +598,7 @@ func (s *AppService) ImportPackFolder(id, dir string) (map[string]any, error) {
 	if err := packsRT.saveState(root, st); err != nil {
 		return nil, err
 	}
+	s.NotifyNanny()
 	return map[string]any{"ok": true, "id": id, "files": len(m.Files), "bytes": total}, nil
 }
 

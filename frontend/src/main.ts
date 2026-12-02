@@ -1,5 +1,5 @@
 import {AppService} from "../bindings/betteraibridge";
-import {Window as WailsWindow} from "@wailsio/runtime";
+import {Events, Window as WailsWindow} from "@wailsio/runtime";
 
 type AgentView = {
     slug: string;
@@ -1531,15 +1531,13 @@ const renderChat = () => {
         nannyOpen.addEventListener("click", toggleNanny);
         const nannyLog = document.getElementById("nanny-log")!;
         let nannyFacts: NannyFact[] = [];
-        let nannyHidden = new Map<string, string>();
-        const factSig = (f: NannyFact) => `${f.level}|${f.title}|${f.note || ""}`;
+        // 空栏就是正常：保姆栏只放「要你动手」和「出问题」的事。
         const paintNanny = () => {
-            const shown = nannyFacts.filter((f) => nannyHidden.get(f.id) !== factSig(f));
-            if (shown.length === 0) {
-                nannyLog.innerHTML = `<div class="nanny-empty">都清掉了；状态再变会重新报。</div>`;
+            if (nannyFacts.length === 0) {
+                nannyLog.innerHTML = "";
                 return;
             }
-            nannyLog.innerHTML = shown.map((f) => `
+            nannyLog.innerHTML = nannyFacts.map((f) => `
                 <div class="nanny-item level-${esc(f.level)}">
                     <span class="nanny-dot"></span>
                     <div class="nanny-text">
@@ -1553,14 +1551,22 @@ const renderChat = () => {
                 const facts = await AppService.NannyFacts() as unknown as NannyFact[];
                 nannyFacts = Array.isArray(facts) ? facts : [];
                 paintNanny();
-            } catch { /* 内核还没起来时静默，等下一轮 */ }
+            } catch { /* 内核还没起来时静默，等推送 */ }
         };
         void loadNanny();
-        window.setInterval(() => void loadNanny(), 5000);
-        document.getElementById("nanny-clear")!.addEventListener("click", () => {
-            nannyHidden = new Map(nannyFacts.map((f) => [f.id, factSig(f)]));
+        // 状态变了由后端推一次，不再每 5 秒问一遍。
+        Events.On("nanny:facts", (ev: { data?: unknown }) => {
+            const facts = ev?.data as NannyFact[];
+            nannyFacts = Array.isArray(facts) ? facts : [];
             paintNanny();
-            toast("保姆栏已清空，状态再变会重新报");
+        });
+        document.getElementById("nanny-clear")!.addEventListener("click", async () => {
+            try {
+                await AppService.DismissNannyFacts();
+            } catch { /* 清不掉也别弹错，下一轮状态变了还会再来 */ }
+            nannyFacts = [];
+            paintNanny();
+            toast("保姆栏已清空");
         });
         const log = document.getElementById("chat-log")!;
         // 在线 / 忙碌 / 离开 are written to entity/state/presence.json by the

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,32 +10,91 @@ import (
 	"time"
 )
 
-// NannyFact 是保姆栏的一行事实。
+// NannyFact 是保姆栏的一行。
 //
-// 保姆栏只负责「把启动器看得见的状态摆出来」，不生成任何情绪或小脑的句子；
-// 情绪数值在详情面板里看，这里只报与运行相关的事。
+// 保姆栏不是体检表：它只该出现「要用户动手的事」和「已经出问题的事」。
+// 正常状态一律不进来，空栏就是正常的表达。
 type NannyFact struct {
 	ID    string `json:"id"`
-	Level string `json:"level"` // ok | warn | bad
+	Level string `json:"level"` // warn | bad
 	Title string `json:"title"`
 	Note  string `json:"note,omitempty"`
 }
 
 type nannyFeedState struct {
-	mu   sync.Mutex
-	at   time.Time
-	info UpdateInfo
-	ok   bool
-	busy bool
-	last map[string]string
+	mu    sync.Mutex
+	at    time.Time
+	info  UpdateInfo
+	ok    bool
+	busy  bool
+	last  map[string]string
+	shown string
 }
 
 var nannyFeed = &nannyFeedState{last: map[string]string{}}
 
-// NannyFacts 汇总启动器这一侧的事实：内核、模型、记忆、语音、模组、桥、下载、更新。
+// nannyFactSig 是「清空」记住的东西：只认级别与标题。
+// 备注里常带会变的数字（端口、行数、版本号），一旦进签名，状态没变也会被当成新事实。
+func nannyFactSig(f NannyFact) string { return f.Level + "|" + f.Title }
+
+func nannyDismissedPath(root string) string {
+	return filepath.Join(root, "state", "nanny_dismissed.json")
+}
+
+func readNannyDismissed(root string) map[string]string {
+	out := map[string]string{}
+	raw, err := os.ReadFile(nannyDismissedPath(root))
+	if err != nil {
+		return out
+	}
+	_ = json.Unmarshal(raw, &out)
+	return out
+}
+
+func writeNannyDismissed(root string, m map[string]string) error {
+	dir := filepath.Join(root, "state")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(nannyDismissedPath(root), raw, 0o644)
+}
+
+// NannyFacts 只返回 warn/bad，并跳过用户已经清空过的同一件事。
 // 不调用模型；更新检查走 30 分钟缓存，缺缓存时后台补一次，不阻塞面板。
 func (s *AppService) NannyFacts() []NannyFact {
-	facts := []NannyFact{
+	shown := s.nannyOpenFacts()
+	s.publishNanny(shown)
+	return shown
+}
+
+// DismissNannyFacts 把当前这些事记下来，关掉面板再打开也不会再冒。
+func (s *AppService) DismissNannyFacts() []NannyFact {
+	m := map[string]string{}
+	for _, f := range s.nannyOpenFacts() {
+		m[f.ID] = nannyFactSig(f)
+	}
+	_ = writeNannyDismissed(s.store.Root, m)
+
+	nannyFeed.mu.Lock()
+	nannyFeed.shown = "dismissed"
+	nannyFeed.mu.Unlock()
+	if s.emitNanny != nil {
+		s.emitNanny([]NannyFact{})
+	}
+	return []NannyFact{}
+}
+
+// NotifyNanny 让外部事件（模组启停、保存配置、下载完成）立刻推一次。
+func (s *AppService) NotifyNanny() {
+	_ = s.NannyFacts()
+}
+
+func (s *AppService) nannyOpenFacts() []NannyFact {
+	all := []NannyFact{
 		s.nannyKernelFact(),
 		s.nannyModelFact(),
 		s.nannyMemoryFact(),
@@ -44,76 +104,97 @@ func (s *AppService) NannyFacts() []NannyFact {
 		s.nannyPackFact(),
 		s.nannyUpdateFact(),
 	}
+	dismissed := readNannyDismissed(s.store.Root)
+	out := make([]NannyFact, 0, len(all))
+	for _, f := range all {
+		if f.Level != "warn" && f.Level != "bad" {
+			continue
+		}
+		if dismissed[f.ID] == nannyFactSig(f) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func (s *AppService) publishNanny(facts []NannyFact) {
+	sign := nannyListSig(facts)
+	nannyFeed.mu.Lock()
+	changed := nannyFeed.shown != sign
+	nannyFeed.shown = sign
+	nannyFeed.mu.Unlock()
+	if !changed {
+		return
+	}
 	s.writeNannyFeed(facts)
-	return facts
+	if s.emitNanny != nil {
+		s.emitNanny(facts)
+	}
+}
+
+func nannyListSig(facts []NannyFact) string {
+	if len(facts) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(facts))
+	for _, f := range facts {
+		parts = append(parts, f.ID+":"+nannyFactSig(f))
+	}
+	return strings.Join(parts, ";")
 }
 
 func (s *AppService) nannyKernelFact() NannyFact {
 	rt := s.RuntimeInfo()
 	if s.kernel == nil || rt.KernelPort == 0 {
-		return NannyFact{ID: "kernel", Level: "bad", Title: "内核没起来", Note: "面板进程在，内核端口还没分配。"}
+		return NannyFact{ID: "kernel", Level: "bad", Title: "内核没起来", Note: "关掉控制面板重开一次试试。"}
 	}
-	note := fmt.Sprintf("端口 %d", rt.KernelPort)
-	if rt.KernelModel != "" {
-		note += " · " + rt.KernelModel
-	}
-	if !rt.KernelHasKey {
-		return NannyFact{ID: "kernel", Level: "warn", Title: "内核在线，但没有 Key", Note: note}
-	}
-	return NannyFact{ID: "kernel", Level: "ok", Title: "内核在线", Note: note}
+	return NannyFact{ID: "kernel", Level: "ok", Title: "内核在线"}
 }
 
 func (s *AppService) nannyModelFact() NannyFact {
 	cfg, err := s.GetLLMConfig()
 	if err != nil {
-		return NannyFact{ID: "model", Level: "bad", Title: "模型配置读不出来", Note: err.Error()}
+		return NannyFact{ID: "model", Level: "bad", Title: "模型配置读不出来", Note: "去设置页重新填一次。"}
 	}
 	if !cfg.HasKey {
-		return NannyFact{ID: "model", Level: "warn", Title: "模型还没 Key", Note: cfg.Model + " · " + shortURL(cfg.BaseURL)}
+		return NannyFact{ID: "model", Level: "warn", Title: "模型还没 Key", Note: "在设置页填上，TA 才能真的说话。"}
 	}
 	if strings.TrimSpace(cfg.Model) == "" || strings.TrimSpace(cfg.BaseURL) == "" {
 		return NannyFact{ID: "model", Level: "warn", Title: "模型没配全", Note: "Base URL 或模型名空着。"}
 	}
-	return NannyFact{ID: "model", Level: "ok", Title: "模型已配置", Note: cfg.Model + " · " + shortURL(cfg.BaseURL)}
+	return NannyFact{ID: "model", Level: "ok", Title: "模型已配置"}
 }
 
 func (s *AppService) nannyMemoryFact() NannyFact {
 	stats := s.MemoryStats()
 	if started, _ := stats["started"].(bool); !started {
-		return NannyFact{ID: "memory", Level: "ok", Title: "还没有记忆", Note: "内核起来后才会记账。"}
+		return NannyFact{ID: "memory", Level: "ok", Title: "还没有记忆"}
 	}
 	st, _ := stats["stats"].(MemStats)
 	if st.Files == 0 {
-		return NannyFact{ID: "memory", Level: "ok", Title: "还没有记忆", Note: "聊过的话会按天写进记忆。"}
+		return NannyFact{ID: "memory", Level: "ok", Title: "还没有记忆"}
 	}
-	note := fmt.Sprintf("%d 天 · %d 行 · %s", st.Files, st.Lines, archiveHumanBytes(st.Bytes))
-	if st.NewestDay != "" {
-		note += " · " + st.NewestDay
-	}
-	return NannyFact{ID: "memory", Level: "ok", Title: "记忆在账上", Note: note}
+	return NannyFact{ID: "memory", Level: "ok", Title: "记忆在账上"}
 }
 
 func (s *AppService) nannyVoiceFact() NannyFact {
 	v := s.VoiceConfig()
 	enabled, _ := v["enabled"].(bool)
 	ready, _ := v["ttsReady"].(bool)
-	note, _ := v["ttsNote"].(string)
 	if !enabled {
-		return NannyFact{ID: "voice", Level: "ok", Title: "语音关着", Note: "不会打扰。"}
+		return NannyFact{ID: "voice", Level: "ok", Title: "语音关着"}
 	}
 	if !ready {
-		if note == "" {
-			note = "引擎不齐，先看设置页的语音卡。"
-		}
-		return NannyFact{ID: "voice", Level: "warn", Title: "语音开着，但还不能读", Note: note}
+		return NannyFact{ID: "voice", Level: "warn", Title: "语音开着，但还不能读", Note: "设置页的语音卡里选一个能用的引擎。"}
 	}
-	return NannyFact{ID: "voice", Level: "ok", Title: "语音就绪", Note: "识别与朗读都接上了。"}
+	return NannyFact{ID: "voice", Level: "ok", Title: "语音就绪"}
 }
 
 func (s *AppService) nannyModuleFact() NannyFact {
 	mods, err := s.ListModules()
 	if err != nil {
-		return NannyFact{ID: "modules", Level: "bad", Title: "模组列表读不出来", Note: err.Error()}
+		return NannyFact{ID: "modules", Level: "bad", Title: "模组列表读不出来", Note: "打开模组页刷新一次。"}
 	}
 	running := 0
 	for _, m := range mods {
@@ -122,9 +203,9 @@ func (s *AppService) nannyModuleFact() NannyFact {
 		}
 	}
 	if running > 0 {
-		return NannyFact{ID: "modules", Level: "ok", Title: fmt.Sprintf("%d 个模组在跑", running), Note: fmt.Sprintf("装着 %d 个", len(mods))}
+		return NannyFact{ID: "modules", Level: "ok", Title: fmt.Sprintf("%d 个模组在跑", running)}
 	}
-	return NannyFact{ID: "modules", Level: "ok", Title: "没有模组在跑", Note: "装了的一律在休息。"}
+	return NannyFact{ID: "modules", Level: "ok", Title: "没有模组在跑"}
 }
 
 func (s *AppService) nannyBridgeFact() NannyFact {
@@ -132,32 +213,36 @@ func (s *AppService) nannyBridgeFact() NannyFact {
 	issues, _ := b["issues"].([]BridgeIssue)
 	mods, _ := b["modules"].([]ModuleRegistration)
 	if len(issues) > 0 {
-		return NannyFact{ID: "bridge", Level: "warn", Title: fmt.Sprintf("桥登记有 %d 条问题", len(issues)), Note: issues[0].Message}
+		note := issues[0].Message
+		if len(issues) > 1 {
+			note = fmt.Sprintf("%s（还有 %d 条）", note, len(issues)-1)
+		}
+		return NannyFact{ID: "bridge", Level: "warn", Title: "桥登记有问题", Note: note}
 	}
 	if len(mods) == 0 {
-		return NannyFact{ID: "bridge", Level: "ok", Title: "还没有模组声明桥", Note: "桥本体接上后这里会有登记。"}
+		return NannyFact{ID: "bridge", Level: "ok", Title: "还没有模组声明桥"}
 	}
-	return NannyFact{ID: "bridge", Level: "ok", Title: "桥登记正常", Note: fmt.Sprintf("%d 个模组登记", len(mods))}
+	return NannyFact{ID: "bridge", Level: "ok", Title: "桥登记正常"}
 }
 
 func (s *AppService) nannyPackFact() NannyFact {
 	packs := s.Packs()
-	downloading, installed := 0, 0
+	failed, downloading := 0, 0
 	for _, p := range packs {
 		switch p["status"] {
+		case "failed":
+			failed++
 		case "downloading":
 			downloading++
-		case "installed":
-			installed++
 		}
 	}
+	if failed > 0 {
+		return NannyFact{ID: "pack", Level: "warn", Title: "有离线包没下完", Note: "打开下载器点重试。"}
+	}
 	if downloading > 0 {
-		return NannyFact{ID: "pack", Level: "ok", Title: fmt.Sprintf("%d 个离线包在下", downloading), Note: "关掉下载器不会中断。"}
+		return NannyFact{ID: "pack", Level: "ok", Title: "离线包在下"}
 	}
-	if installed > 0 {
-		return NannyFact{ID: "pack", Level: "ok", Title: fmt.Sprintf("%d 个离线包已装", installed), Note: "在设置页的语音卡里用。"}
-	}
-	return NannyFact{ID: "pack", Level: "ok", Title: "离线包都没装", Note: "要离线朗读时再下。"}
+	return NannyFact{ID: "pack", Level: "ok", Title: "离线包没装"}
 }
 
 func (s *AppService) nannyUpdateFact() NannyFact {
@@ -174,26 +259,29 @@ func (s *AppService) nannyUpdateFact() NannyFact {
 		go func() {
 			info, err := CheckUpdate()
 			nannyFeed.mu.Lock()
-			defer nannyFeed.mu.Unlock()
 			nannyFeed.busy = false
 			if err == nil {
 				nannyFeed.info = info
 				nannyFeed.ok = true
 			}
+			nannyFeed.mu.Unlock()
+			if err == nil {
+				s.NotifyNanny()
+			}
 		}()
-		return NannyFact{ID: "update", Level: "ok", Title: "在查新版本", Note: "查完会自己更新这行。"}
+		return NannyFact{ID: "update", Level: "ok", Title: "在查新版本"}
 	}
 	if !ok {
-		return NannyFact{ID: "update", Level: "ok", Title: "版本没查过", Note: "点「关于」里的检查更新也行。"}
+		return NannyFact{ID: "update", Level: "ok", Title: "版本没查过"}
 	}
 	if info.Available {
-		return NannyFact{ID: "update", Level: "warn", Title: "有新版本 " + info.Latest, Note: "当前 " + info.Current + " · 在「关于」里更新。"}
+		return NannyFact{ID: "update", Level: "warn", Title: "有新版本", Note: "在「关于」里更新。"}
 	}
-	return NannyFact{ID: "update", Level: "ok", Title: "已是最新版本", Note: info.Current}
+	return NannyFact{ID: "update", Level: "ok", Title: "已是最新版本"}
 }
 
-// writeNannyFeed 把「发生变化」的事实追加到 <数据根>/state/nanny_feed.jsonl。
-// 保姆被唤起时读这份日志；面板每 5 秒调一次 NannyFacts 也不会刷屏。
+// writeNannyFeed 把「发生变化」的提醒追加到 <数据根>/state/nanny_feed.jsonl。
+// 保姆被唤起时读这份日志，所以它记的是用户真看见过的提醒。
 func (s *AppService) writeNannyFeed(facts []NannyFact) {
 	dir := filepath.Join(s.store.Root, "state")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -204,7 +292,7 @@ func (s *AppService) writeNannyFeed(facts []NannyFact) {
 	nannyFeed.mu.Lock()
 	changed := make([]NannyFact, 0, len(facts))
 	for _, f := range facts {
-		sig := f.Level + "|" + f.Title + "|" + f.Note
+		sig := nannyFactSig(f)
 		if nannyFeed.last[f.ID] == sig {
 			continue
 		}

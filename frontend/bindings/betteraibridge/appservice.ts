@@ -165,6 +165,13 @@ export function DigestMemoryNow(): $CancellablePromise<$models.SmallBrainResult>
     return $Call.ByID(1246770183);
 }
 
+/**
+ * DismissNannyFacts 把当前这些事记下来，关掉面板再打开也不会再冒。
+ */
+export function DismissNannyFacts(): $CancellablePromise<$models.NannyFact[] | null> {
+    return $Call.ByID(4080220317);
+}
+
 export function DownloadUpdate(): $CancellablePromise<string> {
     return $Call.ByID(1964267315);
 }
@@ -366,11 +373,18 @@ export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSe
 }
 
 /**
- * NannyFacts 汇总启动器这一侧的事实：内核、模型、记忆、语音、模组、桥、下载、更新。
+ * NannyFacts 只返回 warn/bad，并跳过用户已经清空过的同一件事。
  * 不调用模型；更新检查走 30 分钟缓存，缺缓存时后台补一次，不阻塞面板。
  */
 export function NannyFacts(): $CancellablePromise<$models.NannyFact[] | null> {
     return $Call.ByID(1247980913);
+}
+
+/**
+ * NotifyNanny 让外部事件（模组启停、保存配置、下载完成）立刻推一次。
+ */
+export function NotifyNanny(): $CancellablePromise<void> {
+    return $Call.ByID(3851835977);
 }
 
 /**

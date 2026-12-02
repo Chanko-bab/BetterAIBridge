@@ -425,6 +425,10 @@ func runAgent(st *Store, slug string) error {
 	// hook below flips it to busy when the window goes to the tray.
 	_ = svc.setPresence(PresenceOnline, "boot")
 	app := newApplication(svc, filepath.Join(st.Root, "webview", "agent"))
+	// 保姆栏改成推送：面板只负责听，不再每 5 秒问一次。
+	svc.emitNanny = func(facts []NannyFact) {
+		app.Event.Emit("nanny:facts", facts)
+	}
 	svc.pickModule = func() (string, error) {
 		return app.Dialog.OpenFile().
 			AddFilter("BAB 模组", "*.pbab;*.zip").

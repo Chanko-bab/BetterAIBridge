@@ -288,5 +288,6 @@ func (s *AppService) SaveVoiceConfig(payload map[string]any) (map[string]any, er
 	if err := saveVoiceConfig(dir, cfg); err != nil {
 		return nil, fmt.Errorf("保存语音设置失败：%w", err)
 	}
+	s.NotifyNanny()
 	return voiceView(cfg, s.agentVoice()), nil
 }
