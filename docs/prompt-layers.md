@@ -1,4 +1,4 @@
-# 提示词分层（prompt-layers）
+﻿# 提示词分层（prompt-layers）
 
 这一版把「系统提示词」从「人格 + 情绪块」扩成可分层、有预算、可预览的结构。
 所有层在 `prompt.go` 的 `BuildPrompt` 里按固定顺序拼接，拼完再交给模型；模型只看得到拼好的这一段。
@@ -11,7 +11,7 @@
 | --- | --- | --- | --- | --- | --- |
 | 1 | `persona` | 人格 | `entity/persona/persona.md` | ≤4000，且不超过总预算 − 其他层 | 有文件且在 4000 字内才在 |
 | 2 | `relation` | 我和对方 | `agent.json` 的 name / relation / userNickname / userTitle | 不单独限 | 总是 |
-| 3 | `time` | 现在 | 本机时间 + `entity/state/time_sense.json` 的间隔 | 不单独限 | 总是（每轮重算） |
+| 3 | `time` | 现在 | 本机时间（间隔不进这层，改由「信息统筹」的事件承担） | 不单独限 | 总是（每轮重算） |
 | 4 | `presence` | 对方现在的状态 | `entity/state/presence.json` | ≤200 | 有状态文件才在（缺省按在线） |
 | 5 | `drive` | 现在想干什么 | 驱动层，最多一行 | ≤80 | 只在欲望够强且十分钟内没重复时 |
 | 6 | `mood` | 此刻 | `emotion.PromptPreview()` | ≤400 | 有情绪到 7500 以上才在 |

@@ -25,43 +25,99 @@ func TestFormatGapCN(t *testing.T) {
 	}
 }
 
-func TestBootNoticeRespectsQuietWindow(t *testing.T) {
+// 40 分钟是面板重新打开后「值得说一句」的门槛：短了像刷新，长了才算离开。
+func TestPanelOpenGapThreshold(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
 
-	// A short restart is a page refresh, not a reunion.
-	writeShutdown(dir, now.Add(-30*time.Minute))
-	if got := bootNotice(dir, now); got != "" {
-		t.Fatalf("30 分钟前刚关过，不该有开场句，got %q", got)
+	touchSeen(dir, now.Add(-39*time.Minute))
+	if _, ok := panelOpenGap(dir, now); ok {
+		t.Fatal("39 分钟不该触发时间感")
 	}
 
-	// 两小时前关过：应该说一句，而且只说这一句。
-	writeShutdown(dir, now.Add(-2*time.Hour))
-	got := bootNotice(dir, now)
-	if !strings.Contains(got, "2 小时") || !strings.Contains(got, "第一句话") {
-		t.Fatalf("boot notice = %q, want 距离上一次关闭启动器…", got)
+	touchSeen(dir, now.Add(-40*time.Minute))
+	gap, ok := panelOpenGap(dir, now)
+	if !ok || gap < 40*time.Minute {
+		t.Fatalf("40 分钟应触发时间感，got %v ok=%v", gap, ok)
 	}
 }
 
-func TestBootNoticeEmptyOnFirstRun(t *testing.T) {
-	if got := bootNotice(t.TempDir(), time.Now()); got != "" {
-		t.Fatalf("首次启动不该有开场句，got %q", got)
-	}
-}
-
-func TestTimeExtraLines(t *testing.T) {
+// 同一次沉默只报一次：反复打开面板、最小化再还原都不该刷屏。
+func TestPanelOpenGapNoticedOncePerSilence(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
+	touchSeen(dir, now.Add(-3*time.Hour))
 
-	touchSeen(dir, now.Add(-1*time.Hour))
-	if lines := timeExtraLines(dir, now); len(lines) != 0 {
-		t.Fatalf("1 小时没说话不该提示，got %v", lines)
+	if _, ok := panelOpenGap(dir, now); !ok {
+		t.Fatal("3 小时没说话应先触发")
+	}
+	markPanelOpenNoticed(dir, now)
+	if _, ok := panelOpenGap(dir, now.Add(time.Minute)); ok {
+		t.Fatal("同一次沉默不该重复触发")
+	}
+}
+
+// 用户再说话以后，下一次长沉默重新算一次。
+func TestPanelOpenGapResetsAfterNewMessage(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	touchSeen(dir, now.Add(-3*time.Hour))
+	markPanelOpenNoticed(dir, now)
+
+	touchSeen(dir, now)
+	if _, ok := panelOpenGap(dir, now.Add(10*time.Minute)); ok {
+		t.Fatal("刚说过话，不该触发")
+	}
+	if _, ok := panelOpenGap(dir, now.Add(2*time.Hour)); !ok {
+		t.Fatal("说完话两小时后又该触发")
+	}
+}
+
+func TestNotePanelOpenWritesHubLine(t *testing.T) {
+	now := time.Now()
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := st.CreateWithProfile(Agent{Name: "小兰", Style: "温柔共情", UserNickname: "阿辰"}, "你是小兰。", "sk-test", "http://127.0.0.1:1/v1", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := st.AgentDir(a.Slug)
+	touchSeen(dir, now.Add(-3*time.Hour))
+
+	k, err := NewKernel(st, a.Slug)
+	if err != nil {
+		t.Fatalf("NewKernel: %v", err)
+	}
+	if !k.NotePanelOpen(now) {
+		t.Fatal("3 小时沉默应写一条事件")
+	}
+	if k.NotePanelOpen(now.Add(time.Minute)) {
+		t.Fatal("同一次沉默不该写第二条")
 	}
 
-	touchSeen(dir, now.Add(-5*time.Hour))
-	lines := timeExtraLines(dir, now)
-	if len(lines) != 1 || !strings.Contains(lines[0], "5 小时") {
-		t.Fatalf("5 小时没说话应有提示，got %v", lines)
+	events := k.hub.RecentSince(20, now.Add(-24*time.Hour))
+	var found bool
+	for _, e := range events {
+		if e.Source == "time" {
+			found = true
+			if e.Function != FuncBrain {
+				t.Errorf("function = %q, want %q", e.Function, FuncBrain)
+			}
+			if e.Memory != MemorySkip {
+				t.Errorf("memory = %q, want skip", e.Memory)
+			}
+			if !strings.Contains(e.Text, "上一次和对方说话") || !strings.Contains(e.Text, "3 小时") {
+				t.Errorf("text = %q", e.Text)
+			}
+			if strings.ContainsAny(e.Text, "你我") {
+				t.Errorf("时间感事件不该出现人称代词：%q", e.Text)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("没找到时间感事件：%+v", events)
 	}
 }
 

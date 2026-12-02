@@ -517,3 +517,13 @@
 - 验收：`go vet` 0、`go test .` 11.460s（含并发用例）、bindings 105 Methods / 37 Models、`tsc` 0、`wails3 build` exe 15,161,856 B / 23:38:03 sha `e39e96a32dcff7341c1aacc2e13ebe661111478ddcc3f646a83dbd530dd7b89e`。
 - 实机：`devdata5` 面板只剩一条「模型还没 Key」；点清空 → 0 条，`nanny_dismissed.json` 写入 `{"model":"warn|模型还没 Key"}`，刷新页面仍为 0；删掉该文件再刷新 → 那条重新出现。截图 `docs/shot-nanny-warn.png`。
 - 已知边界：模组掉线（`Running=true` 但端口不通）在 `ModuleView` 里还没有字段，暂时进不了保姆栏，等模组桥补。
+
+## 44. 时间感改成「开面板 40 分钟补一条事件」（2026-12-02）
+
+- 旧行为两套：`timeAdditional`（4.5 小时才在「现在」层写一句「距离上一次说话已经…」）和 `bootNotice`（关面板满 40 分钟，在第一条聊天里插「距离上一次关闭启动器已经…」）。用户定：以「打开面板」为触发，40 分钟起算，补进信息统筹，不再塞进聊天回合。
+- `timesense.go`：删 `timeSenseIdle`/`timeSenseBootQuiet`/`bootNotice`/`timeExtraLines`；新增 `timeSensePanelOpen = 40 * time.Minute`、`panelOpenGap(dir, now) (gap, bool)`、`markPanelOpenNoticed(dir, now)`；`TimeSense` 加 `gap_noticed_seen`（本次沉默已报过的那次 `last_seen_at`，用户再说话后自动失效）。
+- `kernel.go`：删 `bootNotice`/`bootNoticeUsed` 字段与两处消费；新增 `NotePanelOpen(now) bool`——拿 `panelOpenGap`，写 `[时间][BAB][大脑][智能体]：距离上一次和对方说话已经 X。`（`knowledge=observed`、`memory=skip`、`visibility=agent`、`source=time`），再 `markPanelOpenNoticed`；「现在」层只留墙钟。
+- `main.go`：`showPanel`、`restoreWindow` 两分支、启动 350ms 那条 goroutine 后都调用 `kernel.NotePanelOpen(time.Now())`。
+- 测试 `timesense_test.go` 重写：`formatGapCN` 六例；39 分钟不触发 / 40 分钟触发；同一次沉默只触发一次；用户再说话后重新计时；`NotePanelOpen` 落盘一条、第二条不写、正文含「上一次和对方说话」「3 小时」且不含人称代词。
+- 验收：`go vet` 0、`go test .` 10.969s；实机把 `time_sense.json` 的 `last_seen_at` 改到 3 小时前并启动，`message_hub.jsonl` 新行 `{"function":"大脑","actor":"智能体","text":"距离上一次和对方说话已经 3 小时。","memory":"skip","visibility":"agent","source":"time"}`，`gap_noticed_seen` 同步写入；`--print-prompt` 的「信息统筹」层出现 `[23:50][BAB][大脑][小兰]：距离上一次和对方说话已经 3 小时。`。
+- 说明：时间感只报「沉默」，不写记忆、不进小脑；重复打开面板不再重复报，用户说完话后重新计时。

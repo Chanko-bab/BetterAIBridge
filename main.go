@@ -594,6 +594,9 @@ func runAgent(st *Store, slug string) error {
 	}
 	showPanel := func() {
 		setPresence(restorePrev(), "show", true)
+		// 每次面板真正被打开都问一次时间感：沉默够久就补一条事件，
+		// 同一次沉默只补一次（由 time_sense.json 记录）。
+		kernel.NotePanelOpen(time.Now())
 	}
 	hideToTray = func() {
 		rememberPrev()
@@ -617,9 +620,11 @@ func runAgent(st *Store, slug string) error {
 		presenceMu.Unlock()
 		if hasPrev {
 			setPresence(restorePrev(), "restore", true)
+			kernel.NotePanelOpen(time.Now())
 			return
 		}
 		win.Show().Focus()
+		kernel.NotePanelOpen(time.Now())
 	}
 	win.OnWindowEvent(events.Common.WindowRestore, func(*application.WindowEvent) { restoreWindow() })
 	win.OnWindowEvent(events.Common.WindowUnMinimise, func(*application.WindowEvent) { restoreWindow() })
@@ -674,6 +679,7 @@ func runAgent(st *Store, slug string) error {
 	go func() {
 		time.Sleep(350 * time.Millisecond)
 		setPresence(PresenceOnline, "show", true)
+		kernel.NotePanelOpen(time.Now())
 	}()
 
 	// Heartbeat: proves the panel is alive without pretending a conversation

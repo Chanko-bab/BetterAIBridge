@@ -46,7 +46,7 @@ type AppService struct {
 	openNanny   func() error
 	// emitNanny pushes warn/bad facts to the open panel; nil in windows that
 	// have no panel (the selector) or before the app is wired.
-	emitNanny func([]NannyFact)
+	emitNanny   func([]NannyFact)
 	pickModule  func() (string, error)
 	pickArchive func() (string, error)
 	// pickPackFolder 让用户选一个已经解压好的离线包文件夹。

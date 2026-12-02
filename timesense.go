@@ -14,11 +14,9 @@ import (
 const (
 	// timeSenseHeartbeat is how often the panel refreshes heartbeat_at.
 	timeSenseHeartbeat = 60 * time.Second
-	// timeSenseIdle is the gap after which "距离上一次说话" is worth saying.
-	timeSenseIdle = 4*time.Hour + 30*time.Minute
-	// timeSenseBootQuiet is the minimum shutdown gap before the first line of a
-	// new session mentions it. Shorter gaps feel like a page refresh.
-	timeSenseBootQuiet = 40 * time.Minute
+	// timeSensePanelOpen is the gap after which opening the panel is worth a
+	// note: shorter gaps feel like a page refresh, not like an absence.
+	timeSensePanelOpen = 40 * time.Minute
 )
 
 // TimeSense is persisted as entity/state/time_sense.json. Times are unix
@@ -27,6 +25,9 @@ type TimeSense struct {
 	LastSeenAt     int64 `json:"last_seen_at,omitempty"`
 	LastShutdownAt int64 `json:"last_shutdown_at,omitempty"`
 	HeartbeatAt    int64 `json:"heartbeat_at,omitempty"`
+	// GapNoticedSeen remembers which LastSeenAt the current absence note was
+	// written for, so reopening the panel five times does not repeat it.
+	GapNoticedSeen int64 `json:"gap_noticed_seen,omitempty"`
 }
 
 func timeSensePath(agentDir string) string {
@@ -94,31 +95,28 @@ func lastSeenAt(agentDir string) time.Time {
 	return time.Unix(ts.LastSeenAt, 0)
 }
 
-// bootNotice is the once-per-session line. It returns "" when the previous
-// session was closed recently or when this is the first launch ever.
-func bootNotice(agentDir string, now time.Time) string {
+// panelOpenGap reports the silence since the last real conversation, on the
+// one condition that matters here: the panel has just been opened and the gap
+// has not been noted for this very conversation yet.
+func panelOpenGap(agentDir string, now time.Time) (time.Duration, bool) {
 	ts := loadTimeSense(agentDir)
-	if ts.LastShutdownAt <= 0 {
-		return ""
+	if ts.LastSeenAt <= 0 || ts.GapNoticedSeen == ts.LastSeenAt {
+		return 0, false
 	}
-	gap := now.Sub(time.Unix(ts.LastShutdownAt, 0))
-	if gap < timeSenseBootQuiet {
-		return ""
+	gap := now.Sub(time.Unix(ts.LastSeenAt, 0))
+	if gap < timeSensePanelOpen {
+		return 0, false
 	}
-	return fmt.Sprintf("距离上一次关闭启动器已经 %s，这是重新打开后的第一句话。", formatGapCN(gap))
+	return gap, true
 }
 
-// timeExtraLines returns the resident "gap" lines for the # 现在 layer.
-func timeExtraLines(agentDir string, now time.Time) []string {
+// markPanelOpenNoticed ties the note to the conversation it was about. A new
+// message moves LastSeenAt, which makes the next long silence eligible again.
+func markPanelOpenNoticed(agentDir string, now time.Time) {
 	ts := loadTimeSense(agentDir)
-	var lines []string
-	if ts.LastSeenAt > 0 {
-		gap := now.Sub(time.Unix(ts.LastSeenAt, 0))
-		if gap >= timeSenseIdle {
-			lines = append(lines, fmt.Sprintf("距离上一次说话已经 %s。", formatGapCN(gap)))
-		}
-	}
-	return lines
+	ts.GapNoticedSeen = ts.LastSeenAt
+	ts.HeartbeatAt = now.Unix()
+	_ = saveTimeSense(agentDir, ts)
 }
 
 // formatGapCN keeps the wording human: "不到一分钟", "37 分钟", "6 小时 20 分钟",

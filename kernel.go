@@ -101,11 +101,6 @@ type Kernel struct {
 	small         *SmallBrain
 	drives        *Drives
 
-	// bootNotice is the once-per-process "距离上一次关闭启动器已经…" line. It is
-	// consumed by the first chat turn so a restart never repeats it.
-	bootNotice     string
-	bootNoticeUsed bool
-
 	// pending holds proactive sentences until the UI asks for them; the model
 	// never talks to the renderer directly.
 	pending       []ChatMessage
@@ -166,7 +161,6 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		drives:      NewDrives(agentDir),
 	}
 	k.loadHistory()
-	k.bootNotice = bootNotice(agentDir, time.Now())
 	return k, nil
 }
 
@@ -436,13 +430,9 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	// Event bus and hidden emotion modulation are outside k.mu: both own
 	// their own file writes and must not block the chat history lock.
 	k.ensureMeeting(now)
-	// Read the gap lines before touching last_seen_at, or the fresh turn would
-	// erase the very gap it is about to report.
-	timeExtra := timeExtraLines(k.agentDir, now)
-	if !k.bootNoticeUsed && k.bootNotice != "" {
-		timeExtra = append(timeExtra, k.bootNotice)
-		k.bootNoticeUsed = true
-	}
+	// The gap since the last conversation is a hub event now (see
+	// NotePanelOpen); the clock layer only carries the wall clock.
+	var timeExtra []string
 	presence := presenceBlock(loadPresence(k.agentDir))
 	lastSeen := lastSeenAt(k.agentDir)
 	touchSeen(k.agentDir, now)
@@ -915,6 +905,25 @@ func (k *Kernel) handleEmotion(w http.ResponseWriter, r *http.Request) {
 // hubPromptText renders the recent timeline for the prompt. The information hub
 // is the agent's only window on what happened outside the chat, so the lines go
 // in verbatim and in order: no scoring, no filtering, only the tail budget.
+// NotePanelOpen is the launcher telling the agent "the panel was just opened".
+// When the last real conversation is far enough back and this particular gap
+// has not been announced yet, it becomes one hub line so the agent notices the
+// silence on its own. It never writes memory: an absence is not an event in the
+// relationship, it is a fact about the clock.
+func (k *Kernel) NotePanelOpen(now time.Time) bool {
+	gap, ok := panelOpenGap(k.agentDir, now)
+	if !ok {
+		return false
+	}
+	text := fmt.Sprintf("距离上一次和对方说话已经 %s。", formatGapCN(gap))
+	k.record(HubEvent{
+		At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
+		Text: text, Knowledge: KnowledgeObserved, Importance: 1,
+		Memory: MemorySkip, Visibility: VisibilityAgent, Source: "time",
+	})
+	markPanelOpenNoticed(k.agentDir, now)
+	return true
+}
 func (k *Kernel) hubPromptText(now time.Time) string {
 	if k.hub == nil {
 		return ""
@@ -951,11 +960,7 @@ func (k *Kernel) PromptPreview() Prompt {
 	}
 	now := time.Now()
 	presence := presenceBlock(loadPresence(k.agentDir))
-	timeExtra := timeExtraLines(k.agentDir, now)
-	if k.bootNotice != "" && !k.bootNoticeUsed {
-		timeExtra = append(timeExtra, k.bootNotice)
-	}
-	return BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, "", presence, "", nil, k.hubPromptText(now), k.metAtTime(), timeExtra, now)
+	return BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, "", presence, "", nil, k.hubPromptText(now), k.metAtTime(), nil, now)
 }
 
 func (k *Kernel) handlePrompt(w http.ResponseWriter, r *http.Request) {
