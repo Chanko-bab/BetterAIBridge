@@ -527,3 +527,19 @@
 - 测试 `timesense_test.go` 重写：`formatGapCN` 六例；39 分钟不触发 / 40 分钟触发；同一次沉默只触发一次；用户再说话后重新计时；`NotePanelOpen` 落盘一条、第二条不写、正文含「上一次和对方说话」「3 小时」且不含人称代词。
 - 验收：`go vet` 0、`go test .` 10.969s；实机把 `time_sense.json` 的 `last_seen_at` 改到 3 小时前并启动，`message_hub.jsonl` 新行 `{"function":"大脑","actor":"智能体","text":"距离上一次和对方说话已经 3 小时。","memory":"skip","visibility":"agent","source":"time"}`，`gap_noticed_seen` 同步写入；`--print-prompt` 的「信息统筹」层出现 `[23:50][BAB][大脑][小兰]：距离上一次和对方说话已经 3 小时。`。
 - 说明：时间感只报「沉默」，不写记忆、不进小脑；重复打开面板不再重复报，用户说完话后重新计时。
+
+## 45. 反思：说完话两分钟没回音，小脑留一句内心话（2026-12-02）
+
+- 用户定：「在线 + 刚说完 + 2 分钟无回 + 本段未报 + 5 分钟冷却」，话术不固定，事件走小脑、不进聊天。
+- 新增 `reflect.go`：
+  - `reflectDelay = 2m`、`reflectCooldown = 5m`、`reflectTick = 20s`、`reflectBudget = 40` 字。
+  - `reflectCandidate(events)` 只看 `function=聊天 && source=chat`：取最新一条**智能体**发言；若其后有用户聊天事件则不算沉默。
+  - `reflectDue(events, presence, state, now)` 纯函数：必须 `presence=online`、该回复未反思过（`last_reply_seq`）、沉默 ≥2 分钟、距上次反思 ≥5 分钟。
+  - `reflectionSystem(agent)`：写给**小脑**的指令——一句、≤30 字、第一人称、「我/对方」，禁用「你/您/她/他/TA」，不解释、不提问。
+  - `sanitizeReflection`：去引号、折叠换行（汉字之间不留空格）、截 40 字、命中禁用代词整句丢弃。
+  - `StartReflection(stopped)`：20 秒 ticker；`reflectOnce` 里再查一次（模型思考期间用户回话就放弃），成功后写 `[时间][BAB][小脑][智能体]：…`（`knowledge=interoception`、`memory=skip`、`source=reflect`），并记 `entity/state/reflect.json` 的 `last_reply_seq/last_at`。
+  - 没有 Key 时只记 `last_reply_seq`，不生成；生成失败也记，避免每 20 秒重试烧额度。
+- `main.go`：`runAgent` 里 `kernel.StartReflection(func() bool { return quitting.Load() })`，随进程退出。
+- 测试 `reflect_test.go` 五例：due 八种情形（刚说完/对方回话/忙碌/已反思/冷却中）、只认聊天事件、清洗（引号、换行、代词、截断）、状态读写。
+- 验收：`go vet` 0、`go test .` 10.139s；实机用假模型（127.0.0.1:8731，返回「对方没回，我把刚才那句话又想了想。」）跑通——hub 新行 `{"function":"小脑","actor":"智能体","text":"对方没回，我把刚才那句话又想了想。","source":"reflect","memory":"skip"}`，`reflect.json` 写入 `{"last_reply_seq":128,"last_at":…}`；再过 25 秒没有第二条；`--print-prompt` 的「信息统筹」层能看到这一行。
+- 说明：devdata5 的 `message_hub.jsonl` 里留了 127/128/131 三条测试用合成行（两条模拟聊天 + 一条反思），`llm.json` 已还原成空 Key。
