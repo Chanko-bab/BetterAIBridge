@@ -214,6 +214,17 @@ func (h *Hub) lastSeq() int64 {
 	return 0
 }
 
+// LastSeq is the seq of the newest event on disk. The brain-eval queue uses it
+// to tag a judgement with the line it belongs to.
+func (h *Hub) LastSeq() int64 {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.seq
+}
+
 // Emit normalises the event, checks the cooldown key, appends it, and reports
 // whether it was actually written. importance==3 bypasses the cooldown.
 func (h *Hub) Emit(e HubEvent) (bool, error) {

@@ -407,6 +407,8 @@ func runAgent(st *Store, slug string) error {
 	if err != nil {
 		return fmt.Errorf("初始化内核: %w", err)
 	}
+	// 小脑情绪裁判：先只跑阴影，判断结果只进调试日志，不改情绪。
+	kernel.EnableBrainEval(true)
 	if err := kernel.Start(); err != nil {
 		return fmt.Errorf("启动内核: %w", err)
 	}

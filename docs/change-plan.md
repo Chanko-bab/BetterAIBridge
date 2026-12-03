@@ -568,3 +568,25 @@
 - 旧行读取时映射（`localizeEventText`）；旧档不重写，符合「记忆只读、只追加」。
 - 测试改写：`actor_test.go` 全部按新语义；`hub_v2_test`、`recall_test`、`replysession_test`、`kernel_mem_test` 的断言从角色词改成标签。
 - 「对方」只存在于模型写的正文里（小脑/反思/内心话），不进对象栏。
+
+## 48. 小脑情绪裁判（阴影模式，2026-12-03）
+
+### 为什么
+- 正则关键词只看字面：单一辱骂 5000+2200×0.97≈7200，进不了 7500 提示词线；反讽、语境、累积都读不出来。
+- `inhibitLocked` 至今没有调用点，九条抑制规则是死代码；`ApplyStimulus` 生产只用了 `cut_off`。
+
+### 契约（`braineval.go`）
+- 输入：人格前 600 字、12 个情绪的显示点、理智、最近 ≤12 条信息统筹（跳过 debug）、上一句内心话、要判断的那句话与说话人。
+- 输出 JSON：`{"changes":{key:±1..5},"reason":-3..3,"why":"<=20字","line":"<=40字"}`；未知键丢弃，单轮总档位 ≤8，line 走 `sanitizeReflection`。
+- 档位→内部单位：150/400/800/1500/2500；理智档→显示点：0.5/1/2/3/5。
+- 生效时：`PreviewBands` 乘 sensitivity 与 reasonGainFactor，**不乘 habit**，不写 state；一句 `[调试][我]：小脑判断：…` 进信息统筹的灰色行。
+- 触发：用户消息后、回复后各一次；15 秒超时；带 `seq`，`beLatest` 丢弃过期结果；无 Key 或未启用直接跳过。
+
+### 阴影
+- `NewBraEval` 默认关闭，`main.go` 的 `runAgent` 在 `NewKernel` 后 `EnableBrainEval(true)`；这样测试里的假模型不会被后台判断打扰。
+- 阴影期间只写 `entity/state/braineval.json`（calls/failures/last）与 `braineval.jsonl`（逐条 seq/shadow/effects），情绪状态一个字节都不改。
+- 实测：两条记录（user seq 143、assistant seq 145）、`anger=5850.99` 前后一致、`emotion/events.jsonl` 无 braineval 记录。
+
+### 下一步
+- 观察阴影：按天统计 calls、失败、空判断率、平均档位，再决定是否接线生效。
+- 生效版还要处理：一句话多次判断的合并、与摘要共用一次调用、line 去重。

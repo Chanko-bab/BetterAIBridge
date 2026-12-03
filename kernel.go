@@ -101,6 +101,10 @@ type Kernel struct {
 	small         *SmallBrain
 	drives        *Drives
 
+	// braineval：小脑判断这句话让「我」的情绪往哪走。阴影模式先只记账。
+	brainEval *BraEval
+	beLatest  int64
+
 	// pending holds proactive sentences until the UI asks for them; the model
 	// never talks to the renderer directly.
 	pending       []ChatMessage
@@ -159,6 +163,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		mem:         NewMemStore(agentDir),
 		small:       NewSmallBrain(agentDir),
 		drives:      NewDrives(agentDir),
+		brainEval:   NewBraEval(agentDir),
 	}
 	k.loadHistory()
 	return k, nil
@@ -456,6 +461,8 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.lastUserEvent = userEventID
 	k.mu.Unlock()
 	k.emotion.NoteMessage(text, true)
+	// 小脑裁判（阴影模式）：判断这句话对她的影响。后台跑，不阻塞本回合。
+	k.queueBrainEval("user", slotLabel(k.agent, ActorUser), text)
 	// The prompt is rebuilt every turn so the clock and the emotion line are
 	// current; persona/relation stay stable and only change on disk.
 	mood := k.emotion.PromptBlock()
@@ -669,6 +676,8 @@ func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
 		reply.References = []string{refs}
 	}
 	k.record(reply)
+	// 回复说完也算一次判断：她对自己刚说的话是什么感受。
+	k.queueBrainEval("assistant", slotLabel(k.agent, ActorAgent), body)
 	k.drainNotices()
 	k.mu.Lock()
 	k.history = append(k.history, m)

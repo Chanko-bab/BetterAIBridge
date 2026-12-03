@@ -1,0 +1,153 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestParseBraEvalClampsAndDropsUnknown(t *testing.T) {
+	raw := "```json\n" + `{"changes":{"anger":9,"joy":-2,"nope":3},"reason":7,"why":"被直接否定语气很硬很不客气","line":"你凭什么这样说我"}` + "\n```"
+	res, err := ParseBraEval(raw)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if res.Changes["anger"] != 5 {
+		t.Fatalf("anger should clamp to 5, got %d", res.Changes["anger"])
+	}
+	if res.Changes["joy"] != -2 {
+		t.Fatalf("joy should stay -2, got %d", res.Changes["joy"])
+	}
+	if _, ok := res.Changes["nope"]; ok {
+		t.Fatal("unknown key must be dropped")
+	}
+	if res.Reason != 3 {
+		t.Fatalf("reason should clamp to 3, got %d", res.Reason)
+	}
+	if len([]rune(res.Why)) > 20 {
+		t.Fatalf("why too long: %q", res.Why)
+	}
+	// line 里有第二人称，整句丢弃。
+	if res.Line != "" {
+		t.Fatalf("line with 你 must be dropped, got %q", res.Line)
+	}
+}
+
+func TestParseBraEvalCapsTotalBands(t *testing.T) {
+	// 12 个情绪全给 5 档，总量只能留下 8。
+	raw := `{"changes":{"joy":5,"love":5,"pride":5,"anger":5,"anxiety":5,"fear":5,"sadness":5,"shame":5,"disgust":5,"envy":5,"surprise":5,"confusion":5}}`
+	res, err := ParseBraEval(raw)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	total := 0
+	for _, v := range res.Changes {
+		total += absInt(v)
+	}
+	if total > braEvalMaxBandTotal {
+		t.Fatalf("total bands %d over cap %d", total, braEvalMaxBandTotal)
+	}
+	if len(res.Changes) == 0 {
+		t.Fatal("expected some changes to survive")
+	}
+}
+
+func TestParseBraEvalRejectsNoChange(t *testing.T) {
+	if _, err := ParseBraEval(`{"changes":{},"reason":0}`); err == nil {
+		t.Fatal("empty judgement should be an error")
+	}
+	if _, err := ParseBraEval("不是 JSON"); err == nil {
+		t.Fatal("garbage should be an error")
+	}
+}
+
+func TestPreviewBandsIgnoresHabitAndKeepsState(t *testing.T) {
+	e, err := NewEmotionEngine(t.TempDir(), "傲娇")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := e.state.Values["anger"]
+	effects, _ := e.PreviewBands(map[string]int{"anger": 3}, 0)
+	if len(effects) != 1 {
+		t.Fatalf("want one effect, got %d", len(effects))
+	}
+	if effects[0].After <= effects[0].Before {
+		t.Fatalf("anger should rise: %v -> %v", effects[0].Before, effects[0].After)
+	}
+	if e.state.Values["anger"] != before {
+		t.Fatal("PreviewBands must not write state")
+	}
+	// 加一条很重的习惯记录，预览结果必须一模一样（不乘 habit）。
+	e.state.Habit["anger:test"] = emotionHabit{Count: 10, Last: e.now().Unix()}
+	again, _ := e.PreviewBands(map[string]int{"anger": 3}, 0)
+	if again[0].After != effects[0].After || again[0].Before != effects[0].Before {
+		t.Fatalf("habit leaked into preview: %+v vs %+v", effects[0], again[0])
+	}
+}
+
+func TestBraEvalRecordWritesLedger(t *testing.T) {
+	dir := t.TempDir()
+	b := NewBraEval(dir)
+	if !b.Shadow() {
+		t.Fatal("braineval must start in shadow mode")
+	}
+	res := braEvalResult{Changes: map[string]int{"anger": 2}, Reason: -1, Why: "被否定", Line: "他又这样说。"}
+	b.Record(7, "user", "阿辰", "你真笨", res, []braEvalEffect{{Key: "anger", Band: 2, Before: 10, After: 11.5}}, 8.5)
+	if b.Calls() != 1 {
+		t.Fatalf("calls=%d", b.Calls())
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "entity", "state", "braineval.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st braEvalState
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.LastSeq != 7 || !st.Shadow {
+		t.Fatalf("state: %+v", st)
+	}
+	logRaw, err := os.ReadFile(filepath.Join(dir, "entity", "state", "braineval.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(logRaw), "\n") != 1 {
+		t.Fatalf("expected one log line, got %q", string(logRaw))
+	}
+}
+
+func TestBraEvalEvaluateAgainstServer(t *testing.T) {
+	var gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if len(payload.Messages) > 1 {
+			gotBody = payload.Messages[1].Content
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"changes\":{\"anger\":2},\"reason\":-1,\"why\":\"被否定\",\"line\":\"他又这样说。\"}"}}],"usage":{"total_tokens":10}}`))
+	}))
+	defer srv.Close()
+	cfg := KernelConfig{APIKey: "k", BaseURL: srv.URL + "/v1", Model: "m"}
+	b := NewBraEval(t.TempDir())
+	emo := map[string]float64{"anger": 10}
+	res, err := b.Evaluate(context.Background(), cfg, "人格", emo, 5, []string{"[10:00][BAB][聊天][阿辰]：你真笨"}, "阿辰", "你真笨", "")
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if res.Changes["anger"] != 2 || res.Reason != -1 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	if !strings.Contains(gotBody, "你真笨") || !strings.Contains(gotBody, "人格") {
+		t.Fatalf("request body missing material: %q", gotBody)
+	}
+}
