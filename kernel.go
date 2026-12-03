@@ -927,7 +927,7 @@ func (k *Kernel) NotePanelOpen(now time.Time) bool {
 	if !ok {
 		return false
 	}
-	text := fmt.Sprintf("距离上一次和对方说话已经 %s。", formatGapCN(gap))
+	text := fmt.Sprintf("已经 %s 没和对方说上话了。", formatGapCN(gap))
 	k.record(HubEvent{
 		At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
 		Text: text, Knowledge: KnowledgeObserved, Importance: 1,

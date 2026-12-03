@@ -1,4 +1,4 @@
-﻿import {AppService} from "../bindings/betteraibridge";
+import {AppService} from "../bindings/betteraibridge";
 import {Events, Window as WailsWindow} from "@wailsio/runtime";
 
 type AgentView = {
@@ -1616,9 +1616,24 @@ const renderChat = () => {
         let awaiting = false;
         let turnSeq = 0;
         let activeReply: { id: string; segments: string[]; sent: number; cancelled: boolean } | null = null;
-        // 段间停留：没有朗读时按字数估，42 字 ≈ 2.4s；最后一段后不留。
-        const pauseMs = (text: string) => Math.min(2400, Math.max(700, 500 + 45 * Array.from(text).length));
+        // 输出节奏：未开朗读时按 10 字/秒逐字显示，最多摊 3 秒；两段之间停 1.5 秒。
+        const TYPE_MS = 100;
+        const TYPE_MAX_MS = 3000;
+        const SEG_GAP_MS = 1500;
         const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
+        const typeInto = async (text: string, onChunk: (partial: string) => void, state: {cancelled: boolean}) => {
+            const chars = Array.from(text);
+            if (chars.length <= 6) { onChunk(text); return; }
+            const steps = Math.max(1, Math.floor(TYPE_MAX_MS / TYPE_MS));
+            const step = Math.max(1, Math.ceil(chars.length / steps));
+            for (let i = step; i < chars.length; i += step) {
+                if (state.cancelled) { onChunk(text); return; }
+                onChunk(chars.slice(0, i).join(""));
+                await sleep(TYPE_MS * step);
+            }
+            onChunk(text);
+        };
 
         // ---- 语音：合成 / 播放 / 录音 / 波形 ----
         type VoiceCfg = {
@@ -1752,32 +1767,28 @@ const renderChat = () => {
             }
         };
 
-        // 一段话说完：朗读开启时把这一段念出来（最后一段也要念，只是后面不留停顿）；
-        // 没开朗读就按字数估一个停留。
+        // 一段话说完：朗读开启时把这一段念出来（最后一段也要念，只是后面不留停顿）。
+        // 未开朗读时由 typeInto 逐字显示，这里不再估停顿。
         const speakSegment = async (text: string, last: boolean) => {
             if (!voiceCfg) await loadVoiceCfg();
-            if (voiceCfg?.readAloud && voiceCfg?.ttsReady) {
-                try {
-                    const r = await AppService.Speak(text, voiceCfg?.tts?.voice || "") as {audio?: string; mime?: string};
-                    if (r?.audio) {
-                        await playVoiceBase64(r.audio, r.mime || "audio/mpeg");
-                        if (!last) await sleep(150);
-                        return;
-                    }
-                } catch (err) {
-                    toast(`朗读失败：${String(err)}`);
+            if (!voiceCfg?.readAloud || !voiceCfg?.ttsReady) return;
+            try {
+                const r = await AppService.Speak(text, voiceCfg?.tts?.voice || "") as {audio?: string; mime?: string};
+                if (r?.audio) {
+                    await playVoiceBase64(r.audio, r.mime || "audio/mpeg");
+                    if (!last) await sleep(150);
                 }
+            } catch (err) {
+                toast(`朗读失败：${String(err)}`);
             }
-            if (!last) await sleep(pauseMs(text));
-        };
-        const paint = () => {
+        };        const paint = () => {
             log.innerHTML = messages.map((m) => `
                 <div class="chat-row ${m.who}">
                     <div class="chat-bubble">${esc(m.text)}</div>
                 </div>
             `).join("") + (awaiting && !activeReply ? `
                 <div class="chat-row agent">
-                    <div class="chat-bubble typing">正在想…</div>
+                    <div class="chat-bubble typing">正在写…</div>
                 </div>
             ` : "");
             log.scrollTop = log.scrollHeight;
@@ -1789,15 +1800,24 @@ const renderChat = () => {
                 for (const s of segments) { messages.push({who: "agent", text: s}); paint(); }
                 return;
             }
+            if (!voiceCfg) await loadVoiceCfg();
             const state = {id: reply.messageId, segments, sent: 0, cancelled: false};
             activeReply = state;
             for (let i = 0; i < segments.length; i += 1) {
                 if (state.cancelled) break;
-                messages.push({who: "agent", text: segments[i]});
+                const seg = segments[i];
+                const idx = messages.length;
+                const tts = !!(voiceCfg?.readAloud && voiceCfg?.ttsReady);
+                messages.push({who: "agent", text: tts ? seg : ""});
                 state.sent = i + 1;
                 paint();
                 void AppService.AckReplySegment(state.id, i).catch(() => {});
-                await speakSegment(segments[i], i === segments.length - 1);
+                if (tts) {
+                    await speakSegment(seg, i === segments.length - 1);
+                } else {
+                    await typeInto(seg, (partial) => { messages[idx].text = partial; paint(); }, state);
+                    if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
+                }
                 if (state.cancelled) break;
             }
             if (activeReply === state) activeReply = null;

@@ -95,26 +95,44 @@ func lastSeenAt(agentDir string) time.Time {
 	return time.Unix(ts.LastSeenAt, 0)
 }
 
-// panelOpenGap reports the silence since the last real conversation, on the
-// one condition that matters here: the panel has just been opened and the gap
-// has not been noted for this very conversation yet.
+// absenceBase is the last moment the agent could have seen the user: a real
+// message, the panel heartbeat, or a clean quit. Using LastSeenAt alone made a
+// 5-minute break after a 50-minute chat look like a 55-minute absence.
+func absenceBase(ts TimeSense) int64 {
+	base := ts.LastSeenAt
+	if ts.LastShutdownAt > base {
+		base = ts.LastShutdownAt
+	}
+	if ts.HeartbeatAt > base {
+		base = ts.HeartbeatAt
+	}
+	return base
+}
+
+// panelOpenGap reports the silence since the panel was last alive, on the one
+// condition that matters here: the panel has just been opened and this very
+// absence has not been noted yet.
 func panelOpenGap(agentDir string, now time.Time) (time.Duration, bool) {
 	ts := loadTimeSense(agentDir)
-	if ts.LastSeenAt <= 0 || ts.GapNoticedSeen == ts.LastSeenAt {
+	base := absenceBase(ts)
+	if base <= 0 || ts.GapNoticedSeen == base {
 		return 0, false
 	}
-	gap := now.Sub(time.Unix(ts.LastSeenAt, 0))
+	gap := now.Sub(time.Unix(base, 0))
 	if gap < timeSensePanelOpen {
 		return 0, false
 	}
 	return gap, true
 }
 
-// markPanelOpenNoticed ties the note to the conversation it was about. A new
-// message moves LastSeenAt, which makes the next long silence eligible again.
+// markPanelOpenNoticed ties the note to the absence it was about. A new
+// heartbeat or shutdown moves the base, which makes the next absence eligible
+// again, while reopening inside the same absence stays quiet.
 func markPanelOpenNoticed(agentDir string, now time.Time) {
 	ts := loadTimeSense(agentDir)
-	ts.GapNoticedSeen = ts.LastSeenAt
+	if base := absenceBase(ts); base > 0 {
+		ts.GapNoticedSeen = base
+	}
 	ts.HeartbeatAt = now.Unix()
 	_ = saveTimeSense(agentDir, ts)
 }

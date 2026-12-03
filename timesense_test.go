@@ -108,7 +108,7 @@ func TestNotePanelOpenWritesHubLine(t *testing.T) {
 			if e.Memory != MemorySkip {
 				t.Errorf("memory = %q, want skip", e.Memory)
 			}
-			if !strings.Contains(e.Text, "上一次和对方说话") || !strings.Contains(e.Text, "3 小时") {
+			if !strings.Contains(e.Text, "没和对方说上话") || !strings.Contains(e.Text, "3 小时") {
 				t.Errorf("text = %q", e.Text)
 			}
 			if strings.ContainsAny(e.Text, "你我") {
@@ -138,5 +138,40 @@ func TestTimeSenseRoundTrip(t *testing.T) {
 	}
 	if ts.LastSeenAt != now.Unix() {
 		t.Fatalf("写退出不该改 last_seen_at")
+	}
+}
+
+// 真实的坑：聊到 22:16，23:04 关面板，23:10 再开，只离开 6 分钟。
+// 旧实现拿 last_seen_at 算，会报「54 分钟」；应该看面板最后活着的时间。
+func TestPanelOpenGapUsesAbsenceNotLastMessage(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 3, 23, 10, 0, 0, time.UTC)
+
+	touchSeen(dir, now.Add(-54*time.Minute))
+	touchHeartbeat(dir, now.Add(-6*time.Minute))
+	if gap, ok := panelOpenGap(dir, now); ok {
+		t.Fatalf("只离开 6 分钟不该报时间感，got %v", gap)
+	}
+
+	writeShutdown(dir, now.Add(-6*time.Minute))
+	if _, ok := panelOpenGap(dir, now); ok {
+		t.Fatal("干净退出 6 分钟也不该报")
+	}
+}
+
+// 面板关着超过 40 分钟才是「离开」。
+func TestPanelOpenGapAfterCleanQuit(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 3, 23, 10, 0, 0, time.UTC)
+	touchSeen(dir, now.Add(-2*time.Hour))
+	writeShutdown(dir, now.Add(-45*time.Minute))
+
+	gap, ok := panelOpenGap(dir, now)
+	if !ok || gap < 45*time.Minute {
+		t.Fatalf("退出 45 分钟应报时间感，got %v ok=%v", gap, ok)
+	}
+	markPanelOpenNoticed(dir, now)
+	if _, ok := panelOpenGap(dir, now.Add(time.Minute)); ok {
+		t.Fatal("同一次离开不该重复")
 	}
 }
