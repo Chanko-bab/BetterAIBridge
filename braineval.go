@@ -20,25 +20,27 @@ import (
 // 调试事件，但不改 state。这样能先看「模型判的和正则判的差多少」，再决定
 // 要不要真的接线。
 const (
-	braEvalSchema        = 1
-	braEvalMaxBandTotal  = 8 // 一轮里所有情绪档位绝对值之和的上限
-	braEvalMaxReasonBand = 3 // 理智单轮最多三档
-	braEvalTimeout       = 15 * time.Second
-	braEvalPromptLine    = 600 // 人格只带前 600 字，控制 token
-	braEvalHubLines      = 12  // 最近多少条信息统筹
+	braEvalSchema          = 1
+	braEvalMaxBandTotal    = 8 // 一轮里所有情绪档位绝对值之和的上限
+	braEvalMaxReasonBand   = 3 // 理智单轮最多三档
+	braEvalMaxRoundPoints  = 80
+	braEvalMaxReasonPoints = 20
+	braEvalTimeout         = 15 * time.Second
+	braEvalRoundWindow     = 90 * time.Second
+	braEvalPromptLine      = 600 // 人格只带前 600 字，控制 token
+	braEvalHubLines        = 12  // 最近多少条信息统筹
 )
 
-// 档位到内部单位的换算（1 显示点 = 1000 内部单位）。
-// 情绪：±150/±400/±800/±1500/±2500，档 5 约等于一句很重的话。
-var braEvalBandUnits = map[int]float64{1: 150, 2: 400, 3: 800, 4: 1500, 5: 2500}
+// 档位到显示点的换算（1 显示点 = 100 内部单位；显示轴是 -100..100）。
+// 情绪：±2/±10/±18/±36/±54 显示点，档 5 约等于一句很重的话。
+var braEvalBandUnits = map[int]float64{1: 100, 2: 500, 3: 900, 4: 1800, 5: 2700}
 
-// 理智档位换成「点」：±0.5/±1/±2/±3/±5，再除以 100 变成 ApplyReason 的
-// 输入单位（规则里的 0.44 就是这个单位）。
-var braEvalReasonPoints = map[int]float64{1: 0.5, 2: 1, 3: 2, 4: 3, 5: 5}
+// 理智档位换成「点」：±2/±4/±6/±8/±10，再乘人格的理智灵敏度。
+var braEvalReasonPoints = map[int]float64{1: 2, 2: 4, 3: 6, 4: 8, 5: 10}
 
 const braEvalSystem = `你是一个情绪判断器，只为同一个角色服务。你不扮演角色，不写对话。
-你收到的是：这个角色的人格节选、她现在的情绪读数、最近发生的事、以及一条要判断的话。
-请判断：这句话（或这几句）让她哪些情绪往哪走、走多少，以及理智往哪走。
+你收到的是：这个角色的人格节选、她现在的情绪读数、最近发生的事、以及这一轮对话（可能有一句，也可能有几轮）。
+请判断：这一轮对话让她哪些情绪往哪走、走多少，以及理智往哪走；按整轮合起来算，不要逐句叠加。
 
 规则：
 - 只判断「被影响」的方向和强度，不重设绝对值；没波动就输出空的 changes。
@@ -225,7 +227,7 @@ func clampInt(v, lo, hi int) int {
 	return v
 }
 
-func (b *BraEval) buildInput(persona string, emo map[string]float64, reason float64, hub []string, speaker, text, lastLine string) string {
+func (b *BraEval) buildInput(persona string, emo map[string]float64, reason float64, hub []string, round []string, lastLine string) string {
 	var sb strings.Builder
 	sb.WriteString("【她是谁（节选）】\n")
 	sb.WriteString(trimRunes(strings.TrimSpace(persona), braEvalPromptLine))
@@ -248,20 +250,22 @@ func (b *BraEval) buildInput(persona string, emo map[string]float64, reason floa
 		sb.WriteString(trimRunes(lastLine, 60))
 		sb.WriteString("\n")
 	}
-	sb.WriteString("\n【要判断的这一句】\n")
-	sb.WriteString("说话人：" + speaker + "\n")
-	sb.WriteString("原文：" + strings.TrimSpace(text) + "\n")
+	sb.WriteString("\n【这一轮要判断的对话（旧→新）】\n")
+	for _, line := range round {
+		sb.WriteString(strings.TrimSpace(line))
+		sb.WriteString("\n")
+	}
 	sb.WriteString("\n只输出 JSON。\n")
 	return sb.String()
 }
 
 // Evaluate 调一次模型并解析。失败时返回错误，调用方决定要不要记账。
-func (b *BraEval) Evaluate(ctx context.Context, cfg KernelConfig, persona string, emo map[string]float64, reason float64, hub []string, speaker, text, lastLine string) (braEvalResult, error) {
+func (b *BraEval) Evaluate(ctx context.Context, cfg KernelConfig, persona string, emo map[string]float64, reason float64, hub []string, round []string, lastLine string) (braEvalResult, error) {
 	model := strings.TrimSpace(cfg.SmallModel)
 	if model == "" {
 		model = cfg.Model
 	}
-	raw, _, err := callSmallModel(ctx, cfg, model, braEvalSystem, b.buildInput(persona, emo, reason, hub, speaker, text, lastLine))
+	raw, _, err := callSmallModel(ctx, cfg, model, braEvalSystem, b.buildInput(persona, emo, reason, hub, round, lastLine))
 	if err != nil {
 		return braEvalResult{}, err
 	}
@@ -327,7 +331,8 @@ func (e *EmotionEngine) DisplaySnapshot() (map[string]float64, float64) {
 }
 
 // PreviewBands 把档位换成「如果接线会变成多少」，返回每个情绪的前后读数。
-// 乘灵敏度与理智增益（人格差异），不乘习惯衰减（否则模型判 5 档会被 0.2 吃掉）。
+// 乘灵敏度与理智增益（人格差异），但不乘习惯衰减；每轮还有三个硬上限：
+// 系数封顶 2.5、同一情绪只取一档、全部情绪合计不超过 80 点。
 func (e *EmotionEngine) PreviewBands(changes map[string]int, reasonBand int) ([]braEvalEffect, float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -338,6 +343,7 @@ func (e *EmotionEngine) PreviewBands(changes map[string]int, reasonBand int) ([]
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	used := 0.0
 	for _, key := range keys {
 		band := changes[key]
 		if band == 0 {
@@ -355,13 +361,20 @@ func (e *EmotionEngine) PreviewBands(changes map[string]int, reasonBand int) ([]
 		if unit == 0 {
 			continue
 		}
-		before := e.state.Values[key]
-		if before == 0 && key != "" {
-			if _, ok := e.state.Values[key]; !ok {
-				continue
-			}
+		before, ok := e.state.Values[key]
+		if !ok {
+			continue
 		}
-		eff := float64(sign) * unit * e.sensitivity(key) * e.reasonGainFactor()
+		gain := math.Min(2.5, e.sensitivity(key)*e.reasonGainFactor())
+		points := unit / 50 * gain // 显示点（内部单位 ÷50）
+		if left := braEvalMaxRoundPoints - used; points > left {
+			points = math.Max(0, left)
+		}
+		if points < 0.5 {
+			continue
+		}
+		used += points
+		eff := float64(sign) * points * 50
 		after := clamp(before+eff, emotionUnitMin, emotionUnitMax)
 		effects = append(effects, braEvalEffect{
 			Key:    key,
@@ -372,7 +385,14 @@ func (e *EmotionEngine) PreviewBands(changes map[string]int, reasonBand int) ([]
 	}
 	reasonAfter := e.state.Reason
 	if reasonBand != 0 {
-		points := braEvalReasonPoints[absInt(reasonBand)]
+		band := absInt(reasonBand)
+		if band > 5 {
+			band = 5
+		}
+		points := braEvalReasonPoints[band] * e.sensitivity("reason")
+		if points > braEvalMaxReasonPoints {
+			points = braEvalMaxReasonPoints
+		}
 		if reasonBand < 0 {
 			points = -points
 		}
@@ -402,11 +422,50 @@ func (k *Kernel) hubLinesForEval(n int) []string {
 	return out
 }
 
-// queueBrainEval 在后台跑一次判断；失败不影响聊天，也不会阻塞回合。
-func (k *Kernel) queueBrainEval(kind, speaker, text string) {
+// noteBrainRound 把用户这一轮说的话先攒着，等智能体回完再一起判。
+// 只发不收（用户说完但没等来回复）时，90 秒后单独判用户这段。
+func (k *Kernel) noteBrainRound(text string) {
 	if k.brainEval == nil || !k.brainEval.Enabled() || strings.TrimSpace(text) == "" {
 		return
 	}
+	line := "[" + slotLabel(k.agent, ActorUser) + "]：" + strings.TrimSpace(text)
+	k.roundMu.Lock()
+	k.round = append(k.round, line)
+	if k.roundTimer == nil {
+		k.roundTimer = time.AfterFunc(braEvalRoundWindow, func() { k.flushBrainRound("user") })
+	}
+	k.roundMu.Unlock()
+}
+
+// finishBrainRound 追加智能体刚说的话，然后立刻判这一整轮。
+func (k *Kernel) finishBrainRound(text string) {
+	if k.brainEval == nil || !k.brainEval.Enabled() || strings.TrimSpace(text) == "" {
+		return
+	}
+	line := "[" + slotLabel(k.agent, ActorAgent) + "]：" + strings.TrimSpace(text)
+	k.roundMu.Lock()
+	k.round = append(k.round, line)
+	k.roundMu.Unlock()
+	k.flushBrainRound("round")
+}
+
+func (k *Kernel) flushBrainRound(kind string) {
+	k.roundMu.Lock()
+	if k.roundTimer != nil {
+		k.roundTimer.Stop()
+		k.roundTimer = nil
+	}
+	round := k.round
+	k.round = nil
+	k.roundMu.Unlock()
+	if len(round) == 0 {
+		return
+	}
+	k.evaluateRound(kind, round)
+}
+
+// evaluateRound 在后台跑一次判断；失败不影响聊天，也不会阻塞回合。
+func (k *Kernel) evaluateRound(kind string, round []string) {
 	cfg := k.config
 	if strings.TrimSpace(cfg.APIKey) == "" {
 		return
@@ -422,10 +481,11 @@ func (k *Kernel) queueBrainEval(kind, speaker, text string) {
 	k.mu.Lock()
 	k.beLatest = seq
 	k.mu.Unlock()
+	text := trimRunes(strings.Join(round, " / "), 120)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), braEvalTimeout)
 		defer cancel()
-		res, err := k.brainEval.Evaluate(ctx, cfg, persona, emo, reason, hub, speaker, text, last)
+		res, err := k.brainEval.Evaluate(ctx, cfg, persona, emo, reason, hub, round, last)
 		if err != nil {
 			k.brainEval.Fail(err)
 			return
@@ -437,7 +497,7 @@ func (k *Kernel) queueBrainEval(kind, speaker, text string) {
 			return
 		}
 		effects, reasonAfter := k.emotion.PreviewBands(res.Changes, res.Reason)
-		k.brainEval.Record(seq, kind, speaker, text, res, effects, reasonAfter)
+		k.brainEval.Record(seq, kind, "", text, res, effects, reasonAfter)
 		if line := braEvalDebugLine(res, effects, reasonAfter); line != "" {
 			k.record(HubEvent{
 				At: time.Now().Format("2006-01-02 15:04"), Function: FuncDebug, Actor: ActorAgent,

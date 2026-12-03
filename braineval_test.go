@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -140,7 +141,7 @@ func TestBraEvalEvaluateAgainstServer(t *testing.T) {
 	cfg := KernelConfig{APIKey: "k", BaseURL: srv.URL + "/v1", Model: "m"}
 	b := NewBraEval(t.TempDir())
 	emo := map[string]float64{"anger": 10}
-	res, err := b.Evaluate(context.Background(), cfg, "人格", emo, 5, []string{"[10:00][BAB][聊天][阿辰]：你真笨"}, "阿辰", "你真笨", "")
+	res, err := b.Evaluate(context.Background(), cfg, "人格", emo, 5, []string{"[10:00][BAB][聊天][阿辰]：你真笨"}, []string{"[阿辰]：你真笨", "[我]：本喵才不笨。"}, "")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -149,5 +150,27 @@ func TestBraEvalEvaluateAgainstServer(t *testing.T) {
 	}
 	if !strings.Contains(gotBody, "你真笨") || !strings.Contains(gotBody, "人格") {
 		t.Fatalf("request body missing material: %q", gotBody)
+	}
+}
+
+func TestPreviewBandsCapsRoundPoints(t *testing.T) {
+	e, err := NewEmotionEngine(t.TempDir(), "傲娇")
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := map[string]int{}
+	for _, k := range emotionKeys {
+		changes[k] = 5
+	}
+	effects, _ := e.PreviewBands(changes, 5)
+	if len(effects) == 0 {
+		t.Fatal("expected effects")
+	}
+	var sum float64
+	for _, ef := range effects {
+		sum += math.Abs(ef.After - ef.Before)
+	}
+	if sum > 80.0001 {
+		t.Fatalf("round points = %.1f, cap is 80", sum)
 	}
 }

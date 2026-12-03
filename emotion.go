@@ -187,10 +187,11 @@ var stimuli = map[string][][2]interface{}{
 var emotionStylesFS embed.FS
 
 type styleProfile struct {
-	Group    string             `json:"group"`
-	Seeds    map[string]float64 `json:"seeds"`
-	Delta    map[string]float64 `json:"delta"`
-	HalfLife map[string]float64 `json:"half_life"`
+	Group       string             `json:"group"`
+	Seeds       map[string]float64 `json:"seeds"`
+	Delta       map[string]float64 `json:"delta"`
+	DeltaReason float64            `json:"delta_reason,omitempty"`
+	HalfLife    map[string]float64 `json:"half_life"`
 }
 
 var (
@@ -247,19 +248,20 @@ type emotionPrompt struct {
 }
 
 type emotionState struct {
-	Version     int                     `json:"version"`
-	Unit        string                  `json:"unit"`
-	Values      map[string]float64      `json:"values"`
-	Reason      float64                 `json:"reason"`
-	ReasonHome  float64                 `json:"reason_home"`
-	ReasonModel string                  `json:"reason_model"`
-	UpdatedAt   float64                 `json:"updated_at"`
-	Habit       map[string]emotionHabit `json:"habit,omitempty"`
-	Prompt      *emotionPrompt          `json:"prompt,omitempty"`
-	Day         string                  `json:"day,omitempty"`
-	EventsToday int                     `json:"events_today,omitempty"`
-	Started     bool                    `json:"started"`
-	SeedStyle   string                  `json:"seed_style,omitempty"`
+	Version        int                     `json:"version"`
+	Unit           string                  `json:"unit"`
+	DisplayVersion int                     `json:"display_version,omitempty"`
+	Values         map[string]float64      `json:"values"`
+	Reason         float64                 `json:"reason"`
+	ReasonHome     float64                 `json:"reason_home"`
+	ReasonModel    string                  `json:"reason_model"`
+	UpdatedAt      float64                 `json:"updated_at"`
+	Habit          map[string]emotionHabit `json:"habit,omitempty"`
+	Prompt         *emotionPrompt          `json:"prompt,omitempty"`
+	Day            string                  `json:"day,omitempty"`
+	EventsToday    int                     `json:"events_today,omitempty"`
+	Started        bool                    `json:"started"`
+	SeedStyle      string                  `json:"seed_style,omitempty"`
 }
 
 type EmotionEngine struct {
@@ -518,9 +520,6 @@ func toEmotionUnit(key string, display float64) float64 {
 	if key == "reason" {
 		return clamp(display, reasonMin, reasonMax)
 	}
-	if display < 0 {
-		return clamp(emotionNeutral+display*500, emotionUnitMin, emotionUnitMax)
-	}
 	return clamp(emotionNeutral+display*50, emotionUnitMin, emotionUnitMax)
 }
 
@@ -529,15 +528,16 @@ func fromEmotionUnit(key string, unit float64) float64 {
 		return clamp(unit, reasonMin, reasonMax)
 	}
 	unit = clamp(unit, emotionUnitMin, emotionUnitMax)
-	if unit < emotionNeutral {
-		return clamp((unit-emotionNeutral)/500, -10, 0)
-	}
-	return clamp((unit-emotionNeutral)/50, 0, 100)
+	return clamp((unit-emotionNeutral)/50, -100, 100)
 }
 
 func (e *EmotionEngine) sensitivity(key string) float64 {
 	v := 1.0
-	if e.profile.Delta != nil {
+	if key == "reason" {
+		if d := e.profile.DeltaReason; d > 0 {
+			v = clamp(d, 0.6, 1.4)
+		}
+	} else if e.profile.Delta != nil {
 		if d, ok := e.profile.Delta[key]; ok && d > 0 {
 			v = clamp(d, 0.1, 2)
 		}
@@ -549,16 +549,22 @@ func (e *EmotionEngine) sensitivity(key string) float64 {
 }
 
 // reasonGainFactor keeps reason a hidden modulator: high reason damps new
-// emotional movement, low reason amplifies it. It never becomes prompt text.
+// emotional movement (and gets close to flat above 60), low reason amplifies
+// it and makes swings abrupt below -60. It never becomes prompt text.
 func (e *EmotionEngine) reasonGainFactor() float64 {
 	r := e.state.Reason
-	if r > 0 {
-		return clamp(1-reasonUpSlope*r, reasonUpClamp[0], reasonUpClamp[1])
+	switch {
+	case r >= 60:
+		return 0.45
+	case r >= 30:
+		return 0.45 + (60-r)/30*0.55 // 30 → 1.00，60 → 0.45
+	case r > -30:
+		return 1
+	case r > -60:
+		return 1 + (-r-30)/30*0.6 // -30 → 1.00，-60 → 1.60
+	default:
+		return 1.60
 	}
-	if r < 0 {
-		return clamp(1+reasonDownSlope*(-r), reasonDownClamp[0], reasonDownClamp[1])
-	}
-	return 1
 }
 
 func (e *EmotionEngine) halfLife(key string) float64 {
@@ -666,7 +672,9 @@ func (e *EmotionEngine) applyLocked(emo string, delta float64, why, source strin
 
 func (e *EmotionEngine) applyReasonLocked(delta float64, why, source string, scale float64) {
 	// old calm display delta: 0.06 = 6 display points; soft saturation above 40.
-	eff := delta * 100 * scale
+	// One display point of reason is 5 internal points: a strong event such as
+	// an apology moves reason by about two points, not forty.
+	eff := delta * 5 * scale * e.sensitivity("reason")
 	if e.brain != nil {
 		eff *= e.brain.ReasonFactor(eff > 0)
 	}

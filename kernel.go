@@ -102,8 +102,11 @@ type Kernel struct {
 	drives        *Drives
 
 	// braineval：小脑判断这句话让「我」的情绪往哪走。阴影模式先只记账。
-	brainEval *BraEval
-	beLatest  int64
+	brainEval  *BraEval
+	beLatest   int64
+	roundMu    sync.Mutex
+	round      []string
+	roundTimer *time.Timer
 
 	// pending holds proactive sentences until the UI asks for them; the model
 	// never talks to the renderer directly.
@@ -462,7 +465,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.mu.Unlock()
 	k.emotion.NoteMessage(text, true)
 	// 小脑裁判（阴影模式）：判断这句话对她的影响。后台跑，不阻塞本回合。
-	k.queueBrainEval("user", slotLabel(k.agent, ActorUser), text)
+	k.noteBrainRound(text)
 	// The prompt is rebuilt every turn so the clock and the emotion line are
 	// current; persona/relation stay stable and only change on disk.
 	mood := k.emotion.PromptBlock()
@@ -677,7 +680,7 @@ func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
 	}
 	k.record(reply)
 	// 回复说完也算一次判断：她对自己刚说的话是什么感受。
-	k.queueBrainEval("assistant", slotLabel(k.agent, ActorAgent), body)
+	k.finishBrainRound(body)
 	k.drainNotices()
 	k.mu.Lock()
 	k.history = append(k.history, m)

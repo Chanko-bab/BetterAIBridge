@@ -121,7 +121,7 @@ func reflectionSystem(a Agent) string {
 		name = "这个智能体"
 	}
 	return "你在写" + name + "的内心独白。\n" +
-		"刚说完一句话，对方两分钟没有回。\n" +
+		"刚说完一句话，对方还没有回。\n" +
 		"只写一句，不超过三十个字，第一人称，用「我」和「对方」，不要用「你」「您」「她」「他」「TA」。\n" +
 		"不要解释，不要旁白，不要引号，不要表情符号；不要安排下一步动作，也不要问问题。\n" +
 		"只输出这一句。"
@@ -217,7 +217,7 @@ func (k *Kernel) reflectOnce() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	line, err := callChatCompletion(ctx, cfg, reflectionSystem(agent), []ChatMessage{{
-		Role: "user", Content: "（两分钟过去了，对方没有再说话。）",
+		Role: "user", Content: "（对方没有再说话。）",
 	}})
 	line = sanitizeReflection(line)
 	if err != nil || line == "" {

@@ -140,7 +140,7 @@ func TestEngineUsesCustomProfile(t *testing.T) {
 	if got := vals["anger"]; got != emotionNeutral+30*50 {
 		t.Fatalf("anger seed not applied: %v", got)
 	}
-	if got := vals["joy"]; got != emotionNeutral-8*500 {
+	if got := vals["joy"]; got != emotionNeutral-8*50 {
 		t.Fatalf("negative seed not applied: %v", got)
 	}
 	if reason, _ := view["reason"].(float64); reason != 40 {

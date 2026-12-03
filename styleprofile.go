@@ -45,6 +45,7 @@ type CustomStyleProfile struct {
 	Rationale   string             `json:"rationale,omitempty"`
 	Seeds       map[string]float64 `json:"seeds"`
 	ReasonHome  float64            `json:"reasonHome"`
+	DeltaReason float64            `json:"deltaReason,omitempty"`
 	Delta       map[string]float64 `json:"delta"`
 	HalfLife    map[string]float64 `json:"half_life"`
 }
@@ -102,14 +103,18 @@ func (p *CustomStyleProfile) fillMissing() {
 		// 明显坏值当作没写；正常范围内一律原样保留。
 		p.ReasonHome = 0
 	}
+	if p.DeltaReason <= 0 {
+		p.DeltaReason = 1
+	}
 }
 
 func (p *CustomStyleProfile) styleProfile() styleProfile {
 	return styleProfile{
-		Group:    "自定义",
-		Seeds:    p.Seeds,
-		Delta:    p.Delta,
-		HalfLife: p.HalfLife,
+		Group:       "自定义",
+		Seeds:       p.Seeds,
+		Delta:       p.Delta,
+		DeltaReason: p.DeltaReason,
+		HalfLife:    p.HalfLife,
 	}
 }
 

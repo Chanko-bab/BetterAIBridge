@@ -52,20 +52,20 @@
     {"pattern": "你敢|弄死你|打死你|揍你|报警抓你|删了你|封了你|别让我看见你", "emotion": "fear", "delta": 1.36, "why": "被威胁"}
   ],
   "stimuli": {
-    "owner_msg": [["love", 0.03], ["reason", 0.01]],
-    "other_msg": [["reason", 0.005]],
-    "group_msg": [["reason", 0.005]],
+    "owner_msg": [["love", 0.03]],
+    "other_msg": [],
+    "group_msg": [],
     "qzone_like": [["pride", 0.1], ["joy", 0.08]],
     "qzone_reply": [["joy", 0.1], ["surprise", 0.04]],
     "sticker": [["joy", 0.03]],
-    "idle": [["reason", 0.01]],
+    "idle": [],
     "error": [["anxiety", 0.14], ["confusion", 0.08]],
     "success": [["pride", 0.14], ["joy", 0.1]],
-    "neglect": [["sadness", 0.06], ["reason", -0.02]],
-    "cut_off": [["surprise", 0.05], ["shame", 0.04], ["sadness", 0.03], ["love", 0.02], ["reason", -0.01]],
-    "threat": [["fear", 0.4], ["anxiety", 0.15], ["reason", -0.05]],
-    "humiliation": [["shame", 0.3], ["anger", 0.2], ["reason", -0.06]],
-    "betrayal": [["sadness", 0.35], ["anger", 0.25], ["reason", -0.08]],
+    "neglect": [["sadness", 0.06], ["reason", -0.2]],
+    "cut_off": [["surprise", 0.05], ["shame", 0.04], ["sadness", 0.03], ["love", 0.02], ["reason", -0.6]],
+    "threat": [["fear", 0.4], ["anxiety", 0.15], ["reason", -0.5]],
+    "humiliation": [["shame", 0.3], ["anger", 0.2], ["reason", -0.6]],
+    "betrayal": [["sadness", 0.35], ["anger", 0.25], ["reason", -0.8]],
     "horror": [["fear", 0.3]]
   }
 }

@@ -207,6 +207,7 @@ export interface CustomStyleProfile {
     "rationale"?: string;
     "seeds": { [_ in string]?: number } | null;
     "reasonHome": number;
+    "deltaReason"?: number;
     "delta": { [_ in string]?: number } | null;
     "half_life": { [_ in string]?: number } | null;
 }
