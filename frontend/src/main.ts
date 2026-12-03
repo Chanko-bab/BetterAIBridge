@@ -1433,7 +1433,7 @@ const stopVoicePlayback = () => {
     if (finish) finish();
     showVoiceWave(false);
 };
-const playVoiceBase64 = (b64: string, mime: string) => new Promise<void>((resolve) => {
+const playVoiceBase64 = (b64: string, mime: string, onStart?: (seconds: number) => void) => new Promise<void>((resolve) => {
     const raw = atob(b64);
     const bytes = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
@@ -1451,6 +1451,15 @@ const playVoiceBase64 = (b64: string, mime: string) => new Promise<void>((resolv
     voiceFinish = finish;
     audio.onended = finish;
     audio.onerror = finish;
+    let reported = false;
+    const reportStart = () => {
+        if (reported) return;
+        reported = true;
+        if (!onStart) return;
+        const d = audio.duration;
+        onStart(Number.isFinite(d) && d > 0 ? d : 0);
+    };
+    audio.onloadedmetadata = reportStart;
     try {
         voiceCtx = voiceCtx || new AudioContext();
         const src = voiceCtx.createMediaElementSource(audio);
@@ -1476,7 +1485,7 @@ const playVoiceBase64 = (b64: string, mime: string) => new Promise<void>((resolv
     } catch {
         /* 波形不可用不影响播放 */
     }
-    void audio.play().catch(finish);
+    void audio.play().then(reportStart).catch(finish);
 });
 
 const renderChat = () => {
@@ -1767,20 +1776,43 @@ const renderChat = () => {
             }
         };
 
-        // 一段话说完：朗读开启时把这一段念出来（最后一段也要念，只是后面不留停顿）。
-        // 未开朗读时由 typeInto 逐字显示，这里不再估停顿。
-        const speakSegment = async (text: string, last: boolean) => {
-            if (!voiceCfg) await loadVoiceCfg();
-            if (!voiceCfg?.readAloud || !voiceCfg?.ttsReady) return;
-            try {
-                const r = await AppService.Speak(text, voiceCfg?.tts?.voice || "") as {audio?: string; mime?: string};
-                if (r?.audio) {
-                    await playVoiceBase64(r.audio, r.mime || "audio/mpeg");
-                    if (!last) await sleep(150);
+        // 边播边写：语音一响，字就跟着出来；拿不到音频时退化为 10 字/秒。
+        const speakAndType = async (text: string, onChunk: (s: string) => void, state: {cancelled: boolean}) => {
+            const chars = Array.from(text);
+            if (!chars.length) return;
+            let startedAt = 0;
+            let durMs = 0;
+            let done = false;
+            const t0 = performance.now();
+            const voiceP = (async () => {
+                try {
+                    const r = await AppService.Speak(text, voiceCfg?.tts?.voice || "") as {audio?: string; mime?: string};
+                    if (!r?.audio) return;
+                    await playVoiceBase64(r.audio, r.mime || "audio/mpeg", (sec) => {
+                        startedAt = performance.now();
+                        durMs = sec > 0 ? sec * 1000 : 0;
+                    });
+                } catch (err) {
+                    toast(`朗读失败：${String(err)}`);
+                } finally {
+                    done = true;
                 }
-            } catch (err) {
-                toast(`朗读失败：${String(err)}`);
+            })();
+            const fallbackMs = 1200;
+            while (!done && !state.cancelled) {
+                const now = performance.now();
+                let shown = 0;
+                if (startedAt > 0 && durMs > 0) {
+                    shown = Math.ceil(Math.min(1, (now - startedAt) / durMs) * chars.length);
+                } else if (now - t0 >= fallbackMs) {
+                    const pct = Math.min(1, (now - t0 - fallbackMs) / (chars.length * 100));
+                    shown = Math.ceil(pct * chars.length);
+                }
+                onChunk(chars.slice(0, shown).join(""));
+                await sleep(50);
             }
+            onChunk(text);
+            await voiceP;
         };        const paint = () => {
             log.innerHTML = messages.map((m) => `
                 <div class="chat-row ${m.who}">
@@ -1808,12 +1840,15 @@ const renderChat = () => {
                 const seg = segments[i];
                 const idx = messages.length;
                 const tts = !!(voiceCfg?.readAloud && voiceCfg?.ttsReady);
-                messages.push({who: "agent", text: tts ? seg : ""});
+                messages.push({who: "agent", text: ""});
                 state.sent = i + 1;
                 paint();
                 void AppService.AckReplySegment(state.id, i).catch(() => {});
                 if (tts) {
-                    await speakSegment(seg, i === segments.length - 1);
+                    messages[idx].text = "";
+                    paint();
+                    await speakAndType(seg, (partial) => { messages[idx].text = partial; paint(); }, state);
+                    if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
                 } else {
                     await typeInto(seg, (partial) => { messages[idx].text = partial; paint(); }, state);
                     if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
