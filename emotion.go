@@ -1,4 +1,4 @@
-package main
+﻿package main
 
 import (
 	"bytes"
@@ -71,35 +71,30 @@ var emotionBands = []float64{6000, 7250, 8500, 9500}
 var emotionBandNames = []string{"几乎没有", "有一点", "明显", "很强", "到顶了"}
 
 // Prompt lines are first-person. They are the only place emotions become
-// text; reason has no corresponding table.
-var promptLines = map[string][3]string{
-	"joy":       {"我有点开心。", "我挺开心的，想仔细体会一下。", "我高兴得静不下来，得稍微克制一下。"},
-	"love":      {"我心里有点软。", "我挺想靠近对方的，想体会一下。", "我满心都是爱意，静不下来，得稍微克制一下。"},
-	"pride":     {"我有点为自己骄傲。", "我挺自豪的，想体会一下。", "我自豪得静不下来，得稍微克制一下。"},
-	"anger":     {"我有点生气。", "我挺生气的，想体会一下。", "我气得静不下来，得稍微克制一下。"},
-	"anxiety":   {"我有点担心。", "我挺焦虑的，想体会一下。", "我焦虑得静不下来，得稍微克制一下。"},
-	"fear":      {"我有点害怕。", "我挺害怕的，想体会一下。", "我怕得静不下来，得稍微克制一下。"},
-	"sadness":   {"我有点难过。", "我挺难过的，想体会一下。", "我难过得很沉，别拿它当结论，稍微克制一下。"},
-	"shame":     {"我有点内疚。", "我挺内疚的，想体会一下。", "我内疚得想躲，别躲过头，稍微克制一下。"},
-	"disgust":   {"我有点反感。", "我挺反感的，想体会一下。", "我反感得不想靠近，别损人，稍微克制一下。"},
-	"envy":      {"我有点嫉妒。", "我挺嫉妒的，想体会一下。", "我嫉妒得难受，别翻旧账，稍微克制一下。"},
-	"surprise":  {"我有点惊讶。", "我挺惊讶的，想体会一下。", "我震惊得说不出话，先停一下，别被它推着走。"},
-	"confusion": {"我有点困惑。", "我挺困惑的，想理一理。", "我乱得理不清，别硬答，先停一下。"},
+// text; reason has no corresponding table. Three bands: 有点 / 非常 / 极度.
+// The 极度 line is where restraint belongs: it is the one that has to stop
+// the emotion from speaking for the agent.
+var bandLines = map[string][3]string{
+	"joy":       {"我有点开心。", "我非常开心。", "我极度开心，得克制一点。"},
+	"love":      {"我心里有点软。", "我非常想靠近对方。", "我极度想靠近，得克制一点。"},
+	"pride":     {"我有点为自己骄傲。", "我非常自豪。", "我极度自豪，得克制一点。"},
+	"anger":     {"我有点生气。", "我非常生气。", "我极度生气，得克制一点。"},
+	"anxiety":   {"我有点担心。", "我非常焦虑。", "我极度焦虑，得克制一点。"},
+	"fear":      {"我有点害怕。", "我非常害怕。", "我极度害怕，得克制一点。"},
+	"sadness":   {"我有点难过。", "我非常难过。", "我极度难过，得克制一点。"},
+	"shame":     {"我有点内疚。", "我非常内疚。", "我极度内疚，得克制一点。"},
+	"disgust":   {"我有点反感。", "我非常反感。", "我极度反感，得克制一点。"},
+	"envy":      {"我有点嫉妒。", "我非常嫉妒。", "我极度嫉妒，得克制一点。"},
+	"surprise":  {"我有点惊讶。", "我非常惊讶。", "我极度惊讶，得克制一点。"},
+	"confusion": {"我有点困惑。", "我非常困惑。", "我极度困惑，得克制一点。"},
 }
 
-var holdLines = map[string]string{
-	"joy":       "那股高兴还没落，我得注意，别只顾自己说。",
-	"love":      "那股想靠近的劲还在，我别腻，也别缠。",
-	"pride":     "那股自豪还在，我别变成推销。",
-	"anger":     "那股气还顶着，我别让它替我说狠话。",
-	"anxiety":   "那股焦虑还在，我别连环追问。",
-	"fear":      "那股怕还在，我别被它推着做决定。",
-	"sadness":   "那股难过还沉在那儿，我别拿它当结论。",
-	"shame":     "那股内疚还在，我别躲过头，也别自嘲成习惯。",
-	"disgust":   "那股反感还在，我别损人。",
-	"envy":      "那股嫉妒还在，我别翻旧账。",
-	"surprise":  "那阵惊讶还没过去，先停一下。",
-	"confusion": "那股乱还在，没想明白就反问。",
+// bandAdjectives feed the change lines: "我现在很生气。" They are adjectives,
+// not nouns, so the sentence still reads like a person talking.
+var bandAdjectives = map[string]string{
+	"joy": "很开心", "love": "心里很软", "pride": "很骄傲", "anger": "很生气",
+	"anxiety": "很焦虑", "fear": "很害怕", "sadness": "很难过", "shame": "很内疚",
+	"disgust": "很反感", "envy": "很嫉妒", "surprise": "很惊讶", "confusion": "很困惑",
 }
 
 type inhibitRule struct {
@@ -247,6 +242,14 @@ type emotionPrompt struct {
 	HoldAt int64  `json:"holdAt,omitempty"`
 }
 
+// emotionDelta is one applied change, kept for the change channel. Decay is
+// never recorded: otherwise a quiet afternoon would look like a mood swing.
+type emotionDelta struct {
+	At  int64   `json:"at"`
+	Key string  `json:"key"`
+	Sum float64 `json:"sum"`
+}
+
 type emotionState struct {
 	Version        int                     `json:"version"`
 	Unit           string                  `json:"unit"`
@@ -258,6 +261,9 @@ type emotionState struct {
 	UpdatedAt      float64                 `json:"updated_at"`
 	Habit          map[string]emotionHabit `json:"habit,omitempty"`
 	Prompt         *emotionPrompt          `json:"prompt,omitempty"`
+	Bands          map[string]int          `json:"bands,omitempty"`
+	Deltas         []emotionDelta          `json:"deltas,omitempty"`
+	DeltaAt        map[string]int64        `json:"delta_at,omitempty"`
 	Day            string                  `json:"day,omitempty"`
 	EventsToday    int                     `json:"events_today,omitempty"`
 	Started        bool                    `json:"started"`
@@ -659,6 +665,7 @@ func (e *EmotionEngine) applyLocked(emo string, delta float64, why, source strin
 		key := emo + ":" + why
 		eff := delta * emotionUnit * scale * e.habitFactor(key, now) * e.sensitivity(emo) * e.reasonGainFactor()
 		e.state.Values[emo] = clamp(e.state.Values[emo]+eff, emotionUnitMin, emotionUnitMax)
+		e.recordDeltaLocked(emo, eff, now)
 		h := e.state.Habit[key]
 		h.Count++
 		h.Last = now.Unix()
@@ -812,79 +819,215 @@ func (e *EmotionEngine) ApplyStimulus(kind string) {
 	_ = e.saveLocked()
 }
 
-func promptTier(v float64) int {
-	if v >= 9500 {
+// Three persistent bands. Each band has its own enter/exit threshold so a
+// value hovering on a boundary does not flip the wording every turn.
+const (
+	emotionBandLowEnter  = 7000.0
+	emotionBandLowExit   = 6850.0
+	emotionBandMidEnter  = 7500.0
+	emotionBandMidExit   = 7350.0
+	emotionBandHighEnter = 8500.0
+	emotionBandHighExit  = 8350.0
+
+	// A change line needs a real move, not the drift of decay: one heavy
+	// rule is about 2200 unit points, so 600 is "something happened".
+	emotionDeltaWindow   = 10 * time.Minute
+	emotionDeltaRise     = 600.0
+	emotionDeltaCooldown = 10 * time.Minute
+	emotionDeltaKeep     = 64
+)
+
+// bandFor returns the band a value sits in, honouring the band it came from
+// so the exit threshold is lower than the enter threshold.
+func bandFor(v float64, prev int) int {
+	switch prev {
+	case 3:
+		if v >= emotionBandHighExit {
+			return 3
+		}
+	case 2:
+		if v >= emotionBandMidExit && v < emotionBandHighEnter {
+			return 2
+		}
+	case 1:
+		if v >= emotionBandLowExit && v < emotionBandMidEnter {
+			return 1
+		}
+	}
+	switch {
+	case v >= emotionBandHighEnter:
 		return 3
-	}
-	if v >= 8500 {
+	case v >= emotionBandMidEnter:
 		return 2
-	}
-	if v >= promptEnter {
+	case v >= emotionBandLowEnter:
 		return 1
 	}
 	return 0
 }
 
-func fallLine(key string, tier int) string {
+func bandLine(key string, band int) string {
+	lines, ok := bandLines[key]
+	if !ok || band < 1 || band > 3 {
+		return ""
+	}
+	return lines[band-1]
+}
+
+// bandFallLine is what the agent says to itself when a band drops. It is the
+// "falling" half of the design: no number, just the sense of it easing.
+func bandFallLine(key string, from int) string {
 	name := emotionNames[key]
-	if tier >= 2 {
-		return fmt.Sprintf("那股%s退下去一些了，但还在。", name)
+	switch from {
+	case 3:
+		return "那股" + name + "退下去一些了，但还在。"
+	case 2:
+		return "我缓过来一点了，" + name + "在退。"
+	default:
+		return "我松下来了，" + name + "在退。"
 	}
-	if tier == 1 {
-		return fmt.Sprintf("我缓过来一点了，%s在退。", name)
+}
+
+// deltaLine is the "something just happened" line. It only fires while the
+// emotion is below the first band, so it never doubles up with bandLine.
+func deltaLine(key string, rising bool) string {
+	adj, ok := bandAdjectives[key]
+	if !ok {
+		return ""
 	}
-	return fmt.Sprintf("我松下来了，%s在退。", name)
+	if rising {
+		return "我现在" + adj + "。"
+	}
+	return "我现在没那么" + adj + "了。"
+}
+
+func (e *EmotionEngine) pruneDeltasLocked(now time.Time) {
+	cut := now.Add(-emotionDeltaWindow).Unix()
+	keep := e.state.Deltas[:0]
+	for _, d := range e.state.Deltas {
+		if d.At >= cut {
+			keep = append(keep, d)
+		}
+	}
+	e.state.Deltas = keep
+}
+
+func (e *EmotionEngine) recordDeltaLocked(key string, sum float64, now time.Time) {
+	if sum == 0 {
+		return
+	}
+	e.state.Deltas = append(e.state.Deltas, emotionDelta{At: now.Unix(), Key: key, Sum: sum})
+	if len(e.state.Deltas) > emotionDeltaKeep {
+		e.state.Deltas = e.state.Deltas[len(e.state.Deltas)-emotionDeltaKeep:]
+	}
+}
+
+func (e *EmotionEngine) deltaSumLocked(key string) float64 {
+	sum := 0.0
+	for _, d := range e.state.Deltas {
+		if d.Key == key {
+			sum += d.Sum
+		}
+	}
+	return sum
 }
 
 // PromptBlock returns the only text the emotion engine may inject into the
 // model. It is first-person and never contains reason.
+//
+// Two channels, by design:
+//   - band: while a value sits in 有点/非常/极度, one line is emitted every
+//     turn, so the feeling stays present instead of flashing once;
+//   - change: when the value is still below the first band, a real move
+//     inside emotionDeltaWindow earns one line ("我现在很生气。"). Being in a
+//     band silences the change channel for that emotion.
 func (e *EmotionEngine) PromptBlock() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.decayLocked(e.now())
-	prev := e.state.Prompt
-	var lines []string
 	now := e.now()
-	var topKey string
-	var topVal float64
+	e.decayLocked(now)
+	if e.state.Bands == nil {
+		e.state.Bands = map[string]int{}
+	}
+	e.pruneDeltasLocked(now)
+
+	var lines []string
+	push := func(line string) {
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+
+	type cand struct {
+		key string
+		val float64
+	}
+	var first, second cand
 	for _, k := range emotionKeys {
 		v := e.state.Values[k]
-		if v >= promptEnter && v > topVal {
-			topKey, topVal = k, v
+		if v > first.val {
+			second = first
+			first = cand{k, v}
+		} else if v > second.val {
+			second = cand{k, v}
 		}
 	}
-	if prev != nil && prev.Emo != "" {
-		if v := e.state.Values[prev.Emo]; v >= promptExit && v > topVal {
-			topKey, topVal = prev.Emo, v
+
+	shown := 0
+	for _, c := range []cand{first, second} {
+		if c.key == "" {
+			continue
+		}
+		prev := e.state.Bands[c.key]
+		band := bandFor(c.val, prev)
+		if band == 0 {
+			if prev > 0 {
+				push(bandFallLine(c.key, prev))
+			}
+			e.state.Bands[c.key] = 0
+			continue
+		}
+		if prev > 0 && band < prev {
+			push(bandFallLine(c.key, prev))
+		}
+		// A jump of two bands still gets the change line first, so a sharp
+		// rise has a beginning instead of appearing at full height.
+		if prev == 0 && band >= 2 {
+			push(deltaLine(c.key, true))
+		}
+		if shown < 2 {
+			push(bandLine(c.key, band))
+			shown++
+		}
+		e.state.Bands[c.key] = band
+	}
+
+	// Change channel: only emotions below the first band, newest real move
+	// wins, and one per emotion per cooldown window.
+	var deltaEmo string
+	var deltaSum float64
+	for _, k := range emotionKeys {
+		if e.state.Values[k] >= emotionBandLowEnter || e.state.Bands[k] != 0 {
+			continue
+		}
+		sum := e.deltaSumLocked(k)
+		if math.Abs(sum) < emotionDeltaRise {
+			continue
+		}
+		if last := e.state.DeltaAt[k]; last > 0 && now.Unix()-last < int64(emotionDeltaCooldown.Seconds()) {
+			continue
+		}
+		if math.Abs(sum) > math.Abs(deltaSum) {
+			deltaEmo, deltaSum = k, sum
 		}
 	}
-	if topKey == "" {
-		if prev != nil && prev.Emo != "" && e.state.Values[prev.Emo] < promptExit && prev.Tier > 0 {
-			lines = append(lines, fallLine(prev.Emo, 0))
+	if deltaEmo != "" {
+		push(deltaLine(deltaEmo, deltaSum > 0))
+		if e.state.DeltaAt == nil {
+			e.state.DeltaAt = map[string]int64{}
 		}
-		e.state.Prompt = nil
-		_ = e.saveLocked()
-		return strings.Join(lines, "\n")
+		e.state.DeltaAt[deltaEmo] = now.Unix()
 	}
-	tier := promptTier(topVal)
-	if prev == nil || prev.Emo != topKey {
-		if tier > 0 {
-			lines = append(lines, promptLines[topKey][tier-1])
-			e.state.Prompt = &emotionPrompt{Emo: topKey, Tier: tier, At: now.Unix(), HoldAt: boolInt(tier >= 3, now.Unix())}
-		}
-	} else if tier > prev.Tier {
-		lines = append(lines, promptLines[topKey][tier-1])
-		prev.Tier, prev.At = tier, now.Unix()
-		if tier >= 3 {
-			prev.HoldAt = now.Unix()
-		}
-	} else if tier < prev.Tier {
-		lines = append(lines, fallLine(topKey, tier))
-		prev.Tier, prev.At, prev.HoldAt = tier, now.Unix(), 0
-	} else if tier >= 3 && now.Unix()-prev.HoldAt >= int64(promptEvery.Seconds()) {
-		lines = append(lines, holdLines[topKey])
-		prev.HoldAt, prev.At = now.Unix(), now.Unix()
-	}
+
 	for _, line := range lines {
 		e.pushNoticeLocked(EngineNotice{
 			Text: line, Knowledge: KnowledgeInteroception, Importance: 2,
@@ -905,18 +1048,18 @@ func (e *EmotionEngine) PromptPreview() string {
 	key := ""
 	val := 0.0
 	for _, k := range emotionKeys {
-		if v := e.state.Values[k]; v >= promptEnter && v > val {
+		if v := e.state.Values[k]; v >= emotionBandLowEnter && v > val {
 			key, val = k, v
 		}
 	}
 	if key == "" {
 		return ""
 	}
-	tier := promptTier(val)
-	if tier < 1 {
-		tier = 1
+	band := bandFor(val, e.state.Bands[key])
+	if band < 1 {
+		band = 1
 	}
-	return promptLines[key][tier-1]
+	return bandLine(key, band)
 }
 
 func boolInt(v bool, n int64) int64 {

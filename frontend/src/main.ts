@@ -1,4 +1,4 @@
-import {AppService} from "../bindings/betteraibridge";
+﻿import {AppService} from "../bindings/betteraibridge";
 import {Events, Window as WailsWindow} from "@wailsio/runtime";
 
 type AgentView = {
@@ -3347,9 +3347,9 @@ const renderChat = () => {
         ctx.fillStyle = "rgba(90,110,140,.85)";
         ctx.setLineDash([3, 3]);
         ([
-            [7000, "7000 退"],
-            [7500, "7500 进"],
-            [9500, "9500 高原"],
+            [7000, "7000 我有点"],
+            [7500, "7500 我非常"],
+            [8500, "8500 我极度"],
         ] as Array<[number, string]>).forEach(([v, label]) => {
             const yy = y(v);
             ctx.beginPath();
@@ -3402,14 +3402,14 @@ const renderChat = () => {
             .join(" · ");
         host.innerHTML = `
             <p class="mem-line">
-                <span>提示 ${p.promptEnter ?? "—"} 进 / ${p.promptExit ?? "—"} 退 / ${p.promptHold ?? "—"} 高原</span>
+                <span>分段 7000 我有点 / 7500 我非常 / 8500 我极度</span>
                 <span>理智 ${p.reasonHigh ?? "—"} / ${p.reasonLow ?? "—"}</span>
                 <span>规则 ${p.ruleCount ?? 0} 条 · 刺激 ${p.stimuliCount ?? 0} 种</span>
                 <span>${samples.length} 个点</span>
             </p>
             <p class="detail-sub">半衰期：${esc(halfText || "—")}</p>
             <canvas id="emo-chart" class="emo-chart" width="900" height="170"></canvas>
-            <p class="detail-sub">红=愤怒 · 绿=开心 · 蓝=难过 · 紫=爱意；虚线是 7000 / 7500 / 9500，横轴每个点一分钟。</p>
+            <p class="detail-sub">红=愤怒 · 绿=开心 · 蓝=难过 · 紫=爱意；虚线是 7000 / 7500 / 8500，横轴每个点一分钟。</p>
         `;
         const cv = document.getElementById("emo-chart") as HTMLCanvasElement | null;
         if (cv) drawEmotionChart(cv, samples);
