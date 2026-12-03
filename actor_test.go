@@ -2,35 +2,38 @@ package main
 
 import "testing"
 
-func TestActorNameUsesRecordedNames(t *testing.T) {
-	a := Agent{Name: "小兰", SelfName: "我", UserNickname: "琛柯", UserTitle: "主人"}
+func TestSlotLabelUsesSelfAndNickname(t *testing.T) {
+	a := Agent{Name: "小兰", SelfName: "本喵", UserNickname: "琛柯", UserTitle: "主人"}
 	cases := []struct{ actor, want string }{
-		{ActorAgent, "小兰"},
+		{ActorAgent, "我"},
 		{ActorUser, "琛柯"},
 		{ActorGuest, ActorGuest},
 		{"", ""},
 	}
 	for _, c := range cases {
-		if got := actorName(a, c.actor); got != c.want {
-			t.Fatalf("actorName(%q) = %q, want %q", c.actor, got, c.want)
+		if got := slotLabel(a, c.actor); got != c.want {
+			t.Fatalf("slotLabel(%q) = %q, want %q", c.actor, got, c.want)
 		}
 	}
 }
 
-func TestActorNameFallsBackHonestly(t *testing.T) {
-	// No name: keeping the role word is honest; inventing one is not.
-	if got := actorName(Agent{}, ActorAgent); got != ActorAgent {
-		t.Fatalf("empty agent name: got %q", got)
+func TestSlotLabelFallsBackHonestly(t *testing.T) {
+	// No nickname yet: the role word is honest; a pronoun would be ambiguous.
+	if got := slotLabel(Agent{}, ActorUser); got != ActorUser {
+		t.Fatalf("empty nickname: got %q", got)
 	}
-	if got := actorName(Agent{SelfName: "我"}, ActorAgent); got != "我" {
-		t.Fatalf("self name fallback: got %q", got)
+	for _, name := range []string{"我", "对方", "你", "您", "TA"} {
+		if got := slotLabel(Agent{UserNickname: name}, ActorUser); got != ActorUser {
+			t.Fatalf("pronoun nickname %q: got %q", name, got)
+		}
 	}
-	// A pronoun is not a name; the role word is better than 「您」.
-	if got := actorName(Agent{UserTitle: "您"}, ActorUser); got != ActorUser {
-		t.Fatalf("pronoun title: got %q", got)
+	// A nickname equal to the agent's own name would read like two of the same
+	// person in the log; fall back rather than disambiguate by guessing.
+	if got := slotLabel(Agent{Name: "小兰", UserNickname: "小兰"}, ActorUser); got != ActorUser {
+		t.Fatalf("colliding nickname: got %q", got)
 	}
-	if got := actorName(Agent{UserTitle: "大人 / 主人"}, ActorUser); got != "大人" {
-		t.Fatalf("title fallback: got %q", got)
+	if got := slotLabel(Agent{Name: "小兰"}, ActorAgent); got != "我" {
+		t.Fatalf("agent slot: got %q", got)
 	}
 }
 
@@ -41,8 +44,13 @@ func TestLocalizeEventTextTouchesOnlyActorSlot(t *testing.T) {
 		t.Fatalf("user line = %q, want %q", got, want)
 	}
 	agentLine := "[22:09][BAB][大脑][智能体]：今天，我开始认识「琛柯」。"
-	if got, want := localizeEventText(a, agentLine), "[22:09][BAB][大脑][小兰]：今天，我开始认识「琛柯」。"; got != want {
+	if got, want := localizeEventText(a, agentLine), "[22:09][BAB][大脑][我]：今天，我开始认识「琛柯」。"; got != want {
 		t.Fatalf("agent line = %q, want %q", got, want)
+	}
+	// New lines already carry labels and must pass through untouched.
+	newLine := "[22:10][BAB][聊天][我]：这句是我说的"
+	if got := localizeEventText(a, newLine); got != newLine {
+		t.Fatalf("new line was rewritten: %q", got)
 	}
 	// The word inside the text must survive: only 「][角色]：」 is a slot.
 	body := "[22:10][BAB][聊天][用户]：智能体 这个词不是我说的"
@@ -61,10 +69,22 @@ func TestLocalizeEventLinesKeepsOrder(t *testing.T) {
 		"[08:01][BAB][聊天][智能体]：早呀",
 	}
 	out := localizeEventLines(a, in)
-	if len(out) != 2 || out[0] != "[08:00][BAB][聊天][琛柯]：早" || out[1] != "[08:01][BAB][聊天][小兰]：早呀" {
+	if len(out) != 2 || out[0] != "[08:00][BAB][聊天][琛柯]：早" || out[1] != "[08:01][BAB][聊天][我]：早呀" {
 		t.Fatalf("lines = %#v", out)
 	}
 	if localizeEventLines(a, nil) != nil {
 		t.Fatal("nil should stay nil")
+	}
+}
+
+func TestHubLineUsesSelfLabel(t *testing.T) {
+	a := Agent{Name: "小兰", UserNickname: "琛柯"}
+	e := HubEvent{At: "2026-12-03 22:51", Project: "BAB", Function: FuncChat, Actor: ActorAgent, Text: "嗯。"}
+	if got, want := e.LineWith(a), "[22:51][BAB][聊天][我]：嗯。"; got != want {
+		t.Fatalf("line = %q, want %q", got, want)
+	}
+	u := HubEvent{At: "2026-12-03 22:52", Function: FuncChat, Actor: ActorUser, Text: "呐。"}
+	if got, want := u.LineWith(a), "[22:52][BAB][聊天][琛柯]：呐。"; got != want {
+		t.Fatalf("user line = %q, want %q", got, want)
 	}
 }

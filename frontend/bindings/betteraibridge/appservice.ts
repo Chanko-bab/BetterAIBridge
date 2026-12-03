@@ -128,7 +128,9 @@ export function CloseDetailWindow(): $CancellablePromise<void> {
 
 /**
  * CompilePersona asks the nanny to turn the draft into a persona.md draft. It
- * does not create or modify any agent.
+ * runs two stages — voice first, then the other four sections inside that
+ * voice — and falls back to the one-shot v2 prompt when either stage is thin,
+ * so a bad first call never blocks creation.
  */
 export function CompilePersona(req: $models.CreateDraft): $CancellablePromise<string> {
     return $Call.ByID(305630637, req);

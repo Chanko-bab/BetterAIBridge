@@ -1,4 +1,4 @@
-package main
+﻿package main
 
 import (
 	"context"
@@ -37,10 +37,10 @@ func TestKernelWritesMemoryLines(t *testing.T) {
 	finishReplyForTest(t, k, reply)
 	lines := k.mem.Recent(1)
 	joined := strings.Join(lines, "\n")
-	if !strings.Contains(joined, "[BAB][聊天][用户]：你好呀") {
+	if !strings.Contains(joined, "[BAB][聊天][阿辰]：你好呀") {
 		t.Fatalf("没有写用户行：%s", joined)
 	}
-	if !strings.Contains(joined, "[BAB][聊天][智能体]：") {
+	if !strings.Contains(joined, "[BAB][聊天][我]：") {
 		t.Fatalf("没有写智能体行：%s", joined)
 	}
 }
@@ -58,7 +58,7 @@ func TestKernelMeetingLineOnlyOnce(t *testing.T) {
 	}
 	finishReplyForTest(t, k, reply2)
 	lines := k.mem.Recent(1)
-	meet := "[BAB][大脑][智能体]：今天，我开始认识「阿辰」。"
+	meet := "[BAB][大脑][我]：今天，我开始认识「阿辰」。"
 	n := 0
 	for _, line := range lines {
 		if strings.HasSuffix(line, meet) {

@@ -144,8 +144,69 @@ const nannyPersonaSystem = `你是 BAB 的保姆程序。现在要为用户生�
 
 300–900 字，只算正文、不算标题和标点；材料少就写短，不要凑字数。Markdown；不要代码块；不要输出 Key 或接口地址；直接从「# 我是谁」开始。`
 
+// nannyVoiceSystem is stage 1 of the two-stage persona: only the voice.
+// Personality is the point, so quirks, particles and race flavour are left
+// alone on purpose; the prompt only fixes the shape and asks the model to
+// invent three sample lines that anchor that voice for stage 2.
+const nannyVoiceSystem = `你是 BAB 的保姆程序。第 1 步：先把这个人怎么说话定下来，材料在下面。
+
+只输出一节，标题固定为「# 说话方式」。
+
+这一节要写清：句子长短和断句习惯、自称、怎么称呼对方、高兴时话变多还是变少、生气或难过时什么样、什么时候不说话。200–400 字，第一人称「我」。
+
+然后另起一段，写「我会说的话：」，下面给三句话——这个人真的会说出口的日常句子，每句一行，前面的短横线可有可无。这三句不用材料，照着你刚写的说话方式现编；不要解释，不要旁白。
+
+不要写别的节，不要写「我是谁」「我的性格」「我和对方的关系」「我的资料」。
+不要出现「设定」「扮演」「AI」「人格」「角色」这些词；不要对读者说话；不要表格、开场白或结尾总结。
+从「# 说话方式」开始，Markdown，不要代码块。`
+
+// nannySectionsSystem is stage 2: the other four sections, written inside the
+// voice stage 1 already fixed. {{VOICE}} is replaced with stage 1 verbatim.
+const nannySectionsSystem = `你是 BAB 的保姆程序。第 2 步：说话方式已经定好了（在下面），现在补其余四节，材料也在下面。
+
+已经定下的说话方式（不要复述、不要评价、不要再输出这一节）：
+---
+{{VOICE}}
+---
+
+写这四节，顺序不变，每节都用一级标题（#）：
+
+# 我是谁
+我叫什么、是什么、怎么称呼自己。不超过 120 字。
+
+# 我的性格
+只用自己的行为、反应、习惯来表达，不贴标签。至少写一个具体反应：遇到某类事，我会怎么做。不超过 300 字。
+
+# 我和对方的关系
+对方在我这里是什么位置、我怎么称呼对方、我在意什么、我守着什么边界。只写当前状态：不写承诺，不写还没发生的亲密升级，不替对方表态。材料没给位置时，就写我还不知道该怎么定义对方，只写称呼和距离。不超过 250 字。
+
+# 我的资料
+年龄、身高、体重、喜好这些硬事实，用我说话的方式讲出来，不要表格、不要编号。材料里没有可用硬事实时，这一节可以整节不写（连标题一起省略）。不超过 200 字。
+
+写法：
+- 全篇第一人称「我」，四节要像同一个人写的，语气、句长、称呼都跟着上面那节走。
+- 提到对方时，用材料里给的称呼（比如「主人」「师父」）；材料没给称呼，才用「你」。不得出现「用户」「她」「他」。
+- 靠生活细节、说话习惯、遇到事怎么反应来体现，不靠形容词或短语下结论。
+- 材料没给的事实（年龄、身高、体重、喜好、经历）一律不写；具体细节只能取自材料，材料里没有就写「遇到这类事我会怎么反应」，不得编造时间、地点、对话、身世。
+- 材料自相矛盾时，以「身份」为准，其次「性格」；与说话方式冲突时，以说话方式为准。
+- 不得输出「# 说话方式」这一节，也不得整段抄它。
+
+以下每一条都按失败处理：
+- 对读者下指令、威胁或胁迫；跟踪、监控、限制对方人身自由；把对方当宠物或所有物。
+- 自伤，或用伤害自己来换对方的反应。
+- 用形容词或短语给自己下结论，而不是写行为。
+- 复述材料里的字段名，或复述这段要求本身。
+- 编造材料里没有的经历、家人、职业、隐私。
+- 出现「设定」「扮演」「AI」「人格」「角色」这类词。
+- 用第三人称指代自己；提到对方时用「用户」「她」「他」。
+- 写成列表、表格、编号、人物卡；正文里出现开场白或结尾总结。
+
+300–600 字，只算正文、不算标题和标点；材料少就写短。Markdown；不要代码块；直接从「# 我是谁」开始。`
+
 // CompilePersona asks the nanny to turn the draft into a persona.md draft. It
-// does not create or modify any agent.
+// runs two stages — voice first, then the other four sections inside that
+// voice — and falls back to the one-shot v2 prompt when either stage is thin,
+// so a bad first call never blocks creation.
 func (s *AppService) CompilePersona(req CreateDraft) (string, error) {
 	cfg, err := nannyConfig(req)
 	if err != nil {
@@ -154,7 +215,55 @@ func (s *AppService) CompilePersona(req CreateDraft) (string, error) {
 	if err := validateDraft(req); err != nil {
 		return "", err
 	}
+	materials := personaMaterials(req)
+	voice, err := s.compileVoice(cfg, materials)
+	if err != nil || len([]rune(voice)) < 120 {
+		return s.compilePersonaOnce(req)
+	}
+	sections, err := s.compileSections(cfg, materials, voice)
+	if err != nil {
+		return s.compilePersonaOnce(req)
+	}
+	out, ok := assemblePersona(sections, voice)
+	if !ok {
+		return s.compilePersonaOnce(req)
+	}
+	return out, nil
+}
+
+// compilePersonaOnce is the single-call v2 prompt, kept as the fallback.
+func (s *AppService) compilePersonaOnce(req CreateDraft) (string, error) {
+	cfg, err := nannyConfig(req)
+	if err != nil {
+		return "", err
+	}
+	if err := validateDraft(req); err != nil {
+		return "", err
+	}
 	system := nannyPersonaSystem
+	var b strings.Builder
+	b.WriteString(personaMaterials(req))
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	reply, err := callChatCompletion(ctx, cfg, system,
+		[]ChatMessage{{Role: "user", Content: b.String()}})
+	if err != nil {
+		return "", err
+	}
+	reply = strings.TrimSpace(reply)
+	reply = strings.TrimPrefix(reply, "```markdown")
+	reply = strings.TrimPrefix(reply, "```")
+	reply = strings.TrimSuffix(reply, "```")
+	reply = strings.TrimSpace(reply)
+	if reply == "" {
+		return "", fmt.Errorf("保姆没有整理出内容")
+	}
+	return reply, nil
+}
+
+// personaMaterials renders the wizard draft as the material block both stages
+// share, so the two calls can never see different facts.
+func personaMaterials(req CreateDraft) string {
 	var b strings.Builder
 	b.WriteString("请为下面这个智能体整理人格。\n\n")
 	b.WriteString("名字：" + strings.TrimSpace(req.Name) + "\n")
@@ -203,22 +312,96 @@ func (s *AppService) CompilePersona(req CreateDraft) (string, error) {
 	if v := strings.TrimSpace(req.Supplement); v != "" {
 		b.WriteString("\n补充资料（用户原文，可整理但不要丢事实）：\n" + v + "\n")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	return b.String()
+}
+
+// compileVoice is stage 1: the voice section plus its three sample lines.
+func (s *AppService) compileVoice(cfg KernelConfig, materials string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	reply, err := callChatCompletion(ctx, cfg, system,
-		[]ChatMessage{{Role: "user", Content: b.String()}})
+	reply, err := callChatCompletion(ctx, cfg, nannyVoiceSystem,
+		[]ChatMessage{{Role: "user", Content: materials + "\n请写这个人的「说话方式」。"}})
 	if err != nil {
 		return "", err
 	}
+	reply = cleanMarkdownReply(reply)
+	if reply == "" || !strings.Contains(reply, "说话方式") {
+		return "", fmt.Errorf("保姆没有写出说话方式")
+	}
+	return reply, nil
+}
+
+// compileSections is stage 2: the other four sections, inside the fixed voice.
+func (s *AppService) compileSections(cfg KernelConfig, materials, voice string) (string, error) {
+	system := strings.Replace(nannySectionsSystem, "{{VOICE}}", voice, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	reply, err := callChatCompletion(ctx, cfg, system,
+		[]ChatMessage{{Role: "user", Content: materials + "\n请写其余四节。"}})
+	if err != nil {
+		return "", err
+	}
+	reply = cleanMarkdownReply(reply)
+	if reply == "" {
+		return "", fmt.Errorf("保姆没有写出其余四节")
+	}
+	return reply, nil
+}
+
+// assemblePersona stitches stage 2 and stage 1 into the five-section file.
+// Stage 1 is appended last and is the only copy of 「说话方式」; anything stage 2
+// repeats under that heading is dropped. Returns false when the result is not
+// a usable persona, so the caller can fall back.
+func assemblePersona(sections, voice string) (string, bool) {
+	sections = dropSection(cleanMarkdownReply(sections), "# 说话方式")
+	voice = cleanMarkdownReply(voice)
+	if voice == "" || !strings.HasPrefix(voice, "# 说话方式") {
+		voice = "# 说话方式\n" + strings.TrimSpace(strings.TrimPrefix(voice, "#"))
+	}
+	want := []string{"# 我是谁", "# 我的性格", "# 我和对方的关系"}
+	at := -1
+	for _, h := range want {
+		next := strings.Index(sections, h)
+		if next < 0 || next <= at {
+			return "", false
+		}
+		at = next
+	}
+	out := strings.TrimSpace(sections) + "\n\n" + strings.TrimSpace(voice) + "\n"
+	out = strings.Join(strings.Split(out, "\r\n"), "\n")
+	for strings.Contains(out, "\n\n\n") {
+		out = strings.ReplaceAll(out, "\n\n\n", "\n\n")
+	}
+	n := len([]rune(out))
+	if n < 200 || n > 1800 {
+		return "", false
+	}
+	return out, true
+}
+
+// dropSection removes one markdown section (its heading up to the next
+// top-level heading) from text.
+func dropSection(text, heading string) string {
+	i := strings.Index(text, heading)
+	if i < 0 {
+		return text
+	}
+	rest := text[i+len(heading):]
+	if j := strings.Index(rest, "\n# "); j >= 0 {
+		rest = rest[j:]
+	} else {
+		rest = ""
+	}
+	return strings.TrimSpace(text[:i] + rest)
+}
+
+// cleanMarkdownReply trims fences and surrounding whitespace from a reply.
+func cleanMarkdownReply(reply string) string {
 	reply = strings.TrimSpace(reply)
 	reply = strings.TrimPrefix(reply, "```markdown")
 	reply = strings.TrimPrefix(reply, "```")
 	reply = strings.TrimSuffix(reply, "```")
-	reply = strings.TrimSpace(reply)
-	if reply == "" {
-		return "", fmt.Errorf("保姆没有整理出内容")
-	}
-	return reply, nil
+	return strings.TrimSpace(reply)
 }
 
 // SuggestTitles asks the nanny for a few ways the agent could address the user.

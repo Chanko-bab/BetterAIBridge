@@ -205,3 +205,86 @@ func TestCreateWithProfileRejectsEmptyKeyWithoutLeavingDir(t *testing.T) {
 		t.Fatalf("leftover dirs: %v", entries)
 	}
 }
+
+func TestCompilePersonaTwoStageOrder(t *testing.T) {
+	voice := "# 说话方式\n我说话短，句尾常带一个「嗯」。被问急了会先停半秒，再一句一句顶回去。" +
+		"平时不抢话，别人说完才接；碰到不懂的就直接问，不装懂。高兴的时候话会变多，但不喊，最多把句子拉长一点；" +
+		"难过就不出声，隔一会儿才应一句，也不解释为什么。夜里比白天话少。\n\n" +
+		"我会说的话：\n- 嗯，知道了。\n- 你先说。\n- 我没生气。"
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		s := string(body)
+		switch {
+		case strings.Contains(s, "第 1 步"):
+			calls = append(calls, "voice")
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, strconv.Quote(voice))
+		case strings.Contains(s, "第 2 步"):
+			calls = append(calls, "sections")
+			w.Header().Set("Content-Type", "application/json")
+			content := "# 我是谁\n我是 Nova。\n\n# 我的性格\n别人说话时我听着，不插嘴。\n\n# 我和对方的关系\n还没定，先叫名字。"
+			fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, strconv.Quote(content))
+		default:
+			calls = append(calls, "one-shot")
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 我是谁\nfallback"}}]}`)
+		}
+	}))
+	defer srv.Close()
+	svc := &AppService{}
+	out, err := svc.CompilePersona(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock",
+		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情", Relation: "搭档",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[0] != "voice" || calls[1] != "sections" {
+		t.Fatalf("调用顺序 = %#v", calls)
+	}
+	if !strings.HasPrefix(out, "# 我是谁") {
+		t.Fatalf("人格应以「我是谁」开头：%q", out)
+	}
+	if strings.Count(out, "# 说话方式") != 1 {
+		t.Fatalf("说话方式应只有一节：%q", out)
+	}
+	if strings.Index(out, "# 说话方式") < strings.Index(out, "# 我和对方的关系") {
+		t.Fatalf("说话方式应在最后：%q", out)
+	}
+	if !strings.Contains(out, "我会说的话") {
+		t.Fatalf("三句原话丢了：%q", out)
+	}
+}
+
+func TestCompilePersonaFallsBackWhenVoiceIsThin(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		s := string(body)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.Contains(s, "第 1 步"):
+			calls = append(calls, "voice")
+			fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 说话方式\n嗯。"}}]}`)
+		default:
+			calls = append(calls, "one-shot")
+			fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 我是谁\n我是 fallback 版。"}}]}`)
+		}
+	}))
+	defer srv.Close()
+	svc := &AppService{}
+	out, err := svc.CompilePersona(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock",
+		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[1] != "one-shot" {
+		t.Fatalf("应回退单次版：%#v", calls)
+	}
+	if !strings.Contains(out, "fallback 版") {
+		t.Fatalf("没有用回退结果：%q", out)
+	}
+}

@@ -536,7 +536,7 @@ func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 	if t, err := time.ParseInLocation("2006-01-02 15:04", e.At, time.Local); err == nil {
 		at = t
 	}
-	if err := k.mem.Append(at, fallback(e.Project, ProjectBAB), e.Function, e.Actor, e.Text); err != nil {
+	if err := k.mem.Append(at, fallback(e.Project, ProjectBAB), e.Function, slotLabel(k.agent, e.Actor), e.Text); err != nil {
 		return e.ID, true, false
 	}
 	return e.ID, true, true
@@ -766,7 +766,7 @@ func (k *Kernel) ensureMeeting(now time.Time) {
 		who = ActorUser
 	}
 	line := "今天，我开始认识「" + who + "」。"
-	if err := k.mem.Append(now, ProjectBAB, FuncBrain, ActorAgent, line); err != nil {
+	if err := k.mem.Append(now, ProjectBAB, FuncBrain, slotLabel(k.agent, ActorAgent), line); err != nil {
 		// Leave metAt empty so the line is retried on the next turn.
 		return
 	}
@@ -939,7 +939,7 @@ func (k *Kernel) hubPromptText(now time.Time) string {
 		if e.Visibility == VisibilityDebug {
 			continue
 		}
-		lines = append(lines, localizeEventText(k.agent, e.Line()))
+		lines = append(lines, e.LineWith(k.agent))
 	}
 	if len(lines) == 0 {
 		return ""

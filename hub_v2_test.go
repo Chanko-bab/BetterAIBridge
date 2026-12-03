@@ -1,4 +1,4 @@
-package main
+﻿package main
 
 import (
 	"context"
@@ -173,7 +173,7 @@ func TestRecallWritesSummaryNotVerbatim(t *testing.T) {
 	finishReplyForTest(t, k, reply)
 	lines := k.mem.Recent(2)
 	joined := strings.Join(lines, "\n")
-	if !strings.Contains(joined, "[BAB][回忆][智能体]：") {
+	if !strings.Contains(joined, "[BAB][回忆][我]：") {
 		t.Fatalf("没有写回忆行：%s", joined)
 	}
 	if !strings.Contains(joined, "关于") {
@@ -181,7 +181,7 @@ func TestRecallWritesSummaryNotVerbatim(t *testing.T) {
 	}
 	// 回忆行不能是本地回复的原文。
 	for _, line := range lines {
-		if strings.Contains(line, "[BAB][回忆][智能体]：") && strings.Contains(line, "Go 内核已经接上") {
+		if strings.Contains(line, "[BAB][回忆][我]：") && strings.Contains(line, "Go 内核已经接上") {
 			t.Fatalf("回忆行是原文复制：%s", line)
 		}
 	}

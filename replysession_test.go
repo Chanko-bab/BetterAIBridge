@@ -1,4 +1,4 @@
-package main
+﻿package main
 
 import (
 	"context"
@@ -47,7 +47,7 @@ func TestInterruptedReplyWritesOnlySentSegments(t *testing.T) {
 	joined := strings.Join(k.mem.Recent(1), "\n")
 	first := reply.Segments[0]
 	second := reply.Segments[1]
-	const marker = "][BAB][聊天][智能体]："
+	const marker = "][BAB][聊天][我]："
 	agentLines := 0
 	for _, line := range k.mem.Recent(1) {
 		idx := strings.Index(line, marker)
@@ -105,7 +105,7 @@ func TestFullySpokenReplyIsPersistedOnce(t *testing.T) {
 	lines := k.mem.Recent(1)
 	n := 0
 	for _, line := range lines {
-		if strings.Contains(line, "[BAB][聊天][智能体]：") {
+		if strings.Contains(line, "[BAB][聊天][我]：") {
 			n++
 		}
 	}

@@ -152,7 +152,16 @@ type HubEvent struct {
 // Line renders one event the way the timeline shows it:
 // [HH:MM][项目][功能][对象]：事件. The prompt reuses it verbatim so that what
 // the agent reads and what the user reads are the same line.
+//
+// The object slot is a label, not a role word: the agent's own events say 「我」,
+// the user's say the nickname they gave. Callers that know the agent use
+// LineWith; Line is the bare fallback (no nickname available).
 func (e HubEvent) Line() string {
+	return e.LineWith(Agent{})
+}
+
+// LineWith is Line with the agent's names available for the object slot.
+func (e HubEvent) LineWith(a Agent) string {
 	clock := e.At
 	if t, err := time.Parse("2006-01-02 15:04", e.At); err == nil {
 		clock = t.Format("15:04")
@@ -163,7 +172,7 @@ func (e HubEvent) Line() string {
 	if project == "" {
 		project = "BAB"
 	}
-	return fmt.Sprintf("[%s][%s][%s][%s]：%s", clock, project, e.Function, e.Actor, e.Text)
+	return fmt.Sprintf("[%s][%s][%s][%s]：%s", clock, project, e.Function, slotLabel(a, e.Actor), e.Text)
 }
 
 // Hub is a tiny append-only JSONL event log plus the memory gate. It has no
