@@ -1239,7 +1239,7 @@ const PAGES = [
     ["logs", "日志"],
 ] as const;
 
-type ChatMessage = { who: "agent" | "user"; text: string };
+type ChatMessage = { who: "agent" | "user"; text: string; pending?: boolean; fresh?: boolean };
 type HistoryTurn = { role: string; content: string; at: string };
 type ChatReply = { text: string; mode: string; messageId?: string; segments?: string[] };
 type LLMConfig = { baseUrl: string; model: string; hasKey: boolean; keyHint: string };
@@ -1776,56 +1776,37 @@ const renderChat = () => {
             }
         };
 
-        // 边播边写：语音一响，字就跟着出来；拿不到音频时退化为 10 字/秒。
-        const speakAndType = async (text: string, onChunk: (s: string) => void, state: {cancelled: boolean}) => {
-            const chars = Array.from(text);
-            if (!chars.length) return;
-            let startedAt = 0;
-            let durMs = 0;
-            let done = false;
-            const t0 = performance.now();
-            const voiceP = (async () => {
-                try {
-                    const r = await AppService.Speak(text, voiceCfg?.tts?.voice || "") as {audio?: string; mime?: string};
-                    if (!r?.audio) return;
-                    await playVoiceBase64(r.audio, r.mime || "audio/mpeg", (sec) => {
-                        startedAt = performance.now();
-                        durMs = sec > 0 ? sec * 1000 : 0;
-                    });
-                } catch (err) {
-                    toast(`朗读失败：${String(err)}`);
-                } finally {
-                    done = true;
-                }
-            })();
-            const fallbackMs = 1200;
-            while (!done && !state.cancelled) {
-                const now = performance.now();
-                let shown = 0;
-                if (startedAt > 0 && durMs > 0) {
-                    shown = Math.ceil(Math.min(1, (now - startedAt) / durMs) * chars.length);
-                } else if (now - t0 >= fallbackMs) {
-                    const pct = Math.min(1, (now - t0 - fallbackMs) / (chars.length * 100));
-                    shown = Math.ceil(pct * chars.length);
-                }
-                onChunk(chars.slice(0, shown).join(""));
-                await sleep(50);
+        // 一段话：先合成，拿到音频再一次性把这段文字放出来并开播；
+        // 拿不到（超时/失败）就整轮改文字输出。不再让两个时钟抢同一个气泡。
+        const SPEECH_TIMEOUT_MS = 5000;
+        type SegmentSpeech = { audio: string; mime: string };
+        const fetchSpeech = async (text: string): Promise<SegmentSpeech | null> => {
+            try {
+                const pending = AppService.Speak(text, voiceCfg?.tts?.voice || "") as Promise<{audio?: string; mime?: string}>;
+                const timeout = new Promise<null>((resolve) => { window.setTimeout(() => resolve(null), SPEECH_TIMEOUT_MS); });
+                const r = await Promise.race([pending, timeout]);
+                if (r && r.audio) return {audio: r.audio, mime: r.mime || "audio/mpeg"};
+                return null;
+            } catch {
+                return null;
             }
-            onChunk(text);
-            await voiceP;
-        };        const paint = () => {
-            log.innerHTML = messages.map((m) => `
-                <div class="chat-row ${m.who}">
-                    <div class="chat-bubble">${esc(m.text)}</div>
-                </div>
-            `).join("") + (awaiting && !activeReply ? `
+        };
+        const paint = () => {
+            log.innerHTML = messages.map((m) => {
+                if (m.pending) {
+                    return `<div class="chat-row ${m.who}"><div class="chat-bubble typing">正在输入…</div></div>`;
+                }
+                return `<div class="chat-row ${m.who}"><div class="chat-bubble${m.fresh ? " enter" : ""}">${esc(m.text)}</div></div>`;
+            }).join("") + (awaiting && !activeReply ? `
                 <div class="chat-row agent">
                     <div class="chat-bubble typing">正在写…</div>
                 </div>
             ` : "");
             log.scrollTop = log.scrollHeight;
+            window.requestAnimationFrame(() => { for (const m of messages) m.fresh = false; });
         };
-        // 一段一段地说：每显示一段回执一次，全部说完才把助手行写进历史。
+        // 一段一段地说：每段先把文字放出来、开播，声音播完再发下一段。
+        // 合成失败一次就整轮改文字输出，不再逐段弹错。
         const speak = async (reply: ChatReply) => {
             const segments = reply.segments && reply.segments.length ? reply.segments : [reply.text];
             if (!reply.messageId) {
@@ -1835,22 +1816,50 @@ const renderChat = () => {
             if (!voiceCfg) await loadVoiceCfg();
             const state = {id: reply.messageId, segments, sent: 0, cancelled: false};
             activeReply = state;
+            const ttsOn = !!(voiceCfg?.readAloud && voiceCfg?.ttsReady);
+            let voiceOff = !ttsOn;
+            let warned = false;
+            const prefetch = new Map<number, Promise<SegmentSpeech | null>>();
             for (let i = 0; i < segments.length; i += 1) {
                 if (state.cancelled) break;
                 const seg = segments[i];
                 const idx = messages.length;
-                const tts = !!(voiceCfg?.readAloud && voiceCfg?.ttsReady);
-                messages.push({who: "agent", text: ""});
-                state.sent = i + 1;
+                messages.push({who: "agent", text: "", pending: !voiceOff});
                 paint();
-                void AppService.AckReplySegment(state.id, i).catch(() => {});
-                if (tts) {
-                    messages[idx].text = "";
+                let speech: SegmentSpeech | null = null;
+                if (!voiceOff) {
+                    if (!prefetch.has(i)) prefetch.set(i, fetchSpeech(seg));
+                    if (i + 1 < segments.length && !prefetch.has(i + 1)) prefetch.set(i + 1, fetchSpeech(segments[i + 1]));
+                    speech = await prefetch.get(i)!;
+                }
+                if (state.cancelled) {
+                    messages[idx].text = seg;
+                    messages[idx].pending = false;
                     paint();
-                    await speakAndType(seg, (partial) => { messages[idx].text = partial; paint(); }, state);
+                    break;
+                }
+                if (speech) {
+                    messages[idx].text = seg;
+                    messages[idx].pending = false;
+                    messages[idx].fresh = true;
+                    state.sent = i + 1;
+                    paint();
+                    void AppService.AckReplySegment(state.id, i).catch(() => {});
+                    await playVoiceBase64(speech.audio, speech.mime);
                     if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
                 } else {
+                    if (ttsOn && !warned) {
+                        warned = true;
+                        toast("朗读失败，本轮改为文字输出");
+                        stopPlayback();
+                    }
+                    voiceOff = true;
+                    messages[idx].pending = false;
+                    messages[idx].text = "";
+                    paint();
                     await typeInto(seg, (partial) => { messages[idx].text = partial; paint(); }, state);
+                    state.sent = i + 1;
+                    void AppService.AckReplySegment(state.id, i).catch(() => {});
                     if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
                 }
                 if (state.cancelled) break;

@@ -1327,3 +1327,10 @@ body[data-theme="dark"] .nanny-text strong { color: var(--ink); }
 .nanny-facts { flex: 1; min-height: 0; overflow-y: auto; }
 .nanny-facts .nanny-item:last-child { border-bottom: 0; }
 body[data-theme="dark"] .nanny-note { color: var(--muted); }
+/* 输出节奏：等合成时三点占位，正文一次性出现时淡入上浮。 */
+.chat-bubble.typing { opacity: .62; letter-spacing: .18em; }
+.chat-bubble.enter { animation: bubble-in .16s ease-out; }
+@keyframes bubble-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+}

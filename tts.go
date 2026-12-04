@@ -160,6 +160,9 @@ func (s *AppService) synthLocalTTS(ctx context.Context, text, out string) error 
 	cmd.Dir = filepath.Dir(exe)
 	cmd.Stdin = strings.NewReader(text)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	// GUI 进程没有控制台：不接 Stdout 时子进程继承的是无效句柄，
+	// piper 写日志会直接 0xc0000409 崩掉。给一个 NUL 兜底。
+	cmd.Stdout = io.Discard
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
