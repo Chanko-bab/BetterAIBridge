@@ -808,3 +808,17 @@
 - 状态 `entity/state/mind.json`：`paused/low/at/selfAt/selfCount`；`braineval.json` 新增 `recent`（最近 6 轮的 total/peak）。
 - 测试：`mind_test.go` 六例（三档合计、连续两轮、峰值、三轮恢复、恢复计数清零、暂停/反思不自激）。
 - 实机：连续两轮判 `anger +4` → `mind.json` 变 `paused:true`，日志出现 `[00:23][BAB][大脑][我]：心里太满了，先停一停。`；自激句本轮未掷中（0.5 概率），由单测与闸门覆盖。
+
+## 65. 心智 P3：评估可以真的写情绪了
+
+2026-12-05。P0–P2 只算不写；P3 加了「开写」的开关与写入路径。
+
+- `entity/config/mind.json`：`{"enabled":false,"shadow":true}`，缺失会自动生成。
+  - `enabled=false`：照旧跑评估（日志、内心话、反思、自激都不受影响），但不写情绪。
+  - `enabled=true, shadow=true`：同样只算不写（保住阴影观察）。
+  - `enabled=true, shadow=false`：评估结果写进 `entity/emotion/state.json`。
+- 写入走 `EmotionEngine.ApplyBands`：换算与上限和 `PreviewBands` 完全一致（系数封顶 2.5、单情绪一档、合计 ≤80 点、理智 ≤20），乘灵敏度与理智增益、**不乘习惯衰减**，写完立刻落盘。
+- `braineval.json` 的顶层 `shadow` 现在跟着配置走，避免旧值误导。
+- 配置读取会剥 UTF-8 BOM（PowerShell/记事本常带），坏 JSON 退回默认。
+- 测试：`mindconfig_test.go` 五例（默认与往返、坏 JSON、写入与落盘、单轮 80 点上限、`Writing()` 三态）。
+- 实机：`{"enabled":true,"shadow":false}` 下假模型判 `anger +4` → `state.json` 的 anger 从 `29.2` 升到 `46.5`（显示点），`braineval.json` 记 `lastShadow:false`；改回默认配置后不再写。

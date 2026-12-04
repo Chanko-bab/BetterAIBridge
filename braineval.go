@@ -92,10 +92,11 @@ type braEvalEffect struct {
 // BraEval 是情绪裁判的账本：状态落在 entity/state/braineval.json，
 // 每次判断追加一行到 entity/state/braineval.jsonl。
 type BraEval struct {
-	dir     string
-	mu      sync.Mutex
-	state   braEvalState
-	enabled bool
+	dir      string
+	mu       sync.Mutex
+	state    braEvalState
+	enabled  bool
+	settings mindConfig
 }
 
 // EnableBrainEval 只由真正的智能体进程打开；测试与 CLI 预览默认关闭，
@@ -112,11 +113,35 @@ func (k *Kernel) EnableBrainEval(on bool) {
 func (b *BraEval) Enabled() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.enabled
+	return b.enabled || b.settings.Enabled
+}
+
+// Shadow 为 true 时评估只算不写；配置默认就是 true。
+func (b *BraEval) Shadow() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.settings.Shadow
+}
+
+// Writing 表示这一轮的评估结果会真的写进情绪：
+// 配置里 enabled=true 且 shadow=false，两者缺一都只算不写。
+func (b *BraEval) Writing() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.settings.Enabled && !b.settings.Shadow
+}
+
+// SetSettings 供测试与将来的设置页调用；改完立刻落盘。
+func (b *BraEval) SetSettings(cfg mindConfig) {
+	b.mu.Lock()
+	b.settings = cfg
+	b.mu.Unlock()
+	_ = saveMindConfig(b.dir, cfg)
 }
 
 func NewBraEval(agentDir string) *BraEval {
 	b := &BraEval{dir: agentDir, state: braEvalState{Schema: braEvalSchema, Shadow: true}}
+	b.settings = loadMindConfig(agentDir)
 	b.load()
 	return b
 }
@@ -153,12 +178,6 @@ func (b *BraEval) saveLocked() error {
 		return err
 	}
 	return os.WriteFile(b.statePath(), append(raw, '\n'), 0o644)
-}
-
-func (b *BraEval) Shadow() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.state.Shadow
 }
 
 func (b *BraEval) Calls() int {
@@ -287,6 +306,7 @@ func (b *BraEval) Evaluate(ctx context.Context, cfg KernelConfig, persona string
 func (b *BraEval) Record(seq int64, kind, speaker, text string, res braEvalResult, effects []braEvalEffect, reasonAfter float64) {
 	now := time.Now()
 	b.mu.Lock()
+	b.state.Shadow = b.settings.Shadow
 	b.state.Calls++
 	b.state.LastSeq = seq
 	b.state.At = now.Format(time.RFC3339)
@@ -310,7 +330,7 @@ func (b *BraEval) Record(seq int64, kind, speaker, text string, res braEvalResul
 		"kind": kind, "speaker": speaker, "text": trimRunes(text, 80),
 		"changes": res.Changes, "reason": res.Reason, "why": res.Why,
 		"line": res.Line, "reasonAfter": reasonAfter, "effects": effects,
-		"shadow": b.state.Shadow,
+		"shadow": b.settings.Shadow,
 	}
 	_ = b.saveLocked()
 	b.mu.Unlock()
@@ -437,6 +457,79 @@ func (e *EmotionEngine) PreviewBands(changes map[string]int, reasonBand int) ([]
 	return effects, math.Round(reasonAfter*10) / 10
 }
 
+// ApplyBands 与 PreviewBands 用同一套换算与上限，但会把结果真的写进状态：
+// 情绪按内部单位加减，理智按显示点加减，写前写后都做一次衰减。
+func (e *EmotionEngine) ApplyBands(changes map[string]int, reasonBand int) ([]braEvalEffect, float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.decayLocked(e.now())
+	effects := make([]braEvalEffect, 0, len(changes))
+	keys := make([]string, 0, len(changes))
+	for k := range changes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	used := 0.0
+	for _, key := range keys {
+		band := changes[key]
+		if band == 0 {
+			continue
+		}
+		sign := 1
+		if band < 0 {
+			sign = -1
+			band = -band
+		}
+		if band > 5 {
+			band = 5
+		}
+		unit := braEvalBandUnits[band]
+		if unit == 0 {
+			continue
+		}
+		before, ok := e.state.Values[key]
+		if !ok {
+			continue
+		}
+		gain := math.Min(2.5, e.sensitivity(key)*e.reasonGainFactor())
+		points := unit / 50 * gain
+		if left := braEvalMaxRoundPoints - used; points > left {
+			points = math.Max(0, left)
+		}
+		if points < 0.5 {
+			continue
+		}
+		used += points
+		eff := float64(sign) * points * 50
+		after := clamp(before+eff, emotionUnitMin, emotionUnitMax)
+		e.state.Values[key] = after
+		effects = append(effects, braEvalEffect{
+			Key:    key,
+			Band:   sign * band,
+			Before: math.Round(fromEmotionUnit(key, before)*10) / 10,
+			After:  math.Round(fromEmotionUnit(key, after)*10) / 10,
+		})
+	}
+	if reasonBand != 0 {
+		band := absInt(reasonBand)
+		if band > 5 {
+			band = 5
+		}
+		points := braEvalReasonPoints[band] * e.sensitivity("reason")
+		if points > braEvalMaxReasonPoints {
+			points = braEvalMaxReasonPoints
+		}
+		if reasonBand < 0 {
+			points = -points
+		}
+		e.state.Reason = clamp(e.state.Reason+points, reasonMin, reasonMax)
+	}
+	if err := e.saveLocked(); err != nil {
+		fmt.Printf("mind: save emotion: %v\n", err)
+	}
+	return effects, math.Round(e.state.Reason*10) / 10
+}
+
 // ---- Kernel 侧：投递、去旧、记账 ----
 
 // hubLinesForEval 取最近若干条 agent 可见的信息统筹行，渲染成带标签的原文。
@@ -555,7 +648,13 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 		if stale {
 			return
 		}
-		effects, reasonAfter := k.emotion.PreviewBands(res.Changes, res.Reason)
+		var effects []braEvalEffect
+		var reasonAfter float64
+		if k.brainEval.Writing() {
+			effects, reasonAfter = k.emotion.ApplyBands(res.Changes, res.Reason)
+		} else {
+			effects, reasonAfter = k.emotion.PreviewBands(res.Changes, res.Reason)
+		}
 		k.brainEval.Record(seq, kind, "", text, res, effects, reasonAfter)
 		now := time.Now()
 		// P2：先按最近几轮判断要不要暂停自激，再决定这一轮是否自激。
