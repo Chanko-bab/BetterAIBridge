@@ -112,6 +112,8 @@ type Kernel struct {
 	roundMu    sync.Mutex
 	round      []string
 	roundTimer *time.Timer
+	// roundExchanges 数一轮里的「收到→回复」次数；两次成轮。
+	roundExchanges int
 
 	// pending holds proactive sentences until the UI asks for them; the model
 	// never talks to the renderer directly.

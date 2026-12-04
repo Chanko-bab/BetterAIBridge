@@ -26,7 +26,7 @@ const (
 	braEvalMaxRoundPoints  = 80
 	braEvalMaxReasonPoints = 20
 	braEvalTimeout         = 15 * time.Second
-	braEvalRoundWindow     = 90 * time.Second
+	braEvalRoundGap        = 30 * time.Minute
 	braEvalPromptLine      = 600 // 人格只带前 600 字，控制 token
 	braEvalHubLines        = 12  // 最近多少条信息统筹
 )
@@ -422,8 +422,8 @@ func (k *Kernel) hubLinesForEval(n int) []string {
 	return out
 }
 
-// noteBrainRound 把用户这一轮说的话先攒着，等智能体回完再一起判。
-// 只发不收（用户说完但没等来回复）时，90 秒后单独判用户这段。
+// noteBrainRound 把「收到的那句话」攒起来。一轮是两次「收到→回复」，
+// 所以这里只记进来的一半，等 finishBrainRound 配对；半轮超过 30 分钟丢弃。
 func (k *Kernel) noteBrainRound(text string) {
 	if k.brainEval == nil || !k.brainEval.Enabled() || strings.TrimSpace(text) == "" {
 		return
@@ -431,13 +431,11 @@ func (k *Kernel) noteBrainRound(text string) {
 	line := "[" + slotLabel(k.agent, ActorUser) + "]：" + strings.TrimSpace(text)
 	k.roundMu.Lock()
 	k.round = append(k.round, line)
-	if k.roundTimer == nil {
-		k.roundTimer = time.AfterFunc(braEvalRoundWindow, func() { k.flushBrainRound("user") })
-	}
+	k.armRoundTimerLocked()
 	k.roundMu.Unlock()
 }
 
-// finishBrainRound 追加智能体刚说的话，然后立刻判这一整轮。
+// finishBrainRound 追加智能体刚说的话，凑满两次交换才判。
 func (k *Kernel) finishBrainRound(text string) {
 	if k.brainEval == nil || !k.brainEval.Enabled() || strings.TrimSpace(text) == "" {
 		return
@@ -445,8 +443,32 @@ func (k *Kernel) finishBrainRound(text string) {
 	line := "[" + slotLabel(k.agent, ActorAgent) + "]：" + strings.TrimSpace(text)
 	k.roundMu.Lock()
 	k.round = append(k.round, line)
+	k.roundExchanges++
+	complete := k.roundExchanges >= 2
+	k.armRoundTimerLocked()
 	k.roundMu.Unlock()
-	k.flushBrainRound("round")
+	if complete {
+		k.flushBrainRound("round")
+	}
+}
+
+// armRoundTimerLocked 让半轮在 30 分钟内等第二次交换，等不到就整段丢掉。
+func (k *Kernel) armRoundTimerLocked() {
+	if k.roundTimer != nil {
+		k.roundTimer.Stop()
+	}
+	k.roundTimer = time.AfterFunc(braEvalRoundGap, func() { k.dropHalfRound() })
+}
+
+func (k *Kernel) dropHalfRound() {
+	k.roundMu.Lock()
+	k.round = nil
+	k.roundExchanges = 0
+	if k.roundTimer != nil {
+		k.roundTimer.Stop()
+		k.roundTimer = nil
+	}
+	k.roundMu.Unlock()
 }
 
 func (k *Kernel) flushBrainRound(kind string) {
@@ -457,6 +479,7 @@ func (k *Kernel) flushBrainRound(kind string) {
 	}
 	round := k.round
 	k.round = nil
+	k.roundExchanges = 0
 	k.roundMu.Unlock()
 	if len(round) == 0 {
 		return
@@ -498,17 +521,19 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 		}
 		effects, reasonAfter := k.emotion.PreviewBands(res.Changes, res.Reason)
 		k.brainEval.Record(seq, kind, "", text, res, effects, reasonAfter)
-		// 一行想法给智能体：括号里是第一人称的念头，不带数字。
-		// 数字只走下面的 debug 行与 braineval.jsonl，前者压暗只给用户看，
-		// 后者只做诊断，两者都不会进提示词。
-		if thought := braEvalThought(res.Why); thought != "" {
+		// 给智能体看的是一句内心话（line 优先，没有才用 why），不带数字。
+		thought := braEvalThought(res.Line)
+		if thought == "" {
+			thought = braEvalThought(res.Why)
+		}
+		if thought != "" {
 			k.record(HubEvent{
 				At: time.Now().Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
 				Text: thought, Knowledge: KnowledgeInteroception, Importance: 1,
 				Visibility: VisibilityAgent, Memory: MemorySkip, Source: "braineval",
 			})
 		}
-		if line := braEvalDebugLine(res, effects, reasonAfter); line != "" {
+		if line := braEvalBandLine(res, thought); line != "" {
 			k.record(HubEvent{
 				At: time.Now().Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
 				Text: line, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -551,21 +576,26 @@ func braEvalThought(why string) string {
 	return s
 }
 
-// braEvalDebugLine 把判断压成一行调试事件：只列实际会变的项。
-func braEvalDebugLine(res braEvalResult, effects []braEvalEffect, reasonAfter float64) string {
-	parts := make([]string, 0, len(effects)+1)
-	for _, ef := range effects {
-		parts = append(parts, fmt.Sprintf("%s %.1f→%.1f", emotionNames[ef.Key], ef.Before, ef.After))
+// braEvalBandLine 把判断压成一行档位日志：只列真正动了的方向。
+// 例：小脑：愤怒 +2、理智 -1（被直接否定）
+func braEvalBandLine(res braEvalResult, thought string) string {
+	parts := make([]string, 0, len(res.Changes)+1)
+	for _, key := range emotionKeys {
+		band, ok := res.Changes[key]
+		if !ok || band == 0 {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s %+d", emotionNames[key], band))
 	}
 	if res.Reason != 0 {
-		parts = append(parts, fmt.Sprintf("理智→%.1f", reasonAfter))
+		parts = append(parts, fmt.Sprintf("理智 %+d", res.Reason))
 	}
 	if len(parts) == 0 {
 		return ""
 	}
-	line := "小脑判断：" + strings.Join(parts, "、")
-	if res.Why != "" {
-		line += "（" + res.Why + "）"
+	line := "小脑：" + strings.Join(parts, "、")
+	if thought != "" {
+		line += "（" + thought + "）"
 	}
 	return line
 }

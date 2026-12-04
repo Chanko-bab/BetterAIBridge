@@ -773,3 +773,13 @@
 2026-12-04。安装器中文、选择器方块头像/去空白/隐藏滚动条、创建页按钮贴右与第 2/4 步分行、edge 音色语速下拉、全局禁选、大脑事件去括号、服务页横排并去「未接入」、记忆四块并排、聊天宽度与气泡、日志去筛选条与对齐。
 
 打包脚本两处修正：`build-portable.ps1` 不再写死旧目录（按 `BetterAIbridge-GO*` 通配取 GOROOT），新增 `-SkipBuild`；`build-installer.ps1` 优先用 pwsh。原因是 Windows PowerShell 里 wails3 的 Task 环境取不到 go/npm。
+
+## 62. 心智 P0：两交换一轮
+
+2026-12-05。一轮 = 两次「收到 → 智能体回」；第二次回复落盘才调一次评估，半轮 30 分钟等不到就整段丢弃（`braEvalRoundGap`、`roundExchanges`、`armRoundTimerLocked`、`dropHalfRound`）。
+
+- 日志改成档位：`[HH:MM][BAB][大脑][我]：小脑：愤怒 +2、理智 -1（内心话）`；前后绝对值只进 `braineval.jsonl`。`braEvalDebugLine` 换成 `braEvalBandLine`。
+- 内心话优先用 JSON 的 `line`（没有才用 `why`），仍以 `visibility=agent` 的「大脑」事件进统筹，智能体可见；档位行是 `visibility=debug`，只给用户看。
+- 单写者不变：评估仍是唯一有权改情绪的通道；阴影期只预览，不写 state。
+- 测试：`braineval_round_test.go` 三例（两次才结轮、半轮丢弃、档位格式无箭头/无小数）。
+- 实机：两次交换只产生一条 `[00:04][BAB][大脑][我]：小脑：愤怒 +2、理智 -1（对方这么说，我心里有点堵。）`；单次交换不结轮、不再新增；`calls` 一次一轮。
