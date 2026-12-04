@@ -172,7 +172,16 @@ func (e HubEvent) LineWith(a Agent) string {
 	if project == "" {
 		project = "BAB"
 	}
-	return fmt.Sprintf("[%s][%s][%s][%s]：%s", clock, project, e.Function, slotLabel(a, e.Actor), e.Text)
+	return fmt.Sprintf("[%s][%s][%s][%s]：%s", clock, project, displayFunction(e.Function), slotLabel(a, e.Actor), e.Text)
+}
+
+// displayFunction maps legacy function names onto the single thinker. Old rows
+// still say 小脑 or 调试; new rows never do.
+func displayFunction(f string) string {
+	if f == FuncSmallBrain || f == FuncDebug {
+		return FuncBrain
+	}
+	return f
 }
 
 // Hub is a tiny append-only JSONL event log plus the memory gate. It has no

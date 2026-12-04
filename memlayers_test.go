@@ -1,0 +1,170 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func memTestAgent() Agent {
+	return Agent{Slug: "a", Name: "小兰", UserNickname: "阿辰"}
+}
+
+func TestLiveWindowDropsStatusAndCapsRounds(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	var events []HubEvent
+	for i := 0; i < 20; i++ {
+		at := now.Add(time.Duration(i) * time.Minute).Format("2006-01-02 15:04")
+		events = append(events,
+			HubEvent{At: at, Function: FuncChat, Actor: ActorUser, Text: "user", Visibility: VisibilityAgent},
+			HubEvent{At: at, Function: FuncChat, Actor: ActorAgent, Text: "agent", Visibility: VisibilityAgent},
+			HubEvent{At: at, Function: "状态", Actor: ActorUser, Text: "上线了", Visibility: VisibilityAgent},
+		)
+	}
+	got, n := NewMemLayers(t.TempDir()).LiveWindow(events, memTestAgent())
+	if n == 0 {
+		t.Fatal("window is empty")
+	}
+	if strings.Contains(got, "上线了") {
+		t.Fatalf("status line leaked into window:\n%s", got)
+	}
+	if strings.Count(got, "[chat]") != 0 && strings.Count(got, "用户") > 0 {
+		t.Logf("labels: %s", got)
+	}
+	// 16 轮 = 16 条用户发言。
+	if c := strings.Count(got, "小兰：agent"); c > 16 {
+		t.Fatalf("expected at most 16 rounds, got %d", c)
+	}
+}
+
+func TestLiveWindowKeepsNewestUnderCharBudget(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	var events []HubEvent
+	long := strings.Repeat("很长的内容", 60)
+	for i := 0; i < 12; i++ {
+		at := now.Add(time.Duration(i) * time.Minute).Format("2006-01-02 15:04")
+		events = append(events,
+			HubEvent{At: at, Function: FuncChat, Actor: ActorUser, Text: long, Visibility: VisibilityAgent},
+			HubEvent{At: at, Function: FuncChat, Actor: ActorAgent, Text: long, Visibility: VisibilityAgent},
+		)
+	}
+	got, _ := NewMemLayers(t.TempDir()).LiveWindow(events, memTestAgent())
+	if runeLen(got) > memWindowRunes*2 {
+		t.Fatalf("window too big: %d runes", runeLen(got))
+	}
+	// 尾巴一定是最后一条。
+	if !strings.HasSuffix(got, "很长的内容") {
+		t.Fatalf("window does not end at the newest line: %.80s", got)
+	}
+}
+
+func TestSummaryBlockOrdersDays(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	m := NewMemLayers(t.TempDir())
+	if err := m.WriteDaily(now, "- 今天的事"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.WriteDaily(now.AddDate(0, 0, -1), "- 昨天的事"); err != nil {
+		t.Fatal(err)
+	}
+	got := m.SummaryBlock(now)
+	if !strings.Contains(got, "## 昨天") || !strings.Contains(got, "## 今天") {
+		t.Fatalf("missing day headers: %s", got)
+	}
+	if strings.Index(got, "昨天的事") > strings.Index(got, "今天的事") {
+		t.Fatalf("days out of order: %s", got)
+	}
+	if strings.Contains(got, "## 前天") {
+		t.Fatalf("unexpected empty day header: %s", got)
+	}
+}
+
+func TestMineSearchTakesTopByImportance(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	m := NewMemLayers(t.TempDir())
+	entries := []MineEntry{
+		{Date: "2026年11月29日", Importance: 2, Text: "对方说过喜欢吃面"},
+		{Date: "2026年11月30日", Importance: 5, Text: "对方答应周末一起去看海"},
+		{Fuzzy: "一月内", Importance: 3, Text: "对方提到工作很累"},
+		{Date: "2026年10月01日", Importance: 4, Text: "对方骂了我，我记住了"},
+	}
+	if err := m.MineAppend(entries, now); err != nil {
+		t.Fatal(err)
+	}
+	got := m.MineSearch("你还记得看海那件事吗", now)
+	if !strings.Contains(got, "看海") {
+		t.Fatalf("expected the important entry, got: %s", got)
+	}
+	if strings.Count(got, "- ") > memMineLimit {
+		t.Fatalf("too many entries: %s", got)
+	}
+	if m.MineSearch("今天天气怎么样", now) != "" {
+		t.Fatal("unrelated query should find nothing")
+	}
+}
+
+func TestMineQueryForOnlyCues(t *testing.T) {
+	m := NewMemLayers(t.TempDir())
+	if m.MineQueryFor("今天吃什么") != "" {
+		t.Fatal("ordinary sentence should not open the mine")
+	}
+	if m.MineQueryFor("你还记得那次看海吗") == "" {
+		t.Fatal("cue should open the mine")
+	}
+}
+
+func TestMigrateOldRulesIsIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	agentDir := dir
+	m := NewMemLayers(agentDir)
+	if err := writeFileForTest(m.dir+"/2026.11.20.txt", "2026.11.20\n\n[10:00][BAB][聊天][用户]：今天很累\n[10:01][BAB][状态][用户]：上线了\n[10:02][BAB][聊天][小兰]：那我陪你坐一会儿\n"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	if err := m.MigrateOldRules(agentDir, memTestAgent(), now); err != nil {
+		t.Fatal(err)
+	}
+	all, err := m.MineAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 {
+		t.Fatalf("expected one migrated entry, got %d", len(all))
+	}
+	if strings.Contains(all[0].Text, "上线了") {
+		t.Fatalf("status line leaked into memory: %s", all[0].Text)
+	}
+	if all[0].Date != "2026年11月20日" {
+		t.Fatalf("bad date: %s", all[0].Date)
+	}
+	if err := m.MigrateOldRules(agentDir, memTestAgent(), now); err != nil {
+		t.Fatal(err)
+	}
+	all2, _ := m.MineAll()
+	if len(all2) != len(all) {
+		t.Fatalf("migration is not idempotent: %d -> %d", len(all), len(all2))
+	}
+}
+
+func TestPromptCarriesMemoryLayers(t *testing.T) {
+	a := memTestAgent()
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	p := BuildPromptWithMemoryLayers(a, "我是小兰。", "", "", "", "", "", nil, "[12:00][BAB][聊天][阿辰]：在吗", "## 今天\n- 聊了几句", "- 2026年11月29日（非常重要）：看海", time.Time{}, nil, now)
+	for _, want := range []string{"# 信息统筹", "# 信息统筹日志摘要", "# 我的记忆", "## 今天"} {
+		if !strings.Contains(p.System, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, p.System)
+		}
+	}
+	if strings.Contains(p.System, "# 我记得的最近") {
+		t.Fatal("legacy digest layer should be gone when memory is empty")
+	}
+}
+
+func writeFileForTest(path, body string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(body), 0o644)
+}

@@ -91,10 +91,11 @@ type Kernel struct {
 	listener    net.Listener
 	chatMu      sync.Mutex
 
-	agent   Agent
-	emotion *EmotionEngine
-	hub     *Hub
-	mem     *MemStore
+	agent     Agent
+	emotion   *EmotionEngine
+	hub       *Hub
+	mem       *MemStore
+	memLayers *MemLayers
 
 	// lastUserEvent is the id of the turn's user line, so the reply can cite
 	// what it answers instead of floating free on the timeline.
@@ -170,10 +171,12 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		emotion:     emotion,
 		hub:         NewHub(agentDir),
 		mem:         NewMemStore(agentDir),
+		memLayers:   NewMemLayers(agentDir),
 		small:       NewSmallBrain(agentDir),
 		drives:      NewDrives(agentDir),
 		brainEval:   NewBraEval(agentDir),
 	}
+	_ = k.memLayers.MigrateOldRules(agentDir, agent, time.Now())
 	k.loadHistory()
 	return k, nil
 }
@@ -479,13 +482,18 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.drainNotices()
 	hints := k.takeHints()
 	metAt := k.metAtTime()
-	hub := k.hubPromptText(now)
-	prompt := BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, "", hints, hub, metAt, timeExtra, now)
+	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent)
+	summary := k.memLayers.SummaryBlock(now)
+	var mine string
+	if q := k.memLayers.MineQueryFor(text); q != "" {
+		mine = k.memLayers.MineSearch(q, now)
+	}
+	prompt := BuildPromptWithMemoryLayers(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
 	emoIn, subIn := k.emotion.DriveInputs(now)
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
-		prompt = BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, hints, hub, metAt, timeExtra, now)
+		prompt = BuildPromptWithMemoryLayers(agent, persona, "", mood, recall, presence, hint, hints, live, summary, mine, metAt, timeExtra, now)
 		k.record(HubEvent{
 			At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent, Intent: IntentCall,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -978,7 +986,8 @@ func (k *Kernel) PromptPreview() Prompt {
 	}
 	now := time.Now()
 	presence := presenceBlock(loadPresence(k.agentDir))
-	return BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, "", presence, "", nil, k.hubPromptText(now), k.metAtTime(), nil, now)
+	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent)
+	return BuildPromptWithMemoryLayers(agent, persona, "", mood, "", presence, "", nil, live, k.memLayers.SummaryBlock(now), "", k.metAtTime(), nil, now)
 }
 
 func (k *Kernel) handlePrompt(w http.ResponseWriter, r *http.Request) {

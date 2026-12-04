@@ -14,11 +14,13 @@ const (
 	promptBudgetRunes   = 6800
 	personaBudgetRunes  = 3000
 	memoryBudgetRunes   = 1500
-	hubBudgetRunes      = 900
+	hubBudgetRunes      = 2000
 	moodBudgetRunes     = 400
 	presenceBudgetRunes = 200
 	driveBudgetRunes    = 80
 	hintsBudgetRunes    = 120
+	summaryBudgetRunes  = 900
+	mineBudgetRunes     = 600
 )
 
 // Every program-written sentence in the prompt is a template. Values that the
@@ -93,7 +95,7 @@ func BuildPromptWithDrive(a Agent, persona, memory, mood, recall, presence, driv
 // drive hint and the current mood, so it reads as a recent fact rather than a
 // standing rule.
 func BuildPromptWithHints(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, timeExtra []string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", "", "", timeExtra, now)
 }
 
 // BuildPromptWithFirstMeet is BuildPromptWithHints plus the "初见" layer: the
@@ -101,13 +103,36 @@ func BuildPromptWithHints(a Agent, persona, memory, mood, recall, presence, driv
 // the familiarity is not. metAt is the lifecycle meeting time; a zero value
 // (never talked to, bad file) simply drops the layer.
 func BuildPromptWithFirstMeet(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, hub string, metAt time.Time, timeExtra []string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, hub, firstMeetBlock(a, metAt, now), timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, hub, "", "", firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
-func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, hub string, firstMeet string, timeExtra []string, now time.Time) Prompt {
+// BuildPromptWithMemoryLayers 是记忆三层（在读日志 / 日志摘要 / 我的记忆）的入口。
+func BuildPromptWithMemoryLayers(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, now time.Time) Prompt {
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
+}
+
+func summaryBlock(body string) string {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return ""
+	}
+	return "# 信息统筹日志摘要\n" + body
+}
+
+func mineBlock(body string) string {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return ""
+	}
+	return "# 我的记忆\n（我翻到的旧事，按日期或重要度放着。）\n" + body
+}
+
+func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, hub, summary, mine, firstMeet string, timeExtra []string, now time.Time) Prompt {
 	persona = strings.TrimSpace(persona)
 	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
 	hub = tailLines(strings.TrimSpace(hub), hubBudgetRunes)
+	summary = tailRunes(strings.TrimSpace(summary), summaryBudgetRunes)
+	mine = tailRunes(strings.TrimSpace(mine), mineBudgetRunes)
 	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)
 	recall = tailRunes(strings.TrimSpace(recall), recallBudgetRunes)
 	presence = trimRunes(strings.TrimSpace(presence), presenceBudgetRunes)
@@ -123,6 +148,8 @@ func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string,
 		newLayer("hints", "刚刚", hintBody),
 		newLayer("mood", "此刻", moodBlock(mood)),
 		newLayer("hub", "信息统筹", hubBlock(hub)),
+		newLayer("summary", "信息统筹日志摘要", summaryBlock(summary)),
+		newLayer("mine", "我的记忆", mineBlock(mine)),
 		newLayer("memory", "我记得的最近", memoryBlock(memory)),
 		newLayer("recall", "我想起来了", recallBlock(recall)),
 		newLayer("ability", "能做与不能做", abilityBlock()),

@@ -726,3 +726,14 @@
 - 前端：`TakeProactive` 轮询 5 秒；新增 `SetChatActivity/SetReplying/NoteInterrupted`，输入、录音、失焦、朗读、回复中都会成为硬闸门；主动句子复用同一套 `speak()`（pending 气泡、分段、TTS、打断）。
 - 测试：`proactive_test.go` 覆盖默认关闭、硬闸门、门槛、三种触发窗口、概率、来源优先级、状态往返、干跑日志；E2E 用 `devdata5` 把 joy 抬到 9200，实机落到 `[大脑][visibility=debug]（本来想说点什么：share，强度 0.76，原因 disabled）`。
 - 文档 `docs/proactive.md`；未做的事：真实开口的端到端（需要真 Key），以及「特殊对话」的台词概率。
+
+## §56 记忆三层（M1 已落地）
+
+- 锁定的六条决策（m17119）：大脑念头保留、压成「我当时想…」；窗口按 16 轮不按条数，功能表定义谁进轮，状态/时间先独立；[我的记忆] 只增不删、不断压缩；摘要用流水行、不再套信息统筹格式；先纯规则；预算先试用。
+- 读路径（本次落地）：`memlayers.go` 的 `LiveWindow`（16 轮 / 4500 字 / 轮边界）、`SummaryBlock`（前天→昨天→今天，900 字）、`MineSearch`（本地二字切词，最多 3 条，600 字，只在线索词命中时调用）。
+- 提示词：`BuildPromptWithMemoryLayers` 新增 `# 信息统筹日志摘要`、`# 我的记忆` 两层；`信息统筹` 预算 900→2000；旧的「我记得的最近」不再由内核填（`memory` 传空），摘要文件保留为历史。
+- 功能表：`聊天/回忆/大脑/小脑/系统` 进轮，`状态/时间/调试` 不进；旧 `小脑/调试` 渲染成 `大脑`（`displayFunction`）。
+- 存储：`daily/YYYY.MM.DD.md`、`mine.jsonl`（at/date/fuzzy/importance/text/from/tags）、`migration.json`；原始 `message_hub.jsonl` 不动。
+- 迁移：首次启动纯规则导入旧日文件（今天/昨天→daily，更早→mine，跳过状态/调试/时间，最多 6 行 / 300 字），幂等。
+- 测试：`memlayers_test.go` 七例（窗口去状态与轮上限、字数上限、摘要顺序、mine 检索与重要度、线索词、迁移幂等、三层进提示词）。
+- 未做：M2 压缩管线与 00:00 滚动/补跑/模型压缩；M3 检索打磨与导出。预算 2000/900/600 先按试用值。
