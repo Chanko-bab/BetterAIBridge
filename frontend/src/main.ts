@@ -1801,11 +1801,7 @@ const renderChat = () => {
                     return `<div class="chat-row ${m.who}"><div class="chat-bubble typing">正在输入…</div></div>`;
                 }
                 return `<div class="chat-row ${m.who}"><div class="chat-bubble${m.fresh ? " enter" : ""}">${esc(m.text)}</div></div>`;
-            }).join("") + (awaiting && !activeReply ? `
-                <div class="chat-row agent">
-                    <div class="chat-bubble typing">正在写…</div>
-                </div>
-            ` : "");
+            }).join("");
             log.scrollTop = log.scrollHeight;
             window.requestAnimationFrame(() => { for (const m of messages) m.fresh = false; });
         };

@@ -325,8 +325,8 @@ func runSelector(st *Store) error {
 
 	selectorWin = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "BetterAIBridge",
-		Width:            760,
-		Height:           560,
+		Width:            720,
+		Height:           440,
 		Frameless:        true,
 		DisableResize:    true,
 		BackgroundType:   application.BackgroundTypeTransparent,
