@@ -1369,3 +1369,18 @@ img { -webkit-user-drag: none; }
 /* 11：记忆统计——上面两列基础，下面四块一层 */
 .mem-stats { display: block; }
 .mem-stats .kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 4px; }
+
+/* 选择器：上下留白相等（内容在整窗垂直居中，页脚浮在底部） */
+.selector-shell { position: relative; }
+.selector-main {
+    position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+    display: flex; flex-direction: column; justify-content: center;
+    padding: 0 42px;
+}
+.selector-heading { margin: 0 0 22px; }
+.selector-footer {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    height: 38px; padding: 0 30px 8px;
+    display: flex; align-items: flex-end; justify-content: space-between;
+    background: transparent;
+}

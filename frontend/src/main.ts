@@ -1629,24 +1629,9 @@ const renderChat = () => {
         let awaiting = false;
         let turnSeq = 0;
         let activeReply: { id: string; segments: string[]; sent: number; cancelled: boolean } | null = null;
-        // 输出节奏：未开朗读时按 10 字/秒逐字显示，最多摊 3 秒；两段之间停 1.5 秒。
-        const TYPE_MS = 100;
-        const TYPE_MAX_MS = 3000;
+        // 输出节奏：每段整段弹出（160ms 淡入）；两段之间停 1.5 秒。
         const SEG_GAP_MS = 1500;
         const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-
-        const typeInto = async (text: string, onChunk: (partial: string) => void, state: {cancelled: boolean}) => {
-            const chars = Array.from(text);
-            if (chars.length <= 6) { onChunk(text); return; }
-            const steps = Math.max(1, Math.floor(TYPE_MAX_MS / TYPE_MS));
-            const step = Math.max(1, Math.ceil(chars.length / steps));
-            for (let i = step; i < chars.length; i += step) {
-                if (state.cancelled) { onChunk(text); return; }
-                onChunk(chars.slice(0, i).join(""));
-                await sleep(TYPE_MS * step);
-            }
-            onChunk(text);
-        };
 
         // ---- 语音：合成 / 播放 / 录音 / 波形 ----
         type VoiceCfg = {
@@ -1872,10 +1857,10 @@ const renderChat = () => {
                     }
                     voiceOff = true;
                     messages[idx].pending = false;
-                    messages[idx].text = "";
-                    paint();
-                    await typeInto(seg, (partial) => { messages[idx].text = partial; paint(); }, state);
+                    messages[idx].text = seg;
+                    messages[idx].fresh = true;
                     state.sent = i + 1;
+                    paint();
                     if (ackOn) void AppService.AckReplySegment(state.id, i).catch(() => {});
                     if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
                 }
