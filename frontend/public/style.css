@@ -1140,7 +1140,7 @@ body.is-resizing *::after {
 /* 4：服务页一个部分一横排 */
 .service-card { display: flex; flex-direction: row; align-items: center; gap: 16px; padding: 12px 16px; }
 .service-name { flex: 0 0 96px; width: 96px; margin: 0; font-size: 14px; }
-.service-desc { flex: 1; margin: 0; color: var(--muted); font-size: 13px; }
+.service-desc { flex: 1; margin: 0; color: var(--muted); font-size: 13px; text-align: center; }
 .service-card .badge { flex: 0 0 auto; }
 
 /* 7：详情改成一层一层 */
@@ -1334,3 +1334,38 @@ body[data-theme="dark"] .nanny-note { color: var(--muted); }
     from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: none; }
 }
+
+/* ==== 2026-12-04 小修复 ==== */
+
+/* 2. 选择器头像固定方形裁切；卡片不再留大块空白；横向滚动条隐藏 */
+.agent-avatar { position: relative; width: 66px; height: 66px; flex: 0 0 66px; }
+.agent-row .agent-avatar { width: 64px; height: 64px; flex-basis: 64px; }
+.agent-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.agent-card { min-height: 0; padding: 14px 12px 12px; gap: 8px; }
+.agent-row .agent-card, .agent-row .add-card { min-height: 150px; }
+.agent-row, .agent-grid { scrollbar-width: none; }
+.agent-row::-webkit-scrollbar, .agent-grid::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* 3. 创建页/小窗标题栏：按钮永远贴右，标题绝对居中 */
+.create-shell, .detail-shell { align-items: stretch; }
+.winbar { width: 100%; display: flex; align-items: center; gap: 12px; position: relative; }
+.winbar-center { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none; }
+.winbar-actions { margin-left: auto; }
+
+/* 6. 只有聊天正文与日志正文可以选中复制，其余界面不可选 */
+body { user-select: none; -webkit-user-select: none; }
+.chat-bubble, .hub-log, .hub-line, .log-body, .nanny-facts, pre, code,
+input, textarea, select, [contenteditable="true"] { user-select: text; -webkit-user-select: text; }
+img { -webkit-user-drag: none; }
+
+/* 11：记忆四块并排 */
+.mem-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 12px 0 8px; }
+.mem-card { background: rgba(255,255,255,.72); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.mem-card span { color: var(--muted); font-size: 12px; }
+.mem-card b { font-size: 15px; }
+.mem-card i { color: var(--muted); font-size: 11px; font-style: normal; }
+.mem-recall { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+
+/* 11：记忆统计——上面两列基础，下面四块一层 */
+.mem-stats { display: block; }
+.mem-stats .kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 4px; }

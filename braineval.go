@@ -548,7 +548,7 @@ func braEvalThought(why string) string {
 	if len(r) > 40 {
 		s = string(r[:40]) + "…"
 	}
-	return "（" + s + "）"
+	return s
 }
 
 // braEvalDebugLine 把判断压成一行调试事件：只列实际会变的项。

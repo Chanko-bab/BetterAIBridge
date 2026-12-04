@@ -1,13 +1,14 @@
-﻿param(
+param(
     [string]$OutDir = "dist",
-    [string]$Version = "0.7.0"
+    [string]$Version = "0.7.0",
+    [switch]$SkipBuild
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
-    $goRoot = "E:\NEWBABprogram\toolchain\go"
+    $goRoot = (Get-ChildItem -LiteralPath "E:\MyPrograme" -Directory -Filter "BetterAIbridge-GO*" | Select-Object -First 1).FullName + "\toolchain\go"
     $goPath = Join-Path $env:USERPROFILE "go"
     $env:GOROOT = $goRoot
     $env:GOPATH = $goPath
@@ -15,12 +16,15 @@ try {
 
     $exe = Join-Path $root "bin\betteraibridge.exe"
     $before = if (Test-Path -LiteralPath $exe) { (Get-Item -LiteralPath $exe).LastWriteTimeUtc } else { [datetime]::MinValue }
-    & "$goPath\bin\wails3.exe" build
-    $buildCode = $LASTEXITCODE
-    $after = if (Test-Path -LiteralPath $exe) { (Get-Item -LiteralPath $exe).LastWriteTimeUtc } else { [datetime]::MinValue }
-    # wails3 exits 1 when its trailing "Remove-item *.syso" fails, even though the
-    # exe was built. Only treat it as failure when the exe was not refreshed.
-    if ($buildCode -ne 0 -and $after -le $before) { throw "wails3 build failed with exit code $buildCode" }
+    if (-not $SkipBuild) {
+        & "$goPath\bin\wails3.exe" build
+        $buildCode = $LASTEXITCODE
+        $after = if (Test-Path -LiteralPath $exe) { (Get-Item -LiteralPath $exe).LastWriteTimeUtc } else { [datetime]::MinValue }
+        # wails3 exits 1 when its trailing "Remove-item *.syso" fails, even though the
+        # exe was built. Only treat it as failure when the exe was not refreshed.
+        if ($buildCode -ne 0 -and $after -le $before) { throw "wails3 build failed with exit code $buildCode" }
+    }
+    if (-not (Test-Path -LiteralPath $exe)) { throw "bin\betteraibridge.exe 不存在，先跑一次 wails3 build" }
 
     $stage = Join-Path $OutDir "BetterAIBridge"
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }

@@ -56,11 +56,14 @@ func TestHubPromptSkipsDebugLines(t *testing.T) {
 	}
 }
 
-// 被追问自我本质那类念头，落进日志时是括号里的第一人称，不带数字。
+// 被追问自我本质那类念头，落进日志时是第一人称，不带数字、不再包全角括号。
 func TestBrainEvalThoughtIsFirstPerson(t *testing.T) {
 	got := braEvalThought("小脑判断：被追问自我本质，答不上来")
-	if got != "（被追问自我本质，答不上来）" {
+	if got != "被追问自我本质，答不上来" {
 		t.Fatalf("念头格式不对：%q", got)
+	}
+	if strings.HasPrefix(got, "（") || strings.HasSuffix(got, "）") {
+		t.Fatalf("念头不该再包括号：%q", got)
 	}
 	if strings.ContainsAny(got, "0123456789") {
 		t.Fatalf("念头里不该有数字：%q", got)

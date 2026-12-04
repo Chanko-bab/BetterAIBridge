@@ -420,7 +420,7 @@ func (k *Kernel) noteProactiveWouldHave(urge float64, source, reason string, dry
 	now := time.Now()
 	k.record(HubEvent{
 		At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
-		Text:       fmt.Sprintf("（本来想说点什么：%s，强度 %.2f，原因 %s）", source, urge, reason),
+		Text:       fmt.Sprintf("本来想说点什么：%s，强度 %.2f，原因 %s", source, urge, reason),
 		Visibility: VisibilityDebug, Memory: MemorySkip, Source: "proactive-dryrun",
 	})
 }

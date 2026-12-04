@@ -237,7 +237,7 @@ func (k *Kernel) reflectOnce() bool {
 
 	k.record(HubEvent{
 		At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
-		Text: "（" + line + "）", Knowledge: KnowledgeInteroception, Importance: 1,
+		Text: line, Knowledge: KnowledgeInteroception, Importance: 1,
 		Memory: MemorySkip, Visibility: VisibilityAgent, Source: "reflect",
 	})
 	state.LastReplySeq = seq

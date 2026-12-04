@@ -767,3 +767,9 @@
 - `memlayers.go`：`MineEntry` 加 `parent/splitter/superseded/supersededBy`；`mineVisible` 同时隐藏墓碑与原文大块；检索同日最多 2 条；导出跳过墓碑并加脚注；统计按可见条数。
 - 验收：`go test .` 12.325s（`memsplit_test.go` 五例）；devdata5 实机 4 块 → 23 行、回顾命中派生条目。
 - 取舍：不做模型拆分，留 `splitter` 字段；`Used` 计数不迁移。
+
+## 61. 24 条小修复（第一轮）
+
+2026-12-04。安装器中文、选择器方块头像/去空白/隐藏滚动条、创建页按钮贴右与第 2/4 步分行、edge 音色语速下拉、全局禁选、大脑事件去括号、服务页横排并去「未接入」、记忆四块并排、聊天宽度与气泡、日志去筛选条与对齐。
+
+打包脚本两处修正：`build-portable.ps1` 不再写死旧目录（按 `BetterAIbridge-GO*` 通配取 GOROOT），新增 `-SkipBuild`；`build-installer.ps1` 优先用 pwsh。原因是 Windows PowerShell 里 wails3 的 Task 环境取不到 go/npm。

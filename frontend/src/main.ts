@@ -853,6 +853,8 @@ function renderCreate() {
                     <label class="field-label">性别<select id="w-gender" class="field-input">
                         ${[["女", "女（她）"], ["男", "男（他）"], ["无性别", "无性别（它）"], ["不设定", "不设定（祂）"]].map(([value, label]) => `<option value="${value}" ${value === draft.gender ? "selected" : ""}>${label}</option>`).join("")}
                     </select></label>
+                </div>
+                <div class="wizard-fields">
                     <label class="field-label">种族<select id="w-race" class="field-input">
                         ${RACES.map((r) => `<option ${(RACES.includes(draft.race) ? r === draft.race : r === "其他") ? "selected" : ""}>${r}</option>`).join("")}
                     </select></label>
@@ -888,17 +890,17 @@ function renderCreate() {
             const customRelation = current === "自定义" ? draft.relation : "";
             body = `
                 ${head("TA 该怎么称呼您？", "身份只是预设；第一次见面 TA 会重新认识您。")}
-                <div class="wizard-fields two">
+                <div class="wizard-fields">
                     <label class="field-label">TA 把您当作<select id="w-relation" class="field-input">
                         ${presets.map((v) => `<option ${v === current ? "selected" : ""}>${v}</option>`).join("")}
                         <option ${current === "自定义" ? "selected" : ""}>自定义</option>
                     </select></label>
+                    <label class="field-label" id="w-relation-custom-wrap" style="${current === "自定义" ? "" : "display:none"}">
+                        自定义身份<input id="w-relation-custom" class="field-input" value="${esc(customRelation)}"
+                            placeholder="例如：同班同学、邻居、网友"/></label>
                     <label class="field-label">TA 叫您（可不填）<input id="w-title" class="field-input"
                         value="${esc(draft.userTitle)}" placeholder="您 / 名字，可写多个"/></label>
                 </div>
-                <label class="field-label wide" id="w-relation-custom-wrap" style="${current === "自定义" ? "" : "display:none"}">
-                    自定义身份<input id="w-relation-custom" class="field-input" value="${esc(customRelation)}"
-                        placeholder="例如：同班同学、邻居、网友"/></label>
                 <div class="title-row">
                     <button class="btn ghost" id="w-think" ${busy ? "disabled" : ""}>${busy ? "保姆在想…" : "让保姆想"}</button>
                     <div class="title-chips" id="w-chips">${titleIdeas.map((t) => `<button class="chip" data-title="${esc(t)}">${esc(t)}</button>`).join("")}</div>
@@ -2046,10 +2048,10 @@ const renderChat = () => {
             : "未启动";
         const rows = [
             ["内核", "core", runtime?.kernelPort ? `Go 内核，端口 ${runtime.kernelPort}` : "负责聊天、记忆、情绪", kernelState],
-            ["耳目", "sense", "视觉、听觉、设备", "未接入"],
-            ["语音识别", "asr", "把语音转成文字", "未接入"],
-            ["语音合成", "tts", "把文字读出来", "未接入"],
-            ["模组看门狗", "watchdog", "托管模组进程", "未接入"],
+            ["耳目", "sense", "视觉、听觉、设备", ""],
+            ["语音识别", "asr", "把语音转成文字", ""],
+            ["语音合成", "tts", "把文字读出来", ""],
+            ["模组看门狗", "watchdog", "托管模组进程", ""],
         ];
         body.innerHTML = `
             <div class="card">
@@ -2068,7 +2070,7 @@ const renderChat = () => {
                     <div class="card service-card" data-service="${key}">
                         <h3 class="service-name">${label}</h3>
                         <p class="service-desc">${text}</p>
-                        <span class="badge ${state.startsWith("在线") ? "green" : "muted"}">${state}</span>
+                        ${state ? `<span class="badge ${state.startsWith("在线") ? "green" : "muted"}">${state}</span>` : ""}
                     </div>
                 `).join("")}
             </div>
@@ -2631,12 +2633,8 @@ const renderChat = () => {
                             <option value="local">离线包（未下载）</option>
                         </select>
                     </label>
-                    <label>音色
-                        <input id="voice-tts-voice" class="field-input" placeholder="留空 = 晓晓 / alloy；edge 可填 zh-CN-YunxiNeural"/>
-                    </label>
-                    <label>语速
-                        <input id="voice-tts-rate" class="field-input" placeholder="+0%"/>
-                    </label>
+                    <div id="voice-tts-voice-wrap"></div>
+                    <div id="voice-tts-rate-wrap"></div>
                     <label>识别引擎
                         <select id="voice-asr-engine" class="field-input">
                             <option value="system">系统（Windows 自带）</option>
@@ -2676,7 +2674,7 @@ const renderChat = () => {
             </div>
             <div class="card">
                 <h2 class="card-title">记忆与归档</h2>
-                <div class="kv-grid" id="mem-stats">
+                <div class="mem-stats" id="mem-stats">
                     <div><span>天数</span><b>—</b></div>
                 </div>
                 <pre class="digest-preview" id="mem-digest">还没有摘要。</pre>
@@ -2776,6 +2774,33 @@ const renderChat = () => {
         });
         const voiceInput = (id: string) => document.getElementById(id) as HTMLInputElement | null;
         const voiceSelect = (id: string) => document.getElementById(id) as HTMLSelectElement | null;
+        // edge 的音色与语速用下拉；其余引擎仍是自由输入（SAPI/OpenAI 的音色名不固定）。
+        const EDGE_VOICES: [string, string][] = [
+            ["", "默认（晓晓）"],
+            ["zh-CN-XiaoxiaoNeural", "晓晓 · 女 · 温和"],
+            ["zh-CN-XiaoyiNeural", "晓伊 · 女 · 活泼"],
+            ["zh-CN-YunxiNeural", "云希 · 男 · 少年"],
+            ["zh-CN-YunjianNeural", "云健 · 男 · 沉稳"],
+            ["zh-CN-XiaobeiNeural", "晓北 · 女 · 东北"],
+            ["zh-CN-YunyangNeural", "云扬 · 男 · 播音"],
+        ];
+        const EDGE_RATES = ["-20%", "-10%", "+0%", "+10%", "+20%"];
+        const renderTTSFields = (engine: string, voice: string, rate: string) => {
+            const vWrap = document.getElementById("voice-tts-voice-wrap");
+            const rWrap = document.getElementById("voice-tts-rate-wrap");
+            if (!vWrap || !rWrap) return;
+            if (engine === "edge") {
+                const voices = [...EDGE_VOICES];
+                if (voice && !voices.some(([v]) => v === voice)) voices.push([voice, voice]);
+                const rates = [...EDGE_RATES];
+                if (rate && !rates.includes(rate)) rates.push(rate);
+                vWrap.innerHTML = `<label>音色<select id="voice-tts-voice" class="field-input">${voices.map(([v, label]) => `<option value="${v}" ${v === voice ? "selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`;
+                rWrap.innerHTML = `<label>语速<select id="voice-tts-rate" class="field-input">${rates.map((r) => `<option ${r === rate ? "selected" : ""}>${r}</option>`).join("")}</select></label>`;
+            } else {
+                vWrap.innerHTML = `<label>音色<input id="voice-tts-voice" class="field-input" value="${esc(voice)}" placeholder="留空 = 智能体默认 / alloy"/></label>`;
+                rWrap.innerHTML = `<label>语速<input id="voice-tts-rate" class="field-input" value="${esc(rate)}" placeholder="+0%"/></label>`;
+            }
+        };
         const loadVoice = async () => {
             const status = document.getElementById("voice-status")!;
             try {
@@ -2783,10 +2808,10 @@ const renderChat = () => {
                 (voiceInput("voice-enabled")!).checked = !!v.enabled;
                 (voiceInput("voice-read")!).checked = !!v.readAloud;
                 (voiceInput("voice-level")!).checked = !!(v.level && v.level.enabled);
-                if (voiceSelect("voice-tts-engine")) voiceSelect("voice-tts-engine")!.value = v.tts?.engine || "system";
+                const ttsEngine = v.tts?.engine || "system";
+                if (voiceSelect("voice-tts-engine")) voiceSelect("voice-tts-engine")!.value = ttsEngine;
                 if (voiceSelect("voice-asr-engine")) voiceSelect("voice-asr-engine")!.value = v.asr?.engine || "system";
-                (voiceInput("voice-tts-voice")!).value = v.tts?.voice || "";
-                (voiceInput("voice-tts-rate")!).value = v.tts?.rate || "+0%";
+                renderTTSFields(ttsEngine, v.tts?.voice || "", v.tts?.rate || "+0%");
                 (voiceInput("voice-asr-lang")!).value = v.asr?.language || "zh";
                 (voiceInput("voice-ptt")!).value = v.pttKey || "Alt";
                 (voiceInput("voice-tts-base")!).value = v.tts?.openai?.base || "";
@@ -2810,6 +2835,16 @@ const renderChat = () => {
                 status.textContent = String(err);
             }
         };
+        voiceSelect("voice-tts-engine")?.addEventListener("change", () => {
+            const engine = voiceSelect("voice-tts-engine")!.value;
+            let voice = voiceInput("voice-tts-voice")?.value || "";
+            let rate = voiceInput("voice-tts-rate")?.value || "+0%";
+            if (engine === "edge") {
+                if (!voice.startsWith("zh-CN-")) voice = "";
+                if (!/^[+-]?\d+%$/.test(rate)) rate = "+0%";
+            }
+            renderTTSFields(engine, voice, rate);
+        });
         document.getElementById("voice-save")!.addEventListener("click", async () => {
             const value = (id: string) => (voiceInput(id)?.value || "").trim();
             const payload = {
@@ -2943,13 +2978,17 @@ const renderChat = () => {
                     ["行数", `${s.lines ?? 0} 行`],
                     ["大小", fmtBytes(Number(s.bytes || 0))],
                     ["范围", s.oldestDay ? `${s.oldestDay} → ${s.newestDay}` : "还没有记忆"],
-                    ["在读日志", `${l.windowLines ?? 0} 条 / ${l.windowChars ?? 0} 字`],
-                    ["日志摘要", `${l.dailyFiles ?? 0} 天`],
-                    ["我的记忆", `${l.mineEntries ?? 0} 条`],
-                    ["回忆命中", `${l.recallHits ?? 0}/${l.recallAttempts ?? 0}（规则 ${l.recallRule ?? 0} · 模型 ${l.recallModel ?? 0} · 澄清 ${l.recallClarify ?? 0}）`],
-                    ["上次整理", l.lastRotation ? `滚动 ${l.lastRotation}${l.enabled === false ? "（压缩已关）" : ""}` : "还没滚动过"],
                 ];
-                stats.innerHTML = rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+                const layerCards: [string, string, string][] = [
+                    ["在读日志", `${l.windowLines ?? 0} 条`, `${l.windowChars ?? 0} 字`],
+                    ["日志摘要", `${l.dailyFiles ?? 0} 天`, "前天 · 昨天 · 今天"],
+                    ["我的记忆", `${l.mineEntries ?? 0} 条`, "只增不删"],
+                    ["上次整理", l.lastRotation || "还没滚动过", l.enabled === false ? "压缩已关" : "每天 00:00"],
+                ];
+                stats.innerHTML =
+                    `<div class="kv-grid">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>` +
+                    `<div class="mem-cards">${layerCards.map(([k, v, sub]) => `<div class="mem-card"><span>${esc(k)}</span><b>${esc(v)}</b><i>${esc(sub)}</i></div>`).join("")}</div>` +
+                    `<p class="mem-recall">回忆命中 ${esc(`${l.recallHits ?? 0}/${l.recallAttempts ?? 0}（规则 ${l.recallRule ?? 0} · 模型 ${l.recallModel ?? 0} · 澄清 ${l.recallClarify ?? 0}）`)}</p>`;
                 digest.textContent = (info.digest || "").trim() || "还没有摘要。";
                 status.textContent = "";
             } catch (err) {
@@ -3339,6 +3378,10 @@ const renderChat = () => {
             const fn = r.function === "小脑" || r.function === "调试" ? "大脑" : r.function;
             let text = r.text;
             if (r.function === "调试") text = text.replace(/^小脑判断：/, "");
+            // 旧数据里「大脑」的念头外面包着一层全角括号；新数据不再包，这里只剥历史行。
+            if (fn === "大脑" && text.length > 2 && text.startsWith("（") && text.endsWith("）")) {
+                text = text.slice(1, -1);
+            }
             const head = `[${clock}][${r.project}][${fn}][${r.actor}]`;
             const meta = JSON.stringify({
                 seq: r.seq, at: r.at, role: r.role || "", intent: r.intent, memory: r.memory,
