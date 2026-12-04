@@ -795,3 +795,16 @@
 - 仍只写一条 `[BAB][大脑][我]：…？`（`visibility=agent`、`memory=skip`、`source=reflect`），不进聊天、不问用户、不写记忆。
 - `StartReflection` 的 20 秒轮询不再启动（`main.go` 去掉调用），只保留给旧测试。
 - 验证：假模型返回 `reflect=true` 与「对方是不是不想理我了」→ 日志 `[00:14][BAB][大脑][我]：对方是不是不想理我了？`；`go test -count=1 .` 8.875s；新增 `reflect_question_test.go`（reflect 解析、ensureQuestion 五种收尾）。
+
+## 64. 心智 P2：自激与暂停
+
+2026-12-05。评估之外多一条「自激」通道：只写一句心里的嘟囔，不写情绪。
+
+- 触发：结轮、评估完成、`reflect=false`、未暂停、距上次自激 ≥90 秒，掷一次 0.5 概率。
+- 输入同评估（人格、情绪显示值、最近统筹、上一句内心话）；prompt 要求「陈述或自问、不对对方说话、无数字」。
+- 落库：`[BAB][大脑][我]：…`（`visibility=agent`、`memory=skip`、`source=self`），不显示档位。
+- 暂停（`mind.go`）：最近三轮 |档位| 合计 ≥12；任一情绪显示点 ≥80；连续两轮都 ≥4 档——满足任一条即暂停，并写一句「心里太满了，先停一停。」
+- 恢复：暂停后连续 3 轮「<4 档且峰值 <70 且三轮合计 <6」，才写「好像缓过来一点了。」
+- 状态 `entity/state/mind.json`：`paused/low/at/selfAt/selfCount`；`braineval.json` 新增 `recent`（最近 6 轮的 total/peak）。
+- 测试：`mind_test.go` 六例（三档合计、连续两轮、峰值、三轮恢复、恢复计数清零、暂停/反思不自激）。
+- 实机：连续两轮判 `anger +4` → `mind.json` 变 `paused:true`，日志出现 `[00:23][BAB][大脑][我]：心里太满了，先停一停。`；自激句本轮未掷中（0.5 概率），由单测与闸门覆盖。

@@ -64,14 +64,21 @@ type braEvalResult struct {
 	Reflect bool           `json:"reflect"`
 }
 
+type braEvalSummary struct {
+	Total int     `json:"total"`
+	Peak  float64 `json:"peak"`
+	At    string  `json:"at,omitempty"`
+}
+
 type braEvalState struct {
-	Schema   int            `json:"schema"`
-	Shadow   bool           `json:"shadow"`
-	LastSeq  int64          `json:"lastSeq"`
-	Calls    int            `json:"calls"`
-	Failures int            `json:"failures"`
-	At       string         `json:"at,omitempty"`
-	Last     map[string]any `json:"last,omitempty"`
+	Schema   int              `json:"schema"`
+	Shadow   bool             `json:"shadow"`
+	LastSeq  int64            `json:"lastSeq"`
+	Calls    int              `json:"calls"`
+	Failures int              `json:"failures"`
+	At       string           `json:"at,omitempty"`
+	Last     map[string]any   `json:"last,omitempty"`
+	Recent   []braEvalSummary `json:"recent,omitempty"`
 }
 
 // braEvalEffect 是「如果真接线会发生什么」的预览，阴影模式下只记录。
@@ -283,6 +290,22 @@ func (b *BraEval) Record(seq int64, kind, speaker, text string, res braEvalResul
 	b.state.Calls++
 	b.state.LastSeq = seq
 	b.state.At = now.Format(time.RFC3339)
+	total := 0
+	peak := 0.0
+	for _, ef := range effects {
+		if ef.Band < 0 {
+			total += -ef.Band
+		} else {
+			total += ef.Band
+		}
+		if ef.After > peak {
+			peak = ef.After
+		}
+	}
+	b.state.Recent = append(b.state.Recent, braEvalSummary{Total: total, Peak: peak, At: now.Format(time.RFC3339)})
+	if len(b.state.Recent) > 6 {
+		b.state.Recent = b.state.Recent[len(b.state.Recent)-6:]
+	}
 	b.state.Last = map[string]any{
 		"kind": kind, "speaker": speaker, "text": trimRunes(text, 80),
 		"changes": res.Changes, "reason": res.Reason, "why": res.Why,
@@ -308,6 +331,15 @@ func (b *BraEval) Record(seq int64, kind, speaker, text string, res braEvalResul
 	}
 	_, _ = f.Write(append(raw, '\n'))
 	_ = f.Close()
+}
+
+// recentSummaries 返回最近几轮的强度摘要（锁内拷贝）。
+func (b *BraEval) recentSummaries() []braEvalSummary {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]braEvalSummary, len(b.state.Recent))
+	copy(out, b.state.Recent)
+	return out
 }
 
 // Fail 记一次失败，避免同一原因反复刷屏；失败不会影响聊天。
@@ -525,6 +557,13 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 		}
 		effects, reasonAfter := k.emotion.PreviewBands(res.Changes, res.Reason)
 		k.brainEval.Record(seq, kind, "", text, res, effects, reasonAfter)
+		now := time.Now()
+		// P2：先按最近几轮判断要不要暂停自激，再决定这一轮是否自激。
+		mindSt := loadMind(k.agentDir)
+		if pausedNow, resumedNow := updateMindAfterRound(&mindSt, k.brainEval.recentSummaries()); pausedNow || resumedNow {
+			saveMind(k.agentDir, mindSt)
+			k.notePauseChange(pausedNow, resumedNow, now)
+		}
 		// 给智能体看的是一句内心话（line 优先，没有才用 why），不带数字。
 		thought := braEvalThought(res.Line)
 		if thought == "" {
@@ -532,21 +571,22 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 		}
 		if thought != "" {
 			k.record(HubEvent{
-				At: time.Now().Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
+				At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
 				Text: thought, Knowledge: KnowledgeInteroception, Importance: 1,
 				Visibility: VisibilityAgent, Memory: MemorySkip, Source: "braineval",
 			})
 		}
 		if res.Reflect {
-			go k.reflectOnEval(time.Now())
+			go k.reflectOnEval(now)
 		}
 		if line := braEvalBandLine(res, thought); line != "" {
 			k.record(HubEvent{
-				At: time.Now().Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
+				At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
 				Text: line, Knowledge: KnowledgeInteroception, Importance: 1,
 				Visibility: VisibilityDebug, Memory: MemorySkip, Source: "braineval",
 			})
 		}
+		k.maybeSelfExcite(res, now)
 	}()
 }
 
