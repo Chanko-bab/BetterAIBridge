@@ -103,6 +103,7 @@ func (s *AppService) nannyOpenFacts() []NannyFact {
 		s.nannyBridgeFact(),
 		s.nannyPackFact(),
 		s.nannyUpdateFact(),
+		s.nannyAwayFact(),
 	}
 	dismissed := readNannyDismissed(s.store.Root)
 	out := make([]NannyFact, 0, len(all))
@@ -243,6 +244,21 @@ func (s *AppService) nannyPackFact() NannyFact {
 		return NannyFact{ID: "pack", Level: "ok", Title: "离线包在下"}
 	}
 	return NannyFact{ID: "pack", Level: "ok", Title: "离线包没装"}
+}
+
+func (s *AppService) nannyAwayFact() NannyFact {
+	base := NannyFact{ID: "proactive-away", Level: "ok", Title: "没人在"}
+	if s.kernel == nil {
+		return base
+	}
+	if loadPresence(s.kernel.agentDir).State != PresenceAway {
+		return base
+	}
+	st := loadProactiveState(s.kernel.agentDir)
+	if st.AwayNoticeTS == 0 || time.Since(time.Unix(st.AwayNoticeTS, 0)) > 15*time.Minute {
+		return base
+	}
+	return NannyFact{ID: "proactive-away", Level: "warn", Title: "对方主动找您", Note: "她刚才说了一句，等您回来看。"}
 }
 
 func (s *AppService) nannyUpdateFact() NannyFact {

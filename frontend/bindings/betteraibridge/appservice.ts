@@ -383,6 +383,14 @@ export function NannyFacts(): $CancellablePromise<$models.NannyFact[] | null> {
 }
 
 /**
+ * NoteInterrupted lets the chat page tell the kernel that the person pressed
+ * stop, so proactive speech keeps quiet for a while afterwards.
+ */
+export function NoteInterrupted(): $CancellablePromise<void> {
+    return $Call.ByID(3205654416);
+}
+
+/**
  * NotifyNanny 让外部事件（模组启停、保存配置、下载完成）立刻推一次。
  */
 export function NotifyNanny(): $CancellablePromise<void> {
@@ -601,10 +609,27 @@ export function SetBackgroundOpacity(opacity: number): $CancellablePromise<void>
 }
 
 /**
+ * SetChatActivity reports what the person is doing right now (typing,
+ * recording, focus lost, speaking). Proactive speech reads these as hard
+ * silences, so it never talks over them.
+ */
+export function SetChatActivity(kind: string, active: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1124730601, kind, active);
+}
+
+/**
  * SetPresence is called by the panel buttons.
  */
 export function SetPresence(state: string): $CancellablePromise<void> {
     return $Call.ByID(2576635983, state);
+}
+
+/**
+ * SetReplying marks whether a reply is being generated or spoken; the chat
+ * page sets it around SendChat and around playback.
+ */
+export function SetReplying(active: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1447583866, active);
 }
 
 /**

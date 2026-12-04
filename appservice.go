@@ -333,6 +333,34 @@ func (s *AppService) TakeProactive() []ChatMessage {
 	return s.kernel.TakeProactive()
 }
 
+// SetChatActivity reports what the person is doing right now (typing,
+// recording, focus lost, speaking). Proactive speech reads these as hard
+// silences, so it never talks over them.
+func (s *AppService) SetChatActivity(kind string, active bool) {
+	if s.kernel == nil {
+		return
+	}
+	s.kernel.SetActivity(kind, active)
+}
+
+// SetReplying marks whether a reply is being generated or spoken; the chat
+// page sets it around SendChat and around playback.
+func (s *AppService) SetReplying(active bool) {
+	if s.kernel == nil {
+		return
+	}
+	s.kernel.SetActivity("replying", active)
+}
+
+// NoteInterrupted lets the chat page tell the kernel that the person pressed
+// stop, so proactive speech keeps quiet for a while afterwards.
+func (s *AppService) NoteInterrupted() {
+	if s.kernel == nil {
+		return
+	}
+	s.kernel.proactiveOnInterrupt(time.Now())
+}
+
 // MemoryStats is the read-only memory view: how many days/bytes/lines the
 // agent remembers, where the files live, and the newest summary preview.
 func (s *AppService) MemoryStats() map[string]any {

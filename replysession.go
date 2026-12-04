@@ -132,6 +132,8 @@ func (k *Kernel) finishReply(id string, sentCount int, interrupted, timeout bool
 	if sent > 0 {
 		text := strings.Join(pr.segments[:sent], "")
 		k.appendAssistantWith(pr.function, text, pr.label)
+		// 说完一轮才评估要不要主动开口：不能在回复还没说完时抢话。
+		go k.tryProactive("turn")
 	}
 	if interrupted {
 		// 生成阶段就被打断（sent==0）和"说了一半"要分开说：不然她会以为

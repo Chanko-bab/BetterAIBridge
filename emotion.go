@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"bytes"
@@ -282,6 +282,38 @@ type EmotionEngine struct {
 	clock        func() time.Time // 模拟器用；nil = time.Now
 	history      []emotionSample  // 详情页调试用，只在内存
 	lastSampleAt time.Time
+	bandRises    []emotionBandRise // 本次 PromptBlock 里向上跨的档，主动说话的冲动源
+}
+
+// emotionBandRise 记一次「情绪往上跨了一档」。只给主动判断用，不落盘。
+type emotionBandRise struct {
+	Key  string
+	From int
+	To   int
+	At   time.Time
+}
+
+// TakeBandRises 取走自上次调用以来向上的跨档；主动判断用完即弃。
+func (e *EmotionEngine) TakeBandRises() []emotionBandRise {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.bandRises) == 0 {
+		return nil
+	}
+	out := e.bandRises
+	e.bandRises = nil
+	return out
+}
+
+// BandSnapshot 复制当前三档，主动判断用它看「有没有没解决的情绪」。
+func (e *EmotionEngine) BandSnapshot() map[string]int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make(map[string]int, len(e.state.Bands))
+	for k, v := range e.state.Bands {
+		out[k] = v
+	}
+	return out
 }
 
 // now 是引擎里唯一的时钟入口，方便离线模拟时回放时间。
@@ -997,6 +1029,9 @@ func (e *EmotionEngine) PromptBlock() string {
 		if shown < 2 {
 			push(bandLine(c.key, band))
 			shown++
+		}
+		if band > prev {
+			e.bandRises = append(e.bandRises, emotionBandRise{Key: c.key, From: prev, To: band, At: now})
 		}
 		e.state.Bands[c.key] = band
 	}

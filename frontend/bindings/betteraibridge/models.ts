@@ -151,6 +151,7 @@ export interface ChatMessage {
     "role": string;
     "content": string;
     "at": string;
+    "segments"?: string[] | null;
 }
 
 /**

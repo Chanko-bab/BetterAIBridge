@@ -715,3 +715,14 @@
 - 人格预算 4000 → 3000（总预算仍 6800），文档 `docs/prompt-layers.md` 同步。
 - 人格第 1 段不再要求「我会说的话：」三句示例台词——写死的句子会变成人格的一部分；台词应由语气与概率产生，留到「特殊对话」再做。
 - 测试：`TestNoticeFunctionKeepsOneThinker`、`TestBrainEvalThoughtIsFirstPerson`、`TestCompilePersonaTwoStageOrder`（改为断言不再出现「我会说的话」）。
+
+## §55 主动说话与沉默
+
+- 旧的 `proactive.go` 只有「驱动强 + 在线 + 八分钟」三条，且只认驱动。重写为三源：情绪跨档、未解决（困惑/羞愧/内疚）、驱动；取最高。
+- 门槛：在线 0.55、离开 0.75、忙碌不说；回合结束触发要求 ≥0.75，切回在线十分钟，空闲二十五分钟；全局 8 分钟；打断后 30 分钟；同源冷却沿用驱动自身的冷却。
+- 沉默：确定性闸门（输入中、录音、失焦、回复中、朗读中、三次咽回）+ 概率 `0.55 − urge×0.5 + (胆小−1)×0.4`（0.15–0.75）；沉默不退烧，`pending_urge` 每次 +0.03。
+- 连发：用户不回应时连开 2–4 条随机上限就停；无日上限；离开时开口会在保姆栏留「对方主动找您」十五分钟。
+- 配置 `entity/config/proactive.json`（默认 `enabled=false, dry_run=true`），状态 `entity/state/proactive.json`；干跑只写 `visibility=debug` 的「本来想说点什么」，不调模型、不推送。
+- 前端：`TakeProactive` 轮询 5 秒；新增 `SetChatActivity/SetReplying/NoteInterrupted`，输入、录音、失焦、朗读、回复中都会成为硬闸门；主动句子复用同一套 `speak()`（pending 气泡、分段、TTS、打断）。
+- 测试：`proactive_test.go` 覆盖默认关闭、硬闸门、门槛、三种触发窗口、概率、来源优先级、状态往返、干跑日志；E2E 用 `devdata5` 把 joy 抬到 9200，实机落到 `[大脑][visibility=debug]（本来想说点什么：share，强度 0.76，原因 disabled）`。
+- 文档 `docs/proactive.md`；未做的事：真实开口的端到端（需要真 Key），以及「特殊对话」的台词概率。

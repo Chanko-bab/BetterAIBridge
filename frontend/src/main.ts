@@ -1334,6 +1334,8 @@ let hubPollTimer: number | undefined;
     let name = agent?.name || initialName || initialSlug || "智能体";
     const slug = agent?.slug || initialSlug;
     const messages: ChatMessage[] = [];
+    // 她自己开口的句子先排队，等上一段说完再开口，避免抢话。
+    const proactiveQueue: { content: string; segments?: string[] }[] = [];
 
     app.innerHTML = `
         <div class="panel-shell">
@@ -1807,14 +1809,15 @@ const renderChat = () => {
         };
         // 一段一段地说：每段先把文字放出来、开播，声音播完再发下一段。
         // 合成失败一次就整轮改文字输出，不再逐段弹错。
-        const speak = async (reply: ChatReply) => {
+        const speak = async (reply: ChatReply, opts?: {ack?: boolean}) => {
             const segments = reply.segments && reply.segments.length ? reply.segments : [reply.text];
-            if (!reply.messageId) {
+            const ackOn = opts?.ack !== false && !!reply.messageId;
+            if (!reply.messageId && !opts?.ack && !(reply.segments && reply.segments.length)) {
                 for (const s of segments) { messages.push({who: "agent", text: s}); paint(); }
                 return;
             }
             if (!voiceCfg) await loadVoiceCfg();
-            const state = {id: reply.messageId, segments, sent: 0, cancelled: false};
+            const state = {id: reply.messageId || "", segments, sent: 0, cancelled: false};
             activeReply = state;
             const ttsOn = !!(voiceCfg?.readAloud && voiceCfg?.ttsReady);
             let voiceOff = !ttsOn;
@@ -1844,8 +1847,10 @@ const renderChat = () => {
                     messages[idx].fresh = true;
                     state.sent = i + 1;
                     paint();
-                    void AppService.AckReplySegment(state.id, i).catch(() => {});
+                    if (ackOn) void AppService.AckReplySegment(state.id, i).catch(() => {});
+                    void AppService.SetChatActivity("speaking", true);
                     await playVoiceBase64(speech.audio, speech.mime);
+                    void AppService.SetChatActivity("speaking", false);
                     if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
                 } else {
                     if (ttsOn && !warned) {
@@ -1859,15 +1864,23 @@ const renderChat = () => {
                     paint();
                     await typeInto(seg, (partial) => { messages[idx].text = partial; paint(); }, state);
                     state.sent = i + 1;
-                    void AppService.AckReplySegment(state.id, i).catch(() => {});
+                    if (ackOn) void AppService.AckReplySegment(state.id, i).catch(() => {});
                     if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
                 }
                 if (state.cancelled) break;
             }
             if (activeReply === state) activeReply = null;
-            if (!state.cancelled) {
+            if (!state.cancelled && state.id) {
                 void AppService.FinishReply(state.id, state.sent, false).catch(() => {});
             }
+            void AppService.SetReplying(false);
+            drainProactive();
+        };
+        const drainProactive = () => {
+            if (activeReply || !proactiveQueue.length) return;
+            const m = proactiveQueue.shift()!;
+            const segs = m.segments && m.segments.length ? m.segments : [m.content];
+            void speak({text: m.content, segments: segs} as ChatReply, {ack: false});
         };
         const runTurn = async (value: string) => {
             const my = ++turnSeq;
@@ -1976,6 +1989,19 @@ const renderChat = () => {
             pttDown = false;
             void stopRecorder(true);
         });
+        let typingTimer: number | undefined;
+        const markTyping = (on: boolean) => {
+            window.clearTimeout(typingTimer);
+            void AppService.SetChatActivity("typing", on);
+            if (on) typingTimer = window.setTimeout(() => { void AppService.SetChatActivity("typing", false); }, 2000);
+        };
+        const chatInputEl = document.getElementById("chat-input");
+        if (chatInputEl) {
+            chatInputEl.addEventListener("input", () => markTyping(true));
+            chatInputEl.addEventListener("blur", () => markTyping(false));
+        }
+        window.addEventListener("blur", () => { void AppService.SetChatActivity("unfocused", true); });
+        window.addEventListener("focus", () => { void AppService.SetChatActivity("unfocused", false); });
         document.getElementById("chat-input")!.addEventListener("keydown", (event) => {
             const ke = event as KeyboardEvent;
             if (ke.key === "Enter" && !ke.shiftKey) {

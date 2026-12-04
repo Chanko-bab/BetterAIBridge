@@ -2,104 +2,353 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
-// Proactive speech: when nobody has said anything for a while and an urge is
-// strong, she may open her mouth once. It is not a notification system and it
-// has no daily quota — the only brakes are the eight-minute gap, the drive
-// cooldown and the "busy/away" gate.
+// Proactive speech: nobody is talking, and something inside her is still
+// moving — an emotion crossed a band, an unfinished thought, a drive. She may
+// open her mouth once. This is not a notification system and there is no daily
+// quota: the brakes are the eight-minute global gap, per-source cooldowns, the
+// presence gate, a few deterministic silences (typing, recording, unfocused),
+// a probability of swallowing the line, and the "two to four unanswered lines
+// and she stops" rule.
 const (
-	driveProactiveUrgency = 0.75
-	driveProactiveGap     = 8 * time.Minute
-	proactiveTick         = 30 * time.Second
-	proactiveTimeout      = 90 * time.Second
-	proactiveDecline      = "。"
+	proactiveTick      = 30 * time.Second
+	proactiveTimeout   = 60 * time.Second
+	proactiveGap       = 8 * time.Minute
+	proactiveIdle      = 25 * time.Minute
+	proactivePresence  = 10 * time.Minute
+	proactiveTurnUrge  = 0.75
+	proactiveInterrupt = 30 * time.Minute
+	proactiveSilentMax = 3
+	proactiveDecline   = "。"
+
+	proactiveSourceEmotion    = "emotion"
+	proactiveSourceUnresolved = "unresolved"
 )
 
-// proactiveReply is what the renderer receives; it is a normal chat message plus
-// the drive that caused it.
-type proactiveReply struct {
-	Text     string   `json:"text"`
-	Segments []string `json:"segments,omitempty"`
-	DriveID  string   `json:"driveId,omitempty"`
-	At       string   `json:"at"`
+// ProactiveConfig is hand-editable at entity/config/proactive.json. It ships
+// off and dry: the first day only records what she would have said.
+type ProactiveConfig struct {
+	Enabled        bool    `json:"enabled"`
+	DryRun         bool    `json:"dry_run"`
+	MinOnline      float64 `json:"min_online"`
+	MinAway        float64 `json:"min_away"`
+	GapSec         int     `json:"gap_sec"`
+	IdleSec        int     `json:"idle_sec"`
+	MaxConsecutive int     `json:"max_consecutive"` // 0 = random 2..4
 }
 
-// shouldProactive is pure so the decision can be tested without a model.
-func shouldProactive(now time.Time, lastSeen time.Time, lastProactive time.Time, p Presence, snap DriveSnapshot, hasKey bool) bool {
-	if !hasKey {
-		return false
+func defaultProactiveConfig() ProactiveConfig {
+	return ProactiveConfig{
+		Enabled:   false,
+		DryRun:    true,
+		MinOnline: 0.55,
+		MinAway:   0.75,
+		GapSec:    int(proactiveGap / time.Second),
+		IdleSec:   int(proactiveIdle / time.Second),
 	}
-	if p.State != PresenceOnline {
-		return false
-	}
-	if snap.CurrentID == "" || snap.Hint == "" {
-		return false
-	}
-	if bestUrgency(snap, snap.CurrentID) < driveProactiveUrgency {
-		return false
-	}
-	if !lastProactive.IsZero() && now.Sub(lastProactive) < driveProactiveGap {
-		return false
-	}
-	if !lastSeen.IsZero() && now.Sub(lastSeen) < driveProactiveGap {
-		return false
-	}
-	return true
 }
 
-func bestUrgency(snap DriveSnapshot, id string) float64 {
-	for _, v := range snap.Values {
-		if v.ID == id {
-			return v.Urgency
+func loadProactiveConfig(agentDir string) ProactiveConfig {
+	cfg := defaultProactiveConfig()
+	raw, err := os.ReadFile(filepath.Join(agentDir, "entity", "config", "proactive.json"))
+	if err != nil {
+		return cfg
+	}
+	var loaded ProactiveConfig
+	if json.Unmarshal(raw, &loaded) == nil {
+		if loaded.MinOnline > 0 {
+			cfg.MinOnline = loaded.MinOnline
+		}
+		if loaded.MinAway > 0 {
+			cfg.MinAway = loaded.MinAway
+		}
+		if loaded.GapSec > 0 {
+			cfg.GapSec = loaded.GapSec
+		}
+		if loaded.IdleSec > 0 {
+			cfg.IdleSec = loaded.IdleSec
+		}
+		cfg.Enabled = loaded.Enabled
+		cfg.DryRun = loaded.DryRun
+		cfg.MaxConsecutive = loaded.MaxConsecutive
+	}
+	return cfg
+}
+
+// proactiveState is persisted so silence survives a restart: a swallowed line
+// must not be forgotten just because the app was closed.
+type proactiveState struct {
+	LastTS          int64            `json:"last_ts"`
+	LastSource      string           `json:"last_source"`
+	PendingUrge     float64          `json:"pending_urge"`
+	SilentCount     int              `json:"silent_count"`
+	Consecutive     int              `json:"consecutive"`
+	StreakLimit     int              `json:"streak_limit"`
+	LastInterruptTS int64            `json:"last_interrupt_ts"`
+	LastUserTS      int64            `json:"last_user_ts"`
+	AwayNoticeTS    int64            `json:"away_notice_ts"`
+	LastBySource    map[string]int64 `json:"last_by_source,omitempty"`
+}
+
+func proactiveStatePath(agentDir string) string {
+	return filepath.Join(agentDir, "entity", "state", "proactive.json")
+}
+
+func loadProactiveState(agentDir string) proactiveState {
+	var st proactiveState
+	raw, err := os.ReadFile(proactiveStatePath(agentDir))
+	if err == nil {
+		_ = json.Unmarshal(raw, &st)
+	}
+	if st.LastBySource == nil {
+		st.LastBySource = map[string]int64{}
+	}
+	return st
+}
+
+func saveProactiveState(agentDir string, st proactiveState) {
+	raw, err := json.Marshal(st)
+	if err != nil {
+		return
+	}
+	path := proactiveStatePath(agentDir)
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = writeFileAtomic(path, raw, 0o644)
+}
+
+// proactiveSignals is everything the decision needs. It is a plain struct so
+// the whole rule set can be tested without a kernel, a model or a file.
+type proactiveSignals struct {
+	Now         time.Time
+	Trigger     string // turn / presence / idle
+	Presence    Presence
+	Urge        float64
+	Source      string
+	HasKey      bool
+	Hide        float64 // fear 带来的"不想开口"
+	Interrupted bool
+	Typing      bool
+	Recording   bool
+	Focused     bool
+	Replying    bool
+	Speaking    bool
+	Rand        float64 // 0..1，测试里注入
+}
+
+// decideProactive is pure. speak=true 时才调用模型；reason 只用于日志。
+func decideProactive(cfg ProactiveConfig, st proactiveState, s proactiveSignals) (bool, string) {
+	if !cfg.Enabled {
+		return false, "disabled"
+	}
+	if cfg.DryRun {
+		return false, "dry-run"
+	}
+	if !s.HasKey {
+		return false, "no-key"
+	}
+	if s.Presence.State == PresenceBusy {
+		return false, "busy"
+	}
+	threshold := cfg.MinOnline
+	if s.Presence.State == PresenceAway {
+		threshold = cfg.MinAway
+	}
+	urge := s.Urge
+	if st.PendingUrge > urge {
+		urge = st.PendingUrge
+	}
+	if urge < threshold {
+		return false, "urge-low"
+	}
+	if st.StreakLimit > 0 && st.Consecutive >= st.StreakLimit {
+		return false, "streak-cap"
+	}
+	now := s.Now
+	if st.LastTS > 0 && now.Sub(time.Unix(st.LastTS, 0)) < time.Duration(cfg.GapSec)*time.Second {
+		return false, "gap"
+	}
+	if st.LastInterruptTS > 0 && now.Sub(time.Unix(st.LastInterruptTS, 0)) < proactiveInterrupt {
+		return false, "interrupted"
+	}
+	if st.SilentCount >= proactiveSilentMax {
+		return false, "silent-cap"
+	}
+	switch s.Trigger {
+	case "turn":
+		if urge < proactiveTurnUrge {
+			return false, "turn-urge-low"
+		}
+	case "presence":
+		if st.LastUserTS > 0 && now.Sub(time.Unix(st.LastUserTS, 0)) < proactivePresence {
+			return false, "presence-gap"
+		}
+	default:
+		if st.LastUserTS > 0 && now.Sub(time.Unix(st.LastUserTS, 0)) < time.Duration(cfg.IdleSec)*time.Second {
+			return false, "idle"
 		}
 	}
-	return 0
+	if s.Typing || s.Recording || !s.Focused || s.Replying || s.Speaking {
+		return false, "silent-gate"
+	}
+	// Probability of swallowing the line. Fear pushes it down: the more
+	// afraid she is, the less likely she speaks up.
+	p := 0.55 - urge*0.5 + (s.Hide-1)*0.4
+	if p < 0.15 {
+		p = 0.15
+	}
+	if p > 0.75 {
+		p = 0.75
+	}
+	if s.Rand < p {
+		return false, "probability"
+	}
+	return true, s.Source
 }
 
-// proactiveLoop is a slow ticker. Failures are silent: a missed window just
-// means she says nothing this time.
+// urgeForTurn turns signals into one number. 情绪跨档 > 未解决的情绪 > 驱动。
+func proactiveUrge(rises []emotionBandRise, bands map[string]int, snap DriveSnapshot, driveSource string, driveUrge float64) (float64, string) {
+	best := 0.0
+	source := ""
+	if len(rises) > 0 {
+		u := 0.6 + 0.15*float64(len(rises)-1)
+		if u > 0.9 {
+			u = 0.9
+		}
+		if u > best {
+			best = u
+			source = proactiveSourceEmotion + ":" + rises[len(rises)-1].Key
+		}
+	}
+	for _, key := range []string{"confusion", "shame", "guilt"} {
+		if band := bands[key]; band > 0 {
+			u := 0.55 + 0.1*float64(band-1)
+			if u > 0.8 {
+				u = 0.8
+			}
+			if u > best {
+				best = u
+				source = proactiveSourceUnresolved + ":" + key
+			}
+		}
+	}
+	if driveUrge > best {
+		best = driveUrge
+		source = driveSource
+	}
+	return best, source
+}
+
+// proactiveLoop runs on a slow ticker. A missed window just means she says
+// nothing this time; failures are silent and never reach the chat page.
 func (k *Kernel) proactiveLoop() {
 	ticker := time.NewTicker(proactiveTick)
 	defer ticker.Stop()
 	for range ticker.C {
-		k.tryProactive(time.Now())
+		k.tryProactive("idle")
 	}
 }
 
-func (k *Kernel) tryProactive(now time.Time) {
-	cfg, history, system := k.snapshotForProactive()
-	lastSeen := lastSeenAt(k.agentDir)
+func (k *Kernel) tryProactive(trigger string) {
+	now := time.Now()
+	cfg := loadProactiveConfig(k.agentDir)
+	st := loadProactiveState(k.agentDir)
 	presence := loadPresence(k.agentDir)
+	lastSeen := lastSeenAt(k.agentDir)
 
 	emo, sub := k.emotion.DriveInputs(now)
 	snap := k.drives.Snapshot(now, emo, sub, presence, lastSeen)
-	if !shouldProactive(now, lastSeen, k.lastProactiveAt(), presence, snap, strings.TrimSpace(cfg.APIKey) != "") {
+	driveUrge := 0.0
+	driveSource := ""
+	for _, v := range snap.Values {
+		if v.Urgency > driveUrge {
+			driveUrge = v.Urgency
+			driveSource = v.ID
+		}
+	}
+	rises := k.emotion.TakeBandRises()
+	urge, source := proactiveUrge(rises, k.emotion.BandSnapshot(), snap, driveSource, driveUrge)
+
+	cfgSnapshot, history, system := k.snapshotForProactive()
+	hasKey := strings.TrimSpace(cfgSnapshot.APIKey) != ""
+	act := k.activitySnapshot()
+
+	sig := proactiveSignals{
+		Now: now, Trigger: trigger, Presence: presence, Urge: urge, Source: source,
+		HasKey: hasKey, Hide: 1 + math.Max(0, emo["fear"]-0.35)*0.9,
+		Interrupted: now.Sub(time.Unix(st.LastInterruptTS, 0)) < proactiveInterrupt && st.LastInterruptTS > 0,
+		Typing:      act["typing"],
+		Recording:   act["recording"],
+		Focused:     !act["unfocused"],
+		Replying:    act["replying"],
+		Speaking:    act["speaking"],
+		Rand:        rand.Float64(),
+	}
+	speak, reason := decideProactive(cfg, st, sig)
+	if !speak {
+		if reason == "probability" || reason == "silent-cap" {
+			k.noteProactiveSilence(urge)
+		}
+		if cfg.DryRun || !cfg.Enabled {
+			k.noteProactiveWouldHave(urge, source, reason, cfg.DryRun)
+		}
 		return
 	}
 
-	driveID := snap.CurrentID
-	hint := snap.CurrentText
-	system = system + "\n\n# 现在没人在说话\n没有人刚跟你说话。你现在想做的事是：" + hint +
-		"\n如果你想做，就主动说一句，一到两句，别解释你为什么开口；不想做就只回一个句号。"
+	// 情绪与未解决没有可冷却的驱动；驱动的满足在说出口之后记。
+	text, err := k.generateProactive(cfgSnapshot, system, history, urge, source)
+	if err != nil || text == "" || text == proactiveDecline {
+		return
+	}
+	if len([]rune(text)) > 60 {
+		text = string([]rune(text)[:60])
+	}
+	if p := k.drives.Snapshot(now, emo, sub, presence, lastSeen); p.CurrentID != "" {
+		k.drives.Satisfy(p.CurrentID, now)
+	}
+	st = loadProactiveState(k.agentDir)
+	if st.StreakLimit == 0 {
+		st.StreakLimit = 2 + rand.Intn(3) // 2..4
+	}
+	st.Consecutive++
+	st.LastTS = now.Unix()
+	st.LastSource = source
+	st.PendingUrge = 0
+	st.SilentCount = 0
+	if presence.State == PresenceAway {
+		st.AwayNoticeTS = now.Unix()
+	}
+	if st.LastBySource == nil {
+		st.LastBySource = map[string]int64{}
+	}
+	st.LastBySource[source] = now.Unix()
+	saveProactiveState(k.agentDir, st)
+	k.appendProactive(text)
+}
 
+// generateProactive asks for one short line. It never explains itself.
+func (k *Kernel) generateProactive(cfg KernelConfig, system string, history []ChatMessage, urge float64, source string) (string, error) {
+	line := fmt.Sprintf("我心里动了动（来自 %s）。", source)
+	system = system + "\n\n# 现在没人在说话\n没有人刚跟你说话。" + line +
+		"\n如果此刻有想说的话，就主动说一句，一到两句、二十五字以内；不想说就只回一个句号。" +
+		"\n不要解释你为什么开口，不要说『我想说』。"
 	ctx, cancel := context.WithTimeout(context.Background(), proactiveTimeout)
 	defer cancel()
 	reply, err := callChatCompletion(ctx, cfg, system, history)
 	if err != nil {
-		k.markProactive(now)
-		return
+		return "", err
 	}
 	reply = strings.TrimSpace(reply)
-	k.markProactive(now)
-	if reply == "" || reply == proactiveDecline || reply == "。" {
-		k.drives.Satisfy(driveID, now)
-		return
-	}
-	k.drives.Satisfy(driveID, now)
-	k.appendProactive(reply)
+	reply = strings.Trim(reply, "「」\"'")
+	return reply, nil
 }
 
 // snapshotForProactive copies what the model call needs so the network request
@@ -114,11 +363,18 @@ func (k *Kernel) snapshotForProactive() (KernelConfig, []ChatMessage, string) {
 	return k.config, history, k.system
 }
 
-// appendProactive writes the sentence like any other reply, but marks the event
-// as proactive and queues it for the UI, which polls at its own pace.
+// appendProactive writes the sentence like any other reply, splits it into
+// segments, and queues it for the chat page.
 func (k *Kernel) appendProactive(text string) {
 	now := time.Now()
-	m := ChatMessage{Role: "assistant", Content: text, At: now.Format(time.RFC3339)}
+	segments := splitReply(text)
+	if len(segments) > 2 {
+		segments = segments[:2]
+	}
+	if len(segments) == 0 {
+		return
+	}
+	m := ChatMessage{Role: "assistant", Content: text, Segments: segments, At: now.Format(time.RFC3339)}
 	k.record(HubEvent{
 		At: now.Format("2006-01-02 15:04"), Function: FuncChat, Actor: ActorAgent,
 		Text: text, Knowledge: KnowledgeInteroception, Importance: 2,
@@ -134,7 +390,7 @@ func (k *Kernel) appendProactive(text string) {
 	k.persistMessage(m)
 }
 
-// TakeProactive drains the queue. The renderer calls this on a timer.
+// TakeProactive drains the queue. The renderer polls this.
 func (k *Kernel) TakeProactive() []ChatMessage {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -146,14 +402,67 @@ func (k *Kernel) TakeProactive() []ChatMessage {
 	return out
 }
 
-func (k *Kernel) lastProactiveAt() time.Time {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	return k.lastProactive
+func (k *Kernel) noteProactiveSilence(urge float64) {
+	st := loadProactiveState(k.agentDir)
+	if urge > st.PendingUrge {
+		st.PendingUrge = math.Min(0.95, urge+0.03)
+	} else {
+		st.PendingUrge = math.Min(0.95, st.PendingUrge+0.03)
+	}
+	st.SilentCount++
+	saveProactiveState(k.agentDir, st)
 }
 
-func (k *Kernel) markProactive(now time.Time) {
-	k.mu.Lock()
-	k.lastProactive = now
-	k.mu.Unlock()
+func (k *Kernel) noteProactiveWouldHave(urge float64, source, reason string, dryRun bool) {
+	if !dryRun || urge < 0.5 {
+		return
+	}
+	now := time.Now()
+	k.record(HubEvent{
+		At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
+		Text:       fmt.Sprintf("（本来想说点什么：%s，强度 %.2f，原因 %s）", source, urge, reason),
+		Visibility: VisibilityDebug, Memory: MemorySkip, Source: "proactive-dryrun",
+	})
+}
+
+// proactiveOnUser 是用户说话时的复位：连着几条没被回应的计数清掉。
+func (k *Kernel) proactiveOnUser(now time.Time) {
+	st := loadProactiveState(k.agentDir)
+	st.Consecutive = 0
+	st.StreakLimit = 0
+	st.PendingUrge = 0
+	st.SilentCount = 0
+	st.LastUserTS = now.Unix()
+	saveProactiveState(k.agentDir, st)
+}
+
+// proactiveOnInterrupt 记一次用户按停。
+func (k *Kernel) proactiveOnInterrupt(now time.Time) {
+	st := loadProactiveState(k.agentDir)
+	st.LastInterruptTS = now.Unix()
+	saveProactiveState(k.agentDir, st)
+}
+
+// --- 前端活动信号（正在输入 / 录音 / 失焦 / 回复中 / 朗读中） -------------
+
+func (k *Kernel) SetActivity(kind string, active bool) {
+	if kind == "" {
+		return
+	}
+	k.actMu.Lock()
+	if k.activity == nil {
+		k.activity = map[string]bool{}
+	}
+	k.activity[kind] = active
+	k.actMu.Unlock()
+}
+
+func (k *Kernel) activitySnapshot() map[string]bool {
+	k.actMu.Lock()
+	defer k.actMu.Unlock()
+	out := make(map[string]bool, len(k.activity))
+	for k, v := range k.activity {
+		out[k] = v
+	}
+	return out
 }

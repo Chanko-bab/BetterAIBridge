@@ -68,9 +68,10 @@ type ChatReply struct {
 // ChatMessage is one persisted turn. It is exported because Wails bindings
 // cannot expose unexported model types to the renderer.
 type ChatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-	At      string `json:"at"`
+	Role     string   `json:"role"`
+	Content  string   `json:"content"`
+	At       string   `json:"at"`
+	Segments []string `json:"segments,omitempty"`
 }
 
 type Kernel struct {
@@ -133,6 +134,11 @@ type Kernel struct {
 	presenceMu     sync.Mutex
 	lastPresence   string
 	lastPresenceAt time.Time
+
+	// actMu guards the renderer's live signals (typing, recording, focus,
+	// speaking). Proactive speech must not interrupt them.
+	actMu    sync.Mutex
+	activity map[string]bool
 }
 
 // NewKernel loads the agent's llm.json and persona. It does not start a
@@ -464,6 +470,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.lastUserEvent = userEventID
 	k.mu.Unlock()
 	k.emotion.NoteMessage(text, true)
+	k.proactiveOnUser(now)
 	// 小脑裁判（阴影模式）：判断这句话对她的影响。后台跑，不阻塞本回合。
 	k.noteBrainRound(text)
 	// The prompt is rebuilt every turn so the clock and the emotion line are
