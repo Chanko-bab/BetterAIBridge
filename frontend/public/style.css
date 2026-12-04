@@ -1384,3 +1384,9 @@ img { -webkit-user-drag: none; }
     display: flex; align-items: flex-end; justify-content: space-between;
     background: transparent;
 }
+
+/* 选择器：标题栏必须在内容之上，否则 44px 顶栏被 .selector-main 拦截 */
+.selector-shell > .winbar {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 10;
+}
+.selector-shell .selector-main { top: 44px; }
