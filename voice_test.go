@@ -101,8 +101,8 @@ func TestTTSAvailableRules(t *testing.T) {
 		t.Fatalf("openai with base/key should be available")
 	}
 	cfg.TTS.Engine = ttsEngineEdge
-	if ok, why := ttsAvailable(cfg); ok || !strings.Contains(why, "edge") {
-		t.Fatalf("edge should be unavailable: %v %q", ok, why)
+	if ok, why := ttsAvailable(cfg); !ok || why != "" {
+		t.Fatalf("edge should be available now: %v %q", ok, why)
 	}
 	cfg.TTS.Engine = ttsEngineLocal
 	if ok, why := ttsAvailable(cfg); ok || !strings.Contains(why, "离线包") {

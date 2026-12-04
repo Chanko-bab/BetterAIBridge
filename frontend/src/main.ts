@@ -2571,13 +2571,13 @@ const renderChat = () => {
                     <label>朗读引擎
                         <select id="voice-tts-engine" class="field-input">
                             <option value="system">系统（Windows 自带）</option>
+                            <option value="edge">edge（在线，免费）</option>
                             <option value="openai">OpenAI 兼容</option>
-                            <option value="edge">edge（暂时不可用）</option>
                             <option value="local">离线包（未下载）</option>
                         </select>
                     </label>
                     <label>音色
-                        <input id="voice-tts-voice" class="field-input" placeholder="留空 = 智能体默认 / alloy"/>
+                        <input id="voice-tts-voice" class="field-input" placeholder="留空 = 晓晓 / alloy；edge 可填 zh-CN-YunxiNeural"/>
                     </label>
                     <label>语速
                         <input id="voice-tts-rate" class="field-input" placeholder="+0%"/>

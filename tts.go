@@ -5,7 +5,7 @@ package main
 // 引擎：
 //   system —— Windows 自带（System.Speech），离线、零依赖，音质一般；
 //   openai —— 任何兼容 /audio/speech 的服务（OpenAI、硅基流动、本地网关…）；
-//   edge   —— 微软在线语音，需要 v2 防滥用令牌，这一版先明确报错；
+//   edge   —— 微软在线语音（edge-tts-go），免费、不用 Key，需要联网；
 //   local  —— 离线包（下载器还没做）。
 //
 // 缓存：<agent>/entity/state/tts_cache/<sha1>.mp3|.wav，>800 字节才算命中；
@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/difyz9/edge-tts-go/pkg/communicate"
 	"io"
 	"net/http"
 	"os"
@@ -123,6 +124,8 @@ func (s *AppService) synthesize(ctx context.Context, text string, voiceOverride 
 		err = synthOpenAITTS(ctx, cfg.TTS.OpenAI, text, voice, cfg.TTS.Rate, out)
 	case ttsEngineLocal:
 		err = s.synthLocalTTS(ctx, text, out)
+	case ttsEngineEdge:
+		err = synthEdgeTTS(ctx, text, voice, cfg.TTS.Rate, out)
 	default:
 		err = fmt.Errorf("TTS 引擎 %s 还不可用", cfg.TTS.Engine)
 	}
@@ -174,6 +177,72 @@ func ttsMIME(ext string) string {
 		return "audio/wav"
 	}
 	return "audio/mpeg"
+}
+
+// edgeDefaultVoice 是没填音色时的默认中文女声。
+const edgeDefaultVoice = "zh-CN-XiaoxiaoNeural"
+
+// edgePercent 把 "+10%" / "10" / "" 规整成 edge 需要的 "+10%"。
+func edgePercent(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "+0%"
+	}
+	sign := "+"
+	if strings.HasPrefix(s, "-") {
+		sign = "-"
+		s = s[1:]
+	} else {
+		s = strings.TrimPrefix(s, "+")
+	}
+	s = strings.TrimSuffix(s, "%")
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return "+0%"
+	}
+	if n < 0 {
+		sign, n = "-", -n
+	}
+	if n > 100 {
+		n = 100
+	}
+	return fmt.Sprintf("%s%d%%", sign, n)
+}
+
+// synthEdgeTTS 用 edge-tts-go 走微软在线语音（免费、无需 Key、需要联网）。
+func synthEdgeTTS(ctx context.Context, text, voice, rate, out string) error {
+	voice = strings.TrimSpace(voice)
+	if voice == "" || !strings.Contains(voice, "Neural") {
+		voice = edgeDefaultVoice
+	}
+	cctx, cancel := context.WithTimeout(ctx, ttsTimeout)
+	defer cancel()
+	c, err := communicate.NewCommunicate(text, voice, edgePercent(rate), "+0%", "+0Hz", "", 15, 60)
+	if err != nil {
+		return fmt.Errorf("edge 语音连接失败：%v", err)
+	}
+	audio, errs := c.Stream(cctx)
+	var buf bytes.Buffer
+	for {
+		select {
+		case <-cctx.Done():
+			return fmt.Errorf("edge 语音超时")
+		case e, ok := <-errs:
+			if ok && e != nil {
+				return fmt.Errorf("edge 语音失败：%v", e)
+			}
+		case ch, ok := <-audio:
+			if !ok {
+				if buf.Len() == 0 {
+					return fmt.Errorf("edge 语音没有返回音频")
+				}
+				return writeFileAtomic(out, buf.Bytes(), 0o644)
+			}
+			if ch.Type == "audio" && len(ch.Data) > 0 {
+				buf.Write(ch.Data)
+			}
+		}
+	}
 }
 
 // synthSystemTTS 用 Windows 自带语音合成。

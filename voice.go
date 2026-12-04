@@ -3,7 +3,7 @@ package main
 // 语音偏好与引擎选择。
 //
 // 一个智能体一份 <agent>/entity/config/voice.json：
-//   - tts.engine：system（Windows 自带）/ edge（在线，暂不可用）/ openai（兼容 /audio/speech）/ local（离线包，未做）
+//   - tts.engine：system（Windows 自带）/ edge（在线，免费）/ openai（兼容 /audio/speech）/ local（离线包）
 //   - asr.engine：system（Windows 自带）/ openai（兼容 /audio/transcriptions）/ local（离线包，未做）
 //   - ptt_key：按住说话的键，空 = Alt；只在控制面板聚焦时生效
 //
@@ -145,7 +145,7 @@ func ttsAvailable(cfg VoiceConfig) (bool, string) {
 		}
 		return true, ""
 	case ttsEngineEdge:
-		return false, "edge 在线语音暂时不可用（微软换了防滥用令牌）：请改用「系统」或 OpenAI 兼容引擎"
+		return true, ""
 	case ttsEngineLocal:
 		if packInstalledGlobal("piper-zh") {
 			return true, ""
@@ -201,7 +201,7 @@ func voiceView(cfg VoiceConfig, agentVoice string) map[string]any {
 		"ttsKeySet":  ttsKeySet,
 		"asrKeySet":  asrKeySet,
 		"agentVoice": agentVoice,
-		"note":       "语音只在本机；离线包还没有下载器，选 local 会明确告诉你未下载。",
+		"note":       "system / local 完全离线；edge 走微软在线语音（免费、不用 Key，需要联网）。",
 	}
 }
 
