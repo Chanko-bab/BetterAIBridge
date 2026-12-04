@@ -33,8 +33,8 @@ func TestReflectDue(t *testing.T) {
 		{"对方又说话了", []HubEvent{reply, chatEvent(8, now.Add(-time.Minute), ActorUser)}, online, reflectState{}, false, "不是沉默"},
 		{"忙碌", []HubEvent{earlierUser, reply}, Presence{State: PresenceBusy}, reflectState{}, false, "只在在线时反思"},
 		{"这条已经想过", []HubEvent{earlierUser, reply}, online, reflectState{LastReplySeq: 7}, false, "一条回复只反思一次"},
-		{"冷却期内", []HubEvent{earlierUser, reply}, online, reflectState{LastAt: now.Add(-2 * time.Minute).Unix()}, false, "五分钟冷却"},
-		{"冷却已过", []HubEvent{earlierUser, reply}, online, reflectState{LastAt: now.Add(-6 * time.Minute).Unix()}, true, "可以再说一句"},
+		{"冷却期内", []HubEvent{earlierUser, reply}, online, reflectState{LastAt: now.Add(-2 * time.Minute).Unix()}, false, "十分钟冷却"},
+		{"冷却已过", []HubEvent{earlierUser, reply}, online, reflectState{LastAt: now.Add(-11 * time.Minute).Unix()}, true, "可以再说一句"},
 	}
 	for _, c := range cases {
 		seq, ok := reflectDue(c.events, c.pres, c.state, now)

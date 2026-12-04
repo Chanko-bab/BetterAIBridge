@@ -426,7 +426,6 @@ func runAgent(st *Store, slug string) error {
 	var quitFromTray atomic.Bool
 	// 反思：说完话两分钟没回音，小脑可以给自己留一句内心话。它只在进程里
 	// 跑一个 20 秒的检查，没 Key、不在线或刚说过都不消耗额度。
-	kernel.StartReflection(func() bool { return quitting.Load() })
 	agentDir := st.AgentDir(slug)
 
 	svc := &AppService{store: st, mode: "agent", slug: slug, kernel: kernel}

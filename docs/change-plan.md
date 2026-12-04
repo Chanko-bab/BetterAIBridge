@@ -783,3 +783,15 @@
 - 单写者不变：评估仍是唯一有权改情绪的通道；阴影期只预览，不写 state。
 - 测试：`braineval_round_test.go` 三例（两次才结轮、半轮丢弃、档位格式无箭头/无小数）。
 - 实机：两次交换只产生一条 `[00:04][BAB][大脑][我]：小脑：愤怒 +2、理智 -1（对方这么说，我心里有点堵。）`；单次交换不结轮、不再新增；`calls` 一次一轮。
+
+## 63. 心智 P1：反思由评估触发
+
+2026-12-05。反思不再自己计时，改由评估结果里的 `reflect` 字段触发：
+
+- 评估 JSON 加 `reflect` 布尔；prompt 明确「只有本轮最后一次是智能体说、且 2 分钟没人回才写 true」。
+- `evaluateRound` 拿到 true 才 `go k.reflectOnEval(now)`；候选仍要求最后一条聊天事件来自智能体、其后没有用户发言。
+- `reflectOnEval` 三道闸：同一条回复只反思一次（`last_reply_seq`）、两次反思间隔 ≥10 分钟（`reflectCooldown`）、模型思考期间对方回话则放弃。
+- 形态是问句：`reflectionSystem` 要求「自己心里的问句、以？结尾、不是向对方提问、不要祈使」；`ensureQuestion` 兜底补「？」。
+- 仍只写一条 `[BAB][大脑][我]：…？`（`visibility=agent`、`memory=skip`、`source=reflect`），不进聊天、不问用户、不写记忆。
+- `StartReflection` 的 20 秒轮询不再启动（`main.go` 去掉调用），只保留给旧测试。
+- 验证：假模型返回 `reflect=true` 与「对方是不是不想理我了」→ 日志 `[00:14][BAB][大脑][我]：对方是不是不想理我了？`；`go test -count=1 .` 8.875s；新增 `reflect_question_test.go`（reflect 解析、ensureQuestion 五种收尾）。

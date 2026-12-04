@@ -20,7 +20,7 @@ import (
 // later, and in the bar as a hint for the user.
 const (
 	reflectDelay    = 2 * time.Minute  // silence after our own reply
-	reflectCooldown = 5 * time.Minute  // between two reflections
+	reflectCooldown = 10 * time.Minute // between two reflections (P1)
 	reflectTick     = 20 * time.Second // how often the loop checks
 	reflectBudget   = 40               // runes kept from the model
 )
@@ -122,8 +122,9 @@ func reflectionSystem(a Agent) string {
 	}
 	return "你在写" + name + "的内心独白。\n" +
 		"刚说完一句话，对方还没有回。\n" +
-		"只写一句，不超过三十个字，第一人称，用「我」和「对方」，不要用「你」「您」「她」「他」「TA」。\n" +
-		"不要解释，不要旁白，不要引号，不要表情符号；不要安排下一步动作，也不要问问题。\n" +
+		"只写一句自己心里的问句，不超过三十个字，第一人称，用「我」和「对方」，不要用「你」「您」「她」「他」「TA」。\n" +
+		"以「？」结尾；这是自言自语，不是向对方提问，不要请求回答，不要祈使句。\n" +
+		"不要解释，不要旁白，不要引号，不要表情符号；不要安排下一步动作。\n" +
 		"只输出这一句。"
 }
 
@@ -175,6 +176,68 @@ func sanitizeReflection(s string) string {
 	return s
 }
 
+// ensureQuestion 把反思收尾成问句（模型偶尔写成陈述句）。
+func ensureQuestion(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	s = strings.TrimRight(s, "。.！!… ")
+	if !strings.HasSuffix(s, "？") && !strings.HasSuffix(s, "?") {
+		s += "？"
+	}
+	return s
+}
+
+// reflectOnEval 由评估的 reflect=true 触发；P1 起不再自己计时。
+func (k *Kernel) reflectOnEval(now time.Time) {
+	if k.hub == nil {
+		return
+	}
+	events := k.hub.RecentSince(200, now.Add(-24*time.Hour))
+	seq, _, ok := reflectCandidate(events)
+	if !ok {
+		return
+	}
+	state := loadReflect(k.agentDir)
+	if state.LastReplySeq == seq {
+		return
+	}
+	if state.LastAt > 0 && now.Unix()-state.LastAt < int64(reflectCooldown/time.Second) {
+		return
+	}
+	k.mu.Lock()
+	cfg := k.config
+	k.mu.Unlock()
+	go func() {
+		if strings.TrimSpace(cfg.APIKey) == "" {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		line, err := callChatCompletion(ctx, cfg, reflectionSystem(k.agent), []ChatMessage{{
+			Role: "user", Content: "（对方没有再说话。）",
+		}})
+		line = ensureQuestion(sanitizeReflection(line))
+		if err != nil || line == "" {
+			return
+		}
+		// 想的时候对方回话了：这次沉默已经不成立。
+		if newer, _, ok := reflectCandidate(k.hub.RecentSince(200, now.Add(-24*time.Hour))); !ok || newer != seq {
+			return
+		}
+		k.record(HubEvent{
+			At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
+			Text: line, Knowledge: KnowledgeInteroception, Importance: 1,
+			Memory: MemorySkip, Visibility: VisibilityAgent, Source: "reflect",
+		})
+		st := loadReflect(k.agentDir)
+		st.LastReplySeq = seq
+		st.LastAt = now.Unix()
+		saveReflect(k.agentDir, st)
+	}()
+}
+
 // StartReflection runs the ticker that gives the agent its afterthought. It
 // stops when stopped() reports the process is quitting.
 func (k *Kernel) StartReflection(stopped func() bool) {
@@ -219,7 +282,7 @@ func (k *Kernel) reflectOnce() bool {
 	line, err := callChatCompletion(ctx, cfg, reflectionSystem(agent), []ChatMessage{{
 		Role: "user", Content: "（对方没有再说话。）",
 	}})
-	line = sanitizeReflection(line)
+	line = ensureQuestion(sanitizeReflection(line))
 	if err != nil || line == "" {
 		// Mark the reply anyway: retrying every twenty seconds would spend the
 		// user's quota on a sentence that will not arrive.

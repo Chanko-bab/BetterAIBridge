@@ -50,6 +50,7 @@ const braEvalSystem = `你是一个情绪判断器，只为同一个角色服务
 - 理智 reason 给整数 −3…+3（负数=更乱、更正数=更稳）。
 - why 写一句不超过 20 字的理由，只给开发者看。
 - line 可选：只有她会有明显的自我感受时才写一句不超过 40 字的第一人称内心话；称呼对方用「对方」，不要出现「你/您/她/他/TA」，不要出现数字。
+- reflect：只有当本轮最后一次是「智能体说」、且已经 2 分钟没人回时才写 true，其余一律 false。
 - 只输出一个 JSON 对象，不要标题、不要解释、不要代码块之外的字。
 
 输出格式：
@@ -60,6 +61,7 @@ type braEvalResult struct {
 	Reason  int            `json:"reason"`
 	Why     string         `json:"why"`
 	Line    string         `json:"line"`
+	Reflect bool           `json:"reflect"`
 }
 
 type braEvalState struct {
@@ -173,6 +175,7 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 		Reason  int            `json:"reason"`
 		Why     string         `json:"why"`
 		Line    string         `json:"line"`
+		Reflect bool           `json:"reflect"`
 	}
 	if err := json.Unmarshal([]byte(s), &parsed); err != nil {
 		return out, fmt.Errorf("判断结果不是 JSON: %w", err)
@@ -204,7 +207,8 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 	out.Why = trimRunes(strings.TrimSpace(parsed.Why), 20)
 	line := sanitizeReflection(parsed.Line)
 	out.Line = trimRunes(line, 40)
-	if len(out.Changes) == 0 && out.Reason == 0 && out.Line == "" {
+	out.Reflect = parsed.Reflect
+	if len(out.Changes) == 0 && out.Reason == 0 && out.Line == "" && !out.Reflect {
 		return out, errors.New("判断结果没有任何变化")
 	}
 	return out, nil
@@ -532,6 +536,9 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 				Text: thought, Knowledge: KnowledgeInteroception, Importance: 1,
 				Visibility: VisibilityAgent, Memory: MemorySkip, Source: "braineval",
 			})
+		}
+		if res.Reflect {
+			go k.reflectOnEval(time.Now())
 		}
 		if line := braEvalBandLine(res, thought); line != "" {
 			k.record(HubEvent{
