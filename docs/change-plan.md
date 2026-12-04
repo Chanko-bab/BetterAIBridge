@@ -854,3 +854,21 @@
 - 操作栏：去掉 `.wizard-card .wizard-actions` 的 sticky 与 `.create-shell .wizard-actions` 的 `margin-top:auto`，改为 16px 跟随内容。
 - 测试：`personaerr_test.go` 五例（状态码映射、片段截断、文案带详情、11 种 code 均有可读文案、日志保留 10 份且无 Key）。
 - 已知边界：日志按数据根共享、不按智能体分目录；「查看详情」直接展示模型原文（用户已确认要给自己看）。
+
+## §68 P2 人称清洗与「重生成一次」（2026-12-05）
+
+现象：人格里混用「你/您」；`tplAddress` 写成「我称呼对方「您」」像转述；`assemblePersona` 只认「我和对方的关系」，写成「我和您的关系」会整节丢失；生成器没有代词校验。
+
+规则（三层）：
+- 内容层（人格、记忆、事件、内心话）：只用「我」「对方」，禁 你/您/用户/她/他。
+- 台词层（说出口的话）：用 你/您/称呼，禁「对方」。
+- 指令层：你=智能体，对方=用户。
+
+实现：
+- `nanny.go` 生成规则加标题固定、只用「我/对方」、称呼只放引号、「对方没有第二个人」。
+- `compileSections(cfg, materials, voice, hint)`：hint 只用于重生成。
+- `CompilePersona`：首版 `personaIssues` 非空 → 只重跑第 2 段一次（带提示）；第二版仍不合格就接受，不阻塞创建。
+- `assemblePersona` 把「我和您/你/TA 的关系」归一成「我和对方的关系」。
+- `personapronoun.go`：引号豁免（「」“”‘’""）、`personaIssues`、`personaRetryHint`。
+- `prompt.go`：`tplAddress` 改「说出口的时候，我叫对方「{{address}}」。」；`rulesBlock` 加「说出口用 你/称呼，『对方』只出现在心里」。
+- `personaerr.go`：日志文件名加序号（`personaLogSeq`），修同秒同名只留 9 份的测试。

@@ -122,7 +122,9 @@ const nannySectionsUser = `说话方式：
 - 全篇第一人称「我」；叙述一律用我，自称只在口语里自然出现。
 - 材料没给的年龄、年限、身世、家人、地名、工作经历，一律不写。
 - 假设性的场景（有人还价、车坏在半路）不算编造。
-- 提到对方用「对方」或材料给的称呼；「对方」就是正在和我说话的人；不得用「用户」「她」「他」指自己。
+- 标题固定写「我和对方的关系」，不要写成「我和您的关系」「我和你的关系」。
+- 叙述里指人只用「我」和「对方」；不要出现「你」「您」「用户」，也不要用「她」「他」指自己或对方；材料里的称呼只能放在引号里，比如「您」。
+- 「对方」就是正在和我说话的人，没有第二个人。
 - 关系与称呼冲突时，以关系为准，一句话带过，不解释来历。
 - 正文不得出现第 1 段连续 8 个字。
 - 性格写遇到事怎么做，不写「我是…的人」这种结论。
@@ -156,7 +158,7 @@ func (s *AppService) CompilePersona(req CreateDraft) (string, error) {
 	if len([]rune(voice)) < 20 {
 		voice = ""
 	}
-	sections, err := s.compileSections(cfg, materials, voice)
+	sections, err := s.compileSections(cfg, materials, voice, "")
 	if err != nil {
 		pe := asStageError("sections", err)
 		s.logPersonaErr(pe, cfg, 0)
@@ -172,6 +174,17 @@ func (s *AppService) CompilePersona(req CreateDraft) (string, error) {
 		}
 		s.logPersonaErr(pe, cfg, len([]rune(sections)))
 		return "", pe
+	}
+	// A persona that addresses the user as 你/您 (or talks about 「她」) is
+	// regenerated once. If the second pass is still off, keep it rather than
+	// blocking creation: the user can edit the persona before finishing.
+	if issues := personaIssues(out); len(issues) > 0 {
+		retry, rerr := s.compileSections(cfg, materials, voice, personaRetryHint(issues))
+		if rerr == nil {
+			if fixed, ok2 := assemblePersona(retry); ok2 && len(personaIssues(fixed)) == 0 {
+				out = fixed
+			}
+		}
 	}
 	return out, nil
 }
@@ -277,15 +290,20 @@ func (s *AppService) compileVoice(cfg KernelConfig, feature string) (string, err
 }
 
 // compileSections is stage 2: four sections, inside the voice when there is
-// one. A missing voice only changes the wording of the request.
-func (s *AppService) compileSections(cfg KernelConfig, materials, voice string) (string, error) {
+// one. A missing voice only changes the wording of the request. hint is only
+// non-empty on the single retry after a pronoun miss.
+func (s *AppService) compileSections(cfg KernelConfig, materials, voice, hint string) (string, error) {
 	if strings.TrimSpace(voice) == "" {
 		voice = "（没有单独的说话方式；按材料里的性格自然说话。）"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
+	req := fmt.Sprintf(nannySectionsUser, voice, materials)
+	if hint != "" {
+		req = fmt.Sprintf(nannySectionsUser, voice, materials+hint)
+	}
 	reply, err := callChatCompletion(ctx, cfg, "",
-		[]ChatMessage{{Role: "user", Content: fmt.Sprintf(nannySectionsUser, voice, materials)}})
+		[]ChatMessage{{Role: "user", Content: req}})
 	if err != nil {
 		return "", err
 	}
@@ -308,6 +326,12 @@ func (s *AppService) compileSections(cfg KernelConfig, materials, voice string) 
 func assemblePersona(sections string) (string, bool) {
 	text := cleanMarkdownReply(sections)
 	text = strings.ReplaceAll(text, "**", "")
+	// Accept the common near-misses for the relation heading and fold them into
+	// the one canonical title, so a pronoun slip never drops a whole section.
+	text = strings.ReplaceAll(text, "我和您的关系", "我和对方的关系")
+	text = strings.ReplaceAll(text, "我和你的关系", "我和对方的关系")
+	text = strings.ReplaceAll(text, "我和TA的关系", "我和对方的关系")
+	text = strings.ReplaceAll(text, "我和ta的关系", "我和对方的关系")
 	re := regexp.MustCompile(`(?m)^[ \t]*#{1,4}[ \t]*(我是谁|我的性格|我和对方的关系|我的资料)`)
 	idx := re.FindAllStringSubmatchIndex(text, -1)
 	if len(idx) == 0 {

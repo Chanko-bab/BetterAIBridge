@@ -10,8 +10,13 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+// personaLogSeq keeps log file names unique even when two failures land in the
+// same clock tick (Windows time resolution is coarser than a nanosecond).
+var personaLogSeq atomic.Int64
 
 // persona_gen errors are split into a stage (which half of the two-pass
 // generation failed) and a code (why). The UI shows one plain sentence plus an
@@ -182,7 +187,7 @@ func writePersonaGenLog(root string, rec personaLogRecord) {
 	if err != nil {
 		return
 	}
-	name := time.Now().Format("20060102-150405.000000000") + ".json"
+	name := fmt.Sprintf("%s-%06d.json", time.Now().Format("20060102-150405.000000000"), personaLogSeq.Add(1))
 	_ = os.WriteFile(filepath.Join(dir, name), raw, 0o644)
 	prunePersonaGenLogs(dir, 10)
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -221,5 +222,69 @@ func TestAssemblePersonaTolerantStyling(t *testing.T) {
 	}
 	if !strings.HasPrefix(out, "# 我是谁") || !strings.Contains(out, "# 我的性格") {
 		t.Fatalf("结构不对：%s", out)
+	}
+}
+
+func TestPersonaIssuesSkipsQuotes(t *testing.T) {
+	clean := "# 我是谁\n我是 Nova。我称呼对方「您」。" // quoted address is fine
+	if got := personaIssues(clean); len(got) != 0 {
+		t.Fatalf("引号内的称呼不该算问题：%v", got)
+	}
+	bad := "# 我是谁\n我是 Nova，您店里的人。她总会先问我一句。"
+	issues := personaIssues(bad)
+	if len(issues) == 0 {
+		t.Fatal("裸的您/她应被识别")
+	}
+}
+
+func TestCompilePersonaRegeneratesOnceOnPronouns(t *testing.T) {
+	var calls int32
+	var second string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		content := "# 说话方式\n我说话短。"
+		if strings.Contains(string(body), "材料：") {
+			n := atomic.AddInt32(&calls, 1)
+			second = string(body)
+			if n == 1 {
+				content = "# 我是谁\n我是 Nova，您店里的人。\n\n# 我的性格\n忙的时候话少。\n\n# 我和您的关系\n我是对方的搭档。"
+			} else {
+				content = "# 我是谁\n我是 Nova，对方店里的人。\n\n# 我的性格\n忙的时候话少。\n\n# 我和对方的关系\n我是对方的搭档。"
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, strconv.Quote(content))
+	}))
+	defer srv.Close()
+	svc := &AppService{}
+	out, err := svc.CompilePersona(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock", Style: "温柔共情",
+		Name: "Nova", UserNickname: "阿辰", Relation: "搭档", UserTitle: "您",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("应重生成一次，实际第二段调用 %d 次", calls)
+	}
+	if !strings.Contains(second, "上一版把对方写成了") {
+		t.Fatalf("重生成没有带提示：%s", second)
+	}
+	if got := personaIssues(out); len(got) != 0 {
+		t.Fatalf("重生成后仍有人称问题 %v：%s", got, out)
+	}
+	if !strings.Contains(out, "# 我和对方的关系") {
+		t.Fatalf("标题没归一：%s", out)
+	}
+}
+
+func TestAssemblePersonaNormalizesRelationHeading(t *testing.T) {
+	raw := "# 我是谁\n我是 Nova。\n\n# 我的性格\n话少。\n\n# 我和您的关系\n我们是搭档。"
+	out, ok := assemblePersona(raw)
+	if !ok {
+		t.Fatal("别名标题不该让人格失败")
+	}
+	if !strings.Contains(out, "# 我和对方的关系") || strings.Contains(out, "我和您的关系") {
+		t.Fatalf("标题未归一：%s", out)
 	}
 }
