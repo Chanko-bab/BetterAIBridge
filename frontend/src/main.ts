@@ -1822,11 +1822,25 @@ const renderChat = () => {
             const ttsOn = !!(voiceCfg?.readAloud && voiceCfg?.ttsReady);
             let voiceOff = !ttsOn;
             let warned = false;
+            // 本地回的短句（澄清、无 Key 提示）不等语音，先把字放出来。
+            const instant = reply.mode === "local";
             const prefetch = new Map<number, Promise<SegmentSpeech | null>>();
             for (let i = 0; i < segments.length; i += 1) {
                 if (state.cancelled) break;
                 const seg = segments[i];
                 const idx = messages.length;
+                if (instant) {
+                    messages.push({who: "agent", text: seg});
+                    state.sent = i + 1;
+                    paint();
+                    if (ackOn) void AppService.AckReplySegment(state.id, i).catch(() => {});
+                    if (ttsOn) {
+                        const sp = await fetchSpeech(seg);
+                        if (sp) await playVoiceBase64(sp.audio, sp.mime);
+                    }
+                    if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
+                    continue;
+                }
                 messages.push({who: "agent", text: "", pending: !voiceOff});
                 paint();
                 let speech: SegmentSpeech | null = null;
@@ -2527,8 +2541,8 @@ const renderChat = () => {
             digest: string;
             layers?: {
                 windowLines: number; windowChars: number; dailyFiles: number; mineEntries: number;
-                recallAttempts: number; recallHits: number;
                 flushes: number; mineFolds: number; failures: number;
+                recallAttempts?: number; recallHits?: number; recallRule?: number; recallModel?: number; recallClarify?: number;
                 lastRotation?: string; lastAt?: string; enabled?: boolean; useModel?: boolean;
             };
         };
@@ -2932,7 +2946,7 @@ const renderChat = () => {
                     ["在读日志", `${l.windowLines ?? 0} 条 / ${l.windowChars ?? 0} 字`],
                     ["日志摘要", `${l.dailyFiles ?? 0} 天`],
                     ["我的记忆", `${l.mineEntries ?? 0} 条`],
-                    ["回忆命中", `${l.recallHits ?? 0} / ${l.recallAttempts ?? 0}`],
+                    ["回忆命中", `${l.recallHits ?? 0}/${l.recallAttempts ?? 0}（规则 ${l.recallRule ?? 0} · 模型 ${l.recallModel ?? 0} · 澄清 ${l.recallClarify ?? 0}）`],
                     ["上次整理", l.lastRotation ? `滚动 ${l.lastRotation}${l.enabled === false ? "（压缩已关）" : ""}` : "还没滚动过"],
                 ];
                 stats.innerHTML = rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");

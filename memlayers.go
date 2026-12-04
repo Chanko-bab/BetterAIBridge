@@ -360,6 +360,9 @@ type mineUse struct {
 type mineUsage struct {
 	Attempts int                `json:"attempts"`
 	Hits     int                `json:"hits"`
+	Rule     int                `json:"rule,omitempty"`
+	Model    int                `json:"model,omitempty"`
+	Clarify  int                `json:"clarify,omitempty"`
 	Used     map[string]mineUse `json:"used,omitempty"`
 }
 
@@ -393,6 +396,31 @@ func (m *MemLayers) MineAttempt(hit bool) {
 		u.Hits++
 	}
 	m.saveMineUsage(u)
+}
+
+// NoteRecall 记一次回忆判断，source 取 rule / model / clarify。
+// clarify 说明当时没听懂问的是哪件事，单独计数，不算命中。
+func (m *MemLayers) NoteRecall(source string, hit bool) {
+	u := m.loadMineUsage()
+	u.Attempts++
+	if hit {
+		u.Hits++
+	}
+	switch source {
+	case "rule":
+		u.Rule++
+	case "model":
+		u.Model++
+	case "clarify":
+		u.Clarify++
+	}
+	m.saveMineUsage(u)
+}
+
+// RecallUsage 返回总尝试、命中、规则、模型、澄清各多少次。
+func (m *MemLayers) RecallUsage() (attempts, hits, rule, model, clarify int) {
+	u := m.loadMineUsage()
+	return u.Attempts, u.Hits, u.Rule, u.Model, u.Clarify
 }
 
 // MarkMineUsed 把这次取到的条目记上，下次排序会往后放。

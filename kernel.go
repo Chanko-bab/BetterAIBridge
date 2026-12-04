@@ -104,6 +104,8 @@ type Kernel struct {
 	small         *SmallBrain
 	drives        *Drives
 
+	// recallGate 缓存「这句话要不要回忆」的小脑判断，避免重复调用。
+	recallGate *recallGate
 	// braineval：小脑判断这句话让「我」的情绪往哪走。阴影模式先只记账。
 	brainEval  *BraEval
 	beLatest   int64
@@ -176,6 +178,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		small:       NewSmallBrain(agentDir),
 		drives:      NewDrives(agentDir),
 		brainEval:   NewBraEval(agentDir),
+		recallGate:  newRecallGate(),
 	}
 	_ = k.memLayers.MigrateOldRules(agentDir, agent, time.Now())
 	k.memPipe = NewMemoryPipeline(agentDir, agent, k.hub, k.memLayers)
@@ -457,14 +460,13 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	touchSeen(k.agentDir, now)
 	// Recall reads the memory as it was before this turn, so the current
 	// message cannot leak into its own recall window.
-	window, isRecall := DetectRecall(text, now)
-	recall := ""
-	if isRecall {
-		// Only this turn reads the episode; the resident prompt still carries
-		// just the newest digest. Memory keeps role words on disk; the model
-		// gets names, so 「谁说的」 survives the trip.
-		recall = localizeEventText(k.agent, k.mem.RangeText(window.From, window.To, 40, recallBudgetRunes))
+	// 两层闸门：先规则，只有「有时间/实体、又是问句」才请小脑看。
+	plan := PlanRecall(text)
+	if plan.Kind == "maybe" {
+		plan = k.classifyRecall(ctx, text, plan)
 	}
+	recall := ""
+	label := "最近三天"
 	// One gate for both hub and memory: a chat turn is always memory material,
 	// the text is copied verbatim. The id is kept so the reply can cite it.
 	userEventID, _, _ := k.recordRef(HubEvent{
@@ -487,23 +489,46 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent)
 	summary := k.memLayers.SummaryBlock(now)
 	var mine string
-	if q := k.memLayers.MineQueryFor(text); q != "" {
-		block, hits := k.memLayers.MineSearch(q, now)
-		mine = block
-		k.memLayers.MineAttempt(len(hits) > 0)
-		if len(hits) > 0 {
-			ids := make([]string, 0, len(hits))
-			for _, h := range hits {
-				ids = append(ids, h.ID)
+	if plan.Kind == "direct" {
+		if plan.When != "" {
+			if win, ok := DetectRecall(text, now); ok {
+				// 只有本回合读这一段；常驻提示词仍只带最新摘要。
+				recall = localizeEventText(k.agent, k.mem.RangeText(win.From, win.To, 40, recallBudgetRunes))
+				label = win.Label
 			}
-			k.memLayers.MarkMineUsed(ids, now)
-			// 翻过旧事就记一笔：这是它自己想起来的事，不是用户说的。
-			k.record(HubEvent{
-				At: now.Format("2006-01-02 15:04"), Function: FuncRecall, Actor: ActorAgent,
-				Text: MineRecallNote(hits), Knowledge: KnowledgeInteroception,
-				Memory: MemorySkip, Source: "recall",
-			})
 		}
+		if q := recallQuery(plan); q != "" {
+			block, hits := k.memLayers.MineSearch(q, now)
+			mine = block
+			k.memLayers.NoteRecall(plan.From, len(hits) > 0)
+			if len(hits) > 0 {
+				ids := make([]string, 0, len(hits))
+				for _, h := range hits {
+					ids = append(ids, h.ID)
+				}
+				k.memLayers.MarkMineUsed(ids, now)
+				// 翻过旧事就记一笔：这是它自己想起来的事，不是用户说的。
+				k.record(HubEvent{
+					At: now.Format("2006-01-02 15:04"), Function: FuncRecall, Actor: ActorAgent,
+					Text: MineRecallNote(hits), Knowledge: KnowledgeInteroception,
+					Memory: MemorySkip, Source: "recall",
+				})
+			}
+		}
+	}
+	if plan.Kind == "clarify" {
+		line := PickRecallClarifyLine()
+		k.memLayers.NoteRecall("clarify", false)
+		k.record(HubEvent{
+			At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
+			Text: recallClarifyNotice(), Knowledge: KnowledgeInteroception,
+			Memory: MemorySkip, Source: "recall",
+		})
+		segments := splitReply(line)
+		id := k.startReply(segments, FuncChat, label, now)
+		k.persistMessage(userMessage)
+		k.maybeDigest()
+		return ChatReply{Text: line, Mode: "local", MessageID: id, Segments: segments}, nil
 	}
 	prompt := BuildPromptWithMemoryLayers(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, now)
 	// The drive hint is consumed at most once every ten minutes and only when
@@ -520,7 +545,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	// One exchange marks the drive clock; there is no energy budget any more.
 	k.drives.Turn(now)
 	replyFunc := FuncChat
-	if isRecall && recall != "" {
+	if plan.Kind == "direct" && (recall != "" || mine != "") {
 		replyFunc = FuncRecall
 	}
 	k.persistMessage(userMessage)
@@ -528,7 +553,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	if strings.TrimSpace(cfg.APIKey) == "" {
 		reply := fmt.Sprintf("我是%s。Go 内核已经接上了，但还没配 API Key；刚才这句我先记在本机：%s", k.name, text)
 		segments := splitReply(reply)
-		id := k.startReply(segments, replyFunc, window.Label, now)
+		id := k.startReply(segments, replyFunc, label, now)
 		k.maybeDigest()
 		return ChatReply{Text: reply, Mode: "local", MessageID: id, Segments: segments}, nil
 	}
@@ -548,9 +573,48 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		k.drives.Satisfy("share", now)
 	}
 	segments := splitReply(reply)
-	id := k.startReply(segments, replyFunc, window.Label, now)
+	id := k.startReply(segments, replyFunc, label, now)
 	k.maybeDigest()
 	return ChatReply{Text: reply, Mode: "llm", MessageID: id, Segments: segments}, nil
+}
+
+// classifyRecall 是第二层闸门：只有规则拿不准时，才请小脑判断这句是不是
+// 在问过去的事、问的是哪件事。两秒超时；失败就按规则的原判断走。
+func (k *Kernel) classifyRecall(ctx context.Context, text string, plan RecallPlan) RecallPlan {
+	if k.recallGate != nil {
+		if p, ok := k.recallGate.get(text); ok {
+			return p
+		}
+	}
+	k.mu.Lock()
+	cfg := k.config
+	k.mu.Unlock()
+	if strings.TrimSpace(cfg.APIKey) == "" {
+		return plan
+	}
+	model := strings.TrimSpace(cfg.SmallModel)
+	if model == "" {
+		model = cfg.Model
+	}
+	recent := ""
+	if k.memLayers != nil {
+		recent, _ = k.memLayers.LiveWindow(k.hub.Recent(12), k.agent)
+	}
+	input := "最近的对话：\n" + recent + "\n\n这一句：" + text
+	cctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	raw, _, err := callSmallModel(cctx, cfg, model, recallGateSystem, input)
+	if err != nil {
+		if k.recallGate != nil {
+			k.recallGate.put(text, plan)
+		}
+		return plan
+	}
+	out := parseRecallGate(raw, plan)
+	if k.recallGate != nil {
+		k.recallGate.put(text, out)
+	}
+	return out
 }
 
 // record is the single entry point into the hub and the memory gate. The hub
@@ -661,9 +725,12 @@ func (k *Kernel) MemoryLayers() map[string]any {
 	}
 	out := k.memPipe.Stats()
 	if k.memLayers != nil {
-		attempts, hits := k.memLayers.MineUsageStats()
+		attempts, hits, rule, model, clarify := k.memLayers.RecallUsage()
 		out["recallAttempts"] = attempts
 		out["recallHits"] = hits
+		out["recallRule"] = rule
+		out["recallModel"] = model
+		out["recallClarify"] = clarify
 	}
 	return out
 }

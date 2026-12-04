@@ -753,3 +753,10 @@
 - 导出：`ExportMineMarkdown` → `Documents\BetterAIBridge 存档\我的记忆-<时间>.md`。
 - 日志：命中旧事时写一条 `[回忆][智能体]`，`memory=skip`、`source=recall`，正文本地化并剥掉旧前缀。
 - 验证：`go test -count=1 .` 11.395s 全绿；`tsc` 0；CDP 实机导出与回忆行均通过。
+
+### 59. 回忆闸门（2026-12-04）
+
+- 新增 `recallgate.go`：`PlanRecall` 四态（skip/clarify/direct/maybe）、时间与实体抽取、12 句澄清台词（最近四句冷却）、小脑闸门 `parseRecallGate`、256 条缓存。
+- `kernel.go`：Chat 先过闸门；`clarify` 本地回、不调模型；`maybe` 才请小脑；`direct` 走时间窗 + 我的记忆；只有命中才写 `[回忆]`。
+- `memlayers.go`：`mine_used.json` 分 `rule/model/clarify` 计数；设置页显示明细。
+- 验收：`go test .` 12.209s；实机「回忆」→ 随机澄清句（0.4 秒内出现）、「上周我们去的那家店叫什么」→ 模型判 direct、搜索无命中→不落回忆事件；LLM 配置已还原。
