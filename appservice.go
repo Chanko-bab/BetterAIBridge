@@ -361,6 +361,21 @@ func (s *AppService) NoteInterrupted() {
 	s.kernel.proactiveOnInterrupt(time.Now())
 }
 
+// ExportMineMarkdown 把 [我的记忆] 导出成 Markdown，落在存档目录里。
+func (s *AppService) ExportMineMarkdown() (string, error) {
+	if s.kernel == nil {
+		return "", fmt.Errorf("内核还没启动")
+	}
+	body := s.kernel.MineMarkdown()
+	dir := s.store.archiveDir()
+	name := fmt.Sprintf("我的记忆-%s.md", time.Now().Format("20060102-1504"))
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
 // MemoryStats is the read-only memory view: how many days/bytes/lines the
 // agent remembers, where the files live, and the newest summary preview.
 func (s *AppService) MemoryStats() map[string]any {

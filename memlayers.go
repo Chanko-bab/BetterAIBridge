@@ -259,19 +259,20 @@ func (m *MemLayers) MineAll() ([]MineEntry, error) {
 }
 
 // MineSearch 用本地关键词找 1–3 条，不调模型。命中按重要度、日期排序。
-func (m *MemLayers) MineSearch(query string, now time.Time) string {
+func (m *MemLayers) MineSearch(query string, now time.Time) (string, []MineEntry) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return ""
+		return "", nil
 	}
 	all, err := m.MineAll()
 	if err != nil || len(all) == 0 {
-		return ""
+		return "", nil
 	}
 	terms := mineTerms(query)
 	if len(terms) == 0 {
-		return ""
+		return "", nil
 	}
+	usage := m.loadMineUsage()
 	type hit struct {
 		e     MineEntry
 		score int
@@ -296,11 +297,28 @@ func (m *MemLayers) MineSearch(query string, now time.Time) string {
 		if score == 0 {
 			continue
 		}
-		score += e.Importance
+		score += e.Importance * 2
+		// 越近的事越值得翻：30 天内 +2，半年内 +1。
+		if at, err := time.Parse(time.RFC3339, e.At); err == nil {
+			age := now.Sub(at)
+			if age <= 30*24*time.Hour {
+				score += 2
+			} else if age <= 180*24*time.Hour {
+				score += 1
+			}
+		}
+		// 取过的旧事往后排，免得每次翻出来都是同一件。
+		if use, ok := usage.Used[e.ID]; ok {
+			penalty := use.N * 2
+			if penalty > 8 {
+				penalty = 8
+			}
+			score -= penalty
+		}
 		hits = append(hits, hit{e: e, score: score})
 	}
 	if len(hits) == 0 {
-		return ""
+		return "", nil
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
 		if hits[i].score != hits[j].score {
@@ -308,10 +326,13 @@ func (m *MemLayers) MineSearch(query string, now time.Time) string {
 		}
 		return hits[i].e.At > hits[j].e.At
 	})
-	if len(hits) > memMineLimit {
-		hits = hits[:memMineLimit]
+	limit := memMineLimit
+	if len(hits) < limit {
+		limit = len(hits)
 	}
+	hits = hits[:limit]
 	var lines []string
+	out := make([]MineEntry, 0, limit)
 	for _, h := range hits {
 		when := h.e.Date
 		if when == "" {
@@ -325,8 +346,140 @@ func (m *MemLayers) MineSearch(query string, now time.Time) string {
 			label = "重要"
 		}
 		lines = append(lines, fmt.Sprintf("- %s（%s）：%s", when, label, h.e.Text))
+		out = append(out, h.e)
 	}
-	return tailRunes(strings.Join(lines, "\n"), memMineRunes)
+	return tailRunes(strings.Join(lines, "\n"), memMineRunes), out
+}
+
+// mineUse 记录一条旧事被取用过几次、最后一次是什么时候。
+type mineUse struct {
+	N    int    `json:"n"`
+	Last string `json:"last,omitempty"`
+}
+
+type mineUsage struct {
+	Attempts int                `json:"attempts"`
+	Hits     int                `json:"hits"`
+	Used     map[string]mineUse `json:"used,omitempty"`
+}
+
+func (m *MemLayers) usagePath() string { return filepath.Join(m.dir, "mine_used.json") }
+
+func (m *MemLayers) loadMineUsage() mineUsage {
+	u := mineUsage{Used: map[string]mineUse{}}
+	if b, err := os.ReadFile(m.usagePath()); err == nil {
+		_ = json.Unmarshal(b, &u)
+	}
+	if u.Used == nil {
+		u.Used = map[string]mineUse{}
+	}
+	return u
+}
+
+func (m *MemLayers) saveMineUsage(u mineUsage) {
+	if err := os.MkdirAll(m.dir, 0o755); err != nil {
+		return
+	}
+	if b, err := json.MarshalIndent(u, "", "  "); err == nil {
+		_ = writeFileAtomic(m.usagePath(), b, 0o644)
+	}
+}
+
+// MineAttempt 记一次“要不要翻旧事”的判断，hit 表示翻到了东西。
+func (m *MemLayers) MineAttempt(hit bool) {
+	u := m.loadMineUsage()
+	u.Attempts++
+	if hit {
+		u.Hits++
+	}
+	m.saveMineUsage(u)
+}
+
+// MarkMineUsed 把这次取到的条目记上，下次排序会往后放。
+func (m *MemLayers) MarkMineUsed(ids []string, now time.Time) {
+	if len(ids) == 0 {
+		return
+	}
+	u := m.loadMineUsage()
+	for _, id := range ids {
+		use := u.Used[id]
+		use.N++
+		use.Last = now.Format(time.RFC3339)
+		u.Used[id] = use
+	}
+	m.saveMineUsage(u)
+}
+
+// MineUsageStats 返回（尝试翻旧事的次数，翻到的次数）。
+func (m *MemLayers) MineUsageStats() (int, int) {
+	u := m.loadMineUsage()
+	return u.Attempts, u.Hits
+}
+
+// MineRecallNote 是“把回忆写回日志”的那句话：只写看到了什么，不带数字。
+func MineRecallNote(hits []MineEntry) string {
+	if len(hits) == 0 {
+		return ""
+	}
+	e := hits[0]
+	when := e.Date
+	if when == "" {
+		when = e.Fuzzy
+	}
+	if when == "" {
+		when = "以前"
+	}
+	text := mineReadableText(e.Text)
+	if text == "" {
+		return ""
+	}
+	if runeLen(text) > 18 {
+		text = trimRunes(text, 18) + "…"
+	}
+	return fmt.Sprintf("（我想起了 %s 的事：%s）", when, text)
+}
+
+// mineReadableText 去掉旧记忆里的“18:49 阿辰：”这种前缀，只留一句人话。
+func mineReadableText(text string) string {
+	cleaned := mineSpeakerPrefix.ReplaceAllString(text, "")
+	cleaned = strings.ReplaceAll(cleaned, "；", "，")
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	return strings.TrimSpace(cleaned)
+}
+
+var mineSpeakerPrefix = regexp.MustCompile(`\d{1,2}:\d{2}\s*[^：:；，。]{1,12}\s*[：:]\s*`)
+
+// MineMarkdown 把 [我的记忆] 导出成可读的 Markdown。
+func (m *MemLayers) MineMarkdown(now time.Time) string {
+	all, err := m.MineAll()
+	var b strings.Builder
+	b.WriteString("# 我的记忆\n\n")
+	if err != nil || len(all) == 0 {
+		b.WriteString("（还没有可导出的内容。）\n")
+		return b.String()
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].At != all[j].At {
+			return all[i].At > all[j].At
+		}
+		return all[i].Importance > all[j].Importance
+	})
+	fmt.Fprintf(&b, "导出时间：%s；共 %d 条。\n\n", now.Format("2006-01-02 15:04"), len(all))
+	for _, e := range all {
+		when := e.Date
+		if when == "" {
+			when = e.Fuzzy
+		}
+		if when == "" {
+			when = "时间不详"
+		}
+		label := mineImportanceLabels[e.Importance]
+		if label == "" {
+			label = "重要"
+		}
+		fmt.Fprintf(&b, "- %s（%s）：%s\n", when, label, e.Text)
+	}
+	return b.String()
 }
 
 // MineQueryFor 判断这句话要不要去翻 [我的记忆]。只在被提及线索时翻。
@@ -343,12 +496,24 @@ func (m *MemLayers) MineQueryFor(userText string) string {
 	return ""
 }
 
+// mineStopTerms 是检索时没有区分度的词：全是问法和代词，留着只会让
+// “你还记得吗”这种句子把每条旧事都算命中。
+var mineStopTerms = map[string]bool{
+	"记得": true, "还记": true, "得吗": true, "你还": true, "我吗": true,
+	"以前": true, "上次": true, "曾经": true, "那时": true, "时候": true,
+	"之前": true, "过去": true, "当年": true, "我们": true, "你们": true,
+	"他们": true, "她们": true, "什么": true, "怎么": true, "这个": true,
+	"那个": true, "还有": true, "就是": true, "不是": true, "可以": true,
+	"一个": true, "一些": true, "事情": true, "东西": true, "了吧": true,
+	"了吗": true, "的时": true, "说的": true, "是的": true,
+}
+
 func mineTerms(query string) []string {
 	repl := strings.NewReplacer("？", " ", "?", " ", "，", " ", "。", " ", "！", " ", "!", " ", "\n", " ")
 	seen := map[string]bool{}
 	var out []string
 	add := func(s string) {
-		if runeLen(s) < 2 || seen[s] || len(out) >= 24 {
+		if runeLen(s) < 2 || seen[s] || mineStopTerms[s] || len(out) >= 24 {
 			return
 		}
 		seen[s] = true

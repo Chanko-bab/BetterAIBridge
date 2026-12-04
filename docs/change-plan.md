@@ -745,3 +745,11 @@
 - 前端：设置页四行统计（在读日志/日志摘要/我的记忆/上次整理），整理按钮文案改「这次没整理：<原因>」。
 - 修复：首次 Tick 不能把当天流水折进昨天（`LastRotationDay` 为空时先置今天）；`saveLocked` 实际叫 `save`；测试的 `emitChat` 参数顺序与阈值。
 - 验证：`go test -count=1 .` 11.338s、`tsc` 0、CDP 实机四行统计正确。
+
+## §58 记忆 M3：检索排序、导出与回忆写回
+
+- 检索：停用词、时间新鲜度、取用惩罚；`MineSearch` 返回（文本, 命中条目），供调用方记账与写日志。
+- 统计：`mine_used.json` 的 `attempts/hits/used`；设置页新增「回忆命中」一行。
+- 导出：`ExportMineMarkdown` → `Documents\BetterAIBridge 存档\我的记忆-<时间>.md`。
+- 日志：命中旧事时写一条 `[回忆][智能体]`，`memory=skip`、`source=recall`，正文本地化并剥掉旧前缀。
+- 验证：`go test -count=1 .` 11.395s 全绿；`tsc` 0；CDP 实机导出与回忆行均通过。

@@ -2527,6 +2527,7 @@ const renderChat = () => {
             digest: string;
             layers?: {
                 windowLines: number; windowChars: number; dailyFiles: number; mineEntries: number;
+                recallAttempts: number; recallHits: number;
                 flushes: number; mineFolds: number; failures: number;
                 lastRotation?: string; lastAt?: string; enabled?: boolean; useModel?: boolean;
             };
@@ -2667,6 +2668,7 @@ const renderChat = () => {
                 <pre class="digest-preview" id="mem-digest">还没有摘要。</pre>
                 <div class="form-actions">
                     <button class="btn" id="mem-digest-now">立即整理一次</button>
+                    <button class="btn ghost" id="mem-export">导出我的记忆</button>
                     <button class="btn ghost" id="mem-open">打开记忆目录</button>
                     <button class="btn ghost" id="mem-refresh">刷新</button>
                     <span class="muted" id="mem-status"></span>
@@ -2930,6 +2932,7 @@ const renderChat = () => {
                     ["在读日志", `${l.windowLines ?? 0} 条 / ${l.windowChars ?? 0} 字`],
                     ["日志摘要", `${l.dailyFiles ?? 0} 天`],
                     ["我的记忆", `${l.mineEntries ?? 0} 条`],
+                    ["回忆命中", `${l.recallHits ?? 0} / ${l.recallAttempts ?? 0}`],
                     ["上次整理", l.lastRotation ? `滚动 ${l.lastRotation}${l.enabled === false ? "（压缩已关）" : ""}` : "还没滚动过"],
                 ];
                 stats.innerHTML = rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
@@ -2953,6 +2956,16 @@ const renderChat = () => {
                 status.textContent = String(err);
             } finally {
                 btn.disabled = false;
+            }
+        });
+        document.getElementById("mem-export")!.addEventListener("click", async () => {
+            const status = document.getElementById("mem-status")!;
+            try {
+                const path = await AppService.ExportMineMarkdown() as unknown as string;
+                status.textContent = `已导出：${path}`;
+                toast(`已导出到 ${path}`);
+            } catch (err) {
+                status.textContent = String(err);
             }
         });
         document.getElementById("mem-open")!.addEventListener("click", async () => {

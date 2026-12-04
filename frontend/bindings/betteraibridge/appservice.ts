@@ -224,6 +224,13 @@ export function ExportAgentArchive(slug: string, includeKey: boolean): $Cancella
 }
 
 /**
+ * ExportMineMarkdown 把 [我的记忆] 导出成 Markdown，落在存档目录里。
+ */
+export function ExportMineMarkdown(): $CancellablePromise<string> {
+    return $Call.ByID(479998798);
+}
+
+/**
  * FinishReply 收尾一条回复；interrupted 表示用户在她说完之前说话了。
  */
 export function FinishReply(id: string, sentCount: number, interrupted: boolean): $CancellablePromise<void> {

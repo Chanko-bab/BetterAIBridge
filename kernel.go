@@ -488,7 +488,22 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	summary := k.memLayers.SummaryBlock(now)
 	var mine string
 	if q := k.memLayers.MineQueryFor(text); q != "" {
-		mine = k.memLayers.MineSearch(q, now)
+		block, hits := k.memLayers.MineSearch(q, now)
+		mine = block
+		k.memLayers.MineAttempt(len(hits) > 0)
+		if len(hits) > 0 {
+			ids := make([]string, 0, len(hits))
+			for _, h := range hits {
+				ids = append(ids, h.ID)
+			}
+			k.memLayers.MarkMineUsed(ids, now)
+			// 翻过旧事就记一笔：这是它自己想起来的事，不是用户说的。
+			k.record(HubEvent{
+				At: now.Format("2006-01-02 15:04"), Function: FuncRecall, Actor: ActorAgent,
+				Text: MineRecallNote(hits), Knowledge: KnowledgeInteroception,
+				Memory: MemorySkip, Source: "recall",
+			})
+		}
 	}
 	prompt := BuildPromptWithMemoryLayers(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, now)
 	// The drive hint is consumed at most once every ten minutes and only when
@@ -644,7 +659,21 @@ func (k *Kernel) MemoryLayers() map[string]any {
 	if k.memPipe == nil {
 		return map[string]any{}
 	}
-	return k.memPipe.Stats()
+	out := k.memPipe.Stats()
+	if k.memLayers != nil {
+		attempts, hits := k.memLayers.MineUsageStats()
+		out["recallAttempts"] = attempts
+		out["recallHits"] = hits
+	}
+	return out
+}
+
+// MineMarkdown 是 [我的记忆] 的导出文本。
+func (k *Kernel) MineMarkdown() string {
+	if k.memLayers == nil {
+		return "# 我的记忆\n\n（还没有可导出的内容。）\n"
+	}
+	return k.memLayers.MineMarkdown(time.Now())
 }
 
 // FoldMemoryNow 立刻压一次，再折一次旧摘要。

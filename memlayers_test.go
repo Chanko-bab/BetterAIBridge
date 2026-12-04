@@ -93,15 +93,22 @@ func TestMineSearchTakesTopByImportance(t *testing.T) {
 	if err := m.MineAppend(entries, now); err != nil {
 		t.Fatal(err)
 	}
-	got := m.MineSearch("你还记得看海那件事吗", now)
+	got, hits := m.MineSearch("你还记得看海那件事吗", now)
 	if !strings.Contains(got, "看海") {
 		t.Fatalf("expected the important entry, got: %s", got)
+	}
+	if len(hits) == 0 {
+		t.Fatal("expected hits so the recall can be logged")
 	}
 	if strings.Count(got, "- ") > memMineLimit {
 		t.Fatalf("too many entries: %s", got)
 	}
-	if m.MineSearch("今天天气怎么样", now) != "" {
+	if block, _ := m.MineSearch("今天天气怎么样", now); block != "" {
 		t.Fatal("unrelated query should find nothing")
+	}
+	// 反问里的“记得吗”不该算关键词：一条都不该命中。
+	if _, hits := m.MineSearch("你还记得吗", now); len(hits) != 0 {
+		t.Fatalf("stop words should not match anything, got %d", len(hits))
 	}
 }
 
@@ -167,4 +174,53 @@ func writeFileForTest(path, body string) error {
 		return err
 	}
 	return os.WriteFile(path, []byte(body), 0o644)
+}
+
+func TestMineUsageAndMarkdown(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	m := NewMemLayers(t.TempDir())
+	entries := []MineEntry{
+		{ID: "a", Date: "2026年12月03日", Importance: 4, Text: "对方说想过年一起回家"},
+		{ID: "b", Fuzzy: "一月内", Importance: 2, Text: "对方提过想养一只猫"},
+	}
+	if err := m.MineAppend(entries, now); err != nil {
+		t.Fatal(err)
+	}
+	_, hits := m.MineSearch("过年回家", now)
+	if len(hits) == 0 {
+		t.Fatal("expected a hit")
+	}
+	m.MineAttempt(true)
+	m.MineAttempt(false)
+	ids := make([]string, 0, len(hits))
+	for _, h := range hits {
+		ids = append(ids, h.ID)
+	}
+	m.MarkMineUsed(ids, now)
+	attempts, gotHits := m.MineUsageStats()
+	if attempts != 2 || gotHits != 1 {
+		t.Fatalf("usage not recorded: attempts=%d hits=%d", attempts, gotHits)
+	}
+	note := MineRecallNote(hits)
+	if !strings.Contains(note, "我想起了") || !strings.Contains(note, "过年") {
+		t.Fatalf("unexpected recall note: %s", note)
+	}
+	md := m.MineMarkdown(now)
+	if !strings.Contains(md, "# 我的记忆") || !strings.Contains(md, "共 2 条") || !strings.Contains(md, "想养一只猫") {
+		t.Fatalf("unexpected markdown: %s", md)
+	}
+	// 取用过的条目会被扣分，再搜同一句时仍能命中但排在后面；这里只验证不崩。
+	if block, _ := m.MineSearch("过年回家", now); block == "" {
+		t.Fatal("used entry should still be searchable")
+	}
+}
+
+func TestMineRecallNoteStripsSpeakerPrefixes(t *testing.T) {
+	note := MineRecallNote([]MineEntry{{Date: "2026年11月29日", Text: "18:49 阿辰：在吗；18:50 我：看海回来路上想到你说的那句话"}})
+	if strings.Contains(note, "18:49") || strings.Contains(note, "阿辰：") {
+		t.Fatalf("prefix not stripped: %s", note)
+	}
+	if !strings.Contains(note, "看海") {
+		t.Fatalf("expected readable text: %s", note)
+	}
 }
