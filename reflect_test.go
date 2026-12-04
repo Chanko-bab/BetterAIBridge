@@ -88,3 +88,18 @@ func TestReflectStateRoundTrip(t *testing.T) {
 		t.Fatalf("round trip = %+v", got)
 	}
 }
+
+func TestUnwrapModelJSON(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{`{"output":"对方应得那么轻，我是不是该安静退到一边。"}`, "对方应得那么轻，我是不是该安静退到一边。"},
+		{"```json\n{\"line\":\"我在等对方。\"}\n```", "我在等对方。"},
+		{"我就在这儿。", "我就在这儿。"},
+		{`{"changes":{"joy":1}}`, `{"changes":{"joy":1}}`},
+		{`{"output":""}`, `{"output":""}`},
+	}
+	for _, c := range cases {
+		if got := unwrapModelJSON(c.in); got != c.want {
+			t.Fatalf("unwrap(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

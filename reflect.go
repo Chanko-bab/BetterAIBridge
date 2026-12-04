@@ -158,8 +158,34 @@ func collapseBreaks(s string) string {
 }
 
 // sanitizeReflection keeps the hub readable: one line, no quotes, no pronouns
+
+// unwrapModelJSON 拆掉模型自作主张包的一层 JSON。小模型偶尔会把一句内心话
+// 写成 {"output":"…"}、{"line":"…"}，以前会原样写进信息统筹；这里只认字符串
+// 字段，别的形状一律原样返回，避免把正常句子弄坏。
+func unwrapModelJSON(s string) string {
+	t := strings.TrimSpace(s)
+	t = strings.TrimPrefix(t, "```json")
+	t = strings.TrimPrefix(t, "```")
+	t = strings.TrimSuffix(t, "```")
+	t = strings.TrimSpace(t)
+	if !strings.HasPrefix(t, "{") {
+		return s
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(t), &m) != nil {
+		return s
+	}
+	for _, key := range []string{"output", "line", "text", "content", "reply", "message"} {
+		if v, ok := m[key].(string); ok && strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return s
+}
+
 // that would break the 我/对方 rule, no runaway length.
 func sanitizeReflection(s string) string {
+	s = unwrapModelJSON(s)
 	s = strings.TrimSpace(s)
 	s = strings.Trim(s, "\"'“”‘’「」『』")
 	s = collapseBreaks(s)
