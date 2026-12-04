@@ -718,6 +718,10 @@ func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
 		reply.References = []string{refs}
 	}
 	k.record(reply)
+	// 每轮结束顺手看一眼压缩管线：跨天或够量就压，不等十分钟的定时器。
+	if k.memPipe != nil {
+		go k.memPipe.Tick(time.Now())
+	}
 	// 回复说完也算一次判断：她对自己刚说的话是什么感受。
 	k.finishBrainRound(body)
 	k.drainNotices()

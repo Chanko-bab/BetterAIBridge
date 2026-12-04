@@ -143,11 +143,33 @@ func (p *memoryPipeline) Tick(now time.Time) {
 		p.state.LastRotationDay = day
 		p.save()
 	}
+	p.catchUpLocked(now)
 	if p.state.LastRotationDay != day {
-		p.rotateLocked(now)
 		return
 	}
 	p.flushLocked(now, now, false)
+}
+
+// catchUpLocked 补跑错过的午夜：程序几天没开时，逐天滚动到当天。
+// 最多补 30 天，更早的直接并进昨天，避免启动时读上千个文件。
+func (p *memoryPipeline) catchUpLocked(now time.Time) {
+	last, err := time.ParseInLocation("2006.01.02", p.state.LastRotationDay, now.Location())
+	if err != nil {
+		p.state.LastRotationDay = now.Format("2006.01.02")
+		p.save()
+		return
+	}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if !last.Before(today) {
+		return
+	}
+	start := last
+	if today.Sub(start) > 30*24*time.Hour {
+		start = today.AddDate(0, 0, -30)
+	}
+	for d := start.AddDate(0, 0, 1); !d.After(today); d = d.AddDate(0, 0, 1) {
+		p.rotateLocked(d)
+	}
 }
 
 func (p *memoryPipeline) rotateLocked(now time.Time) {
