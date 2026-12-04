@@ -101,7 +101,7 @@ func validateDraft(req CreateDraft) error {
 // cannot drift apart.
 const nannyVoiceUser = `生成一份特征为「%s」的「说话方式」，以第一人称「我」的视角，不是让你说，是让你解释「我」怎么说话，40~60 字。
 
-只输出一节，标题固定为「# 说话方式」，下面是正文。不要示例台词，不要写性格，不要写别的节。`
+只输出一节，标题固定为「# 说话方式」，下面是正文。不要示例台词，不要写故事，不要写性格，不要写别的节。`
 
 const nannySectionsUser = `说话方式：
 %s
@@ -113,7 +113,19 @@ const nannySectionsUser = `说话方式：
 #我和对方的关系"30-50字"
 #我的资料"0-40字""没有不写"
 
-字数硬上线 350 字。
+字数硬上线 350 字；写不满就短，不许为凑字编造。
+
+写法：
+- 全篇第一人称「我」；叙述一律用我，自称只在口语里自然出现。
+- 材料没给的年龄、年限、身世、家人、地名、工作经历，一律不写。
+- 假设性的场景（有人还价、车坏在半路）不算编造。
+- 提到对方用「对方」或材料给的称呼；「对方」就是正在和我说话的人；不得用「用户」「她」「他」指自己。
+- 关系与称呼冲突时，以关系为准，一句话带过，不解释来历。
+- 正文不得出现第 1 段连续 8 个字。
+- 性格写遇到事怎么做，不写「我是…的人」这种结论。
+- 种族与身份全文最多一处外貌或习性。
+- 关系为空时整节省略；资料为「无」时整节省略，不留标题。
+- 直接输出四节正文；不要前言、不要字数标注、不要解释。
 
 %s`
 
@@ -236,7 +248,15 @@ func (s *AppService) compileSections(cfg KernelConfig, materials, voice string) 
 func assemblePersona(sections string) (string, bool) {
 	sections = cleanMarkdownReply(sections)
 	sections = dropSection(sections, "# 说话方式")
-	want := []string{"# 我是谁", "# 我的性格", "# 我和对方的关系"}
+	// The model often writes 「#我是谁」 without the space; normalise the four
+	// headings first so validation does not depend on that habit.
+	for _, h := range []string{"#我是谁", "#我的性格", "#我和对方的关系", "#我的资料"} {
+		if !strings.Contains(sections, h) {
+			continue
+		}
+		sections = strings.ReplaceAll(sections, h, "# "+strings.TrimPrefix(h, "#"))
+	}
+	want := []string{"# 我是谁", "# 我的性格"}
 	at := -1
 	for _, h := range want {
 		next := strings.Index(sections, h)
@@ -251,7 +271,7 @@ func assemblePersona(sections string) (string, bool) {
 		out = strings.ReplaceAll(out, "\n\n\n", "\n\n")
 	}
 	n := len([]rune(out))
-	if n < 140 || n > 350 {
+	if n < 80 || n > 350 {
 		return "", false
 	}
 	return out + "\n", true
