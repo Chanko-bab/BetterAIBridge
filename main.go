@@ -413,6 +413,12 @@ func runAgent(st *Store, slug string) error {
 		return fmt.Errorf("启动内核: %w", err)
 	}
 	kernel.StartMemory()
+	// 历史大块后台慢慢拆：每次启动最多 200 块，拆过的不再拆。
+	go func() {
+		if n, err := kernel.SplitMineMemory(200); err == nil && n > 0 {
+			debugLog(st, "minesplit: split %d blocks", n)
+		}
+	}()
 	defer kernel.Stop()
 
 	var quitting atomic.Bool

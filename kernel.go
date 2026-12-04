@@ -735,6 +735,14 @@ func (k *Kernel) MemoryLayers() map[string]any {
 	return out
 }
 
+// SplitMineMemory 把历史大块拆成单条，启动后后台慢慢跑。
+func (k *Kernel) SplitMineMemory(limit int) (int, error) {
+	if k.memLayers == nil {
+		return 0, nil
+	}
+	return k.memLayers.SplitMineBackfill(time.Now(), limit)
+}
+
 // MineMarkdown 是 [我的记忆] 的导出文本。
 func (k *Kernel) MineMarkdown() string {
 	if k.memLayers == nil {

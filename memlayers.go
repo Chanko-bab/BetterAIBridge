@@ -163,6 +163,12 @@ type MineEntry struct {
 	From       string   `json:"from,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 	CreatedAt  string   `json:"createdAt"`
+	// 拆分用：Parent 指向来源大块；Splitter 非空表示这条是拆出来的；
+	// Superseded 只出现在墓碑行（大块已被拆开），读的时候跳过。
+	Parent       string   `json:"parent,omitempty"`
+	Splitter     string   `json:"splitter,omitempty"`
+	Superseded   bool     `json:"superseded,omitempty"`
+	SupersededBy []string `json:"supersededBy,omitempty"`
 }
 
 var mineImportanceLabels = map[int]string{
@@ -268,6 +274,7 @@ func (m *MemLayers) MineSearch(query string, now time.Time) (string, []MineEntry
 	if err != nil || len(all) == 0 {
 		return "", nil
 	}
+	all = mineVisible(all)
 	terms := mineTerms(query)
 	if len(terms) == 0 {
 		return "", nil
@@ -330,7 +337,23 @@ func (m *MemLayers) MineSearch(query string, now time.Time) (string, []MineEntry
 	if len(hits) < limit {
 		limit = len(hits)
 	}
-	hits = hits[:limit]
+	// 同一天最多取两条：一天里的事往往互相不相关，多取只是占预算。
+	perDay := map[string]int{}
+	picked := make([]hit, 0, limit)
+	for _, h := range hits {
+		day := h.e.Date
+		if day != "" {
+			if perDay[day] >= 2 {
+				continue
+			}
+			perDay[day]++
+		}
+		picked = append(picked, h)
+		if len(picked) >= limit {
+			break
+		}
+	}
+	hits = picked
 	var lines []string
 	out := make([]MineEntry, 0, limit)
 	for _, h := range hits {
@@ -486,6 +509,13 @@ func (m *MemLayers) MineMarkdown(now time.Time) string {
 		b.WriteString("（还没有可导出的内容。）\n")
 		return b.String()
 	}
+	raw := len(all)
+	all = mineVisible(all)
+	hidden := raw - len(all)
+	if len(all) == 0 {
+		b.WriteString("（还没有可导出的内容。）\n")
+		return b.String()
+	}
 	sort.SliceStable(all, func(i, j int) bool {
 		if all[i].At != all[j].At {
 			return all[i].At > all[j].At
@@ -506,6 +536,9 @@ func (m *MemLayers) MineMarkdown(now time.Time) string {
 			label = "重要"
 		}
 		fmt.Fprintf(&b, "- %s（%s）：%s\n", when, label, e.Text)
+	}
+	if hidden > 0 {
+		fmt.Fprintf(&b, "\n（另有 %d 条大块已拆分，原文保留在 mine.jsonl。）\n", hidden)
 	}
 	return b.String()
 }

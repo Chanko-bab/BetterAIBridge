@@ -405,6 +405,13 @@ func (p *memoryPipeline) foldOldLocked(now time.Time) {
 				p.state.Failures++
 				continue
 			}
+			// 新折出来的块立刻拆成单条，避免又攒成三百字的大块。
+			for _, e := range entries {
+				if _, err := p.layers.SplitMineBlock(e, now); err != nil {
+					p.state.Failures++
+					break
+				}
+			}
 			p.state.MineFolds++
 		}
 		p.state.FoldedDays = append(p.state.FoldedDays, day)
@@ -465,7 +472,7 @@ func (p *memoryPipeline) Stats() map[string]any {
 		"windowLines":  windowLines,
 		"windowChars":  runeLen(window),
 		"dailyFiles":   len(daily),
-		"mineEntries":  len(mine),
+		"mineEntries":  len(mineVisible(mine)),
 		"flushes":      p.state.Flushes,
 		"mineFolds":    p.state.MineFolds,
 		"failures":     p.state.Failures,

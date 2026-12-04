@@ -760,3 +760,10 @@
 - `kernel.go`：Chat 先过闸门；`clarify` 本地回、不调模型；`maybe` 才请小脑；`direct` 走时间窗 + 我的记忆；只有命中才写 `[回忆]`。
 - `memlayers.go`：`mine_used.json` 分 `rule/model/clarify` 计数；设置页显示明细。
 - 验收：`go test .` 12.209s；实机「回忆」→ 随机澄清句（0.4 秒内出现）、「上周我们去的那家店叫什么」→ 模型判 direct、搜索无命中→不落回忆事件；LLM 配置已还原。
+
+### 60. 历史大块拆分（2026-12-04）
+
+- 新增 `memsplit.go`：规则切分（引号保护、时间前缀、噪声、80 字、12 条上限）、墓碑式替换、启动回填（≤200 块）、折旧后即时拆。
+- `memlayers.go`：`MineEntry` 加 `parent/splitter/superseded/supersededBy`；`mineVisible` 同时隐藏墓碑与原文大块；检索同日最多 2 条；导出跳过墓碑并加脚注；统计按可见条数。
+- 验收：`go test .` 12.325s（`memsplit_test.go` 五例）；devdata5 实机 4 块 → 23 行、回顾命中派生条目。
+- 取舍：不做模型拆分，留 `splitter` 字段；`Used` 计数不迁移。
