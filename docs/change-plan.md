@@ -737,3 +737,11 @@
 - 迁移：首次启动纯规则导入旧日文件（今天/昨天→daily，更早→mine，跳过状态/调试/时间，最多 6 行 / 300 字），幂等。
 - 测试：`memlayers_test.go` 七例（窗口去状态与轮上限、字数上限、摘要顺序、mine 检索与重要度、线索词、迁移幂等、三层进提示词）。
 - 未做：M2 压缩管线与 00:00 滚动/补跑/模型压缩；M3 检索打磨与导出。预算 2000/900/600 先按试用值。
+
+## §57 M2：记忆压缩管线
+
+- 新增 `memory_pipeline.go`：`MemoryConfig` / `memoryState` / 10 分钟 Tick / 跨天滚动 / 启动补跑 / 模型压缩 + 规则兜底 / `Stats` / `FoldNow`。
+- 接线：`Kernel.StartMemory()`（`main.go` 启动后调用）、`MemoryLayers()`、`FoldMemoryNow()`；`MemoryStats` 返回 `layers`；`DigestMemoryNow` 改为「压一次 + 折旧」。
+- 前端：设置页四行统计（在读日志/日志摘要/我的记忆/上次整理），整理按钮文案改「这次没整理：<原因>」。
+- 修复：首次 Tick 不能把当天流水折进昨天（`LastRotationDay` 为空时先置今天）；`saveLocked` 实际叫 `save`；测试的 `emitChat` 参数顺序与阈值。
+- 验证：`go test -count=1 .` 11.338s、`tsc` 0、CDP 实机四行统计正确。

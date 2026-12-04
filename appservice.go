@@ -374,6 +374,7 @@ func (s *AppService) MemoryStats() map[string]any {
 		"dir":     filepath.Join(dir, "entity", "memory"),
 		"stats":   mem.Stats(),
 		"digest":  mem.LatestDigest(600),
+		"layers":  s.kernel.MemoryLayers(),
 	}
 }
 
@@ -389,9 +390,14 @@ func (s *AppService) DigestMemoryNow() (SmallBrainResult, error) {
 	if s.kernel == nil {
 		return SmallBrainResult{}, fmt.Errorf("内核还没启动")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	return s.kernel.DigestMemory(ctx)
+	n, err := s.kernel.FoldMemoryNow()
+	if err != nil {
+		return SmallBrainResult{}, err
+	}
+	if n == 0 {
+		return SmallBrainResult{Skipped: true, Reason: "还没有新的流水"}, nil
+	}
+	return SmallBrainResult{Digest: fmt.Sprintf("已压成 %d 行", n), Bytes: int64(n), Files: []string{"daily"}}, nil
 }
 
 // ReloadKernel re-reads llm.json and persona.md so edits made outside the panel

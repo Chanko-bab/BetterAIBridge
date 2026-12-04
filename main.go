@@ -412,6 +412,7 @@ func runAgent(st *Store, slug string) error {
 	if err := kernel.Start(); err != nil {
 		return fmt.Errorf("启动内核: %w", err)
 	}
+	kernel.StartMemory()
 	defer kernel.Stop()
 
 	var quitting atomic.Bool

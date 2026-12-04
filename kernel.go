@@ -96,6 +96,7 @@ type Kernel struct {
 	hub       *Hub
 	mem       *MemStore
 	memLayers *MemLayers
+	memPipe   *memoryPipeline
 
 	// lastUserEvent is the id of the turn's user line, so the reply can cite
 	// what it answers instead of floating free on the timeline.
@@ -177,6 +178,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		brainEval:   NewBraEval(agentDir),
 	}
 	_ = k.memLayers.MigrateOldRules(agentDir, agent, time.Now())
+	k.memPipe = NewMemoryPipeline(agentDir, agent, k.hub, k.memLayers)
 	k.loadHistory()
 	return k, nil
 }
@@ -628,6 +630,29 @@ func (k *Kernel) drainNotices() {
 func noticeFunction(n EngineNotice) string {
 	_ = n
 	return FuncBrain
+}
+
+// StartMemory 启动记忆压缩管线：每十分钟看一次，跨天滚动，够量就压。
+func (k *Kernel) StartMemory() {
+	if k.memPipe != nil {
+		go k.memPipe.Run(nil)
+	}
+}
+
+// MemoryLayers 给设置页看的三层统计。
+func (k *Kernel) MemoryLayers() map[string]any {
+	if k.memPipe == nil {
+		return map[string]any{}
+	}
+	return k.memPipe.Stats()
+}
+
+// FoldMemoryNow 立刻压一次，再折一次旧摘要。
+func (k *Kernel) FoldMemoryNow() (int, error) {
+	if k.memPipe == nil {
+		return 0, fmt.Errorf("记忆管线还没启动")
+	}
+	return k.memPipe.FoldNow(time.Now())
 }
 
 // DigestMemory runs one small-brain digest right now. It only reads memory

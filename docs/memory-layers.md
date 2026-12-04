@@ -75,3 +75,15 @@
 - M3：提及检索的排序与命中率、导出 `mine.md`、把「回忆」事件写回日志。
 
 接口先留在 `memlayers.go`：`LiveWindow`、`SummaryBlock`、`WriteDaily`、`MineAppend`、`MineSearch`、`MigrateOldRules`。
+
+## 七、M2：压缩管线（已落地）
+
+- 配置 `entity/config/memory.json`：`enabled`（默认 true）、`useModel`（默认 true）、`bufferEvents`（40）、`bufferRunes`（3000）、`dailyRunes`（1600）。
+- 状态 `entity/state/memory.json`：`lastSummarizedSeq`、`lastRotationDay`、`flushes`、`mineFolds`、`failures`、`lastAt`。
+- 触发：内核每 10 分钟 `Tick` 一次；每轮回复后也会 `Tick`，跨 00:00 先滚动、否则按阈值压；启动补跑（最后一次滚动日落后于今天时补齐，最多 30 天）。
+- 压缩：先走小模型（8 行以内、12 秒超时），失败回落纯规则（只留聊天/回忆/大脑、合并同一个人、最多 12 行、每行 90 字）。
+- 滚动：当天流水写 `daily/<今天>.md`；`rotateLocked` 把剩余流水强制写进昨天，再把 ≤ 前天的 daily 折成 [我的记忆] 条目（每 8 行一组、最多 3 组、300 字，`from=daily:<day>`）。
+- 兜底与幂等：`lastSummarizedSeq` 只在写盘成功后推进；同一天重复调用不会重复写；失败计入 `failures`，下一轮重试。
+- 统计（设置页「记忆与归档」）：在读日志（条数/字数）、日志摘要（天数）、我的记忆（条数）、上次整理（滚动日、压缩是否关闭）。
+- 手动整理：`立即整理一次` → `FoldMemoryNow`，压掉当前缓冲并折旧；没有新流水时回「这次没整理：还没有新的流水」。
+- 实测（2026-12-04，devdata5）：在读 44 条 / 1697 字、摘要 2 天、我的记忆 4 条、上次整理 2026.12.04；`go test -count=1 .` 11.338s 全绿。

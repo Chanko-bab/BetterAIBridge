@@ -2525,6 +2525,11 @@ const renderChat = () => {
             started: boolean;
             stats: { files: number; bytes: number; lines: number; oldestDay: string; newestDay: string };
             digest: string;
+            layers?: {
+                windowLines: number; windowChars: number; dailyFiles: number; mineEntries: number;
+                flushes: number; mineFolds: number; failures: number;
+                lastRotation?: string; lastAt?: string; enabled?: boolean; useModel?: boolean;
+            };
         };
         pageActions.innerHTML = `
             <button class="btn ghost" id="downloads-open">下载</button>
@@ -2916,11 +2921,16 @@ const renderChat = () => {
                     return;
                 }
                 const s = info.stats || ({} as MemoryStatsView["stats"]);
+                const l = info.layers || ({} as NonNullable<MemoryStatsView["layers"]>);
                 const rows: [string, string][] = [
                     ["天数", `${s.files ?? 0} 天`],
                     ["行数", `${s.lines ?? 0} 行`],
                     ["大小", fmtBytes(Number(s.bytes || 0))],
                     ["范围", s.oldestDay ? `${s.oldestDay} → ${s.newestDay}` : "还没有记忆"],
+                    ["在读日志", `${l.windowLines ?? 0} 条 / ${l.windowChars ?? 0} 字`],
+                    ["日志摘要", `${l.dailyFiles ?? 0} 天`],
+                    ["我的记忆", `${l.mineEntries ?? 0} 条`],
+                    ["上次整理", l.lastRotation ? `滚动 ${l.lastRotation}${l.enabled === false ? "（压缩已关）" : ""}` : "还没滚动过"],
                 ];
                 stats.innerHTML = rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
                 digest.textContent = (info.digest || "").trim() || "还没有摘要。";
@@ -2935,8 +2945,8 @@ const renderChat = () => {
             btn.disabled = true;
             status.textContent = "整理中…（要调用模型，可能要几十秒）";
             try {
-                const r = await AppService.DigestMemoryNow() as unknown as { skipped: boolean; reason?: string; bytes?: number; digest?: string };
-                const msg = r.skipped ? `跳过：${r.reason || "还没到容量"}` : `已整理 ${fmtBytes(Number(r.bytes || 0))}，摘要 ${(r.digest || "").length} 字`;
+                const r = await AppService.DigestMemoryNow() as unknown as { skipped: boolean; reason?: string; digest?: string };
+                const msg = r.skipped ? `这次没整理：${r.reason || "还没有新的流水"}` : (r.digest || "已整理");
                 await loadMemory();
                 document.getElementById("mem-status")!.textContent = msg;
             } catch (err) {
