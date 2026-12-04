@@ -1,4 +1,4 @@
-import {AppService} from "../bindings/betteraibridge";
+﻿import {AppService} from "../bindings/betteraibridge";
 import {Events, Window as WailsWindow} from "@wailsio/runtime";
 
 type AgentView = {
@@ -808,7 +808,14 @@ function renderCreate() {
     ];
     const progress = () => `<div class="wizard-progress">${[0, 1, 2, 3, 4].map((i) =>
         `<span class="${i === step ? "active" : (i < step ? "done" : "")}"></span>`).join("")}</div>`;
-    const err = () => error ? `<p class="wizard-error">${esc(error)}</p>` : "";
+    const err = () => {
+        if (!error) return "";
+        const cut = error.indexOf("\n---\n");
+        const head = cut >= 0 ? error.slice(0, cut) : error;
+        const detail = cut >= 0 ? error.slice(cut + 5).trim() : "";
+        return `<div class="wizard-error"><p>${esc(head)}</p>${detail
+            ? `<details><summary>查看详情</summary><pre>${esc(detail)}</pre></details>` : ""}</div>`;
+    };
     const head = (title: string, hint = "") => `
         <div class="wizard-head">
             <div class="create-kicker">保姆 · 第 ${step + 1} 步</div>
@@ -958,6 +965,7 @@ function renderCreate() {
             </div>`;
         bindWindowButtons();
         bindStep();
+        bindDraftSync();
     };
 
     const close = async () => {
@@ -1002,9 +1010,28 @@ function renderCreate() {
         if (custom) draft.customStyle = custom.value.trim();
         draft.voice = (document.getElementById("w-voice") as HTMLSelectElement).value;
     };
+    // collectAll reads whatever is currently on screen. The wizard no longer
+    // depends on "this step collects these fields": generate/next/back and the
+    // inputs themselves all funnel through here, so a repaint cannot drop an
+    // edit that was never submitted.
+    const collectAll = () => {
+        if (document.getElementById("w-nick")) collectKey();
+        if (document.getElementById("w-name")) collectBasic();
+        if (document.getElementById("w-age")) collectDetails();
+        if (document.getElementById("w-relation")) collectTitle();
+        if (document.getElementById("w-style")) collectStyle();
+    };
+    const bindDraftSync = () => {
+        const root = document.querySelector(".wizard-card");
+        if (!root) return;
+        root.querySelectorAll("input,select,textarea").forEach((el) => {
+            el.addEventListener("input", collectAll);
+            el.addEventListener("change", collectAll);
+        });
+    };
 
     const testKey = async (advance: boolean) => {
-        collectKey();
+        collectAll();
         if (!draft.userNickname) { error = "先填您的昵称——程序内部只按昵称认识您。"; paint(); return; }
         if (!draft.apiKey) { error = "先填 API Key"; paint(); return; }
         busy = true; error = ""; paint();
@@ -1021,6 +1048,7 @@ function renderCreate() {
 
     const next = async () => {
         error = "";
+        collectAll();
         if (step === 0) { await testKey(true); return; }
         if (step === 1) {
             collectBasic();
@@ -1038,6 +1066,7 @@ function renderCreate() {
 
     const back = () => {
         error = "";
+        collectAll();
         if (step === 1) collectBasic();
         if (step === 2) collectDetails();
         if (step === 3) collectTitle();
@@ -1062,7 +1091,7 @@ function renderCreate() {
     };
 
     const generate = async () => {
-        collectStyle();
+        collectAll();
         if (draft.style === "自定义" && draft.customStyle.replace(/\s/g, "").length < 30) {
             error = "自定义性格至少写 30 字：脾气、说话方式、遇事反应。"; paint(); return;
         }
@@ -1089,7 +1118,7 @@ function renderCreate() {
     };
 
     const regenerateStyle = async () => {
-        collectStyle();
+        collectAll();
         busy = true; error = ""; paint();
         try {
             styleProfile = await AppService.AnalyzeCustomStyle(draft) as unknown as CustomStyleProfile;
@@ -1101,7 +1130,7 @@ function renderCreate() {
     };
 
     const create = async () => {
-        collectStyle();
+        collectAll();
         if (!draft.style) { error = "先选一个性格底子。"; paint(); return; }
         if (draft.style === "自定义" && draft.customStyle.replace(/\s/g, "").length < 30) {
             error = "自定义性格至少写 30 字：脾气、说话方式、遇事反应。"; paint(); return;
@@ -1132,7 +1161,7 @@ function renderCreate() {
         document.getElementById("w-back")?.addEventListener("click", back);
         document.getElementById("w-next")?.addEventListener("click", () => void next());
         document.getElementById("w-test")?.addEventListener("click", () => void testKey(false));
-        document.getElementById("w-skip")?.addEventListener("click", () => { collectDetails(); step = 3; paint(); });
+        document.getElementById("w-skip")?.addEventListener("click", () => { collectAll(); step = 3; paint(); });
         document.getElementById("w-think")?.addEventListener("click", () => void think());
         document.getElementById("w-generate")?.addEventListener("click", () => void generate());
         document.getElementById("w-style-regen")?.addEventListener("click", () => void regenerateStyle());

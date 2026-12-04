@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -140,22 +142,68 @@ func (s *AppService) CompilePersona(req CreateDraft) (string, error) {
 		return "", err
 	}
 	if err := validateDraft(req); err != nil {
-		return "", err
+		pe := &personaError{Stage: "draft", Code: genCodeNoKey, Message: err.Error()}
+		s.logPersonaErr(pe, cfg, 0)
+		return "", pe
 	}
 	materials := personaMaterials(req)
 	voice, err := s.compileVoice(cfg, personaFeature(req))
-	if err != nil || len([]rune(voice)) < 20 {
+	if err != nil {
+		pe := asStageError("voice", err)
+		s.logPersonaErr(pe, cfg, 0)
+		return "", pe
+	}
+	if len([]rune(voice)) < 20 {
 		voice = ""
 	}
 	sections, err := s.compileSections(cfg, materials, voice)
 	if err != nil {
-		return "", err
+		pe := asStageError("sections", err)
+		s.logPersonaErr(pe, cfg, 0)
+		return "", pe
 	}
 	out, ok := assemblePersona(sections)
 	if !ok {
-		return "", fmt.Errorf("保姆没有整理出可用的人格")
+		pe := &personaError{
+			Stage:   "assemble",
+			Code:    genCodeStructure,
+			Message: stageMessage("assemble", genCodeStructure),
+			Snippet: truncateRunes(sections, 800),
+		}
+		s.logPersonaErr(pe, cfg, len([]rune(sections)))
+		return "", pe
 	}
 	return out, nil
+}
+
+// asStageError normalizes any failure into a personaError for the given stage.
+func asStageError(stage string, err error) *personaError {
+	var pe *personaError
+	if errors.As(err, &pe) {
+		pe.Stage = stage
+		return pe
+	}
+	return newStageError(stage, err)
+}
+
+// logPersonaErr writes one failure record (never the key) and keeps the last
+// ten. Logging is best effort and must not change the error the user sees.
+func (s *AppService) logPersonaErr(pe *personaError, cfg KernelConfig, chars int) {
+	if s == nil || s.store == nil || pe == nil {
+		return
+	}
+	host := ""
+	if u, err := url.Parse(strings.TrimSpace(cfg.BaseURL)); err == nil {
+		host = u.Host
+	}
+	writePersonaGenLog(s.store.Root, personaLogRecord{
+		Stage:   pe.Stage,
+		Code:    pe.Code,
+		Model:   cfg.Model,
+		BaseURL: host,
+		Chars:   chars,
+		Snippet: pe.Snippet,
+	})
 }
 
 // personaFeature is the step-1 hook: race plus identity, nothing about
@@ -219,7 +267,11 @@ func (s *AppService) compileVoice(cfg KernelConfig, feature string) (string, err
 	}
 	reply = cleanMarkdownReply(reply)
 	if reply == "" {
-		return "", fmt.Errorf("保姆没有写出说话方式")
+		return "", &personaError{
+			Stage:   "voice",
+			Code:    genCodeEmpty,
+			Message: stageMessage("voice", genCodeEmpty),
+		}
 	}
 	return reply, nil
 }
@@ -239,7 +291,11 @@ func (s *AppService) compileSections(cfg KernelConfig, materials, voice string) 
 	}
 	reply = cleanMarkdownReply(reply)
 	if reply == "" {
-		return "", fmt.Errorf("保姆没有写出其余四节")
+		return "", &personaError{
+			Stage:   "sections",
+			Code:    genCodeEmpty,
+			Message: stageMessage("sections", genCodeEmpty),
+		}
 	}
 	return reply, nil
 }

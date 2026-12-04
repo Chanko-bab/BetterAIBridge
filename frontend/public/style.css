@@ -1390,3 +1390,16 @@ img { -webkit-user-drag: none; }
     position: absolute; top: 0; left: 0; right: 0; z-index: 10;
 }
 .selector-shell .selector-main { top: 44px; }
+
+/* P1c：操作栏跟着内容走，不再被钉在卡片底 */
+.wizard-card .wizard-actions { position: static; background: none; padding-top: 0; }
+.create-shell .wizard-actions { margin-top: 16px; }
+
+/* P1a：失败原因 + 可展开的详情 */
+.wizard-error { background: #fdecea; border: 1px solid #f5c2c0; border-radius: 10px; padding: 10px 12px; color: #8a1f1b; font-size: 13px; line-height: 1.6; }
+.wizard-error p { margin: 0; }
+.wizard-error details { margin-top: 6px; }
+.wizard-error summary { cursor: pointer; color: #a33; }
+.wizard-error pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 180px; overflow: auto; }
+body[data-theme="dark"] .wizard-error { background: #3a1f1e; border-color: #5c2a28; color: #ffb4ae; }
+body[data-theme="dark"] .wizard-error summary { color: #e88; }

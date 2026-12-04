@@ -984,12 +984,21 @@ func callChatCompletion(ctx context.Context, cfg KernelConfig, system string, hi
 	client := &http.Client{Timeout: 60 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("调用模型失败: %w", err)
+		code := genCodeNetwork
+		var ne net.Error
+		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+			code = genCodeTimeout
+		}
+		return "", &modelError{Code: code, Snippet: truncateRunes(err.Error(), 200), Err: err}
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("模型返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return "", &modelError{
+			Code:    classifyStatus(resp.StatusCode),
+			Status:  resp.StatusCode,
+			Snippet: truncateRunes(string(raw), 200),
+		}
 	}
 	var parsed struct {
 		Choices []struct {

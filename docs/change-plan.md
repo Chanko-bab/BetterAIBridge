@@ -842,3 +842,15 @@
 - 材料固定 11 行（名字/自称/种族/身份/性别/我的性格/我的资料/对方叫/对方是我的/我叫对方/我对待除对方外的人）；第 1 段只看到「种族·身份」。
 - 测试：`TestCompilePersonaTwoStage`、`TestCompilePersonaEmptyRelationLeavesNoClaim`、`TestCompilePersonaThinVoiceStillWorks`、`TestRelationEmptyMakesNoClaim`、`TestGeneratedPersonaOmitsEmptyRelation`、`TestKernelMeeting*`。
 
+
+## §67 P1 生成诊断、字段同步与操作栏归位（2026-12-05）
+
+**目标**：生成失败能说清原因、填写不丢、按钮不悬空。
+
+- 错误分层：`personaError{stage,code,message,snippet}`；stage = voice / sections / assemble / draft；code = network / timeout / invalid_key(401,403) / quota(402) / rate(429) / server(5xx) / http_other / empty / short / structure / no_key。`modelError` 只保留状态码与 200 字片段，不再把 2MB body 塞进错误。
+- 失败原文：`<数据根>/logs/persona_gen/<timestamp>.json`，保留最近 10 份；只写 stage/code/model/base_host/chars/snippet（≤2000 字），不含 Key 与完整 Base URL；只有失败才写。
+- UI：错误框 = 一句结论 + 「查看详情」（`<details>` 展开原始片段，限高 180px，深色适配）。
+- 字段同步：`collectAll()` + `bindDraftSync()`；input/select/textarea 变化即写 draft，paint 后重新绑定；testKey/next/back/generate/regenerateStyle/create/跳过 全部先 collectAll，不再依赖步骤收集。
+- 操作栏：去掉 `.wizard-card .wizard-actions` 的 sticky 与 `.create-shell .wizard-actions` 的 `margin-top:auto`，改为 16px 跟随内容。
+- 测试：`personaerr_test.go` 五例（状态码映射、片段截断、文案带详情、11 种 code 均有可读文案、日志保留 10 份且无 Key）。
+- 已知边界：日志按数据根共享、不按智能体分目录；「查看详情」直接展示模型原文（用户已确认要给自己看）。
