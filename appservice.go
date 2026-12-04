@@ -461,6 +461,7 @@ func (s *AppService) HubLog(limit, days int) []map[string]any {
 			"actor":      slotLabel(who, e.Actor),
 			"role":       e.Actor,
 			"text":       e.Text,
+			"summary":    e.Summary,
 			"intent":     e.Intent,
 			"references": e.References,
 			"knowledge":  e.Knowledge,

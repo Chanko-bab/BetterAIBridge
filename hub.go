@@ -129,13 +129,16 @@ func defaultIntent(e HubEvent) string {
 // HubEvent is the single normalized event shape. All sources (chat, abilities,
 // small brain, modules) write here; only this hub is replayed to the agent.
 type HubEvent struct {
-	Seq        int64    `json:"seq,omitempty"`
-	ID         string   `json:"id,omitempty"`
-	At         string   `json:"at"`
-	Project    string   `json:"project"`
-	Function   string   `json:"function"`
-	Actor      string   `json:"actor"`
-	Text       string   `json:"text"`
+	Seq      int64  `json:"seq,omitempty"`
+	ID       string `json:"id,omitempty"`
+	At       string `json:"at"`
+	Project  string `json:"project"`
+	Function string `json:"function"`
+	Actor    string `json:"actor"`
+	Text     string `json:"text"`
+	// Summary 只给人看：例如“愤怒 +2、理智 -1”。它不参与提示词，
+	// 智能体只读 Text 里的那句内心话。
+	Summary    string   `json:"summary,omitempty"`
 	Intent     string   `json:"intent,omitempty"`
 	References []string `json:"references,omitempty"`
 	Knowledge  string   `json:"knowledge,omitempty"`

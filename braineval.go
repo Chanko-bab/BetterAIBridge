@@ -663,27 +663,26 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 			saveMind(k.agentDir, mindSt)
 			k.notePauseChange(pausedNow, resumedNow, now)
 		}
-		// 给智能体看的是一句内心话（line 优先，没有才用 why），不带数字。
+		// 一条事件同时承载「人看的档位」与「智能体看的内心话」：
+		// Text 只有括号里的话，档位放在 Summary 里，避免同一句写两遍。
 		thought := braEvalThought(res.Line)
 		if thought == "" {
 			thought = braEvalThought(res.Why)
 		}
-		if thought != "" {
+		summary := braEvalSummaryLine(res)
+		if thought != "" || summary != "" {
+			text := ""
+			if thought != "" {
+				text = "（" + thought + "）"
+			}
 			k.record(HubEvent{
 				At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
-				Text: thought, Knowledge: KnowledgeInteroception, Importance: 1,
+				Text: text, Summary: summary, Knowledge: KnowledgeInteroception, Importance: 1,
 				Visibility: VisibilityAgent, Memory: MemorySkip, Source: "braineval",
 			})
 		}
 		if res.Reflect {
 			go k.reflectOnEval(now)
-		}
-		if line := braEvalBandLine(res, thought); line != "" {
-			k.record(HubEvent{
-				At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
-				Text: line, Knowledge: KnowledgeInteroception, Importance: 1,
-				Visibility: VisibilityDebug, Memory: MemorySkip, Source: "braineval",
-			})
 		}
 		k.maybeSelfExcite(res, now)
 	}()
@@ -720,6 +719,22 @@ func braEvalThought(why string) string {
 		s = string(r[:40]) + "…"
 	}
 	return s
+}
+
+// braEvalSummaryLine 只出档位，人看的那一段；智能体永远看不到它。
+func braEvalSummaryLine(res braEvalResult) string {
+	parts := make([]string, 0, len(res.Changes)+1)
+	for _, key := range emotionKeys {
+		band, ok := res.Changes[key]
+		if !ok || band == 0 {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s %+d", emotionNames[key], band))
+	}
+	if res.Reason != 0 {
+		parts = append(parts, fmt.Sprintf("理智 %+d", res.Reason))
+	}
+	return strings.Join(parts, "、")
 }
 
 // braEvalBandLine 把判断压成一行档位日志：只列真正动了的方向。

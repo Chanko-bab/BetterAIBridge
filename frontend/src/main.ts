@@ -3343,7 +3343,7 @@ const renderChat = () => {
         await load();
 
         type HubRow = {
-            seq: number; at: string; project: string; function: string; actor: string; role?: string; text: string;
+            seq: number; at: string; project: string; function: string; actor: string; role?: string; text: string; summary?: string;
             intent: string; references?: string[]; memory: string; visibility: string; importance: number; knowledge: string;
         };
         const hubLog = document.getElementById("hub-log")!;
@@ -3363,10 +3363,16 @@ const renderChat = () => {
             if (fn === "大脑" && text.length > 2 && text.startsWith("（") && text.endsWith("）")) {
                 text = text.slice(1, -1);
             }
+            // 档位是给人看的，和内心话同属一条事件；智能体只读括号里那句。
+            const summary = (r.summary || "").trim();
+            if (summary) {
+                const inner = text.replace(/^（/, "").replace(/）$/, "");
+                text = `小脑：${summary}` + (inner ? `（${inner}）` : "");
+            }
             const head = `[${clock}][${r.project}][${fn}][${r.actor}]`;
             const meta = JSON.stringify({
                 seq: r.seq, at: r.at, role: r.role || "", intent: r.intent, memory: r.memory,
-                knowledge: r.knowledge, importance: r.importance,
+                knowledge: r.knowledge, importance: r.importance, summary: r.summary || "",
                 visibility: r.visibility, references: r.references || [],
             });
             // 调试行是仪器读数：照旧显示，但压暗，和「想法」区分开。
