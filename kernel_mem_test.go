@@ -58,7 +58,7 @@ func TestKernelMeetingLineOnlyOnce(t *testing.T) {
 	}
 	finishReplyForTest(t, k, reply2)
 	lines := k.mem.Recent(1)
-	meet := "[BAB][大脑][我]：今天，我开始认识「阿辰」。"
+	meet := "[BAB][大脑][我]：我认识了对方，阿辰"
 	n := 0
 	for _, line := range lines {
 		if strings.HasSuffix(line, meet) {
@@ -74,7 +74,7 @@ func TestKernelMeetingLineOnlyOnce(t *testing.T) {
 	}
 	meets := 0
 	for _, e := range k.hub.Recent(20) {
-		if !strings.Contains(e.Text, "我开始认识") {
+		if !strings.Contains(e.Text, "我认识了") {
 			continue
 		}
 		meets++
@@ -95,7 +95,7 @@ func TestKernelMeetingFallsBackToUserWord(t *testing.T) {
 	}
 	finishReplyForTest(t, k, reply)
 	joined := strings.Join(k.mem.Recent(1), "\n")
-	if !strings.Contains(joined, "今天，我开始认识「用户」。") {
+	if !strings.Contains(joined, "我认识了对方，用户") {
 		t.Fatalf("没有昵称时没有回落：%s", joined)
 	}
 }

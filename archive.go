@@ -1165,10 +1165,7 @@ func normalizeLegacyRelation(rel string) string {
 	case "主人", "朋友", "家人", "恋人", "搭档", "老师":
 		return rel
 	}
-	if rel == "" {
-		return ""
-	}
-	return "陌生"
+	return ""
 }
 
 func legacyStyleExists(name string) bool {

@@ -832,3 +832,13 @@
 - 说话方式阈值从 120 字降到 30 字（40–60 的规格不该再被 120 卡住）。
 - 组装仍是「四节在前、说话方式在最后」，总长校验 200–1800 字。
 - 单次回退（`nannyPersonaSystem`）暂时还是旧版五节 300–900 字，与新版不一致，待下一步统一。
+
+## 66. 清除「陌生」与两段式生成的定稿（2026-12-05）
+
+- 关系不再有「陌生」这个状态：空关系就是没填。`RelationStranger` 删除，`relationBlock` 在关系为空时只写「对方是{昵称}。」，不写「我把对方当作…」；存档里的未知旧关系读成空，不做迁移。
+- 初见层保留三小时，但只谈熟悉度：关系为空写「身份还没定下来」，有身份写「身份是你一开始就认下的（X）」。
+- 认识事件改在**第一次打开面板**时写：`我认识了我的{关系}，{称呼}`（关系为空写「我认识了对方，{称呼}」），`visibility=agent`、`memory=write`、`source=meet`，`lifecycle.metAt` 兼作已发标记。
+- 人格生成改为两段式、无长驻系统提示词：第 1 段只写「# 说话方式」（40–60 字），第 2 段拿它写四节（60–80 / 90–120 / 30–50 / 0–40），硬上限 350 字；说话方式只用于第二段，**不进入 persona.md**；单次回退也按四节 350 字。
+- 材料固定 11 行（名字/自称/种族/身份/性别/我的性格/我的资料/对方叫/对方是我的/我叫对方/我对待除对方外的人）；第 1 段只看到「种族·身份」。
+- 测试：`TestCompilePersonaTwoStage`、`TestCompilePersonaEmptyRelationLeavesNoClaim`、`TestCompilePersonaThinVoiceStillWorks`、`TestRelationEmptyMakesNoClaim`、`TestGeneratedPersonaOmitsEmptyRelation`、`TestKernelMeeting*`。
+

@@ -28,7 +28,7 @@ const (
 // by its builder — no default, no invented relation.
 const (
 	tplIdentity  = "我叫{{agent}}。"
-	tplStranger  = "对方是{{user}}，我还不太认识对方。"
+	tplUser      = "对方是{{user}}。"
 	tplKnown     = "对方是{{user}}，我把对方当作{{relation}}。"
 	tplAddress   = "我称呼对方「{{address}}」。"
 	tplTime      = "# 现在\n%d 年 %d 月 %d 日，星期%s，%s %d 点 %02d 分。"
@@ -196,10 +196,9 @@ func newLayer(id, title, body string) PromptLayer {
 }
 
 // relationBlock only adds what the persona may not spell out consistently:
-// who she is, who the user is, and how she calls the user. Relation has three
-// states — 陌生 (default, not met yet), a preset, or free text — and 陌生 is a
-// statement ("I don't know them yet"), never an empty hole and never a claim
-// about the user.
+// who she is, who the user is, and how she calls the user. Relation is a
+// preset or free text; an empty relation says only who the user is and never
+// claims closeness the user did not choose.
 func relationBlock(a Agent) string {
 	who := strings.TrimSpace(a.Name)
 	if who == "" {
@@ -219,10 +218,10 @@ func relationBlock(a Agent) string {
 		lines = append(lines, renderBlock(tplIdentity, vals))
 	}
 	if vals["user"] != "" {
-		if rel := vals["relation"]; rel == "" || rel == RelationStranger {
-			lines = append(lines, renderBlock(tplStranger, vals))
-		} else {
+		if vals["relation"] != "" {
 			lines = append(lines, renderBlock(tplKnown, vals))
+		} else {
+			lines = append(lines, renderBlock(tplUser, vals))
 		}
 	}
 	if vals["address"] != "" {
@@ -251,8 +250,8 @@ func firstMeetBlock(a Agent, metAt, now time.Time) string {
 	rel := strings.TrimSpace(a.Relation)
 	var b strings.Builder
 	b.WriteString("# 初见\n")
-	if rel == "" || rel == RelationStranger {
-		b.WriteString("你和对方认识还不到三个小时，还没给对方定下身份，只知道该怎么称呼对方。\n")
+	if rel == "" {
+		b.WriteString("你和对方认识还不到三个小时，身份还没定下来，只知道该怎么称呼对方。\n")
 	} else {
 		b.WriteString("你和对方认识还不到三个小时。身份是你一开始就认下的（" + rel + "），但你还不知道对方的习惯、边界、说话方式。\n")
 	}

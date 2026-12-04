@@ -69,19 +69,17 @@ func TestBuildPromptSkipsEmptyLayers(t *testing.T) {
 	}
 }
 
-// 陌生 is a state, not a hole: it says "I don't know them yet" and never
-// asserts a relation the user did not choose.
-func TestRelationStrangerMakesNoClaim(t *testing.T) {
-	for _, rel := range []string{"", RelationStranger} {
-		a := Agent{Name: "小兰", UserNickname: "阿辰", Relation: rel, UserTitle: ""}
-		got := relationBlock(a)
-		if !strings.Contains(got, "我还不太认识对方") {
-			t.Fatalf("relation %q: %q", rel, got)
-		}
-		for _, bad := range []string{"当作", "称呼"} {
-			if strings.Contains(got, bad) {
-				t.Fatalf("stranger block leaked %q: %q", bad, got)
-			}
+// An empty relation is a hole, not a state: the block may say who the user is
+// but must never claim closeness the user did not choose.
+func TestRelationEmptyMakesNoClaim(t *testing.T) {
+	a := Agent{Name: "小兰", UserNickname: "阿辰", UserTitle: ""}
+	got := relationBlock(a)
+	if !strings.Contains(got, "对方是阿辰") {
+		t.Fatalf("missing user line: %q", got)
+	}
+	for _, bad := range []string{"当作", "称呼"} {
+		if strings.Contains(got, bad) {
+			t.Fatalf("empty relation leaked %q: %q", bad, got)
 		}
 	}
 }
@@ -130,9 +128,9 @@ func TestBuildPromptFirstMeetWindow(t *testing.T) {
 func TestBuildPromptFirstMeetWithoutRelation(t *testing.T) {
 	now := time.Date(2026, 12, 1, 20, 0, 0, 0, time.Local)
 	a := sampleAgent()
-	a.Relation = RelationStranger
+	a.Relation = ""
 	p := BuildPromptWithFirstMeet(a, "# 我是谁\n我是小兰。", "", "", "", "", "", nil, "", now.Add(-time.Hour), nil, now)
-	if !strings.Contains(p.System, "还没给对方定下身份") {
+	if !strings.Contains(p.System, "身份还没定下来") {
 		t.Fatalf("没有身份时初见层该说明只知道称呼:\n%s", p.System)
 	}
 }

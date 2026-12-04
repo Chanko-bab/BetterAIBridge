@@ -436,9 +436,8 @@ func writeGeneratedPersona(agentDir string, a Agent) error {
 	b.WriteString(personaMarker + "\n\n")
 	b.WriteString("# 我是谁\n\n我叫" + value(a.Name, "智能体") + "。\n\n")
 	b.WriteString("# 我的性格\n\n" + value(a.Personality, "还没写。") + "\n\n")
-	// A stranger relation means the two have not met: the generated persona must
-	// not claim a relationship the user never chose.
-	if rel := strings.TrimSpace(a.Relation); rel != "" && rel != RelationStranger {
+	// An empty relation stays out of the persona: the user never chose one.
+	if rel := strings.TrimSpace(a.Relation); rel != "" {
 		b.WriteString("# 我和你的关系\n\n" + rel + "\n\n")
 	}
 	b.WriteString("# 资料\n\n")

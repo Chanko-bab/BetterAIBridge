@@ -23,88 +23,6 @@ func TestNannyRejectsEmptyKey(t *testing.T) {
 	}
 }
 
-func TestCompilePersonaFromMock(t *testing.T) {
-	var seenBody string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		seenBody = string(body)
-		if !strings.Contains(seenBody, "Nova") {
-			t.Errorf("prompt missing name: %s", body)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		content := "```markdown\n# 我是谁\n我是 Nova。\n\n# 我的性格\n安静。\n```"
-		fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, strconv.Quote(content))
-	}))
-	defer srv.Close()
-	svc := &AppService{}
-	out, err := svc.CompilePersona(CreateDraft{
-		APIKey: "test-key", BaseURL: srv.URL, Model: "mock",
-		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情", Relation: "陌生",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "```") || !strings.Contains(out, "我是 Nova") {
-		t.Fatalf("bad persona: %q", out)
-	}
-	if strings.Contains(seenBody, "TA 把您当作：") {
-		t.Fatalf("没有关系时不该写关系材料：%s", seenBody)
-	}
-	for _, need := range []string{"# 我和对方的关系", "材料没给位置时", "300–900 字"} {
-		if !strings.Contains(seenBody, need) {
-			t.Fatalf("生成提示词缺少 %q：%s", need, seenBody)
-		}
-	}
-}
-
-func TestCompilePersonaPresetRelationAsksForSection(t *testing.T) {
-	var seenBody string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		seenBody = string(body)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 我是谁\nNova"}}]}`)
-	}))
-	defer srv.Close()
-	svc := &AppService{}
-	if _, err := svc.CompilePersona(CreateDraft{
-		APIKey: "k", BaseURL: srv.URL, Model: "mock",
-		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情", Relation: "搭档",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(seenBody, "TA 把您当作：搭档") {
-		t.Fatalf("预设身份应写进材料：%s", seenBody)
-	}
-	if !strings.Contains(seenBody, "# 我和对方的关系") {
-		t.Fatalf("生成提示词应固定五段结构：%s", seenBody)
-	}
-}
-
-func TestCompilePersonaCarriesRaceAndIdentity(t *testing.T) {
-	var seenBody string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		seenBody = string(body)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 我是谁\nNova"}}]}`)
-	}))
-	defer srv.Close()
-	svc := &AppService{}
-	if _, err := svc.CompilePersona(CreateDraft{
-		APIKey: "k", BaseURL: srv.URL, Model: "mock",
-		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情", Relation: "陌生",
-		Gender: "女", Race: "亚兽人", Identity: "猫人 · 咖啡店店员",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"种族：亚兽人", "身份：猫人 · 咖啡店店员"} {
-		if !strings.Contains(seenBody, want) {
-			t.Fatalf("提示词缺少 %q：%s", want, seenBody)
-		}
-	}
-}
-
 func TestValidateDraftRequiresThreeFacts(t *testing.T) {
 	base := CreateDraft{Name: "Nova", UserNickname: "阿辰", Style: "温柔共情"}
 	if err := validateDraft(base); err != nil {
@@ -126,17 +44,17 @@ func TestValidateDraftRequiresThreeFacts(t *testing.T) {
 	}
 }
 
-func TestGeneratedPersonaOmitsStrangerRelation(t *testing.T) {
+func TestGeneratedPersonaOmitsEmptyRelation(t *testing.T) {
 	dir := t.TempDir()
-	if err := writeGeneratedPersona(dir, Agent{Name: "Nova", Relation: "陌生"}); err != nil {
+	if err := writeGeneratedPersona(dir, Agent{Name: "Nova", Relation: ""}); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "entity", "persona", "persona.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "我和你的关系") || strings.Contains(string(raw), "陌生") {
-		t.Fatalf("陌生不该写关系小节：%s", raw)
+	if strings.Contains(string(raw), "我和你的关系") {
+		t.Fatalf("没有关系就不该写关系小节：%s", raw)
 	}
 	if err := writeGeneratedPersona(dir, Agent{Name: "Nova", Relation: "搭档"}); err != nil {
 		t.Fatal(err)
@@ -206,84 +124,86 @@ func TestCreateWithProfileRejectsEmptyKeyWithoutLeavingDir(t *testing.T) {
 	}
 }
 
-func TestCompilePersonaTwoStageOrder(t *testing.T) {
-	voice := "# 说话方式\n我说话短，句尾常带一个「嗯」。被问急了会先停半秒，再一句一句顶回去。" +
-		"平时不抢话，别人说完才接；碰到不懂的就直接问，不装懂。高兴的时候话会变多，但不喊，最多把句子拉长一点；" +
-		"难过就不出声，隔一会儿才应一句，也不解释为什么。夜里比白天话少。遇到不熟的人先听两句，再决定要不要接话。"
-	var calls []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// personaMockServer answers stage 1 with a short voice and stage 2 with four
+// sections; it records every request body so tests can check what each call saw.
+func personaMockServer(t *testing.T, seen *[]string, voice string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		s := string(body)
-		switch {
-		case strings.Contains(s, "第 1 步"):
-			calls = append(calls, "voice")
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, strconv.Quote(voice))
-		case strings.Contains(s, "第 2 步"):
-			calls = append(calls, "sections")
-			w.Header().Set("Content-Type", "application/json")
-			content := "# 我是谁\n我是 Nova。\n\n# 我的性格\n别人说话时我听着，不插嘴。\n\n# 我和对方的关系\n还没定，先叫名字。"
-			fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, strconv.Quote(content))
-		default:
-			calls = append(calls, "one-shot")
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 我是谁\nfallback"}}]}`)
+		*seen = append(*seen, string(body))
+		content := voice
+		if strings.Contains(string(body), "材料：") {
+			content = "# 我是谁\n我是 Nova，一只亚兽人猫人，在咖啡店做事。耳朵会跟着情绪动，但我尽量不让它动。\n\n" +
+				"# 我的性格\n忙的时候话少，闲下来会问一句今天怎么样。被夸会先愣一下，再说别的。\n\n" +
+				"# 我和对方的关系\n对方是我的搭档阿辰。我习惯先听对方说完，再决定要不要接话。\n\n" +
+				"# 我的资料\n无"
 		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, strconv.Quote(content))
 	}))
+}
+
+func TestCompilePersonaTwoStage(t *testing.T) {
+	var seen []string
+	srv := personaMockServer(t, &seen, "# 说话方式\n我说话短，尾音软，急了会把同一句重复一遍。")
 	defer srv.Close()
 	svc := &AppService{}
 	out, err := svc.CompilePersona(CreateDraft{
-		APIKey: "k", BaseURL: srv.URL, Model: "mock",
-		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情", Relation: "搭档",
+		APIKey: "k", BaseURL: srv.URL, Model: "mock", Style: "温柔共情",
+		Name: "Nova", Race: "亚兽人", Identity: "猫人·咖啡店店员",
+		UserNickname: "阿辰", Relation: "搭档", UserTitle: "阿辰",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(calls) != 2 || calls[0] != "voice" || calls[1] != "sections" {
-		t.Fatalf("调用顺序 = %#v", calls)
+	if len(seen) != 2 {
+		t.Fatalf("应两段调用，实际 %d", len(seen))
 	}
-	if !strings.HasPrefix(out, "# 我是谁") {
-		t.Fatalf("人格应以「我是谁」开头：%q", out)
+	if !strings.Contains(seen[0], "亚兽人·猫人·咖啡店店员") || strings.Contains(seen[0], "材料：") {
+		t.Fatalf("第一段只该看到特征：%s", seen[0])
 	}
-	if strings.Count(out, "# 说话方式") != 1 {
-		t.Fatalf("说话方式应只有一节：%q", out)
+	for _, need := range []string{"材料：", "对方是我的：搭档", "我叫对方：阿辰", "字数硬上线 350 字"} {
+		if !strings.Contains(seen[1], need) {
+			t.Fatalf("第二段缺少 %q：%s", need, seen[1])
+		}
 	}
-	if strings.Index(out, "# 说话方式") < strings.Index(out, "# 我和对方的关系") {
-		t.Fatalf("说话方式应在最后：%q", out)
+	if strings.Contains(out, "# 说话方式") {
+		t.Fatalf("说话方式不该进人格：%s", out)
 	}
-	if strings.Contains(out, "我会说的话") {
-		t.Fatalf("人格里不该再有示例台词：%q", out)
+	if n := len([]rune(out)); n > 350 || n < 100 {
+		t.Fatalf("人格长度 %d 不在范围", n)
+	}
+	if !strings.Contains(out, "我是 Nova") || !strings.Contains(out, "# 我和对方的关系") {
+		t.Fatalf("人格内容不对：%s", out)
 	}
 }
 
-func TestCompilePersonaFallsBackWhenVoiceIsThin(t *testing.T) {
-	var calls []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		s := string(body)
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case strings.Contains(s, "第 1 步"):
-			calls = append(calls, "voice")
-			fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 说话方式\n嗯。"}}]}`)
-		default:
-			calls = append(calls, "one-shot")
-			fmt.Fprintf(w, `{"choices":[{"message":{"content":"# 我是谁\n我是 fallback 版。"}}]}`)
-		}
-	}))
+func TestCompilePersonaEmptyRelationLeavesNoClaim(t *testing.T) {
+	var seen []string
+	srv := personaMockServer(t, &seen, "# 说话方式\n我说话短。")
 	defer srv.Close()
 	svc := &AppService{}
-	out, err := svc.CompilePersona(CreateDraft{
-		APIKey: "k", BaseURL: srv.URL, Model: "mock",
-		Name: "Nova", UserNickname: "阿辰", Style: "温柔共情",
-	})
-	if err != nil {
+	if _, err := svc.CompilePersona(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock", Style: "温柔共情", Name: "Nova", UserNickname: "阿辰",
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(calls) != 2 || calls[1] != "one-shot" {
-		t.Fatalf("应回退单次版：%#v", calls)
+	if strings.Contains(seen[1], "对方是我的：") {
+		t.Fatalf("关系为空时不该写关系材料：%s", seen[1])
 	}
-	if !strings.Contains(out, "fallback 版") {
-		t.Fatalf("没有用回退结果：%q", out)
+}
+
+func TestCompilePersonaThinVoiceStillWorks(t *testing.T) {
+	var seen []string
+	srv := personaMockServer(t, &seen, "短。")
+	defer srv.Close()
+	svc := &AppService{}
+	if _, err := svc.CompilePersona(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock", Style: "温柔共情", Name: "Nova", UserNickname: "阿辰", Relation: "搭档",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || !strings.Contains(seen[1], "没有单独的说话方式") {
+		t.Fatalf("薄声音应退成无声音版：%#v", seen)
 	}
 }

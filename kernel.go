@@ -921,12 +921,15 @@ func (k *Kernel) ensureMeeting(now time.Time) {
 	}
 	who := strings.TrimSpace(k.agent.UserNickname)
 	if who == "" {
-		who = strings.TrimSpace(k.agent.UserTitle)
+		who = strings.TrimSpace(firstUserTitle(k.agent.UserTitle))
 	}
 	if who == "" {
 		who = ActorUser
 	}
-	line := "今天，我开始认识「" + who + "」。"
+	line := "我认识了对方，" + who
+	if rel := strings.TrimSpace(k.agent.Relation); rel != "" {
+		line = "我认识了我的" + rel + "，" + who
+	}
 	if err := k.mem.Append(now, ProjectBAB, FuncBrain, slotLabel(k.agent, ActorAgent), line); err != nil {
 		// Leave metAt empty so the line is retried on the next turn.
 		return
@@ -1072,6 +1075,9 @@ func (k *Kernel) handleEmotion(w http.ResponseWriter, r *http.Request) {
 // silence on its own. It never writes memory: an absence is not an event in the
 // relationship, it is a fact about the clock.
 func (k *Kernel) NotePanelOpen(now time.Time) bool {
+	// The first time the panel opens is the first time we meet, even before
+	// the first message. ensureMeeting is guarded by lifecycle.metAt.
+	k.ensureMeeting(now)
 	gap, ok := panelOpenGap(k.agentDir, now)
 	if !ok {
 		return false

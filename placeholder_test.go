@@ -59,7 +59,7 @@ func TestRenderRejectsNestedConditional(t *testing.T) {
 func TestShippedTemplatesValidate(t *testing.T) {
 	for name, tpl := range map[string]string{
 		"identity": tplIdentity,
-		"stranger": tplStranger,
+		"user":     tplUser,
 		"known":    tplKnown,
 		"address":  tplAddress,
 		"mood":     tplMood,

@@ -30,8 +30,4 @@ const (
 	// function: the event tells the timeline that the user showed up or left,
 	// it never becomes memory and never enters the prompt.
 	FuncPresence = "状态"
-
-	// RelationStranger is the default relation: it means "not met yet", not
-	// "the field is empty". A filled setting never replaces the meeting event.
-	RelationStranger = "陌生"
 )
