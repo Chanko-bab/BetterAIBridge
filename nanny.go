@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -243,35 +244,74 @@ func (s *AppService) compileSections(cfg KernelConfig, materials, voice string) 
 	return reply, nil
 }
 
-// assemblePersona keeps the four sections, in order, within 350 runes. The
-// material section is optional.
+// assemblePersona extracts the sections no matter how the model styled the
+// headings (with or without a space, ##, bold, "60-80字" appended), keeps them
+// in order, and trims the result to 350 runes at a sentence boundary. It only
+// fails when the two mandatory sections are missing, so a styling quirk never
+// blocks creation.
 func assemblePersona(sections string) (string, bool) {
-	sections = cleanMarkdownReply(sections)
-	sections = dropSection(sections, "# 说话方式")
-	// The model often writes 「#我是谁」 without the space; normalise the four
-	// headings first so validation does not depend on that habit.
-	for _, h := range []string{"#我是谁", "#我的性格", "#我和对方的关系", "#我的资料"} {
-		if !strings.Contains(sections, h) {
+	text := cleanMarkdownReply(sections)
+	text = strings.ReplaceAll(text, "**", "")
+	re := regexp.MustCompile(`(?m)^[ \t]*#{1,4}[ \t]*(我是谁|我的性格|我和对方的关系|我的资料)`)
+	idx := re.FindAllStringSubmatchIndex(text, -1)
+	if len(idx) == 0 {
+		// Some models drop the hashes entirely and write 「我是谁：」; accept
+		// that shape too rather than failing the whole generation.
+		re = regexp.MustCompile(`(?:^|\n)[ \t]*(我是谁|我的性格|我和对方的关系|我的资料)[：:]?[ \t]*`)
+		idx = re.FindAllStringSubmatchIndex(text, -1)
+	}
+	if len(idx) == 0 {
+		return "", false
+	}
+	found := map[string]string{}
+	order := []string{}
+	for i, m := range idx {
+		head := text[m[2]:m[3]]
+		begin := m[1]
+		endAt := len(text)
+		if i+1 < len(idx) {
+			endAt = idx[i+1][0]
+		}
+		body := strings.TrimSpace(text[begin:endAt])
+		body = strings.Trim(body, "*_ \t\n")
+		// Drop a trailing quota the model copied from the prompt
+		// ("（60-80字）", "(90-120字)").
+		body = regexp.MustCompile(`^[（(][^）)]{1,12}[）)]`).ReplaceAllString(body, "")
+		body = strings.TrimSpace(body)
+		if body != "" && found[head] == "" {
+			found[head] = body
+			order = append(order, head)
+		}
+	}
+	if found["我是谁"] == "" || found["我的性格"] == "" {
+		return "", false
+	}
+	var b strings.Builder
+	for _, h := range order {
+		if h == "我的资料" && (found[h] == "" || found[h] == "无" || found[h] == "没有") {
 			continue
 		}
-		sections = strings.ReplaceAll(sections, h, "# "+strings.TrimPrefix(h, "#"))
+		b.WriteString("# " + h + "\n" + found[h] + "\n\n")
 	}
-	want := []string{"# 我是谁", "# 我的性格"}
-	at := -1
-	for _, h := range want {
-		next := strings.Index(sections, h)
-		if next < 0 || next <= at {
-			return "", false
-		}
-		at = next
-	}
-	out := strings.TrimSpace(sections)
+	out := strings.TrimSpace(b.String())
 	out = strings.Join(strings.Split(out, "\r\n"), "\n")
-	for strings.Contains(out, "\n\n\n") {
-		out = strings.ReplaceAll(out, "\n\n\n", "\n\n")
-	}
 	n := len([]rune(out))
-	if n < 80 || n > 350 {
+	if n > 350 {
+		cut := []rune(out)[:350]
+		last := -1
+		for i := len(cut) - 1; i >= 0; i-- {
+			if cut[i] == '。' || cut[i] == '\n' {
+				last = i
+				break
+			}
+		}
+		if last > 80 {
+			cut = cut[:last+1]
+		}
+		out = strings.TrimSpace(string(cut))
+		n = len([]rune(out))
+	}
+	if n < 40 {
 		return "", false
 	}
 	return out + "\n", true

@@ -207,3 +207,19 @@ func TestCompilePersonaThinVoiceStillWorks(t *testing.T) {
 		t.Fatalf("薄声音应退成无声音版：%#v", seen)
 	}
 }
+
+func TestAssemblePersonaTolerantStyling(t *testing.T) {
+	raw := "**#我是谁**（60-80字）\n我是 Nova，一只猫人，在店里做事。\n\n## 我的性格\n忙的时候话少，闲下来会问一句今天怎么样。被夸会先愣一下。\n\n#我的资料\n无"
+	out, ok := assemblePersona(raw)
+	if !ok {
+		t.Fatalf("样式差异不该让人格失败：%q", out)
+	}
+	for _, bad := range []string{"60-80", "# 我的资料", "**"} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("清理不干净 %q：%s", bad, out)
+		}
+	}
+	if !strings.HasPrefix(out, "# 我是谁") || !strings.Contains(out, "# 我的性格") {
+		t.Fatalf("结构不对：%s", out)
+	}
+}
