@@ -705,3 +705,13 @@
 - 顺带修一个真 bug：GUI 进程没有控制台，`synthLocalTTS` 不接 `cmd.Stdout` 时子进程继承无效句柄，piper 写日志会以 `0xc0000409` 崩溃。现在显式 `cmd.Stdout = io.Discard`。
 - 验收：`go vet` 0、`go test .` 12.079s、`tsc` 0；本机假模型（3 句）+ 本地 Piper 实测：0.3–1.7 秒「正在输入…」→ 第 1 段 30 字一次性出现（带 enter 动画）→ 约 6.3 秒音频播完 + 1.5 秒停顿 → 第 2 段 21 字出现；缓存新增 `8019f185….wav` 278,292 B 与 `3589136c….wav` 191,648 B。
 - 已知：Edge 没有预取取消（超时后结果丢弃）；多段时第二段起若合成先完成，不会提前显示，仍等当前音频结束。
+
+## 54. 一个思考者：`小脑`/`调试` 并入 `大脑`，人格预算 3000（2026-12-04）
+
+- 功能名合并：写事件一律 `FuncBrain`（大脑）。`noticeFunction()` 不再按可见性分流；驱动提示、摘要、反思、裁判全部改挂「大脑」。`FuncSmallBrain`/`FuncDebug` 只留给历史数据。
+- 念头格式：裁判与反思写成括号里的第一人称句子，例如 `（我被追问自我本质，一时答不上来）`；数字不进正文。新增 `braEvalThought()` 负责剥前缀、去换行、截断与加括号。
+- 读数的去处：`braineval.jsonl`（诊断）+ 一条 `visibility=debug` 的压暗日志行；`hubPromptText()` 继续跳过 debug，测试 `TestHubPromptSkipsDebugLines` 守着。
+- 前端 `hubLine()` 把旧的 `小脑`/`调试` 显示成 `大脑`，并去掉旧行里的「小脑判断：」前缀；不迁移数据。
+- 人格预算 4000 → 3000（总预算仍 6800），文档 `docs/prompt-layers.md` 同步。
+- 人格第 1 段不再要求「我会说的话：」三句示例台词——写死的句子会变成人格的一部分；台词应由语气与概率产生，留到「特殊对话」再做。
+- 测试：`TestNoticeFunctionKeepsOneThinker`、`TestBrainEvalThoughtIsFirstPerson`、`TestCompilePersonaTwoStageOrder`（改为断言不再出现「我会说的话」）。

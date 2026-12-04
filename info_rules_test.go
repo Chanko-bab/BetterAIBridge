@@ -6,15 +6,16 @@ import (
 	"time"
 )
 
-// 仪器读数（基质水平）必须挂「调试」，不能挂「大脑」——「大脑」只放想法。
-func TestNoticeFunctionRoutesInstrumentReadingsToDebug(t *testing.T) {
+// 仪器读数也挂「大脑」，只是 visibility=debug：日志里只有一个思考者，
+// 数字靠可见性隔离，不靠第二个功能名。
+func TestNoticeFunctionKeepsOneThinker(t *testing.T) {
 	substrate := EngineNotice{
 		Text:       "体内 ach -0.10 glu -0.11",
 		Visibility: VisibilityDebug,
 		Memory:     MemorySkip,
 	}
-	if got := noticeFunction(substrate); got != FuncDebug {
-		t.Fatalf("基质通知应挂调试，实际 %s", got)
+	if got := noticeFunction(substrate); got != FuncBrain {
+		t.Fatalf("基质通知也应挂大脑，实际 %s", got)
 	}
 	thought := EngineNotice{
 		Text:       "我忽然觉得脑子里那根弦绷得很紧。",
@@ -52,6 +53,21 @@ func TestHubPromptSkipsDebugLines(t *testing.T) {
 	}
 	if strings.Contains(got, "ach") || strings.Contains(got, "调试") {
 		t.Fatalf("仪器读数不该进提示词：%q", got)
+	}
+}
+
+// 被追问自我本质那类念头，落进日志时是括号里的第一人称，不带数字。
+func TestBrainEvalThoughtIsFirstPerson(t *testing.T) {
+	got := braEvalThought("小脑判断：被追问自我本质，答不上来")
+	if got != "（被追问自我本质，答不上来）" {
+		t.Fatalf("念头格式不对：%q", got)
+	}
+	if strings.ContainsAny(got, "0123456789") {
+		t.Fatalf("念头里不该有数字：%q", got)
+	}
+	long := strings.Repeat("我", 60)
+	if r := []rune(braEvalThought(long)); len(r) > 43 {
+		t.Fatalf("念头没有截断：%d 字", len(r))
 	}
 }
 

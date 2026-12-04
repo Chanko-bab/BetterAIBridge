@@ -3272,7 +3272,11 @@ const renderChat = () => {
         const hubLine = (r: HubRow): string => {
             const at = (r.at || "").trim();
             const clock = at.length >= 16 ? at.slice(11, 16) : at;
-            const head = `[${clock}][${r.project}][${r.function}][${r.actor}]`;
+            // 旧数据里还有「小脑」「调试」两个功能名：显示上一律并入「大脑」。
+            const fn = r.function === "小脑" || r.function === "调试" ? "大脑" : r.function;
+            let text = r.text;
+            if (r.function === "调试") text = text.replace(/^小脑判断：/, "");
+            const head = `[${clock}][${r.project}][${fn}][${r.actor}]`;
             const meta = JSON.stringify({
                 seq: r.seq, at: r.at, role: r.role || "", intent: r.intent, memory: r.memory,
                 knowledge: r.knowledge, importance: r.importance,
@@ -3280,7 +3284,7 @@ const renderChat = () => {
             });
             // 调试行是仪器读数：照旧显示，但压暗，和「想法」区分开。
             const cls = r.visibility === "debug" ? "hub-line hub-debug" : "hub-line";
-            return `<div class="${cls}" title="${esc(meta)}">${esc(head)}：${esc(r.text)}</div>`;
+            return `<div class="${cls}" title="${esc(meta)}">${esc(head)}：${esc(text)}</div>`;
         };
         const paintHub = () => {
             const q = hubSearch.value.trim().toLowerCase();

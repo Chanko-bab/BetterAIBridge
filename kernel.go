@@ -480,7 +480,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
 		prompt = BuildPromptWithFirstMeet(agent, persona, readMemoryDigest(k.agentDir), mood, recall, presence, hint, hints, hub, metAt, timeExtra, now)
 		k.record(HubEvent{
-			At: now.Format("2006-01-02 15:04"), Function: FuncSmallBrain, Actor: ActorAgent, Intent: IntentCall,
+			At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent, Intent: IntentCall,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
 			Memory: MemorySkip, Cooldown: "drive:" + driveID, Source: "drives",
 		})
@@ -606,13 +606,12 @@ func (k *Kernel) drainNotices() {
 	}
 }
 
-// noticeFunction names a notice after what it is, not after who emitted it: a
-// substrate reading is instrument output (调试), everything else is a thought
-// (大脑). Keeping this in one place is what stops "大脑" from becoming a bin.
+// noticeFunction keeps every notice under 大脑. Substrate readings are still
+// instrument output, but they are separated by visibility (debug), not by a
+// second function name: the log shows one thinker, and the numbers never reach
+// the prompt.
 func noticeFunction(n EngineNotice) string {
-	if n.Visibility == VisibilityDebug {
-		return FuncDebug
-	}
+	_ = n
 	return FuncBrain
 }
 
@@ -642,10 +641,10 @@ func (k *Kernel) maybeDigest() {
 			return
 		}
 		k.record(HubEvent{
-			Function: FuncSmallBrain, Actor: ActorAgent, Knowledge: KnowledgeCapability,
+			Function: FuncBrain, Actor: ActorAgent, Knowledge: KnowledgeCapability,
 			// A person remembers "I tidied up my memory", not the byte counts.
 			// The numbers stay in the small-brain ledger for diagnosis.
-			Text:       "我把最近这段记忆整理成了一段摘要。",
+			Text:       "（我把最近这段记忆理了理）",
 			Importance: 1, Memory: MemorySkip, Source: "smallbrain",
 		})
 	}()
@@ -927,7 +926,7 @@ func (k *Kernel) NotePanelOpen(now time.Time) bool {
 	if !ok {
 		return false
 	}
-	text := fmt.Sprintf("已经 %s 没和对方说上话了。", formatGapCN(gap))
+	text := fmt.Sprintf("已经 %s没和对方说上话了。", formatGapCN(gap))
 	k.record(HubEvent{
 		At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
 		Text: text, Knowledge: KnowledgeObserved, Importance: 1,

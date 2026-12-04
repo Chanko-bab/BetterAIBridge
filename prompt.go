@@ -12,7 +12,7 @@ import (
 // /prompt endpoint show, so a change here is visible without reading code.
 const (
 	promptBudgetRunes   = 6800
-	personaBudgetRunes  = 4000
+	personaBudgetRunes  = 3000
 	memoryBudgetRunes   = 1500
 	hubBudgetRunes      = 900
 	moodBudgetRunes     = 400

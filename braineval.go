@@ -498,9 +498,19 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 		}
 		effects, reasonAfter := k.emotion.PreviewBands(res.Changes, res.Reason)
 		k.brainEval.Record(seq, kind, "", text, res, effects, reasonAfter)
+		// 一行想法给智能体：括号里是第一人称的念头，不带数字。
+		// 数字只走下面的 debug 行与 braineval.jsonl，前者压暗只给用户看，
+		// 后者只做诊断，两者都不会进提示词。
+		if thought := braEvalThought(res.Why); thought != "" {
+			k.record(HubEvent{
+				At: time.Now().Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
+				Text: thought, Knowledge: KnowledgeInteroception, Importance: 1,
+				Visibility: VisibilityAgent, Memory: MemorySkip, Source: "braineval",
+			})
+		}
 		if line := braEvalDebugLine(res, effects, reasonAfter); line != "" {
 			k.record(HubEvent{
-				At: time.Now().Format("2006-01-02 15:04"), Function: FuncDebug, Actor: ActorAgent,
+				At: time.Now().Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
 				Text: line, Knowledge: KnowledgeInteroception, Importance: 1,
 				Visibility: VisibilityDebug, Memory: MemorySkip, Source: "braineval",
 			})
@@ -520,6 +530,25 @@ func (k *Kernel) lastBrainEvalLine() string {
 	}
 	s, _ := k.brainEval.state.Last["line"].(string)
 	return s
+}
+
+// braEvalThought 把判断的 why 变成一句括号里的第一人称念头。
+// 日志只放人话：数字留在 debug 行与 braineval.jsonl 里。
+func braEvalThought(why string) string {
+	s := strings.TrimSpace(why)
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.Trim(s, "（）() \t")
+	s = strings.TrimPrefix(s, "小脑判断：")
+	s = strings.TrimPrefix(s, "判断：")
+	if s == "" {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) > 40 {
+		s = string(r[:40]) + "…"
+	}
+	return "（" + s + "）"
 }
 
 // braEvalDebugLine 把判断压成一行调试事件：只列实际会变的项。

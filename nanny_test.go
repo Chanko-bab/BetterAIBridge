@@ -209,8 +209,7 @@ func TestCreateWithProfileRejectsEmptyKeyWithoutLeavingDir(t *testing.T) {
 func TestCompilePersonaTwoStageOrder(t *testing.T) {
 	voice := "# 说话方式\n我说话短，句尾常带一个「嗯」。被问急了会先停半秒，再一句一句顶回去。" +
 		"平时不抢话，别人说完才接；碰到不懂的就直接问，不装懂。高兴的时候话会变多，但不喊，最多把句子拉长一点；" +
-		"难过就不出声，隔一会儿才应一句，也不解释为什么。夜里比白天话少。\n\n" +
-		"我会说的话：\n- 嗯，知道了。\n- 你先说。\n- 我没生气。"
+		"难过就不出声，隔一会儿才应一句，也不解释为什么。夜里比白天话少。遇到不熟的人先听两句，再决定要不要接话。"
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -252,8 +251,8 @@ func TestCompilePersonaTwoStageOrder(t *testing.T) {
 	if strings.Index(out, "# 说话方式") < strings.Index(out, "# 我和对方的关系") {
 		t.Fatalf("说话方式应在最后：%q", out)
 	}
-	if !strings.Contains(out, "我会说的话") {
-		t.Fatalf("三句原话丢了：%q", out)
+	if strings.Contains(out, "我会说的话") {
+		t.Fatalf("人格里不该再有示例台词：%q", out)
 	}
 }
 

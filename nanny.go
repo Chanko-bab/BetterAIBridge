@@ -146,16 +146,15 @@ const nannyPersonaSystem = `你是 BAB 的保姆程序。现在要为用户生�
 
 // nannyVoiceSystem is stage 1 of the two-stage persona: only the voice.
 // Personality is the point, so quirks, particles and race flavour are left
-// alone on purpose; the prompt only fixes the shape and asks the model to
-// invent three sample lines that anchor that voice for stage 2.
+// alone on purpose; the prompt only fixes the shape of the section. 刻意不写
+// 「示例台词」——写死的句子会变成人格的一部分，说话方式应该是概率，不是台词表。
 const nannyVoiceSystem = `你是 BAB 的保姆程序。第 1 步：先把这个人怎么说话定下来，材料在下面。
 
 只输出一节，标题固定为「# 说话方式」。
 
 这一节要写清：句子长短和断句习惯、自称、怎么称呼对方、高兴时话变多还是变少、生气或难过时什么样、什么时候不说话。200–400 字，第一人称「我」。
 
-然后另起一段，写「我会说的话：」，下面给三句话——这个人真的会说出口的日常句子，每句一行，前面的短横线可有可无。这三句不用材料，照着你刚写的说话方式现编；不要解释，不要旁白。
-
+不要写示例台词，不要写「我会说的话」；不要用一句话概括性格。
 不要写别的节，不要写「我是谁」「我的性格」「我和对方的关系」「我的资料」。
 不要出现「设定」「扮演」「AI」「人格」「角色」这些词；不要对读者说话；不要表格、开场白或结尾总结。
 从「# 说话方式」开始，Markdown，不要代码块。`
