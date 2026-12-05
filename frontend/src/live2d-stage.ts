@@ -501,16 +501,15 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
     let view: ViewSettings = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1 };
 
-    // 模型自身画布尺寸（scale=1 时），用于每次 resize 重算缩放。
-    const baseWidth = Math.max(1, model.width);
+    // 模型自身高度（scale=1 时），每次 resize 只按高度重算缩放。
     const baseHeight = Math.max(1, model.height);
 
     const fit = () => {
         const width = app.screen.width;
         const height = app.screen.height;
         if (!width || !height) return;
-        // 画布本身已经按 view.scale 放大，这里只按画布尺寸做等比适配。
-        const scale = Math.min(width / baseWidth, height / baseHeight) * FIT_RATIO;
+        // 只按高度适配：大小滑杆只改舞台高度，舞台宽度保持列宽不变。
+        const scale = (height / baseHeight) * FIT_RATIO;
         model.scale.set(scale);
         model.position.set(width / 2 + view.offsetX, height + view.offsetY);
     };
@@ -520,10 +519,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     let disposed = false;
     let host: HTMLElement | null = null;
 
-    // 舞台高度由画布撑开（不再固定），基准高度取「视口高 - 舞台顶部」，scale=1 即整身可见。
+    // 舞台高度由画布撑开（不再固定）。基准高度只在挂载/窗口尺寸变化时量一次：
+    // 用 getBoundingClientRect().top 每次实时算会被页面滚动带偏，形成「越滚越高」的正反馈。
+    let baseHeightCache = 0;
     const stageBaseHeight = () => {
+        if (baseHeightCache > 0) return baseHeightCache;
         const top = host ? host.getBoundingClientRect().top : 0;
-        return Math.max(300, Math.round(window.innerHeight - top - 16));
+        baseHeightCache = Math.max(300, Math.round(window.innerHeight - top - 16));
+        return baseHeightCache;
     };
 
     const applySize = () => {
@@ -539,7 +542,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     };
 
     const observer = new ResizeObserver(() => applySize());
-    const onWindowResize = () => applySize();
+    const onWindowResize = () => { baseHeightCache = 0; applySize(); };
     window.addEventListener("resize", onWindowResize);
 
     const handle: Live2DStageHandle = {
