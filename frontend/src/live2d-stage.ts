@@ -1,0 +1,752 @@
+/**
+ * Live2D 舞台。
+ *
+ * 只做一件事：把一个已安装的模型渲染成 canvas，并负责它的尺寸、暂停与释放。
+ * 不认智能体、不认页面、不碰 AppService，立绘页怎么摆由 main.ts 决定。
+ *
+ * 尺寸由挂载的宿主元素驱动（ResizeObserver），而不是 Pixi 的 resizeTo：
+ * 控制面板切页时宿主会被整块替换，canvas 需要能从一个宿主搬到另一个宿主。
+ *
+ * 常量说明：
+ * - FIT_RATIO：模型缩到舞台的 94%，留一点呼吸空间。
+ * - MAX_DPR：4K 屏上不再乘 3，避免把 4096 贴图又放大一遍。
+ * - MEMORY_MB：Cubism 堆，大肥鱼的 moc3 就有 15.7 MiB，默认 16 MB 不够。
+ */
+
+export type Live2DStageStatus = "loading" | "ready" | "error";
+
+/** 一次可执行的动作：由 Go 的 actions.json 描述，前端只负责播。 */
+export interface StageAction {
+    id: string;
+    kind: "motion" | "expression" | "procedural";
+    group?: string;
+    index?: number;
+    name?: string;
+    preset?: string;
+    ms?: number;
+}
+
+export type ExpressionBlend = "Add" | "Multiply" | "Overwrite";
+
+export interface ExpressionParam {
+    id: string;
+    value: number;
+    /** "Add" | "Multiply" | "Overwrite"；绑定层是字符串，这里放宽类型。 */
+    blend?: string;
+}
+
+export interface ViewSettings {
+    scale: number;
+    offsetX: number;
+    offsetY: number;
+    exprWeight: number;
+    ampScale: number;
+}
+
+export interface ExpressionSpec {
+    id: string;
+    label: string;
+    file?: string;
+    params?: ExpressionParam[] | null;
+    weight?: number;
+    /** 隐藏水印这类工具表情：不进语义栏，挂载时自动应用。 */
+    utility?: boolean;
+    /** 来源级别：vts / cdi / exp / model3 / standard / builtin */
+    level?: string;
+    /** 来源证据（热键名、文件名或参数名） */
+    evidence?: string;
+}
+
+export interface Live2DStageOptions {
+    host: HTMLElement;
+    modelURL: string;
+    expressions?: ExpressionSpec[];
+    onStatus?: (status: Live2DStageStatus, detail?: string) => void;
+}
+
+export interface Live2DStageHandle {
+    readonly canvas: HTMLCanvasElement;
+    readonly isReady: boolean;
+    attach(host: HTMLElement): void;
+    detach(): void;
+    resize(): void;
+    setPaused(paused: boolean): void;
+    /**
+     * 把正在播放的语音 analyser 交给模型：引擎自己每帧读音量写嘴型参数。
+     * playing=false 时闭嘴（引擎下一帧把值写回 0）。
+     */
+    setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean): void;
+    applyView(view: ViewSettings): void;
+    /** 播一个动作，播完（或被 stopAction 打断）后 resolve。 */
+    playAction(action: StageAction, ms?: number): Promise<boolean>;
+    /** 打断正在播的动作与程序化轨迹。 */
+    stopAction(): void;
+    /** 切换表情（互斥、带缓动）。weight=0 等同于清除。 */
+    setExpression(id: string, weight?: number, ms?: number): void;
+    /** 当前生效的表情 id，没有则为空串。 */
+    readonly activeExpression: string;
+    /** 模型可用的表情清单（含 utility）。 */
+    expressions(): ExpressionSpec[];
+    debugExpr(): { id: string; target: number; current: number; ops: number; loading: boolean }[];
+    /** 当前嘴型参数值，0～1，给验收脚本用。 */
+    debugMouth(): number;
+    debugMouthRaw(): { rms: number; db: number; target: number; level: number };
+    debugParams(): string[];
+    /** 读任一参数当前值，排查表情用。 */
+    debugParam(id: string): number;
+    dispose(): void;
+}
+
+const CORE_TIMEOUT_MS = 3000;
+const FIT_RATIO = 0.94;
+const MAX_DPR = 2;
+const MEMORY_MB = 128;
+// 嘴型：默认 1.5 增益会把普通说话推到满张，降到 1.2；权重提到 0.85 更跟手。
+
+let pluginRegistered = false;
+
+async function waitForCore(): Promise<void> {
+    const started = Date.now();
+    while (Date.now() - started < CORE_TIMEOUT_MS) {
+        const core = (window as unknown as { Live2DCubismCore?: unknown }).Live2DCubismCore;
+        if (core) return;
+        await new Promise((resolve) => setTimeout(resolve, 80));
+    }
+    throw new Error("Live2D 运行时没有就绪");
+}
+
+/** 只做一次预检：没有 WebGL2 就别去加载那 800 KB 的渲染包。 */
+export function isLive2DSupported(): boolean {
+    try {
+        return !!document.createElement("canvas").getContext("webgl2");
+    } catch {
+        return false;
+    }
+}
+
+export async function mountLive2DStage(options: Live2DStageOptions): Promise<Live2DStageHandle> {
+    options.onStatus?.("loading");
+
+    if (!isLive2DSupported()) {
+        throw new Error("这台机器的 WebView2 不支持 WebGL2");
+    }
+    await waitForCore();
+
+    const [PIXI, engine] = await Promise.all([
+        import("pixi.js"),
+        import("untitled-pixi-live2d-engine/cubism"),
+    ]);
+
+    // 渲染管线只能注册一次，重复 add 会把同一套管线叠两遍。
+    if (!pluginRegistered) {
+        PIXI.extensions.add(engine.Live2DPlugin);
+        pluginRegistered = true;
+    }
+    engine.configureCubismSDK({ memorySizeMB: MEMORY_MB });
+
+    const canvas = document.createElement("canvas");
+    canvas.className = "l2d-canvas";
+
+    const app = new PIXI.Application();
+    await app.init({
+        canvas,
+        width: Math.max(1, options.host.clientWidth),
+        height: Math.max(1, options.host.clientHeight),
+        autoDensity: true,
+        resolution: Math.min(window.devicePixelRatio || 1, MAX_DPR),
+        backgroundAlpha: 0,
+        antialias: true,
+        preference: "webgl",
+        autoStart: false,
+    });
+
+    const model = await engine.Live2DModel.from(options.modelURL, {
+        textureOptions: { lod: "single-auto" },
+        anchorMode: "drawable",
+        autoInteract: false,
+        motionPreload: engine.MotionPreloadStrategy.IDLE,
+    });
+
+    model.anchor.set(0.5, 1);
+    app.stage.addChild(model);
+
+    // 嘴型：引擎自带的 lip sync 用 addParameterValueById（累加），实测一帧就顶到 1 并卡住，
+    // 所以关掉它，改在 beforeModelUpdate 里「绝对赋值」。这个事件正好在 model.update() 之前，
+    // 参数能参与本帧变形；随后 loadParameters() 会还原基准，不会跨帧累积。
+    type MouthWiring = {
+        ids: string[];
+        set: (value: number) => void;
+        read: () => number;
+    };
+    const internal = model.internalModel as unknown as {
+        lipSync: boolean;
+        getIdSafe(id: string): unknown;
+        motionManager: { lipSyncIds: string[] };
+        on(event: string, fn: () => void): void;
+        idManager: { getString(id: unknown): string };
+        coreModel: {
+            getParameterIndex(id: unknown): number;
+            getParameterValueById(id: unknown): number;
+            setParameterValueById(id: unknown, value: number, weight?: number): void;
+            getParameterCount(): number;
+            getParameterId(index: number): unknown;
+        };
+    };
+
+    const mouth = ((): MouthWiring | null => {
+        if (!internal?.coreModel || !internal.motionManager) return null;
+        const wanted = internal.motionManager.lipSyncIds?.length
+            ? internal.motionManager.lipSyncIds
+            : ["ParamMouthOpenY"];
+        const ids = wanted.filter((id) => {
+            try {
+                return internal.coreModel.getParameterIndex(internal.getIdSafe(id)) >= 0;
+            } catch {
+                return false;
+            }
+        });
+        if (!ids.length) return null;
+        internal.motionManager.lipSyncIds = ids;
+        // 关掉引擎的累加式嘴型，避免和下面的绝对赋值打架。
+        internal.lipSync = false;
+        return {
+            ids,
+            set: (value: number) => {
+                for (const id of ids) {
+                    try {
+                        internal.coreModel.setParameterValueById(internal.getIdSafe(id), value);
+                    } catch {
+                        // 单个参数失败不影响其它参数。
+                    }
+                }
+            },
+            read: () => {
+                try {
+                    return internal.coreModel.getParameterValueById(internal.getIdSafe(ids[0]));
+                } catch {
+                    return 0;
+                }
+            },
+        };
+    })();
+
+    const paramIds = {
+        angleX: String(internal.getIdSafe("ParamAngleX")),
+        angleY: String(internal.getIdSafe("ParamAngleY")),
+        angleZ: String(internal.getIdSafe("ParamAngleZ")),
+        bodyZ: String(internal.getIdSafe("ParamBodyAngleZ")),
+        eyeX: String(internal.getIdSafe("ParamEyeBallX")),
+        eyeY: String(internal.getIdSafe("ParamEyeBallY")),
+    };
+    const hasParam = (id: unknown): boolean => {
+        try {
+            return internal.coreModel.getParameterIndex(id) >= 0;
+        } catch {
+            return false;
+        }
+    };
+    const setParam = (id: unknown, value: number) => {
+        try {
+            internal.coreModel.setParameterValueById(id, value);
+        } catch {
+            // 单参数失败不影响别的。
+        }
+    };
+
+    /** 程序化微动作：一条缓动轨迹，t 从 0 到 1。 */
+    let procedural: { until: number; ms: number; fn: (t: number) => void } | null = null;
+    // 每次 playAction 递增；被 stopAction 打断时旧调用返回 false。
+    let actionSeq = 0;
+
+    type ProcShape = "pulse" | "wave2";
+    type ProcPreset = {
+        axis: string;
+        amp: number;
+        ampRange: [number, number];
+        burst: number;
+        dur: number;
+        durRange: [number, number];
+        attack: [number, number];
+        shape: ProcShape;
+        eye?: string;
+        eyeAmp?: number;
+        axis2?: string;
+        axis2Amp?: number;
+    };
+
+    // 基准值按「一眼能看出、但不夸张」定；每次播放再在范围内采样。
+    const proceduralPresets: Record<string, ProcPreset> = {
+        nod: { axis: paramIds.angleY, amp: -16, ampRange: [0.72, 1.18], burst: 0.15, dur: 420, durRange: [0.82, 1.25], attack: [0.3, 0.45], shape: "pulse" },
+        shake: { axis: paramIds.angleX, amp: 13, ampRange: [0.75, 1.15], burst: 0.1, dur: 620, durRange: [0.85, 1.2], attack: [0.2, 0.3], shape: "wave2" },
+        look_left: { axis: paramIds.angleX, amp: -26, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: -0.7 },
+        look_right: { axis: paramIds.angleX, amp: 26, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: 0.7 },
+        sway: { axis: paramIds.bodyZ, amp: 9, ampRange: [0.7, 1.25], burst: 0.2, dur: 1400, durRange: [0.85, 1.2], attack: [0.25, 0.4], shape: "wave2", axis2: paramIds.angleZ, axis2Amp: 4 },
+    };
+
+    const sample = (range: [number, number]) => range[0] + Math.random() * (range[1] - range[0]);
+    const limits = new Map<string, { min: number; max: number }>();
+    const limitFor = (id: string) => {
+        if (!id) return { min: -180, max: 180 };
+        const hit = limits.get(id);
+        if (hit) return hit;
+        let min = -180;
+        let max = 180;
+        try {
+            const raw = internal.coreModel as unknown as {
+                getParameterIndex(x: unknown): number;
+                getParameterMinimumValueByIndex(i: number): number;
+                getParameterMaximumValueByIndex(i: number): number;
+            };
+            const idx = raw.getParameterIndex(internal.getIdSafe(id));
+            if (idx >= 0) {
+                min = raw.getParameterMinimumValueByIndex(idx);
+                max = raw.getParameterMaximumValueByIndex(idx);
+            }
+        } catch {
+            // 参数读不到就用默认角度，不打断动作。
+        }
+        const value = { min, max };
+        limits.set(id, value);
+        return value;
+    };
+    const writeParam = (id: string, value: number) => {
+        if (!id || !hasParam(id)) return;
+        const { min, max } = limitFor(id);
+        const pad = (max - min) * 0.06;
+        setParam(id, Math.max(min + pad, Math.min(max - pad, value)));
+    };
+
+    let lastProcSig = "";
+    const planProcedural = (preset: ProcPreset) => {
+        let amp = preset.amp * sample(preset.ampRange) * view.ampScale;
+        let dur = Math.round(preset.dur * sample(preset.durRange));
+        let sig = `${Math.round(amp)}:${dur}`;
+        for (let i = 0; i < 3 && sig === lastProcSig; i += 1) {
+            amp = preset.amp * sample(preset.ampRange) * view.ampScale;
+            dur = Math.round(preset.dur * sample(preset.durRange));
+            sig = `${Math.round(amp)}:${dur}`;
+        }
+        lastProcSig = sig;
+        const attack = sample(preset.attack);
+        const ratio = amp / preset.amp;
+        const eyeAmp = preset.eyeAmp ? preset.eyeAmp * ratio : 0;
+        const axis2Amp = preset.axis2Amp ? preset.axis2Amp * ratio : 0;
+        const fn = (t: number) => {
+            // 起手快、回落慢：t < attack 时升，之后回落，四分之一正弦收口。
+            const ramp = t < attack ? t / attack : (1 - t) / (1 - attack);
+            const e = Math.sin((Math.PI / 2) * Math.max(0, Math.min(1, ramp)));
+            const wave = preset.shape === "wave2" ? Math.sin(2 * Math.PI * t) : 1;
+            writeParam(preset.axis, amp * e * wave);
+            if (preset.eye) writeParam(preset.eye, eyeAmp * e);
+            if (preset.axis2) writeParam(preset.axis2, axis2Amp * e * wave);
+        };
+        return { dur, fn };
+    };
+
+    let voiceAnalyser: AnalyserNode | null = null;
+    let voicePlaying = false;
+    let mouthLevel = 0;
+    // 静音计时：连续 120 ms 没有音量就直接闭嘴，不等缓动衰减。
+    let silentSince = 0;
+    let lastDebug = { rms: 0, db: -120, target: 0, level: 0 };
+    let mouthSamples: Float32Array<ArrayBuffer> | null = null;
+
+    /** 读 analyser 的时域 RMS：语音大概 0.02～0.15，乘 8 后落在 0.16～1。 */
+    const readVoiceLevel = (): number => {
+        if (!voicePlaying || !voiceAnalyser) return 0;
+        try {
+            if (!mouthSamples || mouthSamples.length !== voiceAnalyser.fftSize) {
+                mouthSamples = new Float32Array(voiceAnalyser.fftSize);
+            }
+            voiceAnalyser.getFloatTimeDomainData(mouthSamples);
+            let sum = 0;
+            for (let i = 0; i < mouthSamples.length; i += 1) sum += mouthSamples[i] * mouthSamples[i];
+            const rms = Math.sqrt(sum / mouthSamples.length);
+            if (rms < 1e-5) {
+                lastDebug = { rms, db: -120, target: 0, level: mouthLevel };
+                return 0;
+            }
+            // 人声的 RMS 跨度很大，直接线性放大会一直顶到 1；改按 dBFS 映射：
+            // -46 dB 以下闭嘴，-46～-6 dB 线性张开，再往上封顶。
+            const db = 20 * Math.log10(rms);
+            const target = Math.min(1, Math.max(0, (db + 46) / 40));
+            lastDebug = { rms, db, target, level: mouthLevel };
+            return target;
+        } catch {
+            return 0;
+        }
+    };
+
+    internal.on("beforeModelUpdate", () => {
+        if (procedural) {
+            const now = performance.now();
+            if (now >= procedural.until) {
+                procedural = null;
+            } else {
+                const t = 1 - (procedural.until - now) / procedural.ms;
+                procedural.fn(Math.max(0, Math.min(1, t)));
+            }
+        }
+    });
+
+    // ---- 表情层：语义 id → exp3 参数 / 标准参数，互斥、带缓动。 ----
+    const exprSpecs = options.expressions ?? [];
+    type ExprState = { ops: ExpressionParam[] | null; target: number; current: number; ms: number; loading: boolean };
+    const exprState = new Map<string, ExprState>();
+    const modelBase = options.modelURL.slice(0, options.modelURL.lastIndexOf("/") + 1);
+
+    const exprParamIndex = (id: string): number => {
+        try {
+            // 引擎给参数 id 做了一层哈希映射：必须先 getIdSafe 再查索引。
+            const safe = internal.getIdSafe(id);
+            const core = internal.coreModel as unknown as { getParameterIndex(id: unknown): number };
+            return core.getParameterIndex(safe);
+        } catch {
+            return -1;
+        }
+    };
+    const exprReadParam = (idx: number): number => {
+        try {
+            const core = internal.coreModel as unknown as { getParameterValueByIndex(i: number): number };
+            return core.getParameterValueByIndex(idx);
+        } catch {
+            return 0;
+        }
+    };
+    const exprWriteParam = (idx: number, value: number): void => {
+        try {
+            const core = internal.coreModel as unknown as { setParameterValueByIndex(i: number, v: number): void };
+            core.setParameterValueByIndex(idx, value);
+        } catch {
+            // 写不进去就保持原状，不能影响整帧。
+        }
+    };
+
+    const loadExpressionOps = async (id: string, spec: ExpressionSpec) => {
+        const st = exprState.get(id);
+        if (!st || !spec.file || st.loading) return;
+        st.loading = true;
+        try {
+            const res = await fetch(modelBase + spec.file);
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const raw = (await res.json()) as { Parameters?: Array<{ Id?: string; Value?: number; Blend?: string }> };
+            const ops: ExpressionParam[] = [];
+            for (const item of raw.Parameters ?? []) {
+                if (!item.Id || typeof item.Value !== "number") continue;
+                const blend = item.Blend === "Multiply" || item.Blend === "Overwrite" ? item.Blend : "Add";
+                ops.push({ id: item.Id, value: item.Value, blend: blend as ExpressionBlend });
+            }
+            st.ops = ops;
+        } catch (err) {
+            // 表情文件坏了不该影响模型：留空并记一笔。
+            st.ops = [];
+            console.warn("live2d: 表情读取失败", spec.id, err);
+        } finally {
+            st.loading = false;
+        }
+    };
+
+    let lastExprAt = performance.now();
+    internal.on("beforeModelUpdate", () => {
+        if (exprState.size === 0) return;
+        const now = performance.now();
+        const dt = Math.min(0.1, (now - lastExprAt) / 1000);
+        lastExprAt = now;
+        type Acc = { add: number; mul: number; over: number | null };
+        const acc = new Map<number, Acc>();
+        for (const st of exprState.values()) {
+            if (Math.abs(st.target - st.current) < 0.002) {
+                st.current = st.target;
+                if (st.current === 0) continue;
+            } else {
+                const tau = Math.max(0.05, st.ms / 3000);
+                st.current += (st.target - st.current) * (1 - Math.exp(-dt / tau));
+            }
+            if (!st.ops) continue;
+            for (const op of st.ops) {
+                const idx = exprParamIndex(op.id);
+                if (idx < 0) continue;
+                const slot = acc.get(idx) ?? { add: 0, mul: 1, over: null };
+                if (op.blend === "Multiply") {
+                    slot.mul *= 1 + (op.value - 1) * st.current;
+                } else if (op.blend === "Overwrite") {
+                    const prev = slot.over ?? 0;
+                    slot.over = prev * (1 - st.current) + op.value * st.current;
+                } else {
+                    slot.add += op.value * st.current;
+                }
+                acc.set(idx, slot);
+            }
+        }
+        for (const [idx, slot] of acc) {
+            let value = exprReadParam(idx);
+            if (slot.over !== null) value = slot.over;
+            value = (value + slot.add) * slot.mul;
+            exprWriteParam(idx, value);
+        }
+    });
+
+    if (mouth) {
+        internal.on("beforeModelUpdate", () => {
+            const target = readVoiceLevel();
+            // 起口快、收口也快：0.32 约 150 ms 归零，避免停顿处半张嘴。
+            mouthLevel += (target - mouthLevel) * (target > mouthLevel ? 0.6 : 0.32);
+            if (target > 0.01) silentSince = 0;
+            else if (!silentSince) silentSince = performance.now();
+            if (target === 0 && silentSince && performance.now() - silentSince >= 120) mouthLevel = 0;
+            if (mouthLevel < 0.004) mouthLevel = 0;
+            mouth.set(mouthLevel);
+        });
+    }
+
+    let view: ViewSettings = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1 };
+
+    // 模型自身画布尺寸（scale=1 时），用于每次 resize 重算缩放。
+    const baseWidth = Math.max(1, model.width);
+    const baseHeight = Math.max(1, model.height);
+
+    const fit = () => {
+        const width = app.screen.width;
+        const height = app.screen.height;
+        if (!width || !height) return;
+        // 画布本身已经按 view.scale 放大，这里只按画布尺寸做等比适配。
+        const scale = Math.min(width / baseWidth, height / baseHeight) * FIT_RATIO;
+        model.scale.set(scale);
+        model.position.set(width / 2 + view.offsetX, height + view.offsetY);
+    };
+
+    // 初始按暂停算：attach() 里的 setPaused(false) 负责真正启动 ticker。
+    let paused = true;
+    let disposed = false;
+    let host: HTMLElement | null = null;
+
+    // 舞台高度由画布撑开（不再固定），基准高度取「视口高 - 舞台顶部」，scale=1 即整身可见。
+    const stageBaseHeight = () => {
+        const top = host ? host.getBoundingClientRect().top : 0;
+        return Math.max(300, Math.round(window.innerHeight - top - 16));
+    };
+
+    const applySize = () => {
+        if (disposed || !host) return;
+        // 宽度铺满舞台；高度 = 基准高 × scale，超出部分交给外层页面滚，不在舞台里滚。
+        const width = Math.max(160, Math.round(host.clientWidth));
+        const height = Math.max(240, Math.round(stageBaseHeight() * view.scale));
+        if (width < 2 || height < 2) return;
+        app.renderer.resize(width, height);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+        fit();
+    };
+
+    const observer = new ResizeObserver(() => applySize());
+    const onWindowResize = () => applySize();
+    window.addEventListener("resize", onWindowResize);
+
+    const handle: Live2DStageHandle = {
+        canvas,
+        get isReady() {
+            return !disposed;
+        },
+        attach(target: HTMLElement) {
+            if (disposed) return;
+            host = target;
+            if (canvas.parentElement !== target) target.appendChild(canvas);
+            observer.disconnect();
+            observer.observe(target);
+            handle.setPaused(false);
+            applySize();
+        },
+        detach() {
+            if (disposed) return;
+            handle.setPaused(true);
+            observer.disconnect();
+            host = null;
+            canvas.remove();
+        },
+        resize() {
+            applySize();
+        },
+        setPaused(value: boolean) {
+            if (disposed || paused === value) return;
+            paused = value;
+            if (value) app.ticker.stop();
+            else app.ticker.start();
+        },
+        applyView(next: ViewSettings) {
+            view = {
+                scale: Math.max(0.6, Math.min(1.6, next.scale || 1)),
+                offsetX: Math.max(-120, Math.min(120, next.offsetX || 0)),
+                offsetY: Math.max(-120, Math.min(120, next.offsetY || 0)),
+                exprWeight: Math.max(0.3, Math.min(1, next.exprWeight || 1)),
+                ampScale: Math.max(0.6, Math.min(1.5, next.ampScale || 1)),
+            };
+            applySize();
+        },
+        async playAction(action: StageAction, ms?: number) {
+            if (disposed) return false;
+            handle.stopAction();
+            const seq = actionSeq;
+            if (action.kind === "procedural") {
+                const preset = action.preset || action.id;
+                const def = proceduralPresets[preset];
+                if (!def) return false;
+                const plan = planProcedural(def);
+                // 程序化动作的时长一律由 plan 随机决定，actions.json 里的 ms 只作展示参考。
+                const duration = Math.max(160, ms || plan.dur);
+                const track = { until: performance.now() + duration, ms: duration, fn: plan.fn };
+                procedural = track;
+                await new Promise((resolve) => setTimeout(resolve, duration));
+                // 不用 procedural === track 判断：到点那一帧 rAF 会先把 procedural 清掉。
+                const completed = actionSeq === seq;
+                if (completed) procedural = null;
+                return completed;
+            }
+            if (action.kind === "motion") {
+                const group = action.group || "";
+                if (!group) return false;
+                let played = false;
+                try {
+                    played = await model.motion(group, action.index ?? 0, engine.MotionPriority.FORCE);
+                } catch {
+                    return false;
+                }
+                if (!played) return false;
+                // model.motion() 只在动作开始时 resolve，时长来自 actions.json 的 ms。
+                const duration = Math.max(300, action.ms || ms || 2500);
+                await new Promise((resolve) => setTimeout(resolve, duration));
+                return actionSeq === seq;
+            }
+            if (action.kind === "expression") {
+                // 表情是状态，立刻返回，不占忙。
+                const wanted = action.name ?? action.id;
+                const spec = exprSpecs.find((x) => x.id === wanted || x.label === wanted);
+                if (spec) {
+                    handle.setExpression(spec.id, 1, 260);
+                    return true;
+                }
+                try {
+                    await model.expression(wanted);
+                    return true;
+                } catch {
+                    return false;
+                }
+            }
+            return false;
+        },
+        stopAction() {
+            if (disposed) return;
+            actionSeq += 1;
+            procedural = null;
+            try {
+                (model.internalModel as unknown as { motionManager?: { stopAllMotions(): void } }).motionManager?.stopAllMotions();
+            } catch {
+                // 停不下来也不该影响页面。
+            }
+        },
+        setExpression(id: string, weight = 1, ms = 260) {
+            if (disposed) return;
+            const spec = exprSpecs.find((x) => x.id === id);
+            for (const [key, other] of exprState) {
+                if (key === id) continue;
+                // 工具表情（隐藏水印）不参与互斥，必须一直保持。
+                if (exprSpecs.find((x) => x.id === key)?.utility) continue;
+                other.target = 0;
+            }
+            let st = exprState.get(id);
+            if (!st) {
+                st = { ops: spec?.params ?? null, target: 0, current: 0, ms, loading: false };
+                exprState.set(id, st);
+            }
+            st.ms = Math.max(60, ms);
+            st.target = spec?.utility ? 1 : spec ? Math.max(0, Math.min(1, weight * (spec.weight ?? 1) * view.exprWeight)) : 0;
+            if (spec?.file && st.ops === null) void loadExpressionOps(id, spec);
+        },
+        get activeExpression() {
+            let best = "";
+            let top = 0.02;
+            for (const [id, st] of exprState) {
+                // 工具表情（隐藏水印）常驻，不作为“当前表情”。
+                if (exprSpecs.find((x) => x.id === id)?.utility) continue;
+                if (st.target > top) {
+                    top = st.target;
+                    best = id;
+                }
+            }
+            return best;
+        },
+        expressions() {
+            return exprSpecs.slice();
+        },
+        debugExpr() {
+            return [...exprState].map(([id, st]) => ({ id, target: st.target, current: st.current, ops: st.ops ? st.ops.length : -1, loading: st.loading }));
+        },
+        setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean) {
+            if (disposed) return;
+            voiceAnalyser = analyser;
+            voicePlaying = playing && !!analyser;
+            if (!voicePlaying) mouthLevel = 0;
+        },
+        debugMouth() {
+            if (disposed || !mouth) return 0;
+            const param = Math.max(0, Math.min(1, mouth.read()));
+            return Math.max(param, mouthLevel);
+        },
+        debugMouthRaw() {
+            return lastDebug;
+        },
+        debugParam(id: string) {
+            return exprReadParam(exprParamIndex(id));
+        },
+        debugParams() {
+            if (disposed) return [];
+            const out: string[] = [];
+            try {
+                const count = internal.coreModel.getParameterCount();
+                for (let i = 0; i < count; i += 1) {
+                    out.push(internal.idManager.getString(internal.coreModel.getParameterId(i)));
+                }
+            } catch {
+                // 枚举失败就返回空，调用方按无力自处。
+            }
+            return out;
+        },
+        dispose() {
+            if (disposed) return;
+            window.removeEventListener("resize", onWindowResize);
+            disposed = true;
+            observer.disconnect();
+            host = null;
+            voiceAnalyser = null;
+            voicePlaying = false;
+            mouthLevel = 0;
+            try {
+                app.ticker.stop();
+                model.destroy();
+            } catch {
+                // 销毁失败不该影响退出流程。
+            }
+            try {
+                app.destroy({ removeView: true }, { children: true });
+            } catch {
+                // 同上。
+            }
+            canvas.remove();
+        },
+    };
+
+    const lost = (event: Event) => {
+        event.preventDefault();
+        options.onStatus?.("error", "渲染上下文丢失");
+        handle.setPaused(true);
+    };
+    canvas.addEventListener("webglcontextlost", lost);
+
+    // 工具表情（隐藏水印等）在挂载时自动应用，权重 1、无缓动。
+    for (const spec of exprSpecs) {
+        if (spec.utility) handle.setExpression(spec.id, 1, 1);
+    }
+
+    handle.attach(options.host);
+    options.onStatus?.("ready");
+    return handle;
+}

@@ -49,6 +49,7 @@ type AppService struct {
 	emitNanny   func([]NannyFact)
 	pickModule  func() (string, error)
 	pickArchive func() (string, error)
+	pickZip     func() (string, error)
 	// pickPackFolder 让用户选一个已经解压好的离线包文件夹。
 	pickPackFolder func() (string, error)
 	kernel         *Kernel

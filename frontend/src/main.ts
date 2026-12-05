@@ -1,5 +1,9 @@
 ﻿import {AppService} from "../bindings/betteraibridge";
 import {Events, Window as WailsWindow} from "@wailsio/runtime";
+import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
+import {mountLive2DStage} from "./live2d-stage";
+import type {Live2DStageHandle, StageAction, ExpressionSpec} from "./live2d-stage";
+import type {ActionSpec, Live2DModelInfo} from "../bindings/betteraibridge/models";
 
 type AgentView = {
     slug: string;
@@ -1266,6 +1270,7 @@ const PAGES = [
     ["services", "服务"],
     ["mods", "模组"],
     ["settings", "设置"],
+    ["live2d", "立绘"],
     ["appearance", "外观"],
     ["logs", "日志"],
 ] as const;
@@ -1378,10 +1383,10 @@ let hubPollTimer: number | undefined;
                         <div class="panel-name" id="side-name">${esc(name)}</div>
                     </div>
                     <nav class="panel-nav" id="panel-nav">
-                        ${PAGES.slice(0, 4).map(([key, label], i) => `<button class="nav-item${i === 0 ? " active" : ""}" data-page="${key}">${label}</button>`).join("")}
+                        ${PAGES.slice(0, 5).map(([key, label], i) => `<button class="nav-item${i === 0 ? " active" : ""}" data-page="${key}">${label}</button>`).join("")}
                     </nav>
                     <div class="panel-nav-bottom">
-                        ${PAGES.slice(4).map(([key, label]) => `<button class="nav-item" data-page="${key}">${label}</button>`).join("")}
+                        ${PAGES.slice(5).map(([key, label]) => `<button class="nav-item" data-page="${key}">${label}</button>`).join("")}
                         <button class="nav-item side-quit" id="side-quit">退出控制面板</button>
                     </div>
                 </aside>
@@ -3759,9 +3764,502 @@ const renderChat = () => {
         void loadEmotionDebug();
     };
 
+
+    // ---------- 立绘（Live2D）----------
+    let live2dStage: Live2DStageHandle | null = null;
+    let live2dStageKey = "";
+    let live2dScheduler: ActionScheduler | null = null;
+    let live2dActionPoll: number | null = null;
+    let live2dPageToken = 0;
+    let live2dVoiceAnalyser: AnalyserNode | null = null;
+    let live2dVoicePlaying = false;
+
+    const live2dSlug = () => new URLSearchParams(location.search).get("slug") || "";
+
+    const live2dBytes = (n: number) => {
+        if (!n) return "—";
+        if (n < 1024) return `${n} B`;
+        if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+        return `${(n / 1024 / 1024).toFixed(1)} MB`;
+    };
+
+    const live2dPreviewSrc = (target: string, preview: string) => {
+        const parts = preview.split("/").filter(Boolean).map(encodeURIComponent);
+        return `/live2d/${encodeURIComponent(target)}/model/${parts.join("/")}`;
+    };
+
+    const live2dWhen = (iso: string) => {
+        if (!iso) return "—";
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return iso;
+        const pad = (v: number) => String(v).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+
+    const live2dModelName = (info: Live2DModelInfo) => (info.model3 || "").split("/").pop() || "";
+
+    const live2dRows = (info: Live2DModelInfo): [string, string][] => [
+        ["模型", live2dModelName(info)],
+        ["体积", live2dBytes(info.bytes)],
+        ["贴图 / 动作 / 表情", `${info.textures} / ${info.motions} / ${info.expressions}`],
+        ["嘴型参数", (info.lipSync || []).join(", ") || "—"],
+        ["来源", info.source || "—"],
+        ["导入时间", live2dWhen(info.installedAt)],
+    ];
+
+    // 页面内确认条：插在右栏操作按钮上方，返回 true/false。
+    const askLive2D = (text: string, okLabel: string): Promise<boolean> =>
+        new Promise((resolve) => {
+            const actions = body.querySelector<HTMLElement>(".l2d-actions");
+            const host = actions?.parentElement;
+            if (!actions || !host) {
+                resolve(false);
+                return;
+            }
+            host.querySelectorAll(":scope > .l2d-confirm").forEach((node) => node.remove());
+            const bar = document.createElement("div");
+            bar.className = "l2d-confirm";
+            bar.innerHTML = `
+                <p class="l2d-confirm-text">${esc(text)}</p>
+                <div class="l2d-confirm-actions">
+                    <button class="btn" data-l2d-no>取消</button>
+                    <button class="btn danger" data-l2d-yes>${esc(okLabel)}</button>
+                </div>`;
+            const done = (value: boolean) => {
+                bar.remove();
+                resolve(value);
+            };
+            bar.querySelector<HTMLButtonElement>("[data-l2d-no]")?.addEventListener("click", () => done(false));
+            bar.querySelector<HTMLButtonElement>("[data-l2d-yes]")?.addEventListener("click", () => done(true));
+            host.insertBefore(bar, actions);
+        });
+
+    const stopActionPoll = () => {
+        if (live2dActionPoll !== null) {
+            window.clearInterval(live2dActionPoll);
+            live2dActionPoll = null;
+        }
+    };
+
+    const discardLive2D = () => {
+        stopActionPoll();
+        // 只重置调度器，不要置空：动作条挂载时刚创建，置空会让按钮彻底失效。
+        live2dScheduler?.reset();
+        if (live2dStage) {
+            live2dStage.setVoiceAnalyser(null, false);
+            live2dStage.dispose();
+            live2dStage = null;
+            live2dStageKey = "";
+        }
+    };
+
+    const parkLive2D = () => {
+        stopActionPoll();
+        live2dScheduler?.reset();
+        live2dStage?.detach();
+    };
+
+    const toSchedulerAction = (action: ActionSpec, source: "user" | "model"): SchedulerAction => ({
+        id: action.id,
+        label: action.label,
+        class: action.class === "state" ? "state" : "exec",
+        kind: (action.kind === "expression" && action.class !== "exec"
+            ? "expression"
+            : action.kind) as StageAction["kind"],
+        group: action.group,
+        index: action.index,
+        name: action.name,
+        preset: action.preset,
+        ms: action.ms,
+        source,
+    });
+
+    const runAction = async (action: ActionSpec) => {
+        if (!live2dScheduler) return;
+        const mapped = toSchedulerAction(action, "user");
+        await live2dScheduler.run(mapped).catch((err) => toast(String(err)));
+    };
+
+    const attachLive2D = async (stage: HTMLElement, target: string, info: Live2DModelInfo, token: number) => {
+        const caption = stage.querySelector<HTMLElement>(".l2d-stage-cap");
+        const key = `${target}|${info.model3}|${info.installedAt}`;
+        try {
+            if (live2dStage && live2dStageKey === key && live2dStage.isReady) {
+                live2dStage.attach(stage);
+                live2dStage.setPaused(false);
+                live2dStage.setVoiceAnalyser(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
+                stage.classList.add("is-live");
+                return;
+            }
+            discardLive2D();
+            stage.classList.add("is-loading");
+            if (caption) caption.textContent = "正在准备模型…";
+            const expressions = await AppService.Live2DExpressions(target).catch(() => []);
+            const view = await AppService.Live2DView(target).catch(() => null);
+            if (token !== live2dPageToken) return;
+            const handle = await mountLive2DStage({
+                host: stage,
+                modelURL: `/live2d/${encodeURIComponent(target)}/${info.model3.split("/").map(encodeURIComponent).join("/")}`,
+                expressions: expressions as unknown as ExpressionSpec[],
+                onStatus: (status, message) => {
+                    if (token !== live2dPageToken) return;
+                    if (status === "error") {
+                        stage.classList.remove("is-live", "is-loading");
+                        if (caption) caption.textContent = message || "模型加载失败，先显示静态预览";
+                        return;
+                    }
+                    if (status === "ready") {
+                        stage.classList.remove("is-loading");
+                        stage.classList.add("is-live");
+                        if (caption) caption.textContent = "站立 · 待机";
+                    }
+                },
+            });
+            if (token !== live2dPageToken) {
+                handle.dispose();
+                return;
+            }
+            live2dStage = handle;
+            live2dStageKey = key;
+            if (view) {
+                handle.applyView({
+                    scale: view.scale,
+                    offsetX: view.offsetX,
+                    offsetY: view.offsetY,
+                    exprWeight: view.exprWeight,
+                    ampScale: view.ampScale,
+                });
+            }
+            handle.setVoiceAnalyser(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
+            stage.classList.remove("is-loading");
+            stage.classList.add("is-live");
+            if (caption) caption.textContent = "站立 · 待机";
+        } catch (err) {
+            stage.classList.remove("is-live", "is-loading");
+            if (caption) caption.textContent = "模型没能加载，先显示静态预览";
+            (window as unknown as { __babLive2DError?: string }).__babLive2DError = err instanceof Error ? `${err.message}\n${err.stack || ""}` : String(err);
+        }
+    };
+
+
+    const mountActionChips = async (target: string, side: HTMLElement, token: number) => {
+        const box = document.createElement("div");
+        box.className = "l2d-motion-box";
+        box.innerHTML = `<div class="l2d-motion-head">动作</div><div class="l2d-chips"></div>`;
+        side.insertBefore(box, side.querySelector(".l2d-actions"));
+        const chips = box.querySelector<HTMLElement>(".l2d-chips")!;
+        box.dataset.chips = "1";
+        (box as unknown as { setChipsBusy?: (busy: boolean) => void }).setChipsBusy = (busy: boolean) => {
+            chips.querySelectorAll<HTMLButtonElement>("button").forEach((btn) => { btn.disabled = busy; });
+        };
+        let actions: ActionSpec[] = [];
+        try {
+            actions = await AppService.Live2DActions(target) as unknown as ActionSpec[];
+        } catch {
+            actions = [];
+        }
+        if (token !== live2dPageToken || !side.contains(box)) return;
+        const badge = (a: ActionSpec) => (a.kind === "motion" ? "motion" : a.kind === "expression" ? "expr" : "proc");
+        chips.innerHTML = actions.map((a, i) => `
+            <button class="l2d-chip${i === 0 ? " is-current" : ""}" data-act="${esc(a.id)}" title="${esc(a.label)}">
+                <span class="l2d-chip-label">${esc(a.label)}</span>
+                <i class="l2d-chip-badge">${badge(a)}</i>
+            </button>`).join("");
+        chips.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const hit = actions.find((a) => a.id === btn.dataset.act);
+                if (hit) void runAction(hit);
+            });
+        });
+    };
+
+    const mountExpressionChips = async (target: string, side: HTMLElement, token: number) => {
+        // 先占位再取数据：三个块靠插入顺序排版，异步会让「表情」掉到「显示」后面。
+        const box = document.createElement("div");
+        box.className = "l2d-motion-box l2d-expr-box";
+        box.innerHTML = `<div class="l2d-motion-head">表情</div><div class="l2d-chips"></div>`;
+        side.insertBefore(box, side.querySelector(".l2d-actions"));
+        let list: ExpressionSpec[] = [];
+        try {
+            list = await AppService.Live2DExpressions(target) as unknown as ExpressionSpec[];
+        } catch {
+            list = [];
+        }
+        if (token !== live2dPageToken || !side.isConnected || !box.isConnected) return;
+        const usable = list.filter((e) => !e.utility);
+        if (!usable.length) {
+            box.remove();
+            return;
+        }
+        const chips = box.querySelector<HTMLElement>(".l2d-chips")!;
+        const levelBadge = (e: ExpressionSpec) => {
+            switch ((e.level || "").toLowerCase()) {
+                case "vts": return "vts";
+                case "cdi": return "cdi";
+                case "model3": return "m3";
+                case "standard": return "std";
+                case "builtin": return "base";
+                default: return "exp";
+            }
+        };
+        chips.innerHTML = usable.map((e) => `
+            <button class="l2d-chip is-expr" data-expr="${esc(e.id)}" title="${esc(e.evidence || e.label)}">
+                <span class="l2d-chip-label">${esc(e.label)}</span>
+                <i class="l2d-chip-badge">${levelBadge(e)}</i>
+            </button>`).join("");
+        const refresh = () => {
+            const active = live2dStage?.activeExpression || "";
+            chips.querySelectorAll<HTMLButtonElement>("[data-expr]").forEach((btn) => {
+                btn.classList.toggle("is-active", btn.dataset.expr === active);
+            });
+        };
+        chips.querySelectorAll<HTMLButtonElement>("[data-expr]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const id = btn.dataset.expr || "";
+                const stage = live2dStage;
+                if (!stage) return;
+                if (stage.activeExpression === id) {
+                    stage.setExpression(id, 0, 220);
+                } else {
+                    stage.setExpression(id, 1, 260);
+                }
+                window.setTimeout(refresh, 120);
+            });
+        });
+        window.setTimeout(refresh, 400);
+    };
+
+    const mountViewControls = async (target: string, token: number) => {
+        const side = body.querySelector<HTMLElement>(".l2d-side");
+        if (!side) return;
+        const box = document.createElement("div");
+        box.className = "l2d-motion-box l2d-view-box";
+        box.innerHTML = `<div class="l2d-motion-head">显示</div>`;
+        side.insertBefore(box, side.querySelector(".l2d-actions"));
+        let view = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1 };
+        try {
+            const got = await AppService.Live2DView(target);
+            if (got) view = { scale: got.scale, offsetX: got.offsetX, offsetY: got.offsetY, exprWeight: got.exprWeight, ampScale: got.ampScale };
+        } catch {
+            // 读不到就用默认值。
+        }
+        if (token !== live2dPageToken || !box.isConnected) return;
+        const rows: [string, keyof typeof view, number, number, number][] = [
+            ["大小", "scale", 0.6, 1.6, 0.02],
+            ["左右", "offsetX", -120, 120, 1],
+            ["上下", "offsetY", -120, 120, 1],
+            ["表情强度", "exprWeight", 0.3, 1, 0.01],
+            ["动作幅度", "ampScale", 0.6, 1.5, 0.01],
+        ];
+        for (const [label, key, min, max, step] of rows) {
+            const row = document.createElement("div");
+            row.className = "l2d-view-row";
+            row.innerHTML = `
+                <span class="l2d-view-name">${label}</span>
+                <input class="l2d-view-input" type="range" data-view="${key}" min="${min}" max="${max}" step="${step}" value="${view[key]}">
+                <span class="l2d-view-value">${String(Math.round(view[key] * 100) / 100)}</span>`;
+            box.appendChild(row);
+        }
+        const foot = document.createElement("div");
+        foot.className = "l2d-view-foot";
+        foot.innerHTML = `<button class="btn" data-view-reset>全部重置</button>`;
+        box.appendChild(foot);
+        side.insertBefore(box, side.querySelector(".l2d-actions"));
+
+        let saveTimer = 0;
+        const save = () => {
+            window.clearTimeout(saveTimer);
+            saveTimer = window.setTimeout(() => {
+                void AppService.SaveLive2DView(target, view).catch(() => undefined);
+            }, 400);
+        };
+        box.querySelectorAll<HTMLInputElement>("[data-view]").forEach((input) => {
+            const key = input.dataset.view as keyof typeof view;
+            const valueLabel = input.closest(".l2d-view-row")?.querySelector<HTMLElement>(".l2d-view-value");
+            const sync = () => {
+                const n = Number(input.value);
+                view[key] = n;
+                if (valueLabel) {
+                    valueLabel.textContent = String(Math.round(n * 100) / 100);
+                }
+                live2dStage?.applyView(view);
+                save();
+            };
+            input.addEventListener("input", sync);
+            input.addEventListener("change", save);
+        });
+        box.querySelector<HTMLButtonElement>("[data-view-reset]")?.addEventListener("click", () => {
+            view = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1 };
+            box.querySelectorAll<HTMLInputElement>("[data-view]").forEach((input) => {
+                const key = input.dataset.view as keyof typeof view;
+                input.value = String(view[key]);
+                const valueLabel = input.closest(".l2d-view-row")?.querySelector<HTMLElement>(".l2d-view-value");
+                if (valueLabel) {
+                    const unit = key === "scale" ? "×" : key === "offsetX" || key === "offsetY" ? "px" : "";
+                    valueLabel.textContent = `${view[key]}${unit}`;
+                }
+            });
+            live2dStage?.applyView(view);
+            save();
+        });
+    };
+
+    const startActionPoll = (target: string, token: number) => {
+        stopActionPoll();
+        live2dActionPoll = window.setInterval(() => {
+            if (token !== live2dPageToken || !live2dScheduler) return;
+            void AppService.TakePendingActions(target)
+                .then((list) => {
+                    for (const spec of (list || []) as unknown as ActionSpec[]) {
+                        void live2dScheduler?.run(toSchedulerAction(spec, "model")).catch(() => undefined);
+                    }
+                })
+                .catch(() => undefined);
+        }, 1500);
+    };
+
+    const paintLive2D = (info: Live2DModelInfo, target: string, token: number) => {
+        const page = body.querySelector<HTMLElement>(".live2d-page");
+        const stage = page?.querySelector<HTMLElement>(".l2d-stage");
+        const side = page?.querySelector<HTMLElement>(".l2d-side");
+        if (!page || !stage || !side) return;
+        if (!info.installed) {
+            discardLive2D();
+            stage.classList.remove("is-live", "is-loading");
+            return;
+        }
+        if (!live2dScheduler) {
+            live2dScheduler = new ActionScheduler({
+                play: async (action) => {
+                    if (!live2dStage) return false;
+                    return live2dStage.playAction(action as unknown as StageAction);
+                },
+                setBusy: (busy) => AppService.SetActionBusy(target, busy).catch(() => undefined),
+                record: async (action, ms, completed) => {
+                    await AppService.RecordAction(target, action.id, action.class, action.source || "user", ms, completed)
+                        .catch(() => undefined);
+                },
+                onChange: (state) => {
+                    const box = page.querySelector<HTMLElement>(".l2d-motion-box:not(.l2d-expr-box):not(.l2d-view-box)");
+                    (box as unknown as { setChipsBusy?: (b: boolean) => void } | null)?.setChipsBusy?.(state.busy);
+                },
+            });
+        } else {
+            live2dScheduler.reset();
+        }
+        void mountActionChips(target, side, token);
+        void mountExpressionChips(target, side, token);
+        void mountViewControls(target, token);
+        void attachLive2D(stage, target, info, token);
+        startActionPoll(target, token);
+    };
+
+    const renderLive2DPage = async () => {
+        const target = live2dSlug();
+        const token = ++live2dPageToken;
+        body.innerHTML = `
+            <section class="live2d-page">
+                <div class="l2d-stage"><p class="l2d-empty">正在读立绘…</p></div>
+                <aside class="l2d-side"><div class="l2d-side-head">立绘</div></aside>
+            </section>`;
+        let info: Live2DModelInfo | null = null;
+        try {
+            info = await AppService.Live2DStatus(target) as unknown as Live2DModelInfo;
+        } catch (err) {
+            info = null;
+            if (token === live2dPageToken) {
+                body.querySelector(".l2d-stage")!.innerHTML = `<p class="l2d-err">读不到立绘状态：${esc(String(err))}</p>`;
+            }
+            return;
+        }
+        if (token !== live2dPageToken) return;
+        const page = body.querySelector<HTMLElement>(".live2d-page")!;
+        const stage = page.querySelector<HTMLElement>(".l2d-stage")!;
+        const side = page.querySelector<HTMLElement>(".l2d-side")!;
+        if (!info || !info.installed) {
+            stage.innerHTML = `
+                <div class="l2d-empty">
+                    <div class="l2d-empty-mark">+</div>
+                    <h3 class="l2d-empty-title">还没有安装立绘</h3>
+                    <p class="l2d-empty-sub">模型包需要你自己准备，导入后这里会显示预览。</p>
+                    <button class="btn primary" data-l2d-import>导入模型包</button>
+                    <p class="l2d-tip">支持 .zip；需含 .model3.json；压缩包 ≤200 MB，解压后 ≤400 MB。</p>
+                </div>`;
+            stage.querySelector("[data-l2d-import]")?.addEventListener("click", async () => {
+                const picked = await AppService.PickLive2DZip(target).catch((err) => {
+                    toast(String(err));
+                    return "";
+                });
+                if (!picked) return;
+                toast("正在解压…");
+                try {
+                    await AppService.ImportLive2DFile(target, picked);
+                    toast("立绘已就绪");
+                    sessionStorage.setItem("bab.reopenLive2d", "1");
+                    window.setTimeout(() => location.reload(), 700);
+                } catch (err) {
+                    toast(String(err));
+                }
+            });
+            side.innerHTML = `
+                <div class="l2d-side-head">立绘</div>
+                <div class="l2d-info"><p class="l2d-info-empty">导入后这里会显示模型信息、体积与嘴型参数。</p></div>
+                <p class="l2d-tip">模型版权归作者所有。启动器不内置任何立绘，也不重新分发模型文件。</p>
+                <div class="l2d-actions"><button class="btn" data-l2d-import2>导入模型包</button></div>`;
+            side.querySelector("[data-l2d-import2]")?.addEventListener("click", () => stage.querySelector<HTMLElement>("[data-l2d-import]")?.click());
+            discardLive2D();
+            return;
+        }
+
+        const rows = live2dRows(info).map(([k, v]) => `<div class="l2d-row"><span>${esc(k)}</span><b title="${esc(v)}">${esc(v)}</b></div>`).join("");
+        const preview = info.preview
+            ? `<img class="l2d-preview" src="${live2dPreviewSrc(target, info.preview)}" alt="立绘预览" />`
+            : `<p class="l2d-stage-note">这个模型没有可预览的贴图。</p>`;
+        stage.innerHTML = `${preview}<p class="l2d-stage-cap">站立 · 待机</p>`;
+        side.innerHTML = `
+            <div class="l2d-side-head">立绘</div>
+            <div class="l2d-info">${rows}</div>
+            ${info.warning ? `<p class="l2d-warn">${esc(info.warning)}</p>` : ""}
+            <div class="l2d-actions">
+                <button class="btn" data-l2d-import>替换</button>
+                <button class="btn" data-l2d-open>打开文件夹</button>
+                <button class="btn danger" data-l2d-remove>移除</button>
+            </div>`;
+        side.querySelector("[data-l2d-open]")?.addEventListener("click", () => { void AppService.OpenLive2DFolder(target).catch((err) => toast(String(err))); });
+        side.querySelector("[data-l2d-import]")?.addEventListener("click", async () => {
+            const ok = await askLive2D(`替换「${live2dModelName(info)}」？旧模型文件会被删掉。`, "替换");
+            if (!ok) return;
+            const picked = await AppService.PickLive2DZip(target).catch((err) => { toast(String(err)); return ""; });
+            if (!picked) return;
+            toast("正在解压…");
+            try {
+                await AppService.ImportLive2DFile(target, picked);
+                toast("立绘已就绪");
+                sessionStorage.setItem("bab.reopenLive2d", "1");
+                window.setTimeout(() => location.reload(), 700);
+            } catch (err) {
+                toast(String(err));
+            }
+        });
+        side.querySelector("[data-l2d-remove]")?.addEventListener("click", async () => {
+            const ok = await askLive2D(`删掉「${live2dModelName(info)}」？模型文件会从磁盘删除，智能体与记忆不受影响。`, "移除");
+            if (!ok) return;
+            try {
+                await AppService.RemoveLive2D(target);
+                toast("已移除立绘");
+                if (live2dPageToken === token) void renderLive2DPage();
+            } catch (err) {
+                toast(String(err));
+            }
+        });
+        paintLive2D(info, target, token);
+    };
+
     const renderPage = (key: string) => {
         const label = PAGES.find(([k]) => k === key)?.[1] || "聊天";
         title.textContent = label;
+        parkLive2D();
+        panelMain.scrollTop = 0;
         panelHead.style.display = key === "chat" ? "none" : "";
         pageActions.innerHTML = "";
         if (proactiveTimer) {
@@ -3788,6 +4286,9 @@ const renderChat = () => {
         } else if (key === "settings") {
             desc.textContent = "";
             renderSettings();
+        } else if (key === "live2d") {
+            desc.textContent = "给这个智能体一个能动的身体";
+            void renderLive2DPage();
         } else if (key === "appearance") {
             desc.textContent = "这个控制面板的外观";
             void renderAppearance();
@@ -3812,7 +4313,7 @@ const renderChat = () => {
         btn.addEventListener("click", () => renderPage(btn.dataset.page || "chat"));
     });
     window.addEventListener("keydown", (event) => {
-        if (!event.altKey || !/^[1-6]$/.test(event.key)) return;
+        if (!event.altKey || !/^[1-7]$/.test(event.key)) return;
         const page = PAGES[Number(event.key) - 1];
         if (page) {
             event.preventDefault();
@@ -3832,7 +4333,9 @@ const renderChat = () => {
         window.clearTimeout(resizeTimer);
         resizeTimer = window.setTimeout(() => document.body.classList.remove("is-resizing"), 180);
     });
-    renderPage(initialPage);
+    const reopen = sessionStorage.getItem("bab.reopenLive2d") === "1";
+    if (reopen) sessionStorage.removeItem("bab.reopenLive2d");
+    renderPage(reopen ? "live2d" : initialPage);
 }
 
 void boot();

@@ -9,4 +9,16 @@ export default defineConfig({
     strictPort: true,
   },
   plugins: [wails("./bindings")],
+  build: {
+    // Vite 8 会把 pixi 拆成多个 chunk，而 pixi 的类之间有初始化顺序依赖；
+    // 合成一个 chunk 后 `t is not a constructor` 才不会出现。
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (id.includes("node_modules/pixi.js") || id.includes("node_modules/@pixi")) return "pixi";
+          return undefined;
+        },
+      },
+    },
+  },
 });

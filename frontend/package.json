@@ -10,10 +10,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@wailsio/runtime": "3.1.0"
+    "@wailsio/runtime": "3.1.0",
+    "pixi.js": "^8.23.0",
+    "untitled-pixi-live2d-engine": "1.5.1"
   },
   "devDependencies": {
-    "typescript": "^4.9.3",
+    "typescript": "^5.9.3",
     "vite": "^8.2.4"
   }
 }

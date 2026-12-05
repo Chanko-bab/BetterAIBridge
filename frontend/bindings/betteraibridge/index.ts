@@ -8,6 +8,7 @@ export {
 
 export type {
     AboutInfo,
+    ActionSpec,
     AgentView,
     Appearance,
     AppearanceImage,
@@ -23,10 +24,15 @@ export type {
     CustomStyleProfile,
     DriveSnapshot,
     DriveValue,
+    ExpressionParam,
+    ExpressionSpec,
     FunctionSpec,
     ImportReport,
     ImportResult,
     LLMConfigView,
+    Live2DConfig,
+    Live2DModelInfo,
+    Live2DView,
     ModuleCheck,
     ModuleField,
     ModuleLogView,

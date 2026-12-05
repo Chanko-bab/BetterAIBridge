@@ -34,6 +34,10 @@ export function AckReplySegment(id: string, index: number): $CancellablePromise<
     return $Call.ByID(2775992906, id, index);
 }
 
+export function ActionBusy(slug: string): $CancellablePromise<boolean> {
+    return $Call.ByID(3187053581, slug);
+}
+
 /**
  * AnalyzeCustomStyle 让保姆把用户写的自定义性格转成一套情绪底子。
  * 没有 Key 时直接报「未加载模型，无法生成！」，不写任何文件。
@@ -287,6 +291,14 @@ export function ImportArchiveDialog(): $CancellablePromise<$models.AgentView> {
 }
 
 /**
+ * ImportLive2DFile 从 zip 安装。步骤：解压到临时目录 → 找 model3 → 校验 →
+ * 原子替换 → 写 meta；任一步失败都删临时目录，旧模型保持不动。
+ */
+export function ImportLive2DFile(slug: string, zipPath: string): $CancellablePromise<$models.Live2DModelInfo> {
+    return $Call.ByID(1255209205, slug, zipPath);
+}
+
+/**
  * ImportPackDialog 让用户选一个已经解压好的包文件夹并安装。
  */
 export function ImportPackDialog(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
@@ -349,6 +361,34 @@ export function ListAgents(): $CancellablePromise<$models.AgentView[] | null> {
 
 export function ListModules(): $CancellablePromise<$models.ModuleView[] | null> {
     return $Call.ByID(2289348595);
+}
+
+/**
+ * Live2DActions 返回当前动作表。任何失败都返回空表：动作不是聊天必需能力。
+ */
+export function Live2DActions(slug: string): $CancellablePromise<$models.ActionSpec[] | null> {
+    return $Call.ByID(462705549, slug);
+}
+
+/**
+ * (s *AppService) Live2DExpressions 返回当前模型可用的表情目录；模型不可用返回空表。
+ */
+export function Live2DExpressions(slug: string): $CancellablePromise<$models.ExpressionSpec[] | null> {
+    return $Call.ByID(3635342709, slug);
+}
+
+/**
+ * Live2DStatus 读取磁盘上的安装状态。没装不是错误，返回 Installed=false。
+ */
+export function Live2DStatus(slug: string): $CancellablePromise<$models.Live2DModelInfo> {
+    return $Call.ByID(55160680, slug);
+}
+
+/**
+ * Live2DView 返回当前智能体的显示参数（文件不存在时给默认值）。
+ */
+export function Live2DView(slug: string): $CancellablePromise<$models.Live2DView> {
+    return $Call.ByID(2070620503, slug);
 }
 
 /**
@@ -432,6 +472,10 @@ export function OpenDownloadsWindow(): $CancellablePromise<void> {
     return $Call.ByID(363132283);
 }
 
+export function OpenLive2DFolder(slug: string): $CancellablePromise<void> {
+    return $Call.ByID(2517159582, slug);
+}
+
 /**
  * OpenMemoryDir opens <agent>/entity/memory in Explorer.
  */
@@ -496,6 +540,14 @@ export function PickArchive(): $CancellablePromise<$models.ArchiveInfo | null> {
 }
 
 /**
+ * PickLive2DZip 只负责弹框选包，不安装。
+ * 把「选择」和「解压」拆成两步，界面才能在两个阶段给不同文案；取消返回空路径。
+ */
+export function PickLive2DZip(slug: string): $CancellablePromise<string> {
+    return $Call.ByID(366915558, slug);
+}
+
+/**
  * PickModuleFile opens the native picker and returns the chosen .pbab path.
  * An empty path means the user cancelled; nothing is installed yet.
  */
@@ -528,6 +580,13 @@ export function ReadLog(limit: number): $CancellablePromise<string[] | null> {
 }
 
 /**
+ * RecordAction 记录一次执行；返回是否顺带写了一条动作记忆。
+ */
+export function RecordAction(slug: string, id: string, $class: string, source: string, ms: number, completed: boolean): $CancellablePromise<boolean> {
+    return $Call.ByID(876618661, slug, id, $class, source, ms, completed);
+}
+
+/**
  * RegenerateCustomStyle 用智能体已保存的模型设置重新生成一次情绪底子。
  */
 export function RegenerateCustomStyle(slug: string): $CancellablePromise<$models.CustomStyleProfile | null> {
@@ -540,6 +599,13 @@ export function RegenerateCustomStyle(slug: string): $CancellablePromise<$models
  */
 export function ReloadKernel(): $CancellablePromise<$models.LLMConfigView> {
     return $Call.ByID(4187482710);
+}
+
+/**
+ * RemoveLive2D 删掉整个 live2d/<slug>，回到空态。
+ */
+export function RemoveLive2D(slug: string): $CancellablePromise<$models.Live2DModelInfo> {
+    return $Call.ByID(1110619498, slug);
 }
 
 /**
@@ -576,6 +642,17 @@ export function SaveLLMConfig(apiKey: string, baseURL: string, model: string): $
     return $Call.ByID(160545752, apiKey, baseURL, model);
 }
 
+export function SaveLive2DConfig(slug: string, cfg: $models.Live2DConfig): $CancellablePromise<$models.Live2DConfig> {
+    return $Call.ByID(2647779369, slug, cfg);
+}
+
+/**
+ * SaveLive2DView 写入显示参数；越界的值会被夹回允许区间而不是报错。
+ */
+export function SaveLive2DView(slug: string, view: $models.Live2DView): $CancellablePromise<void> {
+    return $Call.ByID(1625168142, slug, view);
+}
+
 /**
  * SaveModuleSettings validates and writes the module's config.json.
  */
@@ -602,6 +679,10 @@ export function SaveVoiceConfig(payload: { [_ in string]?: any } | null): $Cance
  */
 export function SendChat(text: string): $CancellablePromise<$models.ChatReply> {
     return $Call.ByID(2777292526, text);
+}
+
+export function SetActionBusy(slug: string, busy: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4030701613, slug, busy);
 }
 
 export function SetAvatar(slug: string, dataURL: string): $CancellablePromise<$models.AgentView> {
@@ -673,6 +754,13 @@ export function SuggestTitles(req: $models.CreateDraft): $CancellablePromise<str
  */
 export function TTSCacheStats(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(4210774306);
+}
+
+/**
+ * TakePendingActions 取走模型这一轮要求播的动作；取走即清空，过期的不补播。
+ */
+export function TakePendingActions(slug: string): $CancellablePromise<$models.ActionSpec[] | null> {
+    return $Call.ByID(283523267, slug);
 }
 
 /**

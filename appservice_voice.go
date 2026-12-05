@@ -19,6 +19,8 @@ const voiceRPCSeconds = 120
 
 // Speak 合成一段朗读，返回 {audio(base64), mime, engine, cached, ms}。
 func (s *AppService) Speak(text string, voice string) (map[string]any, error) {
+	// 动作标记永远不该被念出来；前端漏剥时这里兜底。
+	text = strings.TrimSpace(stripActionTokens(text))
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, fmt.Errorf("没有要读的文字")

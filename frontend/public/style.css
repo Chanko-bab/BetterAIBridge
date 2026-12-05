@@ -1356,6 +1356,20 @@ body[data-theme="dark"] .nanny-note { color: var(--muted); }
 body { user-select: none; -webkit-user-select: none; }
 .chat-bubble, .hub-log, .hub-line, .log-body, .nanny-facts, pre, code,
 input, textarea, select, [contenteditable="true"] { user-select: text; -webkit-user-select: text; }
+/* 对话内容、详情与日志允许选中复制；外壳（导航/按钮/标题栏）仍禁止拖选。 */
+.chat-bubble,
+.chat-bubble *,
+.detail-view,
+.detail-view *,
+.log-line,
+.hub-item,
+.hub-item *,
+pre,
+code,
+.l2d-row b {
+    user-select: text;
+    -webkit-user-select: text;
+}
 img { -webkit-user-drag: none; }
 
 /* 11：记忆四块并排 */
@@ -1403,3 +1417,263 @@ img { -webkit-user-drag: none; }
 .wizard-error pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 180px; overflow: auto; }
 body[data-theme="dark"] .wizard-error { background: #3a1f1e; border-color: #5c2a28; color: #ffb4ae; }
 body[data-theme="dark"] .wizard-error summary { color: #e88; }
+
+/* ==== 2026-12-05 选择器对齐：卡片正方形，卡片上下留白相等 ==== */
+/* 卡片是 132×132 的正方形；卡片行以整窗中线（50%）为轴垂直居中，
+   标题贴在行上方 24px，页脚浮在底部，所以窗顶到卡片、卡片到窗底的距离相等。 */
+.selector-shell .selector-main {
+    top: 0; bottom: 0;
+    display: block;
+    padding: 0 42px;
+}
+.selector-heading {
+    position: absolute; left: 42px; right: 42px;
+    bottom: calc(50% + 96px);
+    margin: 0;
+}
+.agent-row {
+    position: absolute; left: 42px; right: 42px; top: 50%;
+    transform: translateY(-50%);
+    padding: 6px 2px;
+}
+.agent-row .agent-card {
+    flex: 0 0 132px; width: 132px; height: 132px; min-height: 0;
+    padding: 10px; gap: 6px;
+}
+.agent-row .agent-avatar {
+    width: 52px; height: 52px; flex-basis: 52px; font-size: 20px;
+}
+.agent-row .agent-name { font-size: 13px; }
+.agent-row .agent-badges { min-height: 14px; }
+.agent-row .add-card {
+    flex: 0 0 132px; width: 132px; height: 132px; min-height: 0;
+}
+.agent-row .add-plus { width: 46px; height: 46px; font-size: 26px; }
+.agent-row .add-label { font-size: 12px; }
+
+/* ---- 立绘（M1-2：导入 / 替换 / 移除 / 静态预览） ---- */
+.live2d-page {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    align-items: start;
+    gap: 16px;
+    /* 高度不固定：舞台由画布撑开，整页交给 .panel-main 滚，滚轮自然同时带动左右两栏。 */
+    height: auto;
+    min-height: 0;
+}
+.l2d-stage {
+    position: relative;
+    display: flex;
+    /* 内容自上而下：模型从舞台顶部开始；舞台不再自己滚，避免和右栏不同步。 */
+    align-items: flex-start;
+    justify-content: flex-start;
+    overflow: hidden;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background:
+        radial-gradient(circle at 50% 78%, rgba(47, 111, 223, .10), rgba(47, 111, 223, 0) 62%),
+        var(--card);
+    overflow: hidden;
+}
+.l2d-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    max-width: 360px;
+    padding: 28px;
+    text-align: center;
+}
+.l2d-empty-mark {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 64px;
+    height: 64px;
+    border: 1.5px dashed rgba(47, 111, 223, .45);
+    border-radius: 18px;
+    color: var(--blue);
+    font-size: 26px;
+}
+.l2d-empty-title { margin: 4px 0 0; font-size: 16px; font-weight: 600; }
+.l2d-empty-sub { margin: 0; color: var(--muted); line-height: 1.7; }
+.l2d-empty .btn { margin-top: 6px; }
+.l2d-tip { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
+.l2d-stage-note { margin: 0; color: var(--muted); }
+.l2d-side {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: visible;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--card);
+}
+.l2d-side-head { font-weight: 600; margin-bottom: 10px; }
+.l2d-info { display: flex; flex-direction: column; gap: 6px; }
+.l2d-info-empty { margin: 0; color: var(--muted); line-height: 1.7; }
+.l2d-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 5px;
+    border-bottom: 1px dashed rgba(120, 140, 170, .18);
+    font-size: 12px;
+}
+.l2d-row span { color: var(--muted); flex: 0 0 auto; }
+.l2d-row b { font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l2d-warn {
+    margin: 10px 0 0;
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: #fff7e6;
+    color: #8a5a00;
+    font-size: 11.5px;
+    line-height: 1.6;
+}
+.l2d-actions { display: flex; gap: 8px; margin-top: 12px; padding-top: 4px; }
+.l2d-actions .btn { flex: 1; padding: 8px 6px; font-size: 11.5px; white-space: nowrap; }
+body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
+.l2d-preview {
+    display: block;
+    max-width: calc(100% - 48px);
+    max-height: calc(100% - 76px);
+    width: auto;
+    height: auto;
+    border-radius: 10px;
+}
+.l2d-canvas {
+    display: block;
+    flex: 0 0 auto;
+    margin: 0 auto;
+}
+.l2d-stage.is-live .l2d-preview { display: none; }
+.l2d-stage.is-loading .l2d-preview { opacity: .35; }
+.l2d-stage-cap {
+    z-index: 1;
+    position: absolute;
+    left: auto;
+    right: 14px;
+    bottom: 8px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(246, 248, 251, .82);
+    margin: 0;
+    text-align: center;
+    color: var(--muted);
+    font-size: 11.5px;
+}
+.l2d-err { max-width: 380px; padding: 24px; text-align: center; color: #b4232a; line-height: 1.7; }
+.btn.danger { border-color: #e3b4b7; color: #b4232a; }
+.btn.danger:hover { background: #fdf1f1; }
+.btn.danger[disabled] { opacity: .45; cursor: not-allowed; }
+body[data-theme="dark"] .btn.danger { border-color: #6b3a3d; color: #f19a9e; }
+body[data-theme="dark"] .btn.danger:hover { background: rgba(240, 120, 130, .12); }
+.l2d-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: auto;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border: 1px solid rgba(207, 92, 92, .3);
+    border-radius: 12px;
+    background: #fff8f7;
+}
+.l2d-confirm-text { margin: 0; font-size: 12px; line-height: 1.65; }
+.l2d-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.l2d-confirm-actions .btn { padding: 6px 13px; font-size: 12px; }
+body[data-theme="dark"] .l2d-confirm { background: #2a2023; border-color: rgba(220, 120, 120, .28); }
+.l2d-confirm + .l2d-actions { margin-top: 0; }
+/* 键盘可达性：只在键盘导航时显示焦点环，鼠标点击不出现。 */
+:focus-visible {
+    outline: 2px solid rgba(47, 111, 223, .55);
+    outline-offset: 2px;
+}
+.nav-item:focus-visible,
+.agent-card:focus-visible,
+.add-card:focus-visible,
+.msg-tool:focus-visible {
+    outline-offset: 3px;
+    border-radius: 12px;
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+    outline: 2px solid rgba(47, 111, 223, .35);
+    outline-offset: 0;
+}
+input, textarea {
+    caret-color: var(--blue);
+}
+::selection {
+    background: rgba(37, 99, 235, .30);
+    color: inherit;
+}
+/* 立绘页动作条 */
+.l2d-motion-box {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed rgba(120, 140, 170, .22);
+}
+.l2d-motion-head { font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+.l2d-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.l2d-chip {
+    padding: 5px 11px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+}
+.l2d-chip:hover { border-color: #bcd0f2; background: #f5f9ff; }
+.l2d-chip.is-state { border-style: dashed; }
+.l2d-chip:disabled { opacity: .45; cursor: not-allowed; }
+body[data-theme="dark"] .l2d-chip:hover { background: #1b2433; }
+
+.l2d-chip.is-expr.is-active {
+    border-color: var(--blue);
+    color: var(--blue);
+    background: rgba(47, 111, 223, .08);
+}
+.l2d-expr-box .l2d-chips { gap: 5px; }
+
+/* 显示参数滑杆 */
+.l2d-view-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.l2d-view-name { flex: 0 0 56px; font-size: 11.5px; color: var(--muted); }
+.l2d-view-input { flex: 1; min-width: 0; accent-color: var(--blue); }
+.l2d-view-value { flex: 0 0 34px; text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.l2d-view-foot { margin-top: 8px; text-align: right; }
+.l2d-view-foot .btn { padding: 5px 10px; font-size: 11.5px; }
+/* 立绘放大后可滚动：滚动条收窄，不抢视线。 */
+.l2d-stage::-webkit-scrollbar { width: 8px; height: 8px; }
+.l2d-stage::-webkit-scrollbar-thumb { background: rgba(90, 110, 140, .28); border-radius: 999px; }
+.l2d-stage::-webkit-scrollbar-track { background: transparent; }
+.l2d-empty { margin: auto; }
+
+/* 动作/表情 chip 的来源徽标 */
+.l2d-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.l2d-chip-badge {
+    font-style: normal;
+    font-size: 8.5px;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 4px;
+    background: rgba(120, 140, 170, .14);
+    color: var(--muted);
+    letter-spacing: .02em;
+}
+.l2d-chip.is-active .l2d-chip-badge {
+    background: rgba(47, 111, 223, .14);
+    color: var(--blue);
+}

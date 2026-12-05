@@ -1,0 +1,108 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// actionsRootForAgent 由 <root>/agents/<slug> 反推 <root>/live2d/<slug>。
+func actionsRootForAgent(agentDir, slug string) string {
+	root := filepath.Dir(filepath.Dir(agentDir))
+	return filepath.Join(root, "live2d", slug)
+}
+
+func (k *Kernel) actionsRoot() string {
+	if k == nil || k.agentDir == "" {
+		return ""
+	}
+	return actionsRootForAgent(k.agentDir, k.agent.Slug)
+}
+
+// loadActionSpecs 读 actions.json；不存在或坏了都返回 nil，绝不现场生成。
+// 生成只发生在导入模型时，这样提示词侧没有写盘副作用。
+func loadActionSpecs(root string) []ActionSpec {
+	if strings.TrimSpace(root) == "" {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(root, live2DActionsFile))
+	if err != nil {
+		return nil
+	}
+	specs, err := parseActionFile(b)
+	if err != nil {
+		return nil
+	}
+	return specs
+}
+
+// resolveActions 按 id 取动作，并丢掉模型编出来但表里没有的 id。
+func resolveActions(specs []ActionSpec, ids []string) []ActionSpec {
+	if len(specs) == 0 || len(ids) == 0 {
+		return nil
+	}
+	byID := make(map[string]ActionSpec, len(specs))
+	for _, s := range specs {
+		byID[s.ID] = s
+	}
+	out := make([]ActionSpec, 0, len(ids))
+	for _, id := range ids {
+		if spec, ok := byID[id]; ok {
+			out = append(out, spec)
+		}
+	}
+	return out
+}
+
+// buildActionsPrompt 拼「身体」段的正文；没有动作表、或立绘已删，都返回空串。
+func (k *Kernel) buildActionsPrompt() string {
+	root := k.actionsRoot()
+	specs := loadActionSpecs(root)
+	if len(specs) == 0 {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(root, "meta.json")); err != nil {
+		return ""
+	}
+
+	execs := make([]string, 0, 8)
+	states := make([]string, 0, 8)
+	current := ""
+	for _, s := range specs {
+		item := fmt.Sprintf("%s(%s)", s.ID, s.Label)
+		switch s.Class {
+		case "exec":
+			if len(execs) < 12 {
+				execs = append(execs, item)
+			}
+		case "state":
+			if len(states) < 8 {
+				states = append(states, item)
+			}
+			if current == "" {
+				current = s.Label
+			}
+		}
+	}
+
+	var b strings.Builder
+	b.WriteString("你有身体，可以用动作和表情表达，但只在合适的时候用。\n")
+	if len(execs) > 0 {
+		b.WriteString("动作：" + strings.Join(execs, " ") + "\n")
+	}
+	if len(states) > 0 {
+		b.WriteString("表情：" + strings.Join(states, " ") + "\n")
+	} else {
+		b.WriteString("表情：这个模型没有表情。\n")
+	}
+	if current != "" {
+		b.WriteString("当前表情：" + current + "\n")
+	}
+	if actionBusyFor(k.agent.Slug) {
+		b.WriteString("这个动作正在做：这一轮不要再选动作。\n")
+	}
+	b.WriteString("\n想做一个动作，就在回复的最后单独一行写 <<act:id>>，不要解释这一行。\n")
+	b.WriteString("一轮最多一个动作；表情不主动换。对话里不要写任何括注、旁白、动作描写（〖〗、【】、（）都不行）。")
+	return b.String()
+}

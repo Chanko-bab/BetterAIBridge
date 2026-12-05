@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -194,11 +195,25 @@ func newApplication(svc *AppService, webviewDir string) *application.App {
 			application.NewService(svc),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler: live2DAwareAssets(svc),
 		},
 		// The selector owns short-lived sibling windows (create/detail).
 		// Closing one of them must not terminate the selector process.
 		Windows: windows,
+	})
+}
+
+// live2DAwareAssets 在静态资源服务器前拦一层 /live2d/：
+// 立绘模型在数据根（不在 embed 里），只能由这层从磁盘读。
+func live2DAwareAssets(svc *AppService) http.Handler {
+	inner := application.AssetFileServerFS(assets)
+	files := serveLive2DFiles(svc.store.Root)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/live2d/") {
+			files.ServeHTTP(w, r)
+			return
+		}
+		inner.ServeHTTP(w, r)
 	})
 }
 
@@ -268,6 +283,12 @@ func runSelector(st *Store) error {
 			w.Close()
 		}
 		return nil
+	}
+	svc.pickZip = func() (string, error) {
+		return app.Dialog.OpenFile().
+			AddFilter("Live2D 模型包", "*.zip").
+			SetTitle("选择 Live2D 模型压缩包").
+			PromptForSingleSelection()
 	}
 	svc.pickArchive = func() (string, error) {
 		return app.Dialog.OpenFile().
@@ -439,6 +460,12 @@ func runAgent(st *Store, slug string) error {
 	// 保姆栏改成推送：面板只负责听，不再每 5 秒问一次。
 	svc.emitNanny = func(facts []NannyFact) {
 		app.Event.Emit("nanny:facts", facts)
+	}
+	svc.pickZip = func() (string, error) {
+		return app.Dialog.OpenFile().
+			AddFilter("Live2D 模型包", "*.zip").
+			SetTitle("选择 Live2D 模型压缩包").
+			PromptForSingleSelection()
 	}
 	svc.pickModule = func() (string, error) {
 		return app.Dialog.OpenFile().

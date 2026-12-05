@@ -532,12 +532,13 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		k.maybeDigest()
 		return ChatReply{Text: line, Mode: "local", MessageID: id, Segments: segments}, nil
 	}
-	prompt := BuildPromptWithMemoryLayers(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, now)
+	actions := k.buildActionsPrompt()
+	prompt := BuildPromptWithActions(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, actions, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
 	emoIn, subIn := k.emotion.DriveInputs(now)
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
-		prompt = BuildPromptWithMemoryLayers(agent, persona, "", mood, recall, presence, hint, hints, live, summary, mine, metAt, timeExtra, now)
+		prompt = BuildPromptWithActions(agent, persona, "", mood, recall, presence, hint, hints, live, summary, mine, metAt, timeExtra, actions, now)
 		k.record(HubEvent{
 			At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent, Intent: IntentCall,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -573,6 +574,12 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	// Saying something out loud is what satisfies "表达", not merely feeling it.
 	if strings.TrimSpace(reply) != "" {
 		k.drives.Satisfy("share", now)
+	}
+	reply, actionIDs := parseReplyActions(reply)
+	if len(actionIDs) > 0 {
+		if specs := resolveActions(loadActionSpecs(k.actionsRoot()), actionIDs); len(specs) > 0 {
+			queuePendingActions(k.agent.Slug, specs)
+		}
 	}
 	segments := splitReply(reply)
 	id := k.startReply(segments, replyFunc, label, now)

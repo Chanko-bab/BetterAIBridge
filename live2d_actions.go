@@ -1,0 +1,573 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// 立绘动作：注册表、执行记录、忙闸门、动作记忆采样。
+// P1 只做「能被点、能播、能记、能防卡」，提示词接入在 P2。
+const (
+	live2DActionsFile       = "actions.json"
+	live2DActionLogFile     = "action.jsonl"
+	live2DActionStatsFile   = "action.stats.json"
+	live2DActionsVersion    = 2
+	live2DActionsMaxBytes   = 256 << 10
+	live2DActionLogMaxBytes = 512 << 10
+	live2DActionMaxSpecs    = 32
+	live2DActionMemoryProb  = 0.24 // 每个完成的 exec 动作写记忆的概率
+	live2DActionMemoryPerDy = 5    // 每个智能体每天最多写几条动作记忆
+	live2DActionBusyTTL     = 8 * time.Second
+)
+
+var live2DActionIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{1,23}$`)
+
+// ActionSpec 同时用于 actions.json、绑定返回值与提示词清单（P2）。
+type ActionSpec struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Class   string `json:"class"` // exec | state
+	Kind    string `json:"kind"`  // motion | expression | procedural
+	Group   string `json:"group,omitempty"`
+	Index   int    `json:"index,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Preset  string `json:"preset,omitempty"`
+	Ms      int    `json:"ms,omitempty"`
+	Emotion string `json:"emotion,omitempty"`
+	Memory  string `json:"memory,omitempty"`
+}
+
+type actionMaxPerReply struct {
+	Exec  int `json:"exec"`
+	State int `json:"state"`
+}
+
+type actionFile struct {
+	Version     int               `json:"version"`
+	MaxPerReply actionMaxPerReply `json:"maxPerReply"`
+	Actions     []ActionSpec      `json:"actions"`
+}
+
+type actionStats struct {
+	Date  string `json:"date"`
+	Count int    `json:"count"`
+}
+
+// 忙闸门只在内存里，进程重启自动清零；带 TTL 防前端崩溃后永久忙。
+const live2DPendingTTL = 10 * time.Second
+
+// pendingAction 是 kernel 要求控制面板播的动作；只活在内存里，不落盘。
+type pendingAction struct {
+	Spec ActionSpec
+	At   time.Time
+}
+
+var live2DPending = struct {
+	sync.Mutex
+	bySlug map[string][]pendingAction
+}{bySlug: map[string][]pendingAction{}}
+
+var live2DActionBusy = struct {
+	sync.Mutex
+	at map[string]time.Time
+}{at: map[string]time.Time{}}
+
+func proceduralActions() []ActionSpec {
+	return []ActionSpec{
+		{ID: "nod", Label: "点头", Class: "exec", Kind: "procedural", Preset: "nod", Ms: 1100, Memory: "我点了点头。"},
+		{ID: "shake", Label: "摇头", Class: "exec", Kind: "procedural", Preset: "shake", Ms: 1200, Memory: "我摇了摇头。"},
+		{ID: "look_left", Label: "左看", Class: "exec", Kind: "procedural", Preset: "look_left", Ms: 900, Memory: "我朝左边看了看。"},
+		{ID: "look_right", Label: "右看", Class: "exec", Kind: "procedural", Preset: "look_right", Ms: 900, Memory: "我朝右边看了看。"},
+		{ID: "sway", Label: "晃一下", Class: "exec", Kind: "procedural", Preset: "sway", Ms: 2400, Memory: "我轻轻晃了一下。"},
+	}
+}
+
+// Live2DActions 返回当前动作表。任何失败都返回空表：动作不是聊天必需能力。
+func (s *AppService) Live2DActions(slug string) []ActionSpec {
+	slug, err := s.resolveLive2DSlug(slug)
+	if err != nil {
+		return []ActionSpec{}
+	}
+	meta, err := readLive2DMeta(s.store.live2DRoot(slug))
+	if err != nil {
+		return []ActionSpec{}
+	}
+	if _, err := os.Stat(filepath.Join(s.store.live2DModelDir(slug), filepath.FromSlash(strings.TrimPrefix(meta.Model3, "model/")))); err != nil {
+		return []ActionSpec{}
+	}
+	specs, err := s.ensureActions(slug, meta)
+	if err != nil {
+		return []ActionSpec{}
+	}
+	return specs
+}
+
+// RecordAction 记录一次执行；返回是否顺带写了一条动作记忆。
+func (s *AppService) RecordAction(slug, id, class, source string, ms int, completed bool) bool {
+	slug, err := s.resolveLive2DSlug(slug)
+	if err != nil {
+		return false
+	}
+	spec, ok := s.findAction(slug, id)
+	if !ok {
+		return false
+	}
+	if strings.TrimSpace(class) == "" {
+		class = spec.Class
+	}
+	source = strings.TrimSpace(source)
+	if source == "" {
+		source = "model"
+	}
+	entry := map[string]any{
+		"at":        time.Now().Format(time.RFC3339),
+		"id":        spec.ID,
+		"label":     spec.Label,
+		"class":     spec.Class,
+		"source":    source,
+		"ms":        ms,
+		"completed": completed,
+	}
+	if err := appendActionLog(s.store.live2DRoot(slug), entry); err != nil {
+		return false
+	}
+	if spec.Class != "exec" || !completed || source != "model" {
+		return false
+	}
+	return s.maybeRememberAction(slug, spec)
+}
+
+func (s *AppService) SetActionBusy(slug string, busy bool) error {
+	slug, err := s.resolveLive2DSlug(slug)
+	if err != nil {
+		return err
+	}
+	live2DActionBusy.Lock()
+	defer live2DActionBusy.Unlock()
+	if busy {
+		live2DActionBusy.at[slug] = time.Now()
+	} else {
+		delete(live2DActionBusy.at, slug)
+	}
+	return nil
+}
+
+func (s *AppService) ActionBusy(slug string) bool {
+	slug, err := s.resolveLive2DSlug(slug)
+	if err != nil {
+		return false
+	}
+	return actionBusyFor(slug)
+}
+
+// actionBusyFor 是给 kernel 用的无 AppService 版本：提示词侧要知道身体是否正忙。
+func actionBusyFor(slug string) bool {
+	live2DActionBusy.Lock()
+	defer live2DActionBusy.Unlock()
+	at, ok := live2DActionBusy.at[slug]
+	if !ok {
+		return false
+	}
+	if time.Since(at) > live2DActionBusyTTL {
+		delete(live2DActionBusy.at, slug)
+		return false
+	}
+	return true
+}
+
+// TakePendingActions 取走模型这一轮要求播的动作；取走即清空，过期的不补播。
+func (s *AppService) TakePendingActions(slug string) []ActionSpec {
+	slug, err := s.resolveLive2DSlug(slug)
+	if err != nil {
+		return nil
+	}
+	return takePendingActions(slug)
+}
+
+func queuePendingActions(slug string, specs []ActionSpec) {
+	if slug == "" || len(specs) == 0 {
+		return
+	}
+	now := time.Now()
+	live2DPending.Lock()
+	defer live2DPending.Unlock()
+	kept := make([]pendingAction, 0, len(specs))
+	for _, p := range live2DPending.bySlug[slug] {
+		if now.Sub(p.At) <= live2DPendingTTL {
+			kept = append(kept, p)
+		}
+	}
+	for _, spec := range specs {
+		kept = append(kept, pendingAction{Spec: spec, At: now})
+	}
+	live2DPending.bySlug[slug] = kept
+}
+
+func takePendingActions(slug string) []ActionSpec {
+	live2DPending.Lock()
+	defer live2DPending.Unlock()
+	items := live2DPending.bySlug[slug]
+	delete(live2DPending.bySlug, slug)
+	now := time.Now()
+	out := make([]ActionSpec, 0, len(items))
+	for _, p := range items {
+		if now.Sub(p.At) <= live2DPendingTTL {
+			out = append(out, p.Spec)
+		}
+	}
+	return out
+}
+
+// AppendActionMemory 由动作采样调用：只进记忆文件，不写 hub，所以信息统筹日志里看不到。
+func (k *Kernel) AppendActionMemory(text string) error {
+	if k == nil || k.mem == nil {
+		return nil
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	actor := strings.TrimSpace(k.agent.SelfName)
+	if actor == "" {
+		actor = "我"
+	}
+	return k.mem.Append(time.Now(), ProjectBAB, FuncBrain, actor, text)
+}
+
+// ---- 内部 ----
+
+func (s *AppService) findAction(slug, id string) (ActionSpec, bool) {
+	for _, spec := range s.Live2DActions(slug) {
+		if spec.ID == id {
+			return spec, true
+		}
+	}
+	return ActionSpec{}, false
+}
+
+func (s *AppService) ensureActions(slug string, meta live2DMeta) ([]ActionSpec, error) {
+	root := s.store.live2DRoot(slug)
+	path := filepath.Join(root, live2DActionsFile)
+	if fi, err := os.Stat(path); err == nil && fi.Size() > 0 && fi.Size() <= live2DActionsMaxBytes {
+		if b, err := os.ReadFile(path); err == nil {
+			if specs, err := parseActionFile(b); err == nil && len(specs) > 0 {
+				return specs, nil
+			}
+		}
+	}
+	specs := buildActionSkeleton(s.store.live2DModelDir(slug), meta)
+	if len(specs) == 0 {
+		return nil, errors.New("没有可用的动作")
+	}
+	_ = writeActionFile(path, specs)
+	return specs, nil
+}
+
+func buildActionSkeleton(modelDir string, meta live2DMeta) []ActionSpec {
+	specs := proceduralActions()
+	model3Path := filepath.Join(modelDir, filepath.FromSlash(strings.TrimPrefix(meta.Model3, "model/")))
+	b, err := os.ReadFile(model3Path)
+	if err != nil {
+		return specs
+	}
+	var m3 live2DModel3
+	if err := json.Unmarshal(b, &m3); err != nil {
+		return specs
+	}
+	groups := make([]string, 0, len(m3.FileReferences.Motions))
+	for g := range m3.FileReferences.Motions {
+		if strings.EqualFold(strings.TrimSpace(g), "idle") {
+			continue
+		}
+		groups = append(groups, g)
+	}
+	sort.Strings(groups)
+	for _, g := range groups {
+		for i := range m3.FileReferences.Motions[g] {
+			if len(specs) >= live2DActionMaxSpecs {
+				return specs
+			}
+			id := actionIDFromGroup(g, i)
+			if id == "" {
+				continue
+			}
+			var motionRef struct {
+				File string `json:"File"`
+			}
+			_ = json.Unmarshal(m3.FileReferences.Motions[g][i], &motionRef)
+			specs = append(specs, ActionSpec{
+				ID:     id,
+				Label:  fmt.Sprintf("%s %d", g, i+1),
+				Class:  "exec",
+				Kind:   "motion",
+				Group:  g,
+				Index:  i,
+				Ms:     motionDurationMS(modelDir, motionRef.File),
+				Memory: fmt.Sprintf("我做了一个「%s」的动作。", g),
+			})
+		}
+	}
+	for _, e := range m3.FileReferences.Expressions {
+		if len(specs) >= live2DActionMaxSpecs {
+			break
+		}
+		name := strings.TrimSpace(e.Name)
+		id := actionIDFromName("expr_", name)
+		if id == "" {
+			continue
+		}
+		specs = append(specs, ActionSpec{
+			ID:      id,
+			Label:   name,
+			Class:   "state",
+			Kind:    "expression",
+			Name:    name,
+			Emotion: emotionForExpression(name),
+			Memory:  fmt.Sprintf("我露出了「%s」的表情。", name),
+		})
+	}
+	return dedupeActions(specs)
+}
+
+// motionDurationMS 读 Cubism motion3.json 的 Meta.Duration，拿不到就给 2500 ms。
+// 引擎的 model.motion() 只在「动作开始」时 resolve，所以时长只能从文件里读。
+func motionDurationMS(modelDir, rel string) int {
+	if strings.TrimSpace(rel) == "" {
+		return 2500
+	}
+	var payload struct {
+		Meta struct {
+			Duration float64 `json:"Duration"`
+		} `json:"Meta"`
+	}
+	b, err := os.ReadFile(filepath.Join(modelDir, filepath.FromSlash(rel)))
+	if err != nil {
+		return 2500
+	}
+	if err := json.Unmarshal(b, &payload); err != nil {
+		return 2500
+	}
+	ms := int(payload.Meta.Duration * 1000)
+	if ms < 300 {
+		return 2500
+	}
+	if ms > 12000 {
+		return 12000
+	}
+	return ms
+}
+
+func actionIDFromGroup(group string, index int) string {
+	base := slugifyAction(group)
+	if base == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s_%d", base, index)
+}
+
+func actionIDFromName(prefix, name string) string {
+	base := slugifyAction(name)
+	if base == "" {
+		return ""
+	}
+	return prefix + base
+}
+
+func slugifyAction(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == ' ' || r == '_' || r == '-':
+			b.WriteRune('_')
+		}
+	}
+	out := strings.Trim(b.String(), "_")
+	if len(out) > 18 {
+		out = out[:18]
+	}
+	if out == "" || out[0] < 'a' || out[0] > 'z' {
+		out = "act_" + out
+	}
+	return out
+}
+
+// emotionForExpression 把模型作者起的表情名粗略映射到 12 维情绪。
+func emotionForExpression(name string) string {
+	n := strings.ToLower(name)
+	switch {
+	case strings.Contains(n, "smile"), strings.Contains(n, "happy"), strings.Contains(n, "joy"), strings.Contains(n, "笑"):
+		return "joy"
+	case strings.Contains(n, "angry"), strings.Contains(n, "anger"), strings.Contains(n, "怒"):
+		return "anger"
+	case strings.Contains(n, "sad"), strings.Contains(n, "cry"), strings.Contains(n, "悲"):
+		return "sadness"
+	case strings.Contains(n, "shy"), strings.Contains(n, "blush"), strings.Contains(n, "羞"):
+		return "shame"
+	case strings.Contains(n, "surprise"), strings.Contains(n, "惊讶"):
+		return "surprise"
+	case strings.Contains(n, "fear"), strings.Contains(n, "怕"):
+		return "fear"
+	case strings.Contains(n, "wink"), strings.Contains(n, "眨眼"):
+		return ""
+	}
+	return ""
+}
+
+func dedupeActions(specs []ActionSpec) []ActionSpec {
+	seen := map[string]bool{}
+	out := make([]ActionSpec, 0, len(specs))
+	for _, spec := range specs {
+		if !live2DActionIDPattern.MatchString(spec.ID) || seen[spec.ID] {
+			continue
+		}
+		seen[spec.ID] = true
+		out = append(out, spec)
+	}
+	return out
+}
+
+func parseActionFile(b []byte) ([]ActionSpec, error) {
+	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		b = b[3:]
+	}
+	var f actionFile
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, err
+	}
+	if f.Version < live2DActionsVersion {
+		return nil, fmt.Errorf("动作表版本过旧：%d", f.Version)
+	}
+	out := make([]ActionSpec, 0, len(f.Actions))
+	for _, spec := range f.Actions {
+		spec.Class = strings.TrimSpace(spec.Class)
+		spec.Kind = strings.TrimSpace(spec.Kind)
+		spec.Label = strings.TrimSpace(spec.Label)
+		if spec.Label == "" {
+			spec.Label = spec.ID
+		}
+		switch spec.Class {
+		case "exec", "state":
+		default:
+			continue
+		}
+		switch spec.Kind {
+		case "motion", "expression", "procedural":
+		default:
+			continue
+		}
+		if spec.Kind == "expression" && strings.TrimSpace(spec.Emotion) == "" {
+			name := strings.TrimSpace(spec.Name)
+			if name == "" {
+				name = spec.Label
+			}
+			spec.Emotion = emotionForExpression(name)
+		}
+		out = append(out, spec)
+	}
+	out = dedupeActions(out)
+	if len(out) > live2DActionMaxSpecs {
+		out = out[:live2DActionMaxSpecs]
+	}
+	return out, nil
+}
+
+func writeActionFile(path string, specs []ActionSpec) error {
+	f := actionFile{
+		Version:     live2DActionsVersion,
+		MaxPerReply: actionMaxPerReply{Exec: 1, State: 1},
+		Actions:     specs,
+	}
+	b, err := json.MarshalIndent(f, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return writeFileAtomic(path, append(b, '\n'), 0o644)
+}
+
+func appendActionLog(root string, entry map[string]any) error {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(root, live2DActionLogFile)
+	if fi, err := os.Stat(path); err == nil && fi.Size() > live2DActionLogMaxBytes {
+		_ = os.Remove(path + ".1")
+		_ = os.Rename(path, path+".1")
+	}
+	line, err := json.Marshal(entry)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write(append(line, '\n'))
+	return err
+}
+
+func (s *AppService) maybeRememberAction(slug string, spec ActionSpec) bool {
+	if spec.Class != "exec" {
+		return false
+	}
+	stats := readActionStats(s.store.live2DRoot(slug))
+	if !sampleActionMemory(rand.Float64(), stats.Count, live2DActionMemoryProb, live2DActionMemoryPerDy) {
+		return false
+	}
+	if s.kernel == nil {
+		return false
+	}
+	sentence := strings.TrimSpace(spec.Memory)
+	if sentence == "" {
+		sentence = fmt.Sprintf("我%s了。", spec.Label)
+	}
+	if err := s.kernel.AppendActionMemory(sentence); err != nil {
+		return false
+	}
+	writeActionStats(s.store.live2DRoot(slug), stats.Count+1)
+	return true
+}
+
+// sampleActionMemory 抽出来便于单测：概率与每日上限同时满足才写。
+func sampleActionMemory(roll float64, count int, prob float64, cap int) bool {
+	if count >= cap {
+		return false
+	}
+	return roll < prob
+}
+
+func readActionStats(root string) actionStats {
+	var st actionStats
+	today := time.Now().Format("2006-01-02")
+	b, err := os.ReadFile(filepath.Join(root, live2DActionStatsFile))
+	if err != nil {
+		return actionStats{Date: today}
+	}
+	if err := json.Unmarshal(b, &st); err != nil || st.Date != today {
+		return actionStats{Date: today}
+	}
+	return st
+}
+
+func writeActionStats(root string, count int) {
+	st := actionStats{Date: time.Now().Format("2006-01-02"), Count: count}
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = writeFileAtomic(filepath.Join(root, live2DActionStatsFile), append(b, '\n'), 0o644)
+}

@@ -11,6 +11,31 @@ export interface AboutInfo {
 }
 
 /**
+ * ActionSpec 同时用于 actions.json、绑定返回值与提示词清单（P2）。
+ */
+export interface ActionSpec {
+    "id": string;
+    "label": string;
+
+    /**
+     * exec | state
+     */
+    "class": string;
+
+    /**
+     * motion | expression | procedural
+     */
+    "kind": string;
+    "group"?: string;
+    "index"?: number;
+    "name"?: string;
+    "preset"?: string;
+    "ms"?: number;
+    "emotion"?: string;
+    "memory"?: string;
+}
+
+/**
  * AgentView is what the selector renders, including live state.
  */
 export interface AgentView {
@@ -245,6 +270,38 @@ export interface DriveValue {
 }
 
 /**
+ * ExpressionParam 是参数级表情的一条写入。
+ */
+export interface ExpressionParam {
+    "id": string;
+    "value": number;
+    "blend"?: string;
+}
+
+/**
+ * ExpressionSpec 是一个可调用的表情。
+ */
+export interface ExpressionSpec {
+    "id": string;
+    "label": string;
+
+    /**
+     * vts | model3 | file | cdi | standard | builtin
+     */
+    "source": string;
+    "level"?: string;
+    "evidence"?: string;
+    "file"?: string;
+    "params"?: ExpressionParam[] | null;
+    "weight": number;
+
+    /**
+     * 隐藏水印这类工具表情，不进语义栏
+     */
+    "utility"?: boolean;
+}
+
+/**
  * FunctionSpec is the launcher-internal equivalent of a module function
  * registration. It says what a [功能] can do, which intent its events default
  * to, and how they touch memory.
@@ -299,6 +356,50 @@ export interface LLMConfigView {
     "model": string;
     "hasKey": boolean;
     "keyHint": string;
+}
+
+/**
+ * Live2DConfig 存在 live2d/<slug>/config.json，不进 agents.json：
+ * 选择器每 1.4 秒轮询 Store.load，把立绘字段塞进智能体索引会让它反复整表重写。
+ */
+export interface Live2DConfig {
+    "scale": number;
+    "offsetY": number;
+    "lipSync": boolean;
+    "expressions": boolean;
+}
+
+/**
+ * Live2DModelInfo 是给前端看的只读快照。字段少而稳定，前端不解析模型文件。
+ */
+export interface Live2DModelInfo {
+    "installed": boolean;
+    "slug": string;
+    "bytes": number;
+    "model3": string;
+    "textures": number;
+    "motions": number;
+    "expressions": number;
+    "lipSync": string[] | null;
+    "source": string;
+    "installedAt": string;
+    "warning": string;
+
+    /**
+     * Preview 是相对 model/ 的第一张贴图，M1 用它做静态预览（不接渲染）。
+     */
+    "preview": string;
+}
+
+/**
+ * Live2DView 是用户对某个立绘的显示覆盖层，独立于派生的 actions/expressions。
+ */
+export interface Live2DView {
+    "scale": number;
+    "offsetX": number;
+    "offsetY": number;
+    "exprWeight": number;
+    "ampScale": number;
 }
 
 /**
