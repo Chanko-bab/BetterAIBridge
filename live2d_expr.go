@@ -148,6 +148,8 @@ func parseExpressionsFile(raw []byte) ([]ExpressionSpec, bool) {
 func buildExpressionCatalog(model3Dir string) []ExpressionSpec {
 	bySemantic := map[string]ExpressionSpec{}
 	order := make([]string, 0, len(semanticExpressions))
+	// 同一份 exp3 可能被 vts 与文件扫描各命中一次（小幽灵的隐藏水印就是这样），按文件去重。
+	seenFile := map[string]bool{}
 
 	put := func(sem, id, label, source, file string, params []ExpressionParam, utility bool) {
 		if sem == "" {
@@ -155,6 +157,12 @@ func buildExpressionCatalog(model3Dir string) []ExpressionSpec {
 		}
 		if _, ok := bySemantic[sem]; ok {
 			return
+		}
+		if file != "" {
+			if seenFile[file] {
+				return
+			}
+			seenFile[file] = true
 		}
 		bySemantic[sem] = ExpressionSpec{ID: sem, Label: label, Source: source, Level: source, Evidence: label, File: file, Params: params, Weight: 1, Utility: utility}
 		order = append(order, sem)
@@ -238,16 +246,6 @@ func buildExpressionCatalog(model3Dir string) []ExpressionSpec {
 		params := paramsFromCDI(sem.ID, paramNames)
 		if len(params) > 0 {
 			put(sem.ID, sem.ID, sem.Label, "cdi", "", params, false)
-		}
-	}
-
-	// 4) 标准参数兜底
-	for _, sem := range semanticExpressions {
-		if _, ok := bySemantic[sem.ID]; ok || sem.ID == "neutral" {
-			continue
-		}
-		if params := paramExpressions[sem.ID]; len(params) > 0 && anyParamExists(params, paramNames) {
-			put(sem.ID, sem.ID, sem.Label, "standard", "", params, false)
 		}
 	}
 

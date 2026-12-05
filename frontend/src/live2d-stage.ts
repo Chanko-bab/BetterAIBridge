@@ -41,6 +41,8 @@ export interface ViewSettings {
     offsetY: number;
     exprWeight: number;
     ampScale: number;
+    /** 微动：随机眨眼、视线、位置漂移（呼吸不做）。 */
+    idleMotion: boolean;
 }
 
 export interface ExpressionSpec {
@@ -94,6 +96,10 @@ export interface Live2DStageHandle {
     debugParams(): string[];
     /** 读任一参数当前值，排查表情用。 */
     debugParam(id: string): number;
+    /** 模型能力探测：哪些参数真实存在、有哪些表情。 */
+    capabilities(): { params: Record<string, boolean>; expressions: Array<{ id: string; level: string }> };
+    /** 微动状态，给验收用。 */
+    debugIdle(): { blinks: number; busy: boolean; gazeX: number; gazeY: number; driftX: number; posX: number; posY: number; baseX: number; baseY: number };
     dispose(): void;
 }
 
@@ -164,6 +170,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         textureOptions: { lod: "single-auto" },
         anchorMode: "drawable",
         autoInteract: false,
+        // 眨眼由微动层自己驱动：引擎的间隔既不可控，也没法在动作/表情占用眼睛时让位。
+        eyeBlink: false,
         motionPreload: engine.MotionPreloadStrategy.IDLE,
     });
 
@@ -237,7 +245,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         bodyZ: String(internal.getIdSafe("ParamBodyAngleZ")),
         eyeX: String(internal.getIdSafe("ParamEyeBallX")),
         eyeY: String(internal.getIdSafe("ParamEyeBallY")),
+        eyeL: String(internal.getIdSafe("ParamEyeLOpen")),
+        eyeR: String(internal.getIdSafe("ParamEyeROpen")),
     };
+    // 本帧已被动作/表情占用的参数下标；微动层看到就不再写。
+    const paramMask = new Set<number>();
     const hasParam = (id: unknown): boolean => {
         try {
             return internal.coreModel.getParameterIndex(id) >= 0;
@@ -483,6 +495,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             if (slot.over !== null) value = slot.over;
             value = (value + slot.add) * slot.mul;
             exprWriteParam(idx, value);
+            paramMask.add(idx);
         }
     });
 
@@ -499,11 +512,140 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         });
     }
 
-    let view: ViewSettings = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1 };
+    let view: ViewSettings = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1, idleMotion: true };
+
+    // ---- 微动层：眨眼、视线、位置漂移（呼吸不做，位置漂移可在「显示」里关） ----
+    const rand = (a: number, b: number) => a + Math.random() * (b - a);
+    const eyeL = exprParamIndex(paramIds.eyeL);
+    const eyeR = exprParamIndex(paramIds.eyeR);
+    const micro = {
+        blinks: 0,
+        blinkAt: 0,
+        blinkStart: -1,
+        blinkDur: 0,
+        blinkNext: 0,
+        gazeAt: 0,
+        gazeStart: 0,
+        gazeFromX: 0,
+        gazeFromY: 0,
+        gazeToX: 0,
+        gazeToY: 0,
+        driftAt: 0,
+        driftStart: 0,
+        driftDur: 0,
+        driftX: 0,
+        driftY: 0,
+    };
+    const motionBusy = (): boolean => {
+        try {
+            const st = (internal as unknown as {
+                motionManager?: { state?: { isFinished?: () => boolean; currentPriority?: number } };
+            }).motionManager?.state;
+            if (!st) return false;
+            if (typeof st.isFinished === "function" && !st.isFinished()) return true;
+            return typeof st.currentPriority === "number" && st.currentPriority >= 2;
+        } catch {
+            return false;
+        }
+    };
+    const writeIdx = (idx: number, value: number) => {
+        if (idx < 0 || paramMask.has(idx)) return;
+        try {
+            (internal.coreModel as unknown as { setParameterValueByIndex(i: number, v: number): void }).setParameterValueByIndex(idx, value);
+            paramMask.add(idx);
+        } catch {
+            // 写不进去就算了，不能影响整帧。
+        }
+    };
+
+    internal.on("beforeModelUpdate", () => {
+        const now = performance.now();
+        if (view.idleMotion) {
+            const busy = motionBusy();
+
+            // 眨眼：2.5～6.5 秒一次，15% 概率连眨；闭合 60 ms、张开 80 ms。
+            if (!busy && now >= micro.blinkAt) {
+                micro.blinks += 1;
+                micro.blinkStart = now;
+                micro.blinkDur = 140;
+                micro.blinkNext = now + rand(2500, 6500);
+                if (Math.random() < 0.15) micro.blinkNext = now + micro.blinkDur + rand(180, 260);
+                micro.blinkAt = micro.blinkNext;
+            }
+            if (micro.blinkStart >= 0) {
+                const t = (now - micro.blinkStart) / micro.blinkDur;
+                if (t >= 1) {
+                    micro.blinkStart = -1;
+                    if (eyeL >= 0) writeIdx(eyeL, 1);
+                    if (eyeR >= 0) writeIdx(eyeR, 1);
+                } else {
+                    // 60/140 时间闭合，其余张开。
+                    const close = t < 0.43 ? t / 0.43 : 1 - (t - 0.43) / 0.57;
+                    const v = Math.max(0, 1 - close);
+                    if (eyeL >= 0) writeIdx(eyeL, v);
+                    if (eyeR >= 0) writeIdx(eyeR, v);
+                }
+            }
+
+            // 视线：4～9 秒换一个注视点，200 ms 平滑。
+            if (!busy && now >= micro.gazeAt) {
+                micro.gazeStart = now;
+                micro.gazeFromX = micro.gazeToX;
+                micro.gazeFromY = micro.gazeToY;
+                micro.gazeToX = rand(-0.6, 0.6);
+                micro.gazeToY = rand(-0.4, 0.4);
+                micro.gazeAt = now + rand(4000, 9000);
+            }
+            const gt = Math.min(1, (now - micro.gazeStart) / 200);
+            const gx = micro.gazeFromX + (micro.gazeToX - micro.gazeFromX) * gt;
+            const gy = micro.gazeFromY + (micro.gazeToY - micro.gazeFromY) * gt;
+            if (!busy) {
+                if (typeof paramIds.eyeX === "string") writeIdx(exprParamIndex(paramIds.eyeX), gx);
+                if (typeof paramIds.eyeY === "string") writeIdx(exprParamIndex(paramIds.eyeY), gy);
+                const ax = exprParamIndex(paramIds.angleX);
+                if (ax >= 0) writeIdx(ax, exprReadParam(ax) + gx * 6);
+                const ay = exprParamIndex(paramIds.angleY);
+                if (ay >= 0) writeIdx(ay, exprReadParam(ay) + gy * 4);
+            }
+
+            // 位置漂移：10～20 秒一次，4 秒正弦往返，幅度 ±1.5% 宽 / ±1% 高。
+            if (now >= micro.driftAt) {
+                micro.driftAt = now + rand(10000, 20000);
+                micro.driftStart = now;
+                micro.driftDur = 4000;
+                micro.driftX = rand(-0.02, 0.02) * app.screen.width;
+                micro.driftY = rand(-0.012, 0.012) * app.screen.height;
+            }
+            const dt2 = Math.min(1, (now - micro.driftStart) / micro.driftDur);
+            if (dt2 < 1) {
+                const env = Math.sin(Math.PI * dt2);
+                model.position.set(baseX + micro.driftX * env, baseY + micro.driftY * env);
+            } else if (model.position.x !== baseX || model.position.y !== baseY) {
+                model.position.set(baseX, baseY);
+            }
+        } else if (micro.blinkStart >= 0) {
+            micro.blinkStart = -1;
+        }
+        // 掩码每帧清空：下一帧由各层重新声明自己占用的参数。
+        paramMask.clear();
+    });
+
+    const capabilities = () => {
+        const params: Record<string, boolean> = {};
+        for (const id of ["ParamEyeLOpen", "ParamEyeROpen", "ParamEyeBallX", "ParamEyeBallY", "ParamAngleX", "ParamAngleY", "ParamAngleZ", "ParamBodyAngleZ", "ParamMouthOpenY"]) {
+            params[id] = exprParamIndex(id) >= 0;
+        }
+        return {
+            params,
+            expressions: exprSpecs.map((x) => ({ id: x.id, level: x.level ?? "" })),
+        };
+    };
 
     // 模型自身高度（scale=1 时），每次 resize 只按高度重算缩放。
     const baseHeight = Math.max(1, model.height);
 
+    let baseX = 0;
+    let baseY = 0;
     const fit = () => {
         const width = app.screen.width;
         const height = app.screen.height;
@@ -511,7 +653,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         // 只按高度适配：大小滑杆只改舞台高度，舞台宽度保持列宽不变。
         const scale = (height / baseHeight) * FIT_RATIO;
         model.scale.set(scale);
-        model.position.set(width / 2 + view.offsetX, height + view.offsetY);
+        baseX = width / 2 + view.offsetX;
+        baseY = height + view.offsetY;
+        model.position.set(baseX, baseY);
     };
 
     // 初始按暂停算：attach() 里的 setPaused(false) 负责真正启动 ticker。
@@ -585,6 +729,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 offsetY: Math.max(-120, Math.min(120, next.offsetY || 0)),
                 exprWeight: Math.max(0.3, Math.min(1, next.exprWeight || 1)),
                 ampScale: Math.max(0.6, Math.min(1.5, next.ampScale || 1)),
+                idleMotion: next.idleMotion !== false,
             };
             applySize();
         },
@@ -715,6 +860,20 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 // 枚举失败就返回空，调用方按无力自处。
             }
             return out;
+        },
+        capabilities,
+        debugIdle() {
+            return {
+                blinks: micro.blinks,
+                busy: motionBusy(),
+                gazeX: micro.gazeToX,
+                gazeY: micro.gazeToY,
+                driftX: micro.driftX,
+                posX: model.position.x,
+                posY: model.position.y,
+                baseX,
+                baseY,
+            };
         },
         dispose() {
             if (disposed) return;

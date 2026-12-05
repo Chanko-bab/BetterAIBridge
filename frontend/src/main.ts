@@ -3920,6 +3920,7 @@ const renderChat = () => {
                 return;
             }
             live2dStage = handle;
+            (window as unknown as { __babLive2DStage?: Live2DStageHandle }).__babLive2DStage = handle;
             live2dStageKey = key;
             if (view) {
                 handle.applyView({
@@ -3928,6 +3929,7 @@ const renderChat = () => {
                     offsetY: view.offsetY,
                     exprWeight: view.exprWeight,
                     ampScale: view.ampScale,
+                    idleMotion: view.idleMotion !== false,
                 });
             }
             handle.setVoiceAnalyser(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
@@ -4036,15 +4038,16 @@ const renderChat = () => {
         box.className = "l2d-motion-box l2d-view-box";
         box.innerHTML = `<div class="l2d-motion-head">显示</div>`;
         side.insertBefore(box, side.querySelector(".l2d-actions"));
-        let view = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1 };
+        let view = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1, idleMotion: true };
         try {
             const got = await AppService.Live2DView(target);
-            if (got) view = { scale: got.scale, offsetX: got.offsetX, offsetY: got.offsetY, exprWeight: got.exprWeight, ampScale: got.ampScale };
+            if (got) view = { scale: got.scale, offsetX: got.offsetX, offsetY: got.offsetY, exprWeight: got.exprWeight, ampScale: got.ampScale, idleMotion: got.idleMotion !== false };
         } catch {
             // 读不到就用默认值。
         }
         if (token !== live2dPageToken || !box.isConnected) return;
-        const rows: [string, keyof typeof view, number, number, number][] = [
+        type NumKey = "scale" | "offsetX" | "offsetY" | "exprWeight" | "ampScale";
+        const rows: [string, NumKey, number, number, number][] = [
             ["大小", "scale", 0.6, 1.6, 0.02],
             ["左右", "offsetX", -120, 120, 1],
             ["上下", "offsetY", -120, 120, 1],
@@ -4060,6 +4063,11 @@ const renderChat = () => {
                 <span class="l2d-view-value">${String(Math.round(view[key] * 100) / 100)}</span>`;
             box.appendChild(row);
         }
+        const toggle = document.createElement("label");
+        toggle.className = "l2d-view-toggle";
+        toggle.innerHTML = `<input type="checkbox" data-view-idle ${view.idleMotion ? "checked" : ""}><span>微动（眨眼 · 视线 · 位置）</span>`;
+        box.appendChild(toggle);
+
         const foot = document.createElement("div");
         foot.className = "l2d-view-foot";
         foot.innerHTML = `<button class="btn" data-view-reset>全部重置</button>`;
@@ -4073,8 +4081,14 @@ const renderChat = () => {
                 void AppService.SaveLive2DView(target, view).catch(() => undefined);
             }, 400);
         };
+        box.querySelector<HTMLInputElement>("[data-view-idle]")?.addEventListener("change", (ev) => {
+            view.idleMotion = (ev.target as HTMLInputElement).checked;
+            live2dStage?.applyView(view);
+            save();
+        });
+
         box.querySelectorAll<HTMLInputElement>("[data-view]").forEach((input) => {
-            const key = input.dataset.view as keyof typeof view;
+            const key = input.dataset.view as NumKey;
             const valueLabel = input.closest(".l2d-view-row")?.querySelector<HTMLElement>(".l2d-view-value");
             const sync = () => {
                 const n = Number(input.value);
@@ -4089,7 +4103,7 @@ const renderChat = () => {
             input.addEventListener("change", save);
         });
         box.querySelector<HTMLButtonElement>("[data-view-reset]")?.addEventListener("click", () => {
-            view = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1 };
+            view = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1, idleMotion: true };
             box.querySelectorAll<HTMLInputElement>("[data-view]").forEach((input) => {
                 const key = input.dataset.view as keyof typeof view;
                 input.value = String(view[key]);

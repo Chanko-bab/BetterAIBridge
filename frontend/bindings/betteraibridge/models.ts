@@ -391,15 +391,18 @@ export interface Live2DModelInfo {
     "preview": string;
 }
 
-/**
- * Live2DView 是用户对某个立绘的显示覆盖层，独立于派生的 actions/expressions。
- */
 export interface Live2DView {
+    "version"?: number;
     "scale": number;
     "offsetX": number;
     "offsetY": number;
     "exprWeight": number;
     "ampScale": number;
+
+    /**
+     * IdleMotion 是「微动」开关：呼吸式的位置漂移与随机眨眼、视线。
+     */
+    "idleMotion"?: boolean | null;
 }
 
 /**
