@@ -305,13 +305,19 @@ func paramsFromCDI(sem string, names map[string]string) []ExpressionParam {
 	}
 	switch sem {
 	case "happy":
-		if has("ParamMouthForm") {
-			out = append(out, ExpressionParam{ID: "ParamMouthForm", Value: 0.8, Blend: "Add"})
-		}
+		// 先找眼型笑（EyeLSmile/ParamEyeLSmile 之类）；很多模型（如 Hiyori）的口型参数
+		// 正负方向与 Cubism 默认假设相反，不能拿 ParamMouthForm 硬套，否则「笑」会变成撇嘴。
+		smiled := false
 		for id, name := range names {
-			if strings.Contains(strings.ToLower(name), "eye smile") {
-				out = append(out, ExpressionParam{ID: id, Value: 0.8, Blend: "Add"})
+			low := strings.ToLower(name)
+			if strings.Contains(low, "eye smile") || strings.Contains(low, "eye_smile") ||
+				strings.Contains(id, "EyeLSmile") || strings.Contains(id, "EyeRSmile") {
+				out = append(out, ExpressionParam{ID: id, Value: 1, Blend: "Add"})
+				smiled = true
 			}
+		}
+		if !smiled && has("ParamMouthForm") {
+			out = append(out, ExpressionParam{ID: "ParamMouthForm", Value: 0.8, Blend: "Add"})
 		}
 	case "shy":
 		for id, name := range names {
@@ -320,8 +326,12 @@ func paramsFromCDI(sem string, names map[string]string) []ExpressionParam {
 			}
 		}
 	case "sad":
-		if has("ParamMouthForm") {
-			out = append(out, ExpressionParam{ID: "ParamMouthForm", Value: -0.8, Blend: "Add"})
+		// 同理，不再用 ParamMouthForm 的负值假装「难过」——方向不可靠，
+		// 只在模型确实有眉毛参数时才做一个轻微的眉压。
+		for id := range names {
+			if strings.HasSuffix(id, "BrowLY") || strings.HasSuffix(id, "BrowRY") {
+				out = append(out, ExpressionParam{ID: id, Value: -0.6, Blend: "Add"})
+			}
 		}
 	case "angry":
 		for id, name := range names {

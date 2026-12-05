@@ -268,11 +268,17 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     };
 
     /** 程序化微动作：一条缓动轨迹，t 从 0 到 1。 */
-    let procedural: { until: number; ms: number; fn: (t: number) => void } | null = null;
+    let procedural: {
+        until: number;
+        ms: number;
+        fn: (t: number) => void;
+        nudge?: (t: number) => { dx: number; dy: number };
+    } | null = null;
     // 每次 playAction 递增；被 stopAction 打断时旧调用返回 false。
     let actionSeq = 0;
     // 正在播的动作/表情数量，微动据此让位。
     let actionPlaying = 0;
+    let actionNudge: { dx: number; dy: number } | null = null;
 
     type ProcShape = "pulse" | "wave2";
     type ProcPreset = {
@@ -398,9 +404,12 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             const now = performance.now();
             if (now >= procedural.until) {
                 procedural = null;
+                actionNudge = null;
             } else {
                 const t = 1 - (procedural.until - now) / procedural.ms;
-                procedural.fn(Math.max(0, Math.min(1, t)));
+                const clamped = Math.max(0, Math.min(1, t));
+                procedural.fn(clamped);
+                actionNudge = procedural.nudge ? procedural.nudge(clamped) : null;
             }
         }
     });
@@ -610,11 +619,13 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 micro.driftY = rand(-0.012, 0.012) * app.screen.height;
             }
             const dt2 = Math.min(1, (now - micro.driftStart) / micro.driftDur);
+            const ndx = actionNudge?.dx ?? 0;
+            const ndy = actionNudge?.dy ?? 0;
             if (dt2 < 1) {
                 const env = Math.sin(Math.PI * dt2);
-                model.position.set(baseX + micro.driftX * env, baseY + micro.driftY * env);
-            } else if (model.position.x !== baseX || model.position.y !== baseY) {
-                model.position.set(baseX, baseY);
+                model.position.set(baseX + micro.driftX * env + ndx, baseY + micro.driftY * env + ndy);
+            } else if (model.position.x !== baseX + ndx || model.position.y !== baseY + ndy) {
+                model.position.set(baseX + ndx, baseY + ndy);
             }
         } else if (micro.blinkStart >= 0) {
             micro.blinkStart = -1;
@@ -737,7 +748,20 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 const plan = planProcedural(def);
                 // 程序化动作的时长一律由 plan 随机决定，actions.json 里的 ms 只作展示参考。
                 const duration = Math.max(160, ms || plan.dur);
-                const track = { until: performance.now() + duration, ms: duration, fn: plan.fn };
+                // 有些模型（VTube 导出）参数存在但没接进骨架，写 ParamAngle 不动；
+                // 这里给一个几像素的整体位移做兜底，保证「点了有反应」。
+                const nudge = (t: number) => {
+                    const e = Math.sin(Math.PI * Math.min(1, Math.max(0, t)));
+                    switch (preset) {
+                        case "nod": return { dx: 0, dy: 6 * e };
+                        case "shake": return { dx: 7 * Math.sin(2 * Math.PI * t) * e, dy: 0 };
+                        case "look_left": return { dx: -6 * e, dy: 0 };
+                        case "look_right": return { dx: 6 * e, dy: 0 };
+                        case "sway": return { dx: 8 * e, dy: 0 };
+                        default: return { dx: 0, dy: 0 };
+                    }
+                };
+                const track = { until: performance.now() + duration, ms: duration, fn: plan.fn, nudge };
                 procedural = track;
                 await new Promise((resolve) => setTimeout(resolve, duration));
                 // 不用 procedural === track 判断：到点那一帧 rAF 会先把 procedural 清掉。
@@ -772,6 +796,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 actionPlaying += 1;
                 try {
                     await new Promise((resolve) => setTimeout(resolve, duration));
+                    // 动作文件自带 Loop:true（Hiyori 的 TapBody 就是），引擎会一直转；
+                    // exec 类动作按「一次性」处理，到点主动停掉，交给 Idle。
+                    if (actionSeq === seq) {
+                        try {
+                            (internal as unknown as { motionManager?: { stopAllMotions(): void } })
+                                .motionManager?.stopAllMotions();
+                        } catch {
+                            // 停不掉就让它转完这一轮。
+                        }
+                    }
                 } finally {
                     actionPlaying = Math.max(0, actionPlaying - 1);
                 }
@@ -801,6 +835,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             if (disposed) return;
             actionSeq += 1;
             procedural = null;
+            actionNudge = null;
             try {
                 (model.internalModel as unknown as { motionManager?: { stopAllMotions(): void } }).motionManager?.stopAllMotions();
             } catch {
