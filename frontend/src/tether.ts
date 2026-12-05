@@ -90,6 +90,12 @@ export const TETHER_LIMITS = {
     eyeLeadYaw: 22,
     eyeLeadPitch: 12,
     absoluteBlendMs: 90,
+    /** 两条头线之间的最小间隔，避免连点叠成一段抖动。 */
+    lineGapMs: 80,
+    /** 排队上限，超出丢弃最旧的一条。 */
+    lineQueueMax: 3,
+    /** 绝对头线结束后的淡回时长。 */
+    releaseMs: 300,
 } as const;
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -130,6 +136,10 @@ export class Tether {
     private activeDuration = 0;
     private activeCurrent = 0;
     private queue: HeadLine[] = [];
+    /** 下一条头线最早开始的时刻。 */
+    private nextLineAt = 0;
+    /** 绝对头线结束后的淡回状态。 */
+    private release: { axis: "yaw" | "pitch" | "roll"; value: number; start: number } | null = null;
 
     private eye = { x: 0, y: 0 };
     private eyeTarget = { x: 0, y: 0 };
@@ -230,7 +240,8 @@ export class Tether {
         const keys = [...line.keys].sort((a, b) => a.t - b.t);
         const duration = Math.max(1, keys[keys.length - 1].t);
         const normalized: HeadLine = { ...line, keys, ease: line.ease ?? "outCubic" };
-        if (this.active) {
+        if (this.queue.length >= TETHER_LIMITS.lineQueueMax) this.queue.shift();
+        if (this.active || this.release) {
             this.queue.push(normalized);
             return true;
         }
@@ -242,6 +253,8 @@ export class Tether {
     stopLines(): void {
         this.active = null;
         this.queue = [];
+        this.release = null;
+        this.nextLineAt = 0;
         this.line = { yaw: 0, pitch: 0, roll: 0 };
     }
 
@@ -323,7 +336,8 @@ export class Tether {
 
     private startLine(line: HeadLine, duration: number): void {
         this.active = line;
-        this.activeStart = this.clock();
+        // 用上一帧的时间做起点：enqueue 可能发生在两帧之间，直接取 clock() 会拿到墙钟。
+        this.activeStart = this.lastTick || this.clock();
         this.activeDuration = duration;
         this.activeCurrent = 0;
         // 绝对头线从「当前角度」起步，避免第一帧瞬移。
@@ -333,35 +347,51 @@ export class Tether {
 
     private updateLines(now: number): void {
         this.line = { yaw: 0, pitch: 0, roll: 0 };
-        if (!this.active) {
-            if (this.queue.length) {
-                const next = this.queue.shift()!;
-                const keys = next.keys;
-                this.startLine(next, Math.max(1, keys[keys.length - 1].t));
+
+        if (this.active) {
+            const elapsed = Math.max(0, now - this.activeStart);
+            this.activeCurrent = elapsed;
+            if (elapsed < this.activeDuration) {
+                const value = this.sampleLine(elapsed);
+                this.line[this.active.axis] = value;
+                return;
             }
-            return;
-        }
-
-        const elapsed = now - this.activeStart;
-        this.activeCurrent = elapsed;
-        if (elapsed >= this.activeDuration) {
+            // 到点收尾：绝对头线先记下最后姿态，再做淡回，避免瞬移。
+            const last = this.sampleLine(this.activeDuration);
+            if (this.active.mode === "absolute") {
+                this.release = { axis: this.active.axis, value: last, start: now };
+            }
             this.active = null;
+            this.nextLineAt = now + TETHER_LIMITS.lineGapMs;
             return;
         }
 
-        const keys = this.active.keys;
-        const raw = this.sampleKeys(keys, elapsed);
-        let value = raw;
-        if (this.active.mode === "absolute") {
-            const blend = Math.min(1, elapsed / TETHER_LIMITS.absoluteBlendMs);
-            value = this.absFrom + (raw - this.absFrom) * blend;
-            // compose 里是 base + line，这里换成「绝对角度 - 当前基准」。
-            value -= this.base[this.active.axis];
+        if (this.release) {
+            const k = (now - this.release.start) / TETHER_LIMITS.releaseMs;
+            if (k >= 1) {
+                this.release = null;
+            } else {
+                const e = 1 - Math.pow(1 - Math.max(0, k), 2);
+                this.line[this.release.axis] = this.release.value * (1 - e);
+                return;
+            }
         }
 
-        if (this.active.axis === "yaw") this.line.yaw = value;
-        else if (this.active.axis === "pitch") this.line.pitch = value;
-        else this.line.roll = value;
+        if (now < this.nextLineAt) return;
+        if (!this.queue.length) return;
+        const next = this.queue.shift()!;
+        this.nextLineAt = 0;
+        this.startLine(next, Math.max(1, next.keys[next.keys.length - 1].t));
+        this.line[next.axis] = this.sampleLine(0);
+    }
+
+    private sampleLine(elapsed: number): number {
+        if (!this.active) return 0;
+        const raw = this.sampleKeys(this.active.keys, elapsed);
+        if (this.active.mode !== "absolute") return raw;
+        const blend = Math.min(1, elapsed / TETHER_LIMITS.absoluteBlendMs);
+        const value = this.absFrom + (raw - this.absFrom) * blend;
+        return value - this.base[this.active.axis];
     }
 
     private sampleKeys(keys: TetherKey[], elapsed: number): number {

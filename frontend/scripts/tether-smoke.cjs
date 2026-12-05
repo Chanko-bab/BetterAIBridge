@@ -78,7 +78,10 @@ const first = t2.debug().out.yaw;
 check("absolute no jump", Math.abs(first) < 4.5, first.toFixed(2));
 for (let i = 0; i < 8; i += 1) step(t2, 0.02);
 check("absolute holds -18", Math.abs(t2.debug().out.yaw + 18) < 0.6, t2.debug().out.yaw.toFixed(2));
-for (let i = 0; i < 6; i += 1) step(t2, 0.03);
+// 绝对头线结束后有 300ms 淡回，要跨过它才算释放完成。
+const releaseMid = (() => { for (let i = 0; i < 3; i += 1) step(t2, 0.03); return t2.debug().out.yaw; })();
+check("absolute fades not snaps", Math.abs(releaseMid) > 2, releaseMid.toFixed(2));
+for (let i = 0; i < 14; i += 1) step(t2, 0.03);
 check("absolute releases", Math.abs(t2.debug().out.yaw) < 0.5, t2.debug().out.yaw.toFixed(2));
 
 const t3 = new Tether(host);
@@ -107,5 +110,18 @@ for (let i = 0; i < 12; i += 1) step(t6, 0.03);
 const eye = t6.debug();
 check("eye line moves eyes only", Math.abs(eye.eye.x + 0.6) < 0.12 && Math.abs(eye.eye.y - 0.3) < 0.12, `${eye.eye.x.toFixed(2)},${eye.eye.y.toFixed(2)}`);
 check("eye lead stays small", Math.abs(eye.base.yaw) < 0.001 && Math.abs(eye.out.yaw - eye.eye.x * 0.15 * 22) < 0.6, eye.out.yaw.toFixed(2));
+
+// 队列与冷却：第二条要等第一条结束并隔 lineGapMs 才起，不能叠加。
+const t7 = new Tether(host);
+step(t7, 0.016); // 先走一帧，让 lastTick 与虚拟时钟对齐
+t7.enqueue({ axis: "yaw", keys: [{ t: 0, v: 0 }, { t: 120, v: 12 }, { t: 240, v: 0 }] });
+t7.enqueue({ axis: "pitch", keys: [{ t: 0, v: 0 }, { t: 120, v: 9 }, { t: 240, v: 0 }] });
+for (let i = 0; i < 6; i += 1) step(t7, 0.02);
+const q1 = t7.debug();
+check("queue first only", Math.abs(q1.out.yaw) > 5 && Math.abs(q1.out.pitch) < 0.5, `${q1.out.yaw.toFixed(1)},${q1.out.pitch.toFixed(1)}`);
+check("queue holds second", q1.queued === 1, String(q1.queued));
+for (let i = 0; i < 20; i += 1) step(t7, 0.02);
+const q2 = t7.debug();
+check("queue second runs later", Math.abs(q2.out.pitch) > 2 || q2.queued === 0, `${q2.out.pitch.toFixed(1)},q=${q2.queued}`);
 
 process.exit(fails ? 1 : 0);

@@ -88,6 +88,7 @@ func proceduralActions() []ActionSpec {
 		{ID: "look_left", Label: "左看", Class: "exec", Kind: "procedural", Preset: "look_left", Ms: 900, Memory: "我朝左边看了看。"},
 		{ID: "look_right", Label: "右看", Class: "exec", Kind: "procedural", Preset: "look_right", Ms: 900, Memory: "我朝右边看了看。"},
 		{ID: "sway", Label: "晃一下", Class: "exec", Kind: "procedural", Preset: "sway", Ms: 2400, Memory: "我轻轻晃了一下。"},
+	{ID: "tilt", Label: "歪头", Class: "exec", Kind: "procedural", Preset: "tilt", Ms: 700, Memory: "我歪了歪头。"},
 	}
 }
 

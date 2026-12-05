@@ -315,7 +315,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         shake: { axis: paramIds.angleX, amp: 13, ampRange: [0.75, 1.15], burst: 0.1, dur: 620, durRange: [0.85, 1.2], attack: [0.2, 0.3], shape: "wave2" },
         look_left: { axis: paramIds.angleX, amp: -26, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: -0.7 },
         look_right: { axis: paramIds.angleX, amp: 26, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: 0.7 },
-        sway: { axis: paramIds.bodyZ, amp: 9, ampRange: [0.7, 1.25], burst: 0.2, dur: 1400, durRange: [0.85, 1.2], attack: [0.25, 0.4], shape: "wave2", axis2: paramIds.angleZ, axis2Amp: 4 },
+        tilt: { axis: paramIds.angleZ, amp: 8, ampRange: [0.8, 1.2], burst: 0.1, dur: 700, durRange: [0.9, 1.15], attack: [0.3, 0.45], shape: "pulse" },
+    sway: { axis: paramIds.bodyZ, amp: 9, ampRange: [0.7, 1.25], burst: 0.2, dur: 1400, durRange: [0.85, 1.2], attack: [0.25, 0.4], shape: "wave2", axis2: paramIds.angleZ, axis2Amp: 4 },
     };
 
     const sample = (range: [number, number]) => range[0] + Math.random() * (range[1] - range[0]);
@@ -374,6 +375,17 @@ const headLineFor = (preset: string, plan: { amp: number; dur: number; attack: n
                 { t: 0, v: 0 },
                 { t: Math.round(dur * 0.25), v: plan.amp },
                 { t: Math.round(dur * 0.75), v: -plan.amp },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
+    if (preset === "tilt") {
+        return {
+            axis: "roll",
+            mode: "offset",
+            keys: [
+                { t: 0, v: 0 },
+                { t: Math.round(dur * plan.attack), v: plan.amp },
                 { t: dur, v: 0 },
             ],
         };
