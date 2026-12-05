@@ -105,7 +105,12 @@ export interface Live2DStageHandle {
     /** 微动状态，给验收用。 */
     debugIdle(): { blinks: number; busy: boolean; gazeX: number; gazeY: number; driftX: number; posX: number; posY: number; baseX: number; baseY: number };
     /** 头捕：视线目标（像素，舞台坐标系）。weight=0 表示回正。 */
+    /** 头捕（独立通道，非鼠标）：只驱动头部基准角。 */
+    setHeadCapture(x: number, y: number, weight?: number): void;
+    /** 旧名，等价于 setHeadCapture。 */
     setLookTarget(x: number, y: number, weight?: number): void;
+    /** 眼线随机游走开关。 */
+    setEyeWander(enabled: boolean): void;
     /** 眼线：把注视点移到归一化坐标（-1..1），ms 为 saccade 时长。 */
     setEyeLine(x: number, y: number, ms?: number): void;
     tetherDebug(): Record<string, unknown>;
@@ -938,8 +943,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 baseY,
             };
         },
+        setHeadCapture(x: number, y: number, weight = 1) {
+            tether.setHeadCapture(x, y, weight);
+        },
         setLookTarget(x: number, y: number, weight = 1) {
-            tether.setLookTarget(x, y, weight);
+            tether.setHeadCapture(x, y, weight);
+        },
+        setEyeWander(enabled: boolean) {
+            tether.setEyeWander(enabled);
         },
         setEyeLine(x: number, y: number, ms = 80) {
             tether.setEyeLine(x, y, ms);

@@ -133,6 +133,7 @@ export class Tether {
 
     private eye = { x: 0, y: 0 };
     private eyeTarget = { x: 0, y: 0 };
+    private eyeWander = true;
     private eyeSaccadeUntil = 0;
     private eyeHoldUntil = 0;
     private eyeRandomUntil = 0;
@@ -197,7 +198,20 @@ export class Tether {
     }
 
     /** 舞台坐标；weight 0 表示「不看」（回正前方）。 */
+    /** 兼容旧名：等价于 setHeadCapture。 */
     setLookTarget(x: number, y: number, weight = 1): void {
+        this.setHeadCapture(x, y, weight);
+    }
+
+    /** 眼线随机游走开关：关掉后只保留 setEyeLine 的显式驱动。 */
+    setEyeWander(enabled: boolean): void {
+        this.eyeWander = enabled;
+        this.eyeTarget = { x: this.eye.x, y: this.eye.y };
+        this.eyeManualUntil = this.clock() + 1e9;
+    }
+
+    /** 头捕：独立通道，只驱动头部基准角。 */
+    setHeadCapture(x: number, y: number, weight = 1): void {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         this.target = { x, y, weight: clamp(weight, 0, 1) };
     }
@@ -362,7 +376,7 @@ export class Tether {
     }
 
     private updateEye(now: number, dt: number): void {
-        const randomAllowed = now > this.eyeManualUntil;
+        const randomAllowed = this.eyeWander && now > this.eyeManualUntil;
         if (randomAllowed && now >= this.eyeRandomUntil) this.scheduleEyeRandom();
         if (randomAllowed && now >= this.eyeHoldUntil) this.pickRandomEye();
 

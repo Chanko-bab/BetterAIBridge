@@ -92,4 +92,20 @@ written[TETHER_PARAMS.angleX] = 123;
 step(t4, 0.05);
 check("disabled no write", written[TETHER_PARAMS.angleX] === 123);
 
+// 通道独立性：头捕只动头、眼线只动眼（头部仅受 eyeLead 的 15% 影响）。
+const t5 = new Tether(host);
+t5.setHeadCapture(host.width(), host.height() * 0.2, 1);
+for (let i = 0; i < 12; i += 1) step(t5, 0.05);
+const cap = t5.debug();
+check("head capture turns head", cap.base.yaw > 12, cap.base.yaw.toFixed(2));
+check("head capture keeps eye", Math.abs(cap.eye.x) < 0.02 && Math.abs(cap.eye.y) < 0.02, `${cap.eye.x.toFixed(2)},${cap.eye.y.toFixed(2)}`);
+
+const t6 = new Tether(host);
+t6.setEyeWander(false);
+t6.setEyeLine(-0.6, 0.3, 80);
+for (let i = 0; i < 12; i += 1) step(t6, 0.03);
+const eye = t6.debug();
+check("eye line moves eyes only", Math.abs(eye.eye.x + 0.6) < 0.12 && Math.abs(eye.eye.y - 0.3) < 0.12, `${eye.eye.x.toFixed(2)},${eye.eye.y.toFixed(2)}`);
+check("eye lead stays small", Math.abs(eye.base.yaw) < 0.001 && Math.abs(eye.out.yaw - eye.eye.x * 0.15 * 22) < 0.6, eye.out.yaw.toFixed(2));
+
 process.exit(fails ? 1 : 0);
