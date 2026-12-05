@@ -203,7 +203,7 @@ export class Tether {
     }
 
     /** 显式眼线（打断随机游走 3 秒）。 */
-    setEyeLine(x: number, y: number, ms = TETHER_LIMITS.saccadeMs): void {
+    setEyeLine(x: number, y: number, ms: number = TETHER_LIMITS.saccadeMs): void {
         const nx = clamp(x, -TETHER_LIMITS.eyeX, TETHER_LIMITS.eyeX);
         const ny = clamp(y, -TETHER_LIMITS.eyeY, TETHER_LIMITS.eyeY);
         this.eyeTarget = { x: nx, y: ny };

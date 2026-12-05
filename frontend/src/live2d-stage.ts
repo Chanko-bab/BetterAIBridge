@@ -13,6 +13,8 @@
  * - MEMORY_MB：Cubism 堆，大肥鱼的 moc3 就有 15.7 MiB，默认 16 MB 不够。
  */
 
+import { Tether } from "./tether";
+
 export type Live2DStageStatus = "loading" | "ready" | "error";
 
 /** 一次可执行的动作：由 Go 的 actions.json 描述，前端只负责播。 */
@@ -102,6 +104,12 @@ export interface Live2DStageHandle {
     capabilities(): { params: Record<string, boolean>; expressions: Array<{ id: string; level: string }> };
     /** 微动状态，给验收用。 */
     debugIdle(): { blinks: number; busy: boolean; gazeX: number; gazeY: number; driftX: number; posX: number; posY: number; baseX: number; baseY: number };
+    /** 头捕：视线目标（像素，舞台坐标系）。weight=0 表示回正。 */
+    setLookTarget(x: number, y: number, weight?: number): void;
+    /** 眼线：把注视点移到归一化坐标（-1..1），ms 为 saccade 时长。 */
+    setEyeLine(x: number, y: number, ms?: number): void;
+    tetherDebug(): Record<string, unknown>;
+    tetherCaps(): { level: string; params: Record<string, boolean> };
     dispose(): void;
 }
 
@@ -560,6 +568,22 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         }
     };
 
+    // ---- 提线：头捕 / 眼线 ----
+    const headRegion = () => ({
+        x: app.screen.width / 2,
+        y: app.screen.height * 0.32,
+        w: app.screen.width * 0.6,
+        h: app.screen.height * 0.5,
+    });
+    const tether = new Tether({
+        width: () => app.screen.width,
+        height: () => app.screen.height,
+        hasParam: (id) => exprParamIndex(id) >= 0,
+        writeParam: (id, v) => writeIdx(exprParamIndex(id), v),
+    });
+    tether.setRegion(headRegion());
+    let tetherLast = performance.now();
+
     internal.on("beforeModelUpdate", () => {
         const now = performance.now();
         if (view.idleMotion) {
@@ -589,26 +613,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 }
             }
 
-            // 视线：4～9 秒换一个注视点，200 ms 平滑。
-            if (!busy && now >= micro.gazeAt) {
-                micro.gazeStart = now;
-                micro.gazeFromX = micro.gazeToX;
-                micro.gazeFromY = micro.gazeToY;
-                micro.gazeToX = rand(-0.6, 0.6);
-                micro.gazeToY = rand(-0.4, 0.4);
-                micro.gazeAt = now + rand(4000, 9000);
-            }
-            const gt = Math.min(1, (now - micro.gazeStart) / 200);
-            const gx = micro.gazeFromX + (micro.gazeToX - micro.gazeFromX) * gt;
-            const gy = micro.gazeFromY + (micro.gazeToY - micro.gazeFromY) * gt;
-            if (!busy) {
-                if (typeof paramIds.eyeX === "string") writeIdx(exprParamIndex(paramIds.eyeX), gx);
-                if (typeof paramIds.eyeY === "string") writeIdx(exprParamIndex(paramIds.eyeY), gy);
-                const ax = exprParamIndex(paramIds.angleX);
-                if (ax >= 0) writeIdx(ax, exprReadParam(ax) + gx * 6);
-                const ay = exprParamIndex(paramIds.angleY);
-                if (ay >= 0) writeIdx(ay, exprReadParam(ay) + gy * 4);
-            }
+            // 头捕 / 眼线交给提线层；动作与表情占用时暂停（写参数时还会再按掩码过滤一次）。
+            const tdt = Math.max(0, Math.min(0.1, (now - tetherLast) / 1000));
+            tetherLast = now;
+            tether.setPaused(busy);
+            tether.update(tdt, now);
 
             // 位置漂移：10～20 秒一次，4 秒正弦往返，幅度 ±1.5% 宽 / ±1% 高。
             if (now >= micro.driftAt) {
@@ -690,6 +699,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         canvas.style.width = `${width}px`;
         canvas.style.height = `${height}px`;
         fit();
+        tether.setRegion(headRegion());
     };
 
     const observer = new ResizeObserver(() => applySize());
@@ -763,7 +773,12 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 };
                 const track = { until: performance.now() + duration, ms: duration, fn: plan.fn, nudge };
                 procedural = track;
-                await new Promise((resolve) => setTimeout(resolve, duration));
+                actionPlaying += 1;
+                try {
+                    await new Promise((resolve) => setTimeout(resolve, duration));
+                } finally {
+                    actionPlaying = Math.max(0, actionPlaying - 1);
+                }
                 // 不用 procedural === track 判断：到点那一帧 rAF 会先把 procedural 清掉。
                 const completed = actionSeq === seq;
                 if (completed) procedural = null;
@@ -921,6 +936,28 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 posY: model.position.y,
                 baseX,
                 baseY,
+            };
+        },
+        setLookTarget(x: number, y: number, weight = 1) {
+            tether.setLookTarget(x, y, weight);
+        },
+        setEyeLine(x: number, y: number, ms = 80) {
+            tether.setEyeLine(x, y, ms);
+        },
+        tetherDebug() {
+            return tether.debug() as unknown as Record<string, unknown>;
+        },
+        tetherCaps(): { level: string; params: Record<string, boolean> } {
+            const caps = tether.capabilities();
+            return {
+                level: caps.level,
+                params: {
+                    angleX: caps.angleX,
+                    angleY: caps.angleY,
+                    angleZ: caps.angleZ,
+                    eyeBallX: caps.eyeBallX,
+                    eyeBallY: caps.eyeBallY,
+                },
             };
         },
         dispose() {
