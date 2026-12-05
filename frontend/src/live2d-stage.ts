@@ -24,6 +24,8 @@ export interface StageAction {
     name?: string;
     preset?: string;
     ms?: number;
+    /** 模型自带动作结束后，回 Idle 前停留的毫秒数。 */
+    park?: number;
 }
 
 export type ExpressionBlend = "Add" | "Multiply" | "Overwrite";
@@ -269,6 +271,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     let procedural: { until: number; ms: number; fn: (t: number) => void } | null = null;
     // 每次 playAction 递增；被 stopAction 打断时旧调用返回 false。
     let actionSeq = 0;
+    // 正在播的动作/表情数量，微动据此让位。
+    let actionPlaying = 0;
 
     type ProcShape = "pulse" | "wave2";
     type ProcPreset = {
@@ -536,18 +540,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         driftX: 0,
         driftY: 0,
     };
-    const motionBusy = (): boolean => {
-        try {
-            const st = (internal as unknown as {
-                motionManager?: { state?: { isFinished?: () => boolean; currentPriority?: number } };
-            }).motionManager?.state;
-            if (!st) return false;
-            if (typeof st.isFinished === "function" && !st.isFinished()) return true;
-            return typeof st.currentPriority === "number" && st.currentPriority >= 2;
-        } catch {
-            return false;
-        }
-    };
+    const motionBusy = (): boolean => actionPlaying > 0;
     const writeIdx = (idx: number, value: number) => {
         if (idx < 0 || paramMask.has(idx)) return;
         try {
@@ -762,9 +755,29 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                     return false;
                 }
                 if (!played) return false;
-                // model.motion() 只在动作开始时 resolve，时长来自 actions.json 的 ms。
-                const duration = Math.max(300, action.ms || ms || 2500);
-                await new Promise((resolve) => setTimeout(resolve, duration));
+                // model.motion() 在动作开始时 resolve，不会在结束时通知；
+                // 时长取 Motion 对象自己的 getDuration()（秒），循环动作返回 -1 时退回 actions.json 的快照。
+                let duration = Math.max(300, action.ms || ms || 2500);
+                try {
+                    const mm = (internal as unknown as {
+                        motionManager?: { motionGroups?: Record<string, Array<{ getDuration?: () => number }>> };
+                    }).motionManager;
+                    const list = mm?.motionGroups?.[group];
+                    const motion = list?.[action.index ?? 0];
+                    const seconds = motion?.getDuration?.();
+                    if (typeof seconds === "number" && seconds > 0.2) duration = Math.round(seconds * 1000);
+                } catch {
+                    // 拿不到就用快照值。
+                }
+                actionPlaying += 1;
+                try {
+                    await new Promise((resolve) => setTimeout(resolve, duration));
+                } finally {
+                    actionPlaying = Math.max(0, actionPlaying - 1);
+                }
+                if (action.park && action.park > 0) {
+                    await new Promise((resolve) => setTimeout(resolve, action.park));
+                }
                 return actionSeq === seq;
             }
             if (action.kind === "expression") {
