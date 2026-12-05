@@ -255,7 +255,10 @@ export class Tether {
 
         if (!this.enabled) return;
 
-        this.updateCapture(delta);
+        // 暂停只冻结「追目标」的两条通道；头线仍然推进，否则动作会被自己的暂停掐掉。
+        if (!this.paused) {
+            this.updateCapture(delta);
+        }
         this.updateLines(now);
 
         if (!this.paused) {

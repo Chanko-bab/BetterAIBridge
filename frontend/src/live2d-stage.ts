@@ -13,7 +13,7 @@
  * - MEMORY_MB：Cubism 堆，大肥鱼的 moc3 就有 15.7 MiB，默认 16 MB 不够。
  */
 
-import { Tether } from "./tether";
+import { Tether, type HeadLine } from "./tether";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
 
@@ -352,7 +352,48 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     };
 
     let lastProcSig = "";
-    const planProcedural = (preset: ProcPreset) => {
+    /** 把头线预设翻译成关键帧；只有「头」类预设走这条路径，sway 仍留在程序化里。 */
+const headLineFor = (preset: string, plan: { amp: number; dur: number; attack: number }): HeadLine | null => {
+    const dur = plan.dur;
+    if (preset === "nod") {
+        return {
+            axis: "pitch",
+            mode: "offset",
+            keys: [
+                { t: 0, v: 0 },
+                { t: Math.round(dur * plan.attack), v: plan.amp },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
+    if (preset === "shake") {
+        return {
+            axis: "yaw",
+            mode: "offset",
+            keys: [
+                { t: 0, v: 0 },
+                { t: Math.round(dur * 0.25), v: plan.amp },
+                { t: Math.round(dur * 0.75), v: -plan.amp },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
+    if (preset === "look_left" || preset === "look_right") {
+        return {
+            axis: "yaw",
+            mode: "offset",
+            keys: [
+                { t: 0, v: 0 },
+                { t: Math.round(dur * 0.3), v: plan.amp },
+                { t: Math.round(dur * 0.8), v: plan.amp },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
+    return null;
+};
+
+const planProcedural = (preset: ProcPreset) => {
         let amp = preset.amp * sample(preset.ampRange) * view.ampScale;
         let dur = Math.round(preset.dur * sample(preset.durRange));
         let sig = `${Math.round(amp)}:${dur}`;
@@ -375,7 +416,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             if (preset.eye) writeParam(preset.eye, eyeAmp * e);
             if (preset.axis2) writeParam(preset.axis2, axis2Amp * e * wave);
         };
-        return { dur, fn };
+        return { dur, fn, amp, attack };
     };
 
     let voiceAnalyser: AnalyserNode | null = null;
@@ -763,6 +804,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 const plan = planProcedural(def);
                 // 程序化动作的时长一律由 plan 随机决定，actions.json 里的 ms 只作展示参考。
                 const duration = Math.max(160, ms || plan.dur);
+                // 头类预设统一走提线的头线通道；sway 这类身体动作仍由 plan.fn 直接写。
+                const headline = headLineFor(preset, plan);
+                if (headline) tether.enqueue(headline);
                 // 有些模型（VTube 导出）参数存在但没接进骨架，写 ParamAngle 不动；
                 // 这里给一个几像素的整体位移做兜底，保证「点了有反应」。
                 const nudge = (t: number) => {
@@ -776,7 +820,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                         default: return { dx: 0, dy: 0 };
                     }
                 };
-                const track = { until: performance.now() + duration, ms: duration, fn: plan.fn, nudge };
+                const track = { until: performance.now() + duration, ms: duration, fn: headline ? () => {} : plan.fn, nudge };
                 procedural = track;
                 actionPlaying += 1;
                 try {
