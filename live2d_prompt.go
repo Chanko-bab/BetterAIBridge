@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,4 +106,24 @@ func (k *Kernel) buildActionsPrompt() string {
 	b.WriteString("\n想做一个动作，就在回复的最后单独一行写 <<act:id>>，不要解释这一行。\n")
 	b.WriteString("一轮最多一个动作；表情不主动换。对话里不要写任何括注、旁白、动作描写（〖〗、【】、（）都不行）。")
 	return b.String()
+}
+
+// pickActionPool 把「可执行动作」按次数平分成两类：模型自带的 motion 与程序化动作。
+// 两类都有时各占一半；只缺一类则全部给另一类，避免把动作池清空。
+func pickActionPool(specs []ActionSpec) []ActionSpec {
+	var motions, procs []ActionSpec
+	for _, spec := range specs {
+		if spec.Kind == "motion" {
+			motions = append(motions, spec)
+		} else if spec.Kind == "procedural" {
+			procs = append(procs, spec)
+		}
+	}
+	if len(motions) == 0 || len(procs) == 0 {
+		return specs
+	}
+	if rand.Intn(2) == 0 {
+		return motions
+	}
+	return procs
 }

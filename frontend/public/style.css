@@ -1621,16 +1621,26 @@ input, textarea {
     border-top: 1px dashed rgba(120, 140, 170, .22);
 }
 .l2d-motion-head { font-size: 12px; font-weight: 600; margin-bottom: 8px; }
-.l2d-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.l2d-chips {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 16px;
+    row-gap: 8px;
+    padding: 0 2px;
+}
 .l2d-chip {
-    padding: 5px 11px;
+    width: 100%;
+    justify-content: center;
+    padding: 6px 8px;
     border: 1px solid var(--line);
     border-radius: 999px;
     background: var(--card);
     color: var(--ink);
-    font-size: 11.5px;
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
     cursor: pointer;
-    transition: border-color .15s, background .15s;
+    transition: border-color .15s, color .15s, background .15s;
 }
 .l2d-chip:hover { border-color: #bcd0f2; background: #f5f9ff; }
 .l2d-chip.is-state { border-style: dashed; }
@@ -1642,7 +1652,9 @@ body[data-theme="dark"] .l2d-chip:hover { background: #1b2433; }
     color: var(--blue);
     background: rgba(47, 111, 223, .08);
 }
-.l2d-expr-box .l2d-chips { gap: 5px; }
+.l2d-expr-box .l2d-chips {
+    column-gap: 16px;
+}
 
 /* 显示参数滑杆 */
 .l2d-view-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }

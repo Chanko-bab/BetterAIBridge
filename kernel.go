@@ -577,7 +577,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	}
 	reply, actionIDs := parseReplyActions(reply)
 	if len(actionIDs) > 0 {
-		if specs := resolveActions(loadActionSpecs(k.actionsRoot()), actionIDs); len(specs) > 0 {
+		if specs := pickActionPool(resolveActions(loadActionSpecs(k.actionsRoot()), actionIDs)); len(specs) > 0 {
 			queuePendingActions(k.agent.Slug, specs)
 		}
 	}

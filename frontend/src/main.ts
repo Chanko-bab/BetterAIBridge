@@ -4095,8 +4095,7 @@ const renderChat = () => {
                 input.value = String(view[key]);
                 const valueLabel = input.closest(".l2d-view-row")?.querySelector<HTMLElement>(".l2d-view-value");
                 if (valueLabel) {
-                    const unit = key === "scale" ? "×" : key === "offsetX" || key === "offsetY" ? "px" : "";
-                    valueLabel.textContent = `${view[key]}${unit}`;
+                    valueLabel.textContent = `${view[key]}`;
                 }
             });
             live2dStage?.applyView(view);
