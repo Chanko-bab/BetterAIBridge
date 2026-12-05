@@ -1,0 +1,14 @@
+﻿const path=require("path");
+const {Tether}=require(path.join(process.cwd(),".tmp-tether","tether.js"));
+const host={width:()=>620,height:()=>900,hasParam:()=>true,writeParam:()=>{}};
+let clock=1000;
+const t=new Tether(host);
+const step=(dt)=>{clock+=dt*1000;t.update(dt,clock);};
+step(0.05);
+console.log("before", JSON.stringify(t.debug().out));
+t.enqueue({id:"look",axis:"yaw",mode:"absolute",keys:[{t:0,v:-18},{t:200,v:-18}]});
+console.log("queued, active=", t.debug().active, "started=", t.debug().activeStart);
+step(0.016);
+console.log("after16", JSON.stringify(t.debug()), "clock", clock);
+step(0.05);
+console.log("after66", JSON.stringify(t.debug().out));
