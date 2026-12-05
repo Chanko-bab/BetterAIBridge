@@ -521,6 +521,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
     // 舞台高度由画布撑开（不再固定）。基准高度只在挂载/窗口尺寸变化时量一次：
     // 用 getBoundingClientRect().top 每次实时算会被页面滚动带偏，形成「越滚越高」的正反馈。
+    // 1.0 = 铺满舞台宽度、需要向下滚动查看的观感（等价于之前的 1.6 绝对尺寸）。
+    const BASE_SCALE = 1.6;
+
     let baseHeightCache = 0;
     const stageBaseHeight = () => {
         if (baseHeightCache > 0) return baseHeightCache;
@@ -533,7 +536,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         if (disposed || !host) return;
         // 宽度铺满舞台；高度 = 基准高 × scale，超出部分交给外层页面滚，不在舞台里滚。
         const width = Math.max(160, Math.round(host.clientWidth));
-        const height = Math.max(240, Math.round(stageBaseHeight() * view.scale));
+        const height = Math.max(240, Math.round(stageBaseHeight() * BASE_SCALE * view.scale));
         if (width < 2 || height < 2) return;
         app.renderer.resize(width, height);
         canvas.style.width = `${width}px`;
