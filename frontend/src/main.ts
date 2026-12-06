@@ -3,7 +3,7 @@ import {Events, Window as WailsWindow} from "@wailsio/runtime";
 import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage} from "./live2d-stage";
 import type {Live2DStageHandle, StageAction, ExpressionSpec} from "./live2d-stage";
-import {COMBOS, EYE_LINES, HEAD_LINES, poseByPreset} from "./tether-presets";
+import {COMBOS, DIRS, poseByPreset} from "./tether-presets";
 import type {ActionSpec, Live2DModelInfo} from "../bindings/betteraibridge/models";
 
 type AgentView = {
@@ -4302,15 +4302,15 @@ const renderChat = () => {
         }
     };
 
-    // 姿态 16 格：两维四线（头线 4 × 眼线 4），点一下保持到回正或下一个姿态。
+    // 姿态 64 格：两维八线（头线 8 × 眼线 8），点一下保持到回正或下一个姿态。
     const mountPoseGrid = (side: HTMLElement) => {
         const box = document.createElement("div");
         box.className = "l2d-motion-box l2d-pose-box";
-        box.innerHTML = `<div class="l2d-motion-head">姿态</div><div class="l2d-pose-grid"></div><div class="l2d-pose-foot"><button class="btn" data-pose-clear>回正</button><span class="l2d-pose-hint">两维四线 · 16 姿态</span></div>`;
+        box.innerHTML = `<div class="l2d-motion-head">姿态</div><div class="l2d-pose-grid"></div><div class="l2d-pose-foot"><button class="btn" data-pose-clear>回正</button><span class="l2d-pose-hint">两维八线 · 64 姿态</span></div>`;
         side.insertBefore(box, side.querySelector(".l2d-actions"));
         const grid = box.querySelector<HTMLElement>(".l2d-pose-grid")!;
         const clear = box.querySelector<HTMLButtonElement>("[data-pose-clear]")!;
-        const presetOf = (c: (typeof COMBOS)[number]) => `${HEAD_LINES[c.h].id}:${EYE_LINES[c.e].id}`;
+        const presetOf = (c: (typeof COMBOS)[number]) => `${DIRS[c.h].id}:${DIRS[c.e].id}`;
         const apply = () => {
             const cur = live2dStage?.currentPose()?.id || "";
             grid.querySelectorAll<HTMLButtonElement>("[data-pose]").forEach((btn) => {

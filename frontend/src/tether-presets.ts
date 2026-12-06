@@ -80,49 +80,36 @@ export interface Combo {
     kind: "同向" | "反向" | "交叉";
 }
 
-// 顺序与 HEAD_LINES / EYE_LINES 的索引一致：0=左上 1=左下 2=右上 3=右下。
-export const COMBOS: Combo[] = [
-    { h: 0, e: 0, name: "仰首左望", feature: "笃定、向往", kind: "同向" },
-    { h: 0, e: 1, name: "嘴硬遮掩", feature: "嘴硬、遮掩", kind: "交叉" },
-    { h: 0, e: 2, name: "翻白眼", feature: "不服、翻白眼", kind: "交叉" },
-    { h: 0, e: 3, name: "轻蔑打量", feature: "轻蔑打量", kind: "反向" },
+// 8 个「纯向」姿态的语义名（head==eye）；其余 56 个合成「头向语义 · 眼向语义」。
+export const COMBOS: Combo[] = DIRS.flatMap((h, hi) =>
+    DIRS.map((e, ei) => {
+        const pure = hi === ei;
+        const name = pure
+            ? HEAD_LINES[hi].label
+            : `${HEAD_LINES[hi].label}·${EYE_LINES[ei].label}`;
+        // kind：同向（同方向）/ 反向（对角相反）/ 交叉（其余）。
+        const opp = (hi + 4) % 8 === ei;
+        const kind: Combo["kind"] = pure ? "同向" : opp ? "反向" : "交叉";
+        return { h: hi, e: ei, name, feature: "", kind };
+    }),
+);
 
-    { h: 1, e: 0, name: "委屈试探", feature: "委屈试探", kind: "反向" },
-    { h: 1, e: 1, name: "沮丧回避", feature: "沮丧回避", kind: "同向" },
-    { h: 1, e: 2, name: "偷瞄憋笑", feature: "偷瞄、憋笑", kind: "交叉" },
-    { h: 1, e: 3, name: "厌烦嫌恶", feature: "厌烦嫌恶", kind: "交叉" },
-
-    { h: 2, e: 0, name: "回瞥警惕", feature: "回瞥、警惕", kind: "交叉" },
-    { h: 2, e: 1, name: "傲慢审视", feature: "傲慢审视", kind: "反向" },
-    { h: 2, e: 2, name: "俏皮向往", feature: "俏皮向往", kind: "同向" },
-    { h: 2, e: 3, name: "意外不信", feature: "意外、不信", kind: "交叉" },
-
-    { h: 3, e: 0, name: "示弱求助", feature: "示弱求助", kind: "交叉" },
-    { h: 3, e: 1, name: "心虚闪躲", feature: "心虚闪躲", kind: "交叉" },
-    { h: 3, e: 2, name: "隐忍不服", feature: "隐忍不服", kind: "反向" },
-    { h: 3, e: 3, name: "疲惫认命", feature: "疲惫认命", kind: "同向" },
-];
-
-export const comboOf = (h: number, e: number): Combo => COMBOS[h * 4 + e];
-
-/** 16 姿态 → PoseSpec：yaw = 头线 x*22、pitch = -头线 y*12；眼线 y 取反（参数系）。
- *  eyeX/eyeY 的 ±0.98 会被 compose 限幅到 ±0.95/±0.75，属预期。 */
 export const POSE_SPECS: PoseSpec[] = COMBOS.map((c) => {
-    const h = HEAD_LINES[c.h];
-    const e = EYE_LINES[c.e];
+    const h = headToPose(DIRS[c.h].id);
+    const e = eyeToPose(DIRS[c.e].id);
     return {
-        id: `pose_${h.id}_${e.id}`,
+        id: `pose_${DIRS[c.h].id}_${DIRS[c.e].id}`,
         label: c.name,
-        yaw: Math.round(h.x * 22 * 100) / 100,
-        pitch: Math.round(-h.y * 12 * 100) / 100,
+        yaw: h.yaw,
+        pitch: h.pitch,
         roll: 0,
-        eyeX: e.x,
-        eyeY: -e.y,
+        eyeX: e.eyeX,
+        eyeY: e.eyeY,
         ms: 260,
     };
 });
 
-/** 按 Go 侧 preset（形如 "lu:lu"，"none" 不在这里解析）找姿态。 */
+/** 按 Go 侧 preset（形如 "NE:SW"，"none" 不在这里解析）找姿态。 */
 export const poseByPreset = (preset: string): PoseSpec | null => {
     const [h, e] = (preset || "").split(":");
     const hit = POSE_SPECS.find((p) => p.id === `pose_${h}_${e}`);

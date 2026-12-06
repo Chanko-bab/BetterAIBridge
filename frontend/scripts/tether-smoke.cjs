@@ -1,6 +1,6 @@
 const path = require("path");
 const { Tether, TETHER_PARAMS } = require(path.join(__dirname, "..", ".tmp-tether", "tether.js"));
-const { headLineFor, pickWeighted, headToPose, eyeToPose, DIRS, dirOf } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
+const { headLineFor, pickWeighted, headToPose, eyeToPose, DIRS, dirOf, COMBOS, POSE_SPECS, poseByPreset } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
 
 const params = {};
 const written = {};
@@ -231,5 +231,13 @@ const eyeS = eyeToPose("S");
 check("eye S down", eyeS.eyeX === 0 && Math.abs(eyeS.eyeY + 0.75) < 0.01, `${eyeS.eyeX},${eyeS.eyeY}`);
 check("dirs 8", DIRS.length === 8, String(DIRS.length));
 check("dirOf roundtrip", dirOf("NW").ux === -0.707 && dirOf("NW").uy === 0.707, "");
+
+const comboCount = COMBOS.length;
+check("combos 64", comboCount === 64, String(comboCount));
+check("pose specs 64", POSE_SPECS.length === 64, String(POSE_SPECS.length));
+const pNE_SW = poseByPreset("NE:SW");
+check("pose NE_SW values", !!pNE_SW && Math.abs(pNE_SW.yaw - 17.6) < 0.05 && Math.abs(pNE_SW.pitch + 6.6) < 0.05 && Math.abs(pNE_SW.eyeX + 0.95) < 0.01 && Math.abs(pNE_SW.eyeY + 0.75) < 0.01, pNE_SW ? `${pNE_SW.yaw},${pNE_SW.pitch},${pNE_SW.eyeX},${pNE_SW.eyeY}` : "");
+const pN_N = poseByPreset("N:N");
+check("pose N_N up", !!pN_N && pN_N.yaw === 0 && Math.abs(pN_N.pitch + 6.6) < 0.05 && pN_N.eyeX === 0 && Math.abs(pN_N.eyeY - 0.75) < 0.01, "");
 
 process.exit(fails ? 1 : 0);

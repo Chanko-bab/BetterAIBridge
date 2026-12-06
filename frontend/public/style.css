@@ -1790,21 +1790,21 @@ body[data-theme="dark"] .l2d-chip:hover { background: #1b2433; }
 }
 .l2d-view-toggle input { width: 14px; height: 14px; accent-color: var(--blue); }
 
-/* 16 姿态网格：4×4，按钮小、选中态用蓝色描边。 */
+/* 64 姿态网格：8×8，按钮小、选中态用蓝色描边。 */
 .l2d-pose-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 5px;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 4px;
     margin: 6px 0 8px;
 }
 .l2d-pose-btn {
     border: 1px solid var(--line);
     background: var(--card);
     color: var(--ink);
-    border-radius: 7px;
-    padding: 5px 2px;
-    font-size: 11px;
-    line-height: 1.25;
+    border-radius: 6px;
+    padding: 4px 1px;
+    font-size: 10px;
+    line-height: 1.2;
     cursor: pointer;
     white-space: nowrap;
     overflow: hidden;
