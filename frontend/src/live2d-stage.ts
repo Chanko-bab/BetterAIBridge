@@ -835,27 +835,22 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         };
     };
 
-    // 模型自身高度（scale=1 时），每次 resize 只按高度重算缩放。
-    const baseHeight = Math.max(1, model.height);
+    // 模型自身宽高（scale=1 时）；固定宽度模式只按宽度重算缩放。
+    const baseWidth = Math.max(1, model.width);
 
     let baseX = 0;
     let baseY = 0;
     let tetherOffsetX = 0;
     let tetherOffsetY = 0;
-    const baseWidth = Math.max(1, model.width);
     const fit = () => {
         const width = app.screen.width;
-        const height = app.screen.height;
-        if (!width || !height) return;
-        // 等比缩放：宽高都取「能装下」的缩放，永远不裁切。基准缩放到视口后，
-        // 再乘「大小」倍率：1.0 = 铺满视口（不裁切），>1 放大、<1 缩小。
-        const byHeight = (height / baseHeight) * FIT_RATIO;
+        if (!width) return;
+        // 固定宽度：只按宽度铺满，高度随模型走（纵向滚动）。1.0 = 铺满不裁切。
         const byWidth = (width / baseWidth) * FIT_RATIO;
-        const base = Math.max(0.05, Math.min(byHeight, byWidth));
+        const base = Math.max(0.05, byWidth);
         model.scale.set(base * view.scale);
         baseX = width / 2 + view.offsetX;
-        baseY = height + view.offsetY;
-        model.position.set(baseX, baseY);
+        // baseY 在 applySize 里按「绘制高 + offsetY」定，模型底部贴画布底。
     };
 
     // 位置合成：滑杆基准 + 漂移（仅微动开）+ 动作位移 + 头捕位移（±12% 宽 / ±6% 高）。
@@ -936,26 +931,18 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     let disposed = false;
     let host: HTMLElement | null = null;
 
-    // 舞台高度由画布撑开，但画布高度恒为视口可视高：立绘不裁切、不出竖向滚动。
-    let baseHeightCache = 0;
-    const stageBaseHeight = () => {
-        if (baseHeightCache > 0) return baseHeightCache;
-        const top = host ? host.getBoundingClientRect().top : 0;
-        baseHeightCache = Math.max(300, Math.round(window.innerHeight - top - 16));
-        return baseHeightCache;
-    };
-
     const applySize = () => {
         if (disposed || !host) return;
-        // 画布 = 视口：宽度铺满舞台，高度恒为可视高。「大小」只作为模型缩放倍率
-        // 在 fit() 里应用（1.0 = 铺满不裁切），画布本身不再随 scale 变高变矮。
+        // 画布宽 = 舞台宽；画布高 = 模型绘制高（Pixi 的 model.height 已乘缩放），
+        // 模型多高画布多高 → 页面竖向滚动。「大小」只作为模型缩放倍率在 fit() 里应用。
         const width = Math.max(160, Math.round(host.clientWidth));
-        const height = Math.max(240, Math.round(stageBaseHeight()));
-        if (width < 2 || height < 2) return;
-        app.renderer.resize(width, height);
-        canvas.style.width = `${width}px`;
-        canvas.style.height = `${height}px`;
         fit();
+        const drawnH = Math.max(240, Math.round(model.height));
+        baseY = drawnH + view.offsetY;
+        model.position.set(baseX, baseY);
+        app.renderer.resize(width, drawnH);
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${drawnH}px`;
         tether.setRegion(headRegion());
         // 红框随「大小」缩放后，头捕点可能落到新红框外：把绿圈整体夹回框内，避免绿圈半个身子出界。
         {
@@ -971,7 +958,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     };
 
     const observer = new ResizeObserver(() => applySize());
-    const onWindowResize = () => { baseHeightCache = 0; applySize(); };
+    const onWindowResize = () => applySize();
     window.addEventListener("resize", onWindowResize);
 
     const handle: Live2DStageHandle = {
