@@ -140,7 +140,7 @@ check("action stacks on pose", p2.out.pitch < posePitch - 3, (p2.out.pitch - pos
 check("pose survives action", p2.out.yaw > 17, p2.out.yaw.toFixed(2));
 t8.setHeadLine(5, 0, 0);
 step(t8, 0.05);
-check("manual stacks on pose", Math.abs(t8.debug().out.yaw - 22.6) < 0.6, t8.debug().out.yaw.toFixed(2));
+check("manual stacks on pose", Math.abs(t8.debug().out.yaw - 22.0) < 0.6, t8.debug().out.yaw.toFixed(2));
 t8.clearPose();
 t8.clearHeadLine();
 for (let i = 0; i < 20; i += 1) step(t8, 0.05);
@@ -158,5 +158,10 @@ t10.setCaptureGain(0.2);
 t10.setHeadCapture(host.width(), 450, 1);
 for (let i = 0; i < 40; i += 1) step(t10, 0.05);
 check("capture gain damps", t10.debug().base.yaw > 4 && t10.debug().base.yaw < 8, t10.debug().base.yaw.toFixed(2));
+
+const t11 = new Tether(host);
+t11.setHeadLine(30, 0, 0);
+step(t11, 0.05);
+check("headline saturates at natural yaw", Math.abs(t11.debug().out.yaw - 22) < 0.01, t11.debug().out.yaw.toFixed(2));
 
 process.exit(fails ? 1 : 0);

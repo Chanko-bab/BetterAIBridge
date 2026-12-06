@@ -119,9 +119,6 @@ export const TETHER_LIMITS = {
     yaw: 22,
     pitch: 12,
     roll: 4,
-    clampYaw: 28,
-    clampPitch: 16,
-    clampRoll: 10,
     eyeX: 0.95,
     eyeY: 0.75,
     captureTau: 0.15,
@@ -333,9 +330,9 @@ export class Tether {
         if (!Number.isFinite(pitch)) pitch = 0;
         if (!Number.isFinite(roll)) roll = 0;
         this.manual = {
-            yaw: clamp(Number(yaw) || 0, -TETHER_LIMITS.clampYaw, TETHER_LIMITS.clampYaw),
-            pitch: clamp(Number(pitch) || 0, -TETHER_LIMITS.clampPitch, TETHER_LIMITS.clampPitch),
-            roll: clamp(Number(roll) || 0, -TETHER_LIMITS.clampRoll, TETHER_LIMITS.clampRoll),
+            yaw: clamp(Number(yaw) || 0, -TETHER_LIMITS.yaw, TETHER_LIMITS.yaw),
+            pitch: clamp(Number(pitch) || 0, -TETHER_LIMITS.pitch, TETHER_LIMITS.pitch),
+            roll: clamp(Number(roll) || 0, -TETHER_LIMITS.roll, TETHER_LIMITS.roll),
         };
     }
 
@@ -579,9 +576,9 @@ export class Tether {
 
     private compose(): { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number } {
         // 无 eyeLead：头捕(基准)+姿态+头线+手动四层相加；眼线只在眼睛通道，不带动头。
-        const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -TETHER_LIMITS.clampYaw, TETHER_LIMITS.clampYaw);
-        const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -TETHER_LIMITS.clampPitch, TETHER_LIMITS.clampPitch);
-        const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -TETHER_LIMITS.clampRoll, TETHER_LIMITS.clampRoll);
+        const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -TETHER_LIMITS.yaw, TETHER_LIMITS.yaw);
+        const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -TETHER_LIMITS.pitch, TETHER_LIMITS.pitch);
+        const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -TETHER_LIMITS.roll, TETHER_LIMITS.roll);
 
         const eyeX = clamp(this.eye.x + this.poseEye.x, -TETHER_LIMITS.eyeX, TETHER_LIMITS.eyeX);
         const eyeY = clamp(this.eye.y + this.poseEye.y, -TETHER_LIMITS.eyeY, TETHER_LIMITS.eyeY);
