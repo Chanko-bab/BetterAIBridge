@@ -208,6 +208,64 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     window.addEventListener("keydown", onDebugKey);
     applyDebugLayer();
 
+    // ---- 拖动：绿圈 = 头捕（头的位置），灰点 = 眼线（眼睛看向哪里），双击灰点回中。----
+    tdHead.dataset.kind = "head";
+    tdEye.dataset.kind = "eye";
+    const lastCap = { x: 0, y: 0 };
+    let dragKind: "head" | "eye" | null = null;
+    const stagePoint = (ev: PointerEvent): { x: number; y: number } => {
+        const rc = canvas.getBoundingClientRect();
+        return {
+            x: ((ev.clientX - rc.left) * app.screen.width) / Math.max(1, rc.width),
+            y: ((ev.clientY - rc.top) * app.screen.height) / Math.max(1, rc.height),
+        };
+    };
+    const onDragDown = (ev: PointerEvent) => {
+        if (!tetherDebugOn) return;
+        dragKind = (ev.currentTarget as HTMLElement).dataset.kind === "head" ? "head" : "eye";
+        try {
+            (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+        } catch {
+            // 捕获失败也继续拖，只是可能丢帧。
+        }
+        ev.preventDefault();
+        ev.stopPropagation();
+    };
+    const onDragMove = (ev: PointerEvent) => {
+        if (!dragKind) return;
+        const p = stagePoint(ev);
+        if (dragKind === "head") {
+            const r = tether.getRegion();
+            tether.setHeadCapture(
+                Math.max(r.x - r.w / 2, Math.min(r.x + r.w / 2, p.x)),
+                Math.max(r.y - r.h / 2, Math.min(r.y + r.h / 2, p.y)),
+                1,
+            );
+        } else {
+            const box = Math.max(1, tether.getRegion().w / 2);
+            const k = box * 0.5;
+            tether.setEyeLine(
+                Math.max(-0.95, Math.min(0.95, (p.x - lastCap.x) / k)),
+                Math.max(-0.75, Math.min(0.75, -(p.y - lastCap.y) / k)),
+                60,
+            );
+        }
+    };
+    const onDragUp = () => {
+        dragKind = null;
+    };
+    tdHead.addEventListener("pointerdown", onDragDown);
+    tdEye.addEventListener("pointerdown", onDragDown);
+    tdEye.addEventListener("dblclick", () => {
+        tether.setEyeLine(0, 0, 120);
+    });
+    tdHead.addEventListener("dblclick", () => {
+        const r = tether.getRegion();
+        tether.setHeadCapture(r.x, r.y, 1);
+    });
+    window.addEventListener("pointermove", onDragMove);
+    window.addEventListener("pointerup", onDragUp);
+
     const app = new PIXI.Application();
     await app.init({
         canvas,
@@ -618,16 +676,16 @@ const planProcedural = (preset: ProcPreset) => {
     // ---- 提线：头捕 / 眼线 ----
     // 活动区按模型上半身算：三个头宽、头顶到胸口，换模型/改大小都跟着走。
     const headRegion = () => {
-        const h = model.height || app.screen.height;
-        const top = (model.y || app.screen.height) - h;
-        const regionW = Math.max(80, h * 0.54);
-        const regionTop = top - h * 0.02;
-        const regionBottom = top + h * 0.62;
+        // 活动区 = 头部范围，比例对齐手绘图：红框边长 ≈ 绘制高的 0.28，上沿贴住绘制顶（模型头顶）。
+        // 绘制高 = 舞台高 × 0.94（fit 的约定）；用 baseX/baseY（滑杆基准）而不是 model.position，
+        // 拖动头捕时红框不会跟着跑。
+        const H = app.screen.height * 0.94;
+        const side = Math.max(120, Math.min(H * 0.28, app.screen.width * 0.9));
         return {
-            x: model.x || app.screen.width / 2,
-            y: (regionTop + regionBottom) / 2,
-            w: regionW,
-            h: Math.max(80, regionBottom - regionTop),
+            x: baseX || app.screen.width / 2,
+            y: (baseY || app.screen.height) - H + side / 2,
+            w: side,
+            h: side,
         };
     };
     const tether = new Tether({
@@ -638,7 +696,6 @@ const planProcedural = (preset: ProcPreset) => {
         // 模型没有接骨架的位置参数时，用整体位移兜底（与调试台同一套）。
         setOffset: (x, y) => { tetherOffsetX = x; tetherOffsetY = y; },
     });
-    tether.setRegion(headRegion());
     tether.setLineCooldown(true);
     let tetherLast = performance.now();
 
@@ -671,12 +728,6 @@ const planProcedural = (preset: ProcPreset) => {
                 }
             }
 
-            // 头捕 / 眼线交给提线层；动作与表情占用时暂停（写参数时还会再按掩码过滤一次）。
-            const tdt = Math.max(0, Math.min(0.1, (now - tetherLast) / 1000));
-            tetherLast = now;
-            tether.setPaused(busy);
-            tether.update(tdt, now);
-
             // 位置漂移：10～20 秒一次，4 秒正弦往返，幅度 ±1.5% 宽 / ±1% 高。
             if (now >= micro.driftAt) {
                 micro.driftAt = now + rand(10000, 20000);
@@ -688,6 +739,11 @@ const planProcedural = (preset: ProcPreset) => {
         } else if (micro.blinkStart >= 0) {
             micro.blinkStart = -1;
         }
+        // 头捕 / 眼线交给提线层：放在微动分支外，关掉「微动」后拖动依然生效。
+        const tdt = Math.max(0, Math.min(0.1, (now - tetherLast) / 1000));
+        tetherLast = now;
+        tether.setPaused(motionBusy());
+        tether.update(tdt, now);
         // 位置：漂移 + 动作位移 + 提线头捕位移，每帧绝对写一次。
         placeModel(now);
         drawTetherDebug();
@@ -731,8 +787,10 @@ const planProcedural = (preset: ProcPreset) => {
         const env = view.idleMotion && dt2 < 1 ? Math.sin(Math.PI * dt2) : 0;
         const ndx = actionNudge?.dx ?? 0;
         const ndy = actionNudge?.dy ?? 0;
-        const ox = tetherOffsetX * app.screen.width * 0.12;
-        const oy = tetherOffsetY * app.screen.height * 0.06;
+        // 位移幅度跟活动区走：拖到红框边缘 = 头走到红框边缘（随立绘大小同步放大/缩小）。
+        const region = tether.getRegion();
+        const ox = tetherOffsetX * (region.w / 2);
+        const oy = tetherOffsetY * (region.h / 2);
         model.position.set(baseX + micro.driftX * env + ndx + ox, baseY + micro.driftY * env + ndy + oy);
     };
 
@@ -747,20 +805,25 @@ const planProcedural = (preset: ProcPreset) => {
         tdRegion.style.width = `${r.w}px`;
         tdRegion.style.height = `${r.h}px`;
 
-        const cap = d.target;
-        tdHead.style.left = `${cap.x}px`;
-        tdHead.style.top = `${cap.y}px`;
-
-        const box = Math.max(96, Math.min(170, r.w * 0.62));
-        tdLine.style.left = `${cap.x - box / 2}px`;
-        tdLine.style.top = `${cap.y - box / 2}px`;
+        // 蓝框「头线」：边长 = 红框一半（面积 1/4），永远压在红框正中；拖动只改角度，不动位置。
+        const box = r.w / 2;
+        tdLine.style.left = `${r.x - box / 2}px`;
+        tdLine.style.top = `${r.y - box / 2}px`;
         tdLine.style.width = `${box}px`;
         tdLine.style.height = `${box}px`;
 
-        const ex = d.out.eyeX * box * 0.3;
-        const ey = -d.out.eyeY * box * 0.3;
-        tdEye.style.left = `${cap.x + ex}px`;
-        tdEye.style.top = `${cap.y + ey}px`;
+        // 绿圈「头捕」：直径 = 蓝框边长，中心 = 头捕点（CSS translate(-50%,-50%) 居中）。
+        lastCap.x = d.target.x;
+        lastCap.y = d.target.y;
+        tdHead.style.left = `${lastCap.x}px`;
+        tdHead.style.top = `${lastCap.y}px`;
+        tdHead.style.width = `${box}px`;
+        tdHead.style.height = `${box}px`;
+
+        // 灰点「眼线」：眼线在头捕坐标系里的偏移；eyeX 向右，eyeY 向上（屏幕 y 向下，取负）。
+        const k = Math.max(1, box * 0.5);
+        tdEye.style.left = `${lastCap.x + d.out.eyeX * k}px`;
+        tdEye.style.top = `${lastCap.y - d.out.eyeY * k}px`;
     };
 
     // 初始按暂停算：attach() 里的 setPaused(false) 负责真正启动 ticker。
@@ -1084,6 +1147,8 @@ const planProcedural = (preset: ProcPreset) => {
             if (disposed) return;
             window.removeEventListener("resize", onWindowResize);
             window.removeEventListener("keydown", onDebugKey);
+            window.removeEventListener("pointermove", onDragMove);
+            window.removeEventListener("pointerup", onDragUp);
             disposed = true;
             observer.disconnect();
             host = null;

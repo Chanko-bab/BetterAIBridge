@@ -3,6 +3,7 @@ import {Events, Window as WailsWindow} from "@wailsio/runtime";
 import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage} from "./live2d-stage";
 import type {Live2DStageHandle, StageAction, ExpressionSpec} from "./live2d-stage";
+import {COMBOS, EYE_LINES, HEAD_LINES, poseByPreset} from "./tether-presets";
 import type {ActionSpec, Live2DModelInfo} from "../bindings/betteraibridge/models";
 
 type AgentView = {
@@ -3960,8 +3961,8 @@ const renderChat = () => {
         } catch {
             actions = [];
         }
-        // 姿态（kind=pose）不进动作条：保持型状态由模型用 <<act:pose_xx_xx>> 驱动，
-        // 手动验证在调试台完成——启动器界面不增加任何元素。
+        // 姿态（kind=pose）不进动作条：动作条只放一次性动作；
+        // 16 个姿态由下方「姿态」网格手动点选（保持型状态，模型也可用 <<act:pose_xx_xx>> 驱动）。
         actions = actions.filter((a) => a.kind !== "pose");
         if (token !== live2dPageToken || !side.contains(box)) return;
         const badge = (a: ActionSpec) => (a.kind === "motion" ? "motion" : a.kind === "expression" ? "expr" : "proc");
@@ -4120,6 +4121,44 @@ const renderChat = () => {
         });
     };
 
+    // 姿态 16 格：两维四线（头线 4 × 眼线 4），点一下保持到回正或下一个姿态。
+    const mountPoseGrid = (side: HTMLElement) => {
+        const box = document.createElement("div");
+        box.className = "l2d-motion-box l2d-pose-box";
+        box.innerHTML = `<div class="l2d-motion-head">姿态</div><div class="l2d-pose-grid"></div><div class="l2d-pose-foot"><button class="btn" data-pose-clear>回正</button><span class="l2d-pose-hint">两维四线 · 16 姿态</span></div>`;
+        side.insertBefore(box, side.querySelector(".l2d-actions"));
+        const grid = box.querySelector<HTMLElement>(".l2d-pose-grid")!;
+        const clear = box.querySelector<HTMLButtonElement>("[data-pose-clear]")!;
+        const presetOf = (c: (typeof COMBOS)[number]) => `${HEAD_LINES[c.h].id}:${EYE_LINES[c.e].id}`;
+        const apply = () => {
+            const cur = live2dStage?.currentPose()?.id || "";
+            grid.querySelectorAll<HTMLButtonElement>("[data-pose]").forEach((btn) => {
+                btn.classList.toggle("is-active", btn.dataset.pose === cur);
+            });
+            clear.classList.toggle("is-active", !cur);
+        };
+        grid.innerHTML = COMBOS.map((c) => {
+            const pose = poseByPreset(presetOf(c));
+            if (!pose) return "";
+            return `<button class="l2d-pose-btn" data-pose="${esc(pose.id)}" title="${esc(c.feature)}（${esc(c.kind)}）">${esc(c.name)}</button>`;
+        }).join("");
+        grid.querySelectorAll<HTMLButtonElement>("[data-pose]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const combo = COMBOS.find((c) => poseByPreset(presetOf(c))?.id === btn.dataset.pose);
+                if (!combo) return;
+                const pose = poseByPreset(presetOf(combo));
+                if (!pose) return;
+                live2dStage?.setPose(pose, { ms: 240 });
+                window.setTimeout(apply, 80);
+            });
+        });
+        clear.addEventListener("click", () => {
+            live2dStage?.clearPose({ ms: 240 });
+            window.setTimeout(apply, 80);
+        });
+        apply();
+    };
+
     const startActionPoll = (target: string, token: number) => {
         stopActionPoll();
         live2dActionPoll = window.setInterval(() => {
@@ -4166,6 +4205,7 @@ const renderChat = () => {
         void mountActionChips(target, side, token);
         void mountExpressionChips(target, side, token);
         void mountViewControls(target, token);
+        mountPoseGrid(side);
         void attachLive2D(stage, target, info, token);
         startActionPoll(target, token);
     };

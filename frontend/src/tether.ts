@@ -277,7 +277,16 @@ export class Tether {
     }
 
     setRegion(rect: TetherRect): void {
-        if (rect.w > 0 && rect.h > 0) this.region = rect;
+        if (rect.w > 0 && rect.h > 0) {
+            this.region = rect;
+            // 头捕点没有输入时停在区域中心：叠层的静止位就是它。
+            if (this.target.weight <= 0.001) this.target = { x: rect.x, y: rect.y, weight: 0 };
+        }
+    }
+
+    /** 当前活动区（舞台像素），叠层与位移幅度都按它换算。 */
+    getRegion(): TetherRect {
+        return { ...this.region };
     }
 
     /** 舞台坐标；weight 0 表示「不看」（回正前方）。 */
@@ -587,9 +596,12 @@ export class Tether {
         if (this.caps.angleZ) this.host.writeParam(TETHER_PARAMS.angleZ, out.roll);
         if (this.caps.eyeBallX) this.host.writeParam(TETHER_PARAMS.eyeBallX, out.eyeX);
         if (this.caps.eyeBallY) this.host.writeParam(TETHER_PARAMS.eyeBallY, out.eyeY);
-        if (this.host.setOffset && this.caps.mode === "position") {
-            // 有 Position 参数但常被物理占用：统一用整体位移兜底（观感就是人平移）。
+        if (this.host.setOffset) {
+            // 头捕=头的位置：所有模式都把位移交给舞台（lean 模型同时还有角度通道）。
             this.host.setOffset(this.basePos.x, this.basePos.y);
+        }
+        if (this.caps.mode === "position") {
+            // 有 Position 参数但常被物理占用：统一用整体位移兜底（观感就是人平移）。
             return;
         }
         if (this.caps.posX) {
