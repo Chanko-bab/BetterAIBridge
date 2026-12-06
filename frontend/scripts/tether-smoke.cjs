@@ -87,9 +87,9 @@ for (let i = 0; i < 14; i += 1) step(t2, 0.03);
 check("absolute releases", Math.abs(t2.debug().out.yaw) < 0.5, t2.debug().out.yaw.toFixed(2));
 
 const t3 = new Tether(host);
-t3.setEyeLine(0.8, -0.3, 80);
+t3.setGaze(0.8, -0.3, 80);
 for (let i = 0; i < 8; i += 1) step(t3, 0.02);
-check("eye saccade", Math.abs(t3.debug().out.eyeX - 0.8) < 0.12, t3.debug().out.eyeX.toFixed(2));
+check("gaze saccade", Math.abs(t3.debug().out.eyeX - 0.76) < 0.12, t3.debug().out.eyeX.toFixed(2));
 
 const t4 = new Tether(host);
 t4.setEnabled(false);
@@ -103,15 +103,15 @@ t5.setHeadCapture(host.width(), host.height() * 0.2, 1);
 for (let i = 0; i < 12; i += 1) step(t5, 0.05);
 const cap = t5.debug();
 check("head capture turns head", cap.base.yaw > 12, cap.base.yaw.toFixed(2));
-check("head capture keeps eye", Math.abs(cap.eye.x) < 0.02 && Math.abs(cap.eye.y) < 0.02, `${cap.eye.x.toFixed(2)},${cap.eye.y.toFixed(2)}`);
+check("head capture keeps gaze", Math.abs(cap.gaze.x) < 0.02 && Math.abs(cap.gaze.y) < 0.02, `${cap.gaze.x.toFixed(2)},${cap.gaze.y.toFixed(2)}`);
 
 const t6 = new Tether(host);
-t6.setEyeLine(-0.6, 0.3, 80);
+t6.setGaze(-0.6, 0.3, 80);
 for (let i = 0; i < 12; i += 1) step(t6, 0.03);
 const eye = t6.debug();
-check("eye line moves eyes only", Math.abs(eye.eye.x + 0.6) < 0.12 && Math.abs(eye.eye.y - 0.3) < 0.12, `${eye.eye.x.toFixed(2)},${eye.eye.y.toFixed(2)}`);
+check("gaze moves eyes only", Math.abs(eye.gaze.x + 0.6) < 0.12 && Math.abs(eye.gaze.y - 0.3) < 0.12, `${eye.gaze.x.toFixed(2)},${eye.gaze.y.toFixed(2)}`);
 // compose v2：眼线不带动头（原 eyeLead 已删）。
-check("eye line does not move head", Math.abs(eye.out.yaw) < 0.02 && Math.abs(eye.out.pitch) < 0.02, `${eye.out.yaw.toFixed(2)},${eye.out.pitch.toFixed(2)}`);
+check("gaze does not move head", Math.abs(eye.out.yaw) < 0.02 && Math.abs(eye.out.pitch) < 0.02, `${eye.out.yaw.toFixed(2)},${eye.out.pitch.toFixed(2)}`);
 
 // 队列与冷却：第二条要等第一条结束并隔 lineGapMs 才起，不能叠加。
 const t7 = new Tether(host);
@@ -132,8 +132,9 @@ t8.setPose({ id: "pose_lu_lu", label: "t", yaw: 17.6, pitch: -6.6, eyeX: 0.98, e
 for (let i = 0; i < 20; i += 1) step(t8, 0.05);
 const p1 = t8.debug();
 check("pose yaw pitch", Math.abs(p1.out.yaw - 17.6) < 0.5 && Math.abs(p1.out.pitch + 6.6) < 0.5, `${p1.out.yaw.toFixed(2)},${p1.out.pitch.toFixed(2)}`);
-// 眼线限幅：0.98 → eyeX 0.95 / eyeY 0.75（安全限幅，属预期）。
-check("pose eye clamped", Math.abs(p1.out.eyeX - 0.95) < 0.1 && Math.abs(p1.out.eyeY - 0.75) < 0.1, `${p1.out.eyeX.toFixed(2)},${p1.out.eyeY.toFixed(2)}`);
+// 眼线 = 世界视线：spec.eyeX 0.98 → 世界视线 +0.98/0.95≈1.03 → 钳到 1；头 yaw17.6(headNx0.8)、pitch-6.6(headNy-0.55)。
+// eyeX = clamp(1 - 0.8) * 0.95 = 0.19；eyeY = clamp(1 - (-0.55)) * 0.75 = 0.75。
+check("pose eye world gaze", Math.abs(p1.out.eyeX - 0.19) < 0.1 && Math.abs(p1.out.eyeY - 0.75) < 0.1, `${p1.out.eyeX.toFixed(2)},${p1.out.eyeY.toFixed(2)}`);
 const posePitch = p1.out.pitch;
 t8.enqueue({ id: "nod", axis: "pitch", mode: "offset", keys: [{ t: 0, v: 0 }, { t: 150, v: -10 }, { t: 400, v: 0 }] });
 for (let i = 0; i < 4; i += 1) step(t8, 0.05);
@@ -214,13 +215,13 @@ check("retract leaves room for action", Math.abs(t14.debug().manual.yaw - 9) < 0
 
 // 8 方向：对角必须落在矩形角点 (0.80, 0.55)，不是单位向量缩放。
 const headN = headToPose("N");
-check("head N up", headN.yaw === 0 && Math.abs(headN.pitch + 6.6) < 0.05, `${headN.yaw},${headN.pitch}`);
+check("head N up", headN.yaw === 0 && Math.abs(headN.pitch - 6.6) < 0.05, `${headN.yaw},${headN.pitch}`);
 const headNE = headToPose("NE");
-check("head NE corner", Math.abs(headNE.yaw - 17.6) < 0.05 && Math.abs(headNE.pitch + 6.6) < 0.05, `${headNE.yaw},${headNE.pitch}`);
+check("head NE corner", Math.abs(headNE.yaw - 17.6) < 0.05 && Math.abs(headNE.pitch - 6.6) < 0.05, `${headNE.yaw},${headNE.pitch}`);
 const headE = headToPose("E");
 check("head E right", Math.abs(headE.yaw - 17.6) < 0.05 && headE.pitch === 0, `${headE.yaw},${headE.pitch}`);
 const headSE = headToPose("SE");
-check("head SE corner", Math.abs(headSE.yaw - 17.6) < 0.05 && Math.abs(headSE.pitch - 6.6) < 0.05, `${headSE.yaw},${headSE.pitch}`);
+check("head SE corner", Math.abs(headSE.yaw - 17.6) < 0.05 && Math.abs(headSE.pitch + 6.6) < 0.05, `${headSE.yaw},${headSE.pitch}`);
 const headW = headToPose("W");
 check("head W left", Math.abs(headW.yaw + 17.6) < 0.05 && headW.pitch === 0, `${headW.yaw},${headW.pitch}`);
 
@@ -237,23 +238,23 @@ const comboCount = COMBOS.length;
 check("combos 64", comboCount === 64, String(comboCount));
 check("pose specs 64", POSE_SPECS.length === 64, String(POSE_SPECS.length));
 const pNE_SW = poseByPreset("NE:SW");
-check("pose NE_SW values", !!pNE_SW && Math.abs(pNE_SW.yaw - 17.6) < 0.05 && Math.abs(pNE_SW.pitch + 6.6) < 0.05 && Math.abs(pNE_SW.eyeX + 0.95) < 0.01 && Math.abs(pNE_SW.eyeY + 0.75) < 0.01, pNE_SW ? `${pNE_SW.yaw},${pNE_SW.pitch},${pNE_SW.eyeX},${pNE_SW.eyeY}` : "");
+check("pose NE_SW values", !!pNE_SW && Math.abs(pNE_SW.yaw - 17.6) < 0.05 && Math.abs(pNE_SW.pitch - 6.6) < 0.05 && Math.abs(pNE_SW.eyeX + 0.95) < 0.01 && Math.abs(pNE_SW.eyeY + 0.75) < 0.01, pNE_SW ? `${pNE_SW.yaw},${pNE_SW.pitch},${pNE_SW.eyeX},${pNE_SW.eyeY}` : "");
 const pN_N = poseByPreset("N:N");
-check("pose N_N up", !!pN_N && pN_N.yaw === 0 && Math.abs(pN_N.pitch + 6.6) < 0.05 && pN_N.eyeX === 0 && Math.abs(pN_N.eyeY - 0.75) < 0.01, "");
+check("pose N_N up", !!pN_N && pN_N.yaw === 0 && Math.abs(pN_N.pitch - 6.6) < 0.05 && pN_N.eyeX === 0 && Math.abs(pN_N.eyeY - 0.75) < 0.01, "");
 
 // 对角点头：yaw 与 pitch 同步往返，两个轴都要有值。
 const nd = headLineFor("nod-diag", { amp: 12, dur: 900, attack: 0.4, beats: 1 });
 check("nod-diag dual axis", !!nd && nd.axis === "yaw" && nd.axis2 === "pitch" && !!nd.keys2 && nd.keys2.length === nd.keys.length, nd ? `${nd.axis},${nd.axis2},${nd.keys2 ? nd.keys2.length : 0}` : "");
 check("nod-diag yaw peak", !!nd && Math.abs(nd.keys[1].v - 12) < 0.01, "");
-check("nod-diag pitch peak", !!nd && nd.keys2 && Math.abs(nd.keys2[1].v + 4.5) < 0.01, nd && nd.keys2 ? nd.keys2[1].v.toFixed(2) : "");
-// 惊讶抬头：跳到 N（pitch 负峰值）快进慢停，yaw 恒 0。
-const gu = headLineFor("glance-up", { amp: -7, dur: 500, attack: 0.3, beats: 1 });
-check("glance-up pitch only", !!gu && gu.axis === "pitch" && !gu.axis2 && Math.abs(gu.keys[1].v + 7) < 0.01, "");
-// 环视弧线：E→SE→S→SW→W，yaw 从 +17.6 走到 -17.6，pitch 从 0 到 +6.6 再回 0。
+check("nod-diag pitch peak", !!nd && nd.keys2 && Math.abs(nd.keys2[1].v - 4.5) < 0.01, nd && nd.keys2 ? nd.keys2[1].v.toFixed(2) : "");
+// 惊讶抬头：跳到 N（pitch 正峰值，正=上看）快进慢停，yaw 恒 0。
+const gu = headLineFor("glance-up", { amp: 7, dur: 500, attack: 0.3, beats: 1 });
+check("glance-up pitch only", !!gu && gu.axis === "pitch" && !gu.axis2 && Math.abs(gu.keys[1].v - 7) < 0.01, "");
+// 环视弧线：E→SE→S→SW→W，yaw 从 +17.6 走到 -17.6，pitch 从 0 到 -6.6 再回 0（正=上看，低头为负）。
 const sc = headLineFor("scan-arc", { amp: 17.6, dur: 1800, attack: 0.5, beats: 1 });
 check("scan-arc dual axis", !!sc && sc.axis === "yaw" && sc.axis2 === "pitch", "");
 check("scan-arc yaw span", !!sc && Math.abs(sc.keys[0].v - 17.6) < 0.1 && Math.abs(sc.keys[sc.keys.length - 1].v + 17.6) < 0.1, "");
-check("scan-arc pitch peak", !!sc && sc.keys2 && Math.abs(sc.keys2[2].v - 6.6) < 0.1, sc && sc.keys2 ? sc.keys2[2].v.toFixed(2) : "");
+check("scan-arc pitch peak", !!sc && sc.keys2 && Math.abs(sc.keys2[2].v + 6.6) < 0.1, sc && sc.keys2 ? sc.keys2[2].v.toFixed(2) : "");
 // 二轴采样：nod-diag 播放时 line.yaw 与 line.pitch 同时非零。
 const t15 = new Tether(host);
 for (let i = 0; i < 5; i += 1) step(t15, 0.05); // 先让 lastTick 有值，enqueue 才能以它为起点。
@@ -273,6 +274,6 @@ check("emotion sadness SW", !!sad && sad.dir === "SW" && Math.abs(sad.k - 0.8) <
 const mixed = emotionToDirection({ joy: 9000, sadness: 9000, anger: 5000 });
 check("emotion mixed has intensity", !!mixed && mixed.k > 0.6, mixed ? `${mixed.dir},${mixed.k.toFixed(2)}` : "");
 const pose = poseFromEmotion({ dir: "NE", k: 0.5 });
-check("pose from emotion NE k0.5", Math.abs(pose.yaw - 8.8) < 0.1 && Math.abs(pose.pitch + 3.3) < 0.1 && Math.abs(pose.eyeX - 0.475) < 0.05, `${pose.yaw},${pose.pitch},${pose.eyeX}`);
+check("pose from emotion NE k0.5", Math.abs(pose.yaw - 8.8) < 0.1 && Math.abs(pose.pitch - 3.3) < 0.1 && Math.abs(pose.eyeX - 0.475) < 0.05, `${pose.yaw},${pose.pitch},${pose.eyeX}`);
 
 process.exit(fails ? 1 : 0);

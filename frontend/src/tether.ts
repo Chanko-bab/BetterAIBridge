@@ -80,7 +80,8 @@ export interface TetherDebug {
     manual: { yaw: number; pitch: number; roll: number };
     /** 16 姿态当前角度（setPose 缓动后的值）。 */
     pose: { yaw: number; pitch: number; roll: number };
-    eye: { x: number; y: number };
+    /** 手动视线（灰点），世界坐标 -1..1（正=屏幕右/上）。 */
+    gaze: { x: number; y: number };
     out: { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number };
     /** 头捕写出的位置（-1..1，仅 mode=position 时有意义）。 */
     pos: { x: number; y: number };
@@ -191,7 +192,8 @@ export class Tether {
     private manualMs = 0;
     /** 底色姿态：动作与手动之下的一层，可保持。 */
     private pose = { yaw: 0, pitch: 0, roll: 0 };
-    private poseEye = { x: 0, y: 0 };
+    /** 姿态的视线方向（世界坐标 -1..1：正=屏幕右/上）。 */
+    private poseGaze = { x: 0, y: 0 };
     private poseTarget = { yaw: 0, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: 260 };
     private poseId = "";
     /** 头捕立即生效（拖动/校准用）；false 时按 capturePosTau / captureAngleTau 平滑。 */
@@ -201,9 +203,10 @@ export class Tether {
     /** 头捕算出的位置，-1..1。 */
     private basePos = { x: 0, y: 0 };
 
-    private eye = { x: 0, y: 0 };
-    private eyeTarget = { x: 0, y: 0 };
-    private eyeSaccadeUntil = 0;
+    /** 手动视线（灰点）：世界坐标 -1..1（正=屏幕右/上）。 */
+    private gaze = { x: 0, y: 0 };
+    private gazeTarget = { x: 0, y: 0 };
+    private gazeSaccadeUntil = 0;
 
     private lastTick = 0;
     private dropDuringLine = false;
@@ -412,12 +415,10 @@ export class Tether {
         );
     }
 
-    /** 显式眼线：眼线唯一的驱动来源（随机游走已废除）。 */
-    setEyeLine(x: number, y: number, ms: number = TETHER_LIMITS.saccadeMs): void {
-        const nx = clamp(x, -TETHER_LIMITS.eyeX, TETHER_LIMITS.eyeX);
-        const ny = clamp(y, -TETHER_LIMITS.eyeY, TETHER_LIMITS.eyeY);
-        this.eyeTarget = { x: nx, y: ny };
-        this.eyeSaccadeUntil = this.clock() + Math.max(16, ms);
+    /** 手动视线（灰点）：世界坐标 -1..1（正=屏幕右/上）。头动时眼睛反向补偿，视线固定红框。 */
+    setGaze(x: number, y: number, ms: number = TETHER_LIMITS.saccadeMs): void {
+        this.gazeTarget = { x: clamp(x, -1, 1), y: clamp(y, -1, 1) };
+        this.gazeSaccadeUntil = this.clock() + Math.max(16, ms);
     }
 
     enqueue(line: HeadLine): boolean {
@@ -468,8 +469,9 @@ export class Tether {
         this.pose.yaw = lerpExp(this.pose.yaw, this.poseTarget.yaw, delta, poseTau);
         this.pose.pitch = lerpExp(this.pose.pitch, this.poseTarget.pitch, delta, poseTau);
         this.pose.roll = lerpExp(this.pose.roll, this.poseTarget.roll, delta, poseTau);
-        this.poseEye.x = lerpExp(this.poseEye.x, this.poseTarget.eyeX, delta, poseTau);
-        this.poseEye.y = lerpExp(this.poseEye.y, this.poseTarget.eyeY, delta, poseTau);
+        // 姿态视线是世界坐标：spec 里 eyeX/eyeY 是眼参数单位，除以限幅换成 -1..1。
+        this.poseGaze.x = lerpExp(this.poseGaze.x, this.poseTarget.eyeX / TETHER_LIMITS.eyeX, delta, poseTau);
+        this.poseGaze.y = lerpExp(this.poseGaze.y, this.poseTarget.eyeY / TETHER_LIMITS.eyeY, delta, poseTau);
         // 执行前回正：只把「拖蓝框」那份缓回 0，16 姿态底色不动。
         if (this.manualMs > 0) {
             const manualTau = Math.max(0.03, this.manualMs / 3000);
@@ -496,7 +498,7 @@ export class Tether {
         this.updateLines(now);
 
         if (!this.paused) {
-            this.updateEye(now, delta);
+            this.updateGaze(now, delta);
         }
 
         const out = this.compose();
@@ -514,7 +516,7 @@ export class Tether {
             line: { ...this.line },
             manual: { ...this.manual },
             pose: { ...this.pose },
-            eye: { ...this.eye },
+            gaze: { ...this.gaze },
             out: this.compose(),
             pos: { ...this.basePos },
             region: { ...this.region },
@@ -657,14 +659,14 @@ export class Tether {
         return keys[keys.length - 1].v;
     }
 
-    private updateEye(now: number, dt: number): void {
-        if (now < this.eyeSaccadeUntil) {
+    private updateGaze(now: number, dt: number): void {
+        if (now < this.gazeSaccadeUntil) {
             const k = 0.35;
-            this.eye.x += (this.eyeTarget.x - this.eye.x) * k;
-            this.eye.y += (this.eyeTarget.y - this.eye.y) * k;
+            this.gaze.x += (this.gazeTarget.x - this.gaze.x) * k;
+            this.gaze.y += (this.gazeTarget.y - this.gaze.y) * k;
         } else {
-            this.eye.x = lerpExp(this.eye.x, this.eyeTarget.x, dt, 0.05);
-            this.eye.y = lerpExp(this.eye.y, this.eyeTarget.y, dt, 0.05);
+            this.gaze.x = lerpExp(this.gaze.x, this.gazeTarget.x, dt, 0.05);
+            this.gaze.y = lerpExp(this.gaze.y, this.gazeTarget.y, dt, 0.05);
         }
     }
 
@@ -677,8 +679,14 @@ export class Tether {
         const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -ceil.pitch, ceil.pitch);
         const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -ceil.roll, ceil.roll);
 
-        const eyeX = clamp(this.eye.x + this.poseEye.x, -TETHER_LIMITS.eyeX, TETHER_LIMITS.eyeX);
-        const eyeY = clamp(this.eye.y + this.poseEye.y, -TETHER_LIMITS.eyeY, TETHER_LIMITS.eyeY);
+        const eyeX0 = clamp(this.gaze.x + this.poseGaze.x, -1, 1);
+        const eyeY0 = clamp(this.gaze.y + this.poseGaze.y, -1, 1);
+        // 视线 = 世界坐标（红框 -1..1）：总视线 = 手动 + 姿态。
+        // 眼参数 = 视线 − 头向（头动眼反向补偿，视线固定红框），再钳 ±1（生理极限：头转死角时眼不能回看脑后）后映射回眼参数单位。
+        const headNx = clamp(yaw / ceil.yaw, -1, 1);
+        const headNy = clamp(pitch / ceil.pitch, -1, 1);
+        const eyeX = clamp(eyeX0 - headNx, -1, 1) * TETHER_LIMITS.eyeX;
+        const eyeY = clamp(eyeY0 - headNy, -1, 1) * TETHER_LIMITS.eyeY;
 
         const ny = (v: number) => (Number.isFinite(v) ? v : 0);
         return {

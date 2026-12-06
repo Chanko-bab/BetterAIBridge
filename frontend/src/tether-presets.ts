@@ -37,7 +37,7 @@ export const headToPose = (dir: DirId) => {
     const d = dirOf(dir);
     const x = sign(d.ux) * 0.80;
     const y = sign(d.uy) * 0.55;
-    return { yaw: +(x * 22).toFixed(1), pitch: +(-y * 12).toFixed(1) };
+    return { yaw: +(x * 22).toFixed(1), pitch: +(y * 12).toFixed(1) };
 };
 
 /** 眼线矩形角点：对角 (±0.95, ±0.75)，十字单轴满幅。 */
@@ -48,7 +48,7 @@ export const eyeToPose = (dir: DirId) => {
     return { eyeX: +(x).toFixed(2), eyeY: +(y).toFixed(2) };
 };
 
-/** 头线 8 档：矩形角点（活动区占比坐标）。yaw = x*22、pitch = -y*12（参数系，正=上）。 */
+/** 头线 8 档：矩形角点（活动区占比坐标）。yaw = x*22、pitch = y*12（参数系，正=上）。 */
 export const HEAD_LINES: Line[] = [
     { id: "N",  label: "仰头", x: 0,     y: 0.55 },
     { id: "NE", label: "右上", x: 0.80,  y: 0.55 },
@@ -179,7 +179,7 @@ export const headLineFor = (
         const ky: { t: number; v: number }[] = [{ t: 0, v: 0 }];
         const kp: { t: number; v: number }[] = [{ t: 0, v: 0 }];
         const ampY = plan.amp;
-        const ampP = -plan.amp * 0.375;
+        const ampP = plan.amp * 0.375;
         for (let i = 0; i < beats; i += 1) {
             ky.push({ t: Math.round(i * period + plan.attack * period), v: ampY });
             ky.push({ t: Math.round(i * period + (plan.attack + hold) * period), v: ampY });
@@ -191,7 +191,7 @@ export const headLineFor = (
         return { axis: "yaw", axis2: "pitch", mode: "offset", keys: ky, keys2: kp };
     }
     if (preset === "glance-up") {
-        // 惊讶抬头：跳到 N（pitch 负）快进慢停，yaw 保持 0。
+        // 惊讶抬头：跳到 N（pitch 正）快进慢停，yaw 保持 0。
         return {
             axis: "pitch",
             mode: "offset",
@@ -204,7 +204,7 @@ export const headLineFor = (
         };
     }
     if (preset === "scan-arc") {
-        // 环视：E→SE→S→SW→W，5 个方向关键帧线性插值；yaw 从 +A 到 -A，pitch 0→+A·0.375→0（0.375=6.6/17.6，矩形角点比例）。
+        // 环视：E→SE→S→SW→W，5 个方向关键帧线性插值；yaw 从 +A 到 -A，pitch 0→-A·0.375→0（0.375=6.6/17.6，矩形角点比例；俯视向下为负）。
         const A = plan.amp;
         const B = A * (6.6 / 17.6);
         const seg = dur / 4;
@@ -221,9 +221,9 @@ export const headLineFor = (
             ],
             keys2: [
                 { t: 0, v: 0 },
-                { t: Math.round(seg), v: B },
-                { t: Math.round(seg * 2), v: B },
-                { t: Math.round(seg * 3), v: B },
+                { t: Math.round(seg), v: -B },
+                { t: Math.round(seg * 2), v: -B },
+                { t: Math.round(seg * 3), v: -B },
                 { t: dur, v: 0 },
             ],
         };

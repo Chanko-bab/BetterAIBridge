@@ -110,8 +110,8 @@ export interface Live2DStageHandle {
     setHeadCapture(x: number, y: number, weight?: number): void;
     /** 旧名，等价于 setHeadCapture。 */
     setLookTarget(x: number, y: number, weight?: number): void;
-    /** 眼线：把注视点移到归一化坐标（-1..1），ms 为 saccade 时长。 */
-    setEyeLine(x: number, y: number, ms?: number): void;
+    /** 眼线：把注视点移到世界坐标（-1..1，正=屏幕右/上），ms 为 saccade 时长。 */
+    setGaze(x: number, y: number, ms?: number): void;
     /** 底色姿态（16 姿态）：写一层可保持的偏移，动作叠加在它上面。 */
     setPose(spec: PoseSpec, opts?: { ms?: number }): void;
     /** 清除姿态，回到头捕基准。 */
@@ -275,12 +275,13 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             tether.setHeadLine(nx * yawLimit, ny * pitchLimit, 0);
             return;
         }
-        // 眼线：以蓝框中心为原点、蓝框为边界矩形，夹紧后换回 eyeX / eyeY。
-        const ex = p.x - lastBox.x;
-        const ey = p.y - lastBox.y;
-        tether.setEyeLine(
-            clampNum(ex / Math.max(1, box.w / 2 - 6.5), -1, 1) * 0.95,
-            clampNum(-ey / Math.max(1, box.h / 2 - 6.5), -1, 1) * 0.75,
+        // 眼线 = 世界视线：以红框中心为原点、红框为边界，映射到 -1..1（正=屏幕右/上）。
+        const dot = Math.max(12, Math.min(40, r.h * 0.1));
+        const rx = Math.max(1, r.w / 2 - dot / 2);
+        const ry = Math.max(1, r.h / 2 - dot / 2);
+        tether.setGaze(
+            clampNum((p.x - r.x) / rx, -1, 1),
+            clampNum(-(p.y - r.y) / ry, -1, 1),
             60,
         );
     };
@@ -292,7 +293,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     tdLine.addEventListener("pointerdown", onDragDown);
     tdEye.addEventListener("pointerdown", onDragDown);
     tdEye.addEventListener("dblclick", () => {
-        tether.setEyeLine(0, 0, 120);
+        tether.setGaze(0, 0, 120);
     });
     tdHead.addEventListener("dblclick", () => {
         const r = tether.getRegion();
@@ -902,15 +903,19 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdHead.style.width = `${box.h}px`;
         tdHead.style.height = `${box.h}px`;
 
-        // 灰点「眼线」：头线的子级，只在蓝框坐标系里移动。
+        // 灰点「眼线」：世界视线，画在红框坐标系里 = 头向 + 眼相对偏移。
         // 直径随红框高变化（=红框高 × 0.1），「大小」一改就跟着缩放。
         const dot = Math.max(12, Math.min(40, r.h * 0.1));
         tdEye.style.width = `${dot}px`;
         tdEye.style.height = `${dot}px`;
-        const ex0 = Math.max(-1, Math.min(1, d.out.eyeX / 0.95)) * Math.max(1, box.w / 2 - dot / 2);
-        const ey0 = Math.max(-1, Math.min(1, d.out.eyeY / 0.75)) * Math.max(1, box.h / 2 - dot / 2);
-        tdEye.style.left = `${bx + ex0}px`;
-        tdEye.style.top = `${by - ey0}px`;
+        const hx = Math.max(-1, Math.min(1, d.out.yaw / yawLimit));
+        const hy = Math.max(-1, Math.min(1, d.out.pitch / pitchLimit));
+        const gx = Math.max(-1, Math.min(1, hx + d.out.eyeX / 0.95));
+        const gy = Math.max(-1, Math.min(1, hy + d.out.eyeY / 0.75));
+        const rxg = Math.max(1, r.w / 2 - dot / 2);
+        const ryg = Math.max(1, r.h / 2 - dot / 2);
+        tdEye.style.left = `${r.x + gx * rxg}px`;
+        tdEye.style.top = `${r.y - gy * ryg}px`;
 
         // 黄框「锁线」：只在动作期间露脸，尺寸按当次动作峰值收窄（幅度越大框越小）。
         // 锁线是「整个蓝框都落在里面」的区域：半宽 = 蓝框半宽 + 蓝框中心允许的行程。
@@ -1264,8 +1269,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         setLookTarget(x: number, y: number, weight = 1) {
             tether.setHeadCapture(x, y, weight);
         },
-        setEyeLine(x: number, y: number, ms = 80) {
-            tether.setEyeLine(x, y, ms);
+        setGaze(x: number, y: number, ms = 80) {
+            tether.setGaze(x, y, ms);
         },
         setPose(spec: PoseSpec, opts?: { ms?: number }) {
             tether.setPose(spec, opts);
