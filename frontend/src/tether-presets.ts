@@ -14,21 +14,62 @@ export interface Line {
     y: number;
 }
 
-/** 头线 4 档：活动区占比坐标（±1=边缘）。yaw = x*22、pitch = -y*12（参数系，正=上）。 */
+export type DirId = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
+
+/** 8 方向单位向量（从活动区中心指向该方向；ux 正=右，uy 正=上）。单一数据源。 */
+export const DIRS = [
+    { id: "N",  ux: 0,     uy: 1     },
+    { id: "NE", ux: 0.707, uy: 0.707 },
+    { id: "E",  ux: 1,     uy: 0     },
+    { id: "SE", ux: 0.707, uy: -0.707 },
+    { id: "S",  ux: 0,     uy: -1    },
+    { id: "SW", ux: -0.707, uy: -0.707 },
+    { id: "W",  ux: -1,    uy: 0     },
+    { id: "NW", ux: -0.707, uy: 0.707 },
+] as const;
+
+export const dirOf = (id: DirId) => DIRS.find((d) => d.id === id)!;
+
+const sign = (n: number) => (n > 0 ? 1 : n < 0 ? -1 : 0);
+
+/** 头线矩形角点：对角取 (±0.80, ±0.55)，十字取单轴满幅（sign(0)=0）。 */
+export const headToPose = (dir: DirId) => {
+    const d = dirOf(dir);
+    const x = sign(d.ux) * 0.80;
+    const y = sign(d.uy) * 0.55;
+    return { yaw: +(x * 22).toFixed(1), pitch: +(-y * 12).toFixed(1) };
+};
+
+/** 眼线矩形角点：对角 (±0.95, ±0.75)，十字单轴满幅。 */
+export const eyeToPose = (dir: DirId) => {
+    const d = dirOf(dir);
+    const x = sign(d.ux) * 0.95;
+    const y = sign(d.uy) * 0.75;
+    return { eyeX: +(x).toFixed(2), eyeY: +(y).toFixed(2) };
+};
+
+/** 头线 8 档：矩形角点（活动区占比坐标）。yaw = x*22、pitch = -y*12（参数系，正=上）。 */
 export const HEAD_LINES: Line[] = [
-    { id: "lu", label: "头左上", x: -0.80, y: -0.55 },
-    { id: "ld", label: "头左下", x: -0.80, y: 0.55 },
-    { id: "ru", label: "头右上", x: 0.80, y: -0.55 },
-    { id: "rd", label: "头右下", x: 0.80, y: 0.55 },
+    { id: "N",  label: "仰头", x: 0,     y: 0.55 },
+    { id: "NE", label: "右上", x: 0.80,  y: 0.55 },
+    { id: "E",  label: "看右", x: 0.80,  y: 0 },
+    { id: "SE", label: "右下", x: 0.80,  y: -0.55 },
+    { id: "S",  label: "低头", x: 0,     y: -0.55 },
+    { id: "SW", label: "左下", x: -0.80, y: -0.55 },
+    { id: "W",  label: "看左", x: -0.80, y: 0 },
+    { id: "NW", label: "左上", x: -0.80, y: 0.55 },
 ];
 
-/** 眼线 4 档：相对头线的偏置，屏幕系（y 上负下正）。写参数时 y 取反。 */
+/** 眼线 8 档：矩形角点，参数系（y 正=上看，负=下看）。 */
 export const EYE_LINES: Line[] = [
-    // 同一象限时贴到蓝框角落。
-    { id: "lu", label: "眼左上", x: -0.98, y: -0.98 },
-    { id: "ld", label: "眼左下", x: -0.55, y: 0.55 },
-    { id: "ru", label: "眼右上", x: 0.55, y: -0.55 },
-    { id: "rd", label: "眼右下", x: 0.98, y: 0.98 },
+    { id: "N",  label: "抬眼", x: 0,     y: 0.75 },
+    { id: "NE", label: "右上", x: 0.95,  y: 0.75 },
+    { id: "E",  label: "看右", x: 0.95,  y: 0 },
+    { id: "SE", label: "右下", x: 0.95,  y: -0.75 },
+    { id: "S",  label: "垂眼", x: 0,     y: -0.75 },
+    { id: "SW", label: "左下", x: -0.95, y: -0.75 },
+    { id: "W",  label: "看左", x: -0.95, y: 0 },
+    { id: "NW", label: "左上", x: -0.95, y: 0.75 },
 ];
 
 export interface Combo {

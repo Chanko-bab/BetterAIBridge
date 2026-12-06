@@ -1,6 +1,6 @@
 const path = require("path");
 const { Tether, TETHER_PARAMS } = require(path.join(__dirname, "..", ".tmp-tether", "tether.js"));
-const { headLineFor, pickWeighted } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
+const { headLineFor, pickWeighted, headToPose, eyeToPose, DIRS, dirOf } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
 
 const params = {};
 const written = {};
@@ -210,5 +210,26 @@ step(t14, 0.05);
 t14.retractHeadline({ yaw: 13 }, 200);   // 摇头峰值 13，天花板 22 → 只允许 manual ≤ 9
 for (let i = 0; i < 15; i += 1) step(t14, 0.03);
 check("retract leaves room for action", Math.abs(t14.debug().manual.yaw - 9) < 0.4, t14.debug().manual.yaw.toFixed(2));
+
+// 8 方向：对角必须落在矩形角点 (0.80, 0.55)，不是单位向量缩放。
+const headN = headToPose("N");
+check("head N up", headN.yaw === 0 && Math.abs(headN.pitch + 6.6) < 0.05, `${headN.yaw},${headN.pitch}`);
+const headNE = headToPose("NE");
+check("head NE corner", Math.abs(headNE.yaw - 17.6) < 0.05 && Math.abs(headNE.pitch + 6.6) < 0.05, `${headNE.yaw},${headNE.pitch}`);
+const headE = headToPose("E");
+check("head E right", Math.abs(headE.yaw - 17.6) < 0.05 && headE.pitch === 0, `${headE.yaw},${headE.pitch}`);
+const headSE = headToPose("SE");
+check("head SE corner", Math.abs(headSE.yaw - 17.6) < 0.05 && Math.abs(headSE.pitch - 6.6) < 0.05, `${headSE.yaw},${headSE.pitch}`);
+const headW = headToPose("W");
+check("head W left", Math.abs(headW.yaw + 17.6) < 0.05 && headW.pitch === 0, `${headW.yaw},${headW.pitch}`);
+
+const eyeN = eyeToPose("N");
+check("eye N up", eyeN.eyeX === 0 && Math.abs(eyeN.eyeY - 0.75) < 0.01, `${eyeN.eyeX},${eyeN.eyeY}`);
+const eyeNE = eyeToPose("NE");
+check("eye NE corner", Math.abs(eyeNE.eyeX - 0.95) < 0.01 && Math.abs(eyeNE.eyeY - 0.75) < 0.01, `${eyeNE.eyeX},${eyeNE.eyeY}`);
+const eyeS = eyeToPose("S");
+check("eye S down", eyeS.eyeX === 0 && Math.abs(eyeS.eyeY + 0.75) < 0.01, `${eyeS.eyeX},${eyeS.eyeY}`);
+check("dirs 8", DIRS.length === 8, String(DIRS.length));
+check("dirOf roundtrip", dirOf("NW").ux === -0.707 && dirOf("NW").uy === 0.707, "");
 
 process.exit(fails ? 1 : 0);
