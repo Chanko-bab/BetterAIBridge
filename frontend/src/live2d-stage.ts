@@ -265,13 +265,22 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     };
     // 本帧已被动作/表情占用的参数下标；微动层看到就不再写。
     const paramMask = new Set<number>();
-    const hasParam = (id: unknown): boolean => {
+    // 引擎对未知 id 的 getParameterIndex 会返回 0，必须回读 id 校验才算真的存在。
+    const verifiedParamIndex = (id: string): number => {
         try {
-            return internal.coreModel.getParameterIndex(id) >= 0;
+            const safe = internal.getIdSafe(id);
+            const core = internal.coreModel as unknown as {
+                getParameterIndex(id: unknown): number;
+                getParameterId(index: number): unknown;
+            };
+            const idx = core.getParameterIndex(safe);
+            if (idx < 0) return -1;
+            return String(core.getParameterId(idx)) === String(safe) ? idx : -1;
         } catch {
-            return false;
+            return -1;
         }
     };
+    const hasParam = (id: unknown): boolean => verifiedParamIndex(String(id)) >= 0;
     const setParam = (id: unknown, value: number) => {
         try {
             internal.coreModel.setParameterValueById(id, value);
@@ -486,16 +495,7 @@ const planProcedural = (preset: ProcPreset) => {
     const exprState = new Map<string, ExprState>();
     const modelBase = options.modelURL.slice(0, options.modelURL.lastIndexOf("/") + 1);
 
-    const exprParamIndex = (id: string): number => {
-        try {
-            // 引擎给参数 id 做了一层哈希映射：必须先 getIdSafe 再查索引。
-            const safe = internal.getIdSafe(id);
-            const core = internal.coreModel as unknown as { getParameterIndex(id: unknown): number };
-            return core.getParameterIndex(safe);
-        } catch {
-            return -1;
-        }
-    };
+    const exprParamIndex = (id: string): number => verifiedParamIndex(id);
     const exprReadParam = (idx: number): number => {
         try {
             const core = internal.coreModel as unknown as { getParameterValueByIndex(i: number): number };
@@ -627,19 +627,30 @@ const planProcedural = (preset: ProcPreset) => {
     };
 
     // ---- 提线：头捕 / 眼线 ----
-    const headRegion = () => ({
-        x: app.screen.width / 2,
-        y: app.screen.height * 0.32,
-        w: app.screen.width * 0.6,
-        h: app.screen.height * 0.5,
-    });
+    // 活动区按模型上半身算：三个头宽、头顶到胸口，换模型/改大小都跟着走。
+    const headRegion = () => {
+        const h = model.height || app.screen.height;
+        const top = (model.y || app.screen.height) - h;
+        const regionW = Math.max(80, h * 0.54);
+        const regionTop = top - h * 0.02;
+        const regionBottom = top + h * 0.62;
+        return {
+            x: model.x || app.screen.width / 2,
+            y: (regionTop + regionBottom) / 2,
+            w: regionW,
+            h: Math.max(80, regionBottom - regionTop),
+        };
+    };
     const tether = new Tether({
         width: () => app.screen.width,
         height: () => app.screen.height,
         hasParam: (id) => exprParamIndex(id) >= 0,
         writeParam: (id, v) => writeIdx(exprParamIndex(id), v),
+        // 模型没有接骨架的位置参数时，用整体位移兜底（与调试台同一套）。
+        setOffset: (x, y) => { tetherOffsetX = x; tetherOffsetY = y; },
     });
     tether.setRegion(headRegion());
+    tether.setLineCooldown(true);
     let tetherLast = performance.now();
 
     internal.on("beforeModelUpdate", () => {
@@ -685,18 +696,11 @@ const planProcedural = (preset: ProcPreset) => {
                 micro.driftX = rand(-0.02, 0.02) * app.screen.width;
                 micro.driftY = rand(-0.012, 0.012) * app.screen.height;
             }
-            const dt2 = Math.min(1, (now - micro.driftStart) / micro.driftDur);
-            const ndx = actionNudge?.dx ?? 0;
-            const ndy = actionNudge?.dy ?? 0;
-            if (dt2 < 1) {
-                const env = Math.sin(Math.PI * dt2);
-                model.position.set(baseX + micro.driftX * env + ndx, baseY + micro.driftY * env + ndy);
-            } else if (model.position.x !== baseX + ndx || model.position.y !== baseY + ndy) {
-                model.position.set(baseX + ndx, baseY + ndy);
-            }
         } else if (micro.blinkStart >= 0) {
             micro.blinkStart = -1;
         }
+        // 位置：漂移 + 动作位移 + 提线头捕位移，每帧绝对写一次。
+        placeModel(now);
         // 掩码每帧清空：下一帧由各层重新声明自己占用的参数。
         paramMask.clear();
     });
@@ -717,6 +721,8 @@ const planProcedural = (preset: ProcPreset) => {
 
     let baseX = 0;
     let baseY = 0;
+    let tetherOffsetX = 0;
+    let tetherOffsetY = 0;
     const fit = () => {
         const width = app.screen.width;
         const height = app.screen.height;
@@ -727,6 +733,17 @@ const planProcedural = (preset: ProcPreset) => {
         baseX = width / 2 + view.offsetX;
         baseY = height + view.offsetY;
         model.position.set(baseX, baseY);
+    };
+
+    // 位置合成：滑杆基准 + 漂移（仅微动开）+ 动作位移 + 头捕位移（±12% 宽 / ±6% 高）。
+    const placeModel = (now: number) => {
+        const dt2 = Math.min(1, Math.max(0, (now - micro.driftStart) / micro.driftDur));
+        const env = view.idleMotion && dt2 < 1 ? Math.sin(Math.PI * dt2) : 0;
+        const ndx = actionNudge?.dx ?? 0;
+        const ndy = actionNudge?.dy ?? 0;
+        const ox = tetherOffsetX * app.screen.width * 0.12;
+        const oy = tetherOffsetY * app.screen.height * 0.06;
+        model.position.set(baseX + micro.driftX * env + ndx + ox, baseY + micro.driftY * env + ndy + oy);
     };
 
     // 初始按暂停算：attach() 里的 setPaused(false) 负责真正启动 ticker。
