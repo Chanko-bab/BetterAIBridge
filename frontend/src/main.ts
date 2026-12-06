@@ -4,6 +4,7 @@ import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage} from "./live2d-stage";
 import type {Live2DStageHandle, StageAction, ExpressionSpec} from "./live2d-stage";
 import {COMBOS, DIRS, poseByPreset} from "./tether-presets";
+import {emotionToDirection, poseFromEmotion} from "./emotion-pose";
 import type {ActionSpec, Live2DModelInfo} from "../bindings/betteraibridge/models";
 
 type AgentView = {
@@ -3786,6 +3787,13 @@ const renderChat = () => {
     } | null = null;
     let live2dIdleTimer: number | null = null;
     let live2dIdleSpecs: ActionSpec[] = [];
+    let live2dEmotionPoll: number | null = null;
+    const stopEmotionDrive = () => {
+        if (live2dEmotionPoll) {
+            window.clearInterval(live2dEmotionPoll);
+            live2dEmotionPoll = null;
+        }
+    };
 
     const live2dSlug = () => new URLSearchParams(location.search).get("slug") || "";
 
@@ -3856,6 +3864,7 @@ const renderChat = () => {
 
     const discardLive2D = () => {
         stopActionPoll();
+        stopEmotionDrive();
         // 只重置调度器，不要置空：动作条挂载时刚创建，置空会让按钮彻底失效。
         live2dScheduler?.reset();
         if (live2dStage) {
@@ -4340,6 +4349,30 @@ const renderChat = () => {
         apply();
     };
 
+    // 情绪驱动：效价×唤起 → 8 扇区 → setPose；优先 window.__fakeEmotion，否则读真实 EmotionState。
+    const mountEmotionBox = (side: HTMLElement, target: string, token: number) => {
+        const box = document.createElement("div");
+        box.className = "l2d-motion-box l2d-emo-box";
+        box.innerHTML = `<div class="l2d-motion-head">情绪驱动</div><label class="l2d-prob-line"><input type="checkbox" data-emo-drive> 用情绪值驱动姿态</label><span class="l2d-pose-hint">优先读 window.__fakeEmotion，否则读真实 EmotionState</span>`;
+        side.insertBefore(box, side.querySelector(".l2d-actions"));
+        const emoToggle = box.querySelector<HTMLInputElement>("[data-emo-drive]")!;
+        emoToggle.addEventListener("change", () => {
+            if (!emoToggle.checked) live2dStage?.clearPose({ ms: 400 });
+        });
+        stopEmotionDrive();
+        live2dEmotionPoll = window.setInterval(() => {
+            if (token !== live2dPageToken || !live2dStage || !emoToggle.checked) return;
+            const fake = (window as unknown as { __fakeEmotion?: Record<string, number> }).__fakeEmotion;
+            const drive = async () => {
+                const values = fake || (((await settle(AppService.EmotionState())) as { values?: Record<string, number> }).values || {});
+                const ev = emotionToDirection(values);
+                if (ev) live2dStage?.setPose(poseFromEmotion(ev), { ms: 600 });
+                else live2dStage?.clearPose({ ms: 600 });
+            };
+            void drive().catch(() => undefined);
+        }, 2000);
+    };
+
     const startActionPoll = (target: string, token: number) => {
         stopActionPoll();
         live2dActionPoll = window.setInterval(() => {
@@ -4392,6 +4425,7 @@ const renderChat = () => {
         void mountViewControls(target, token);
         mountPoseGrid(side);
         mountProbabilityBox(side, target, token);
+        mountEmotionBox(side, target, token);
         void attachLive2D(stage, target, info, token);
         startActionPoll(target, token);
     };

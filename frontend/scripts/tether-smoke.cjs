@@ -1,6 +1,7 @@
 const path = require("path");
 const { Tether, TETHER_PARAMS } = require(path.join(__dirname, "..", ".tmp-tether", "tether.js"));
 const { headLineFor, pickWeighted, headToPose, eyeToPose, DIRS, dirOf, COMBOS, POSE_SPECS, poseByPreset } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
+const { emotionToDirection, poseFromEmotion, EMOTION_VA } = require(path.join(__dirname, "..", ".tmp-tether", "emotion-pose.js"));
 
 const params = {};
 const written = {};
@@ -260,5 +261,18 @@ t15.enqueue(nd);
 step(t15, 0.2);
 const d15 = t15.debug();
 check("dual axis both write", Math.abs(d15.out.yaw) > 1 && Math.abs(d15.out.pitch) > 1, `${d15.out.yaw.toFixed(1)},${d15.out.pitch.toFixed(1)}`);
+
+// 情绪映射：中性=null；joy=NE；sadness=SW；强度=max|a_i|；正负并存不抵消。
+check("emotion va 13", Object.keys(EMOTION_VA).length === 13, String(Object.keys(EMOTION_VA).length));
+const neu = { joy: 5000, sadness: 5000, anger: 5000 };
+check("emotion neutral null", emotionToDirection(neu) === null);
+const joy = emotionToDirection({ joy: 9000, sadness: 5000, anger: 5000 });
+check("emotion joy NE", !!joy && joy.dir === "NE" && Math.abs(joy.k - 0.8) < 0.01, joy ? `${joy.dir},${joy.k.toFixed(2)}` : "");
+const sad = emotionToDirection({ joy: 5000, sadness: 9000, anger: 5000 });
+check("emotion sadness SW", !!sad && sad.dir === "SW" && Math.abs(sad.k - 0.8) < 0.01, sad ? `${sad.dir},${sad.k.toFixed(2)}` : "");
+const mixed = emotionToDirection({ joy: 9000, sadness: 9000, anger: 5000 });
+check("emotion mixed has intensity", !!mixed && mixed.k > 0.6, mixed ? `${mixed.dir},${mixed.k.toFixed(2)}` : "");
+const pose = poseFromEmotion({ dir: "NE", k: 0.5 });
+check("pose from emotion NE k0.5", Math.abs(pose.yaw - 8.8) < 0.1 && Math.abs(pose.pitch + 3.3) < 0.1 && Math.abs(pose.eyeX - 0.475) < 0.05, `${pose.yaw},${pose.pitch},${pose.eyeX}`);
 
 process.exit(fails ? 1 : 0);
