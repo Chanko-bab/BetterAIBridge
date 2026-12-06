@@ -1551,12 +1551,20 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
     flex: 0 0 auto;
     margin: 0 auto;
 }
-/* 提线调试叠层：只画不拦事件；红框活动区 / 绿圈头捕 / 蓝框头线 / 灰点眼线。 */
+/* 提线调试叠层：红框只当边界不接事件；蓝框(头线)/绿圈(头捕)/灰点(眼线)都可整块拖动。 */
 .l2d-tether-debug { position: absolute; inset: 0; pointer-events: none; z-index: 3; display: none; }
 .l2d-tether-debug.on { display: block; }
 .l2d-tether-debug > div { position: absolute; box-sizing: border-box; user-select: none; }
-.td-region { z-index: 1; border: 1px solid rgba(232, 84, 102, .55); border-radius: 8px; }
-.td-line { z-index: 2; border: 2px solid rgba(56, 132, 255, .75); border-radius: 6px; }
+.td-region { z-index: 1; border: 1px solid rgba(232, 84, 102, .55); border-radius: 8px; pointer-events: none; }
+.td-line {
+    z-index: 2;
+    border: 2px solid rgba(56, 132, 255, .75);
+    border-radius: 6px;
+    pointer-events: auto;
+    cursor: grab;
+    touch-action: none;
+}
+.td-line:active { cursor: grabbing; }
 .td-head {
     z-index: 3;
     transform: translate(-50%, -50%);
@@ -1569,8 +1577,8 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
 .td-head:active { cursor: grabbing; }
 .td-eye {
     z-index: 4;
-    width: 12px;
-    height: 12px;
+    width: 13px;
+    height: 13px;
     transform: translate(-50%, -50%);
     border-radius: 50%;
     background: rgba(55, 65, 81, .92);
@@ -1579,6 +1587,8 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
     cursor: grab;
     touch-action: none;
 }
+/* 视觉仍是 13px，命中区扩到 26px，方便抓。 */
+.td-eye::after { content: ""; position: absolute; inset: -6.5px; border-radius: 50%; }
 .td-eye:active { cursor: grabbing; }
 .l2d-stage.is-live .l2d-preview { display: none; }
 .l2d-stage.is-loading .l2d-preview { opacity: .35; }

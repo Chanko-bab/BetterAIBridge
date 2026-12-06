@@ -208,11 +208,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     window.addEventListener("keydown", onDebugKey);
     applyDebugLayer();
 
-    // ---- 拖动：绿圈 = 头捕（头的位置），灰点 = 眼线（眼睛看向哪里），双击灰点回中。----
+    // ---- 拖动：绿圈 = 头捕（头的位置），蓝框 = 头线（头部角度），灰点 = 眼线（眼睛视线）。----
     tdHead.dataset.kind = "head";
+    tdLine.dataset.kind = "line";
     tdEye.dataset.kind = "eye";
+    const clampNum = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
     const lastCap = { x: 0, y: 0 };
-    let dragKind: "head" | "eye" | null = null;
+    const lastBox = { x: 0, y: 0 };
+    let dragKind: "head" | "line" | "eye" | null = null;
     const stagePoint = (ev: PointerEvent): { x: number; y: number } => {
         const rc = canvas.getBoundingClientRect();
         return {
@@ -222,7 +225,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     };
     const onDragDown = (ev: PointerEvent) => {
         if (!tetherDebugOn) return;
-        dragKind = (ev.currentTarget as HTMLElement).dataset.kind === "head" ? "head" : "eye";
+        const kind = (ev.currentTarget as HTMLElement).dataset.kind;
+        dragKind = kind === "head" || kind === "line" ? kind : "eye";
         try {
             (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
         } catch {
@@ -235,26 +239,43 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         if (!dragKind) return;
         const p = stagePoint(ev);
         if (dragKind === "head") {
+            // 头捕：半径限制——整圆不能离开红框。
             const r = tether.getRegion();
+            const rad = r.h / 4; // 绿圈半径 = 蓝框高 / 2 = 红框高 / 4
             tether.setHeadCapture(
-                Math.max(r.x - r.w / 2, Math.min(r.x + r.w / 2, p.x)),
-                Math.max(r.y - r.h / 2, Math.min(r.y + r.h / 2, p.y)),
+                clampNum(p.x, r.x - r.w / 2 + rad, r.x + r.w / 2 - rad),
+                clampNum(p.y, r.y - r.h / 2 + rad, r.y + r.h / 2 - rad),
                 1,
             );
-        } else {
-            const box = Math.max(1, tether.getRegion().w / 2);
-            const k = box * 0.5;
-            tether.setEyeLine(
-                Math.max(-0.95, Math.min(0.95, (p.x - lastCap.x) / k)),
-                Math.max(-0.75, Math.min(0.75, -(p.y - lastCap.y) / k)),
-                60,
-            );
+            return;
         }
+        if (dragKind === "line") {
+            // 头线：把指针在红框内的位置换算成目标角度，反解出手动通道。
+            const r = tether.getRegion();
+            const nx = clampNum((p.x - r.x) / Math.max(1, r.w / 2 - r.w / 4), -1, 1);
+            const ny = clampNum((p.y - r.y) / Math.max(1, r.h / 2 - r.h / 4), -1, 1);
+            const d = tether.debug();
+            tether.setHeadLine(
+                nx * 22 - d.line.yaw - d.pose.yaw,
+                -ny * 12 - d.line.pitch - d.pose.pitch,
+            );
+            return;
+        }
+        // 眼线：蓝框子级，按蓝框内位置反算 eyeball。
+        const r = tether.getRegion();
+        const kx = Math.max(1, r.w / 4 - 6.5);
+        const ky = Math.max(1, r.h / 4 - 6.5);
+        tether.setEyeLine(
+            clampNum((p.x - lastBox.x) / kx, -0.95, 0.95),
+            clampNum(-(p.y - lastBox.y) / ky, -0.75, 0.75),
+            60,
+        );
     };
     const onDragUp = () => {
         dragKind = null;
     };
     tdHead.addEventListener("pointerdown", onDragDown);
+    tdLine.addEventListener("pointerdown", onDragDown);
     tdEye.addEventListener("pointerdown", onDragDown);
     tdEye.addEventListener("dblclick", () => {
         tether.setEyeLine(0, 0, 120);
@@ -262,6 +283,10 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     tdHead.addEventListener("dblclick", () => {
         const r = tether.getRegion();
         tether.setHeadCapture(r.x, r.y, 1);
+    });
+    tdLine.addEventListener("dblclick", () => {
+        // 双击蓝框 = 清掉手动角度（蓝框回到「动作线 + 姿态」的合成位置）。
+        tether.setHeadLine(0, 0);
     });
     window.addEventListener("pointermove", onDragMove);
     window.addEventListener("pointerup", onDragUp);
@@ -676,16 +701,16 @@ const planProcedural = (preset: ProcPreset) => {
     // ---- 提线：头捕 / 眼线 ----
     // 活动区按模型上半身算：三个头宽、头顶到胸口，换模型/改大小都跟着走。
     const headRegion = () => {
-        // 活动区 = 头部范围，比例对齐手绘图：红框边长 ≈ 绘制高的 0.28，上沿贴住绘制顶（模型头顶）。
+        // 活动区 = 头部范围，比例对齐手绘图：高 = 绘制高 × 0.28、宽 = 高 × 1.25，上沿贴住绘制顶。
         // 绘制高 = 舞台高 × 0.94（fit 的约定）；用 baseX/baseY（滑杆基准）而不是 model.position，
         // 拖动头捕时红框不会跟着跑。
         const H = app.screen.height * 0.94;
-        const side = Math.max(120, Math.min(H * 0.28, app.screen.width * 0.9));
+        const h = Math.max(120, Math.min(H * 0.28, app.screen.width * 0.72));
         return {
             x: baseX || app.screen.width / 2,
-            y: (baseY || app.screen.height) - H + side / 2,
-            w: side,
-            h: side,
+            y: (baseY || app.screen.height) - H + h / 2,
+            w: h * 1.25,
+            h,
         };
     };
     const tether = new Tether({
@@ -795,7 +820,8 @@ const planProcedural = (preset: ProcPreset) => {
     };
 
     // 提线三框叠层：直接用 tether.debug() 的实时状态摆四个元素。
-    // 灰点 = 头线坐标系下的眼线：eyeBall 正值看上/看右，屏幕 y 向下，所以纵向取负。
+    // 层级：灰点 > 绿圈 > 蓝框 > 红框（红框只当边界，不接指针）。
+    // 眼线是头线的子级：灰点画在蓝框内，随蓝框（角度）一起移动。
     const drawTetherDebug = () => {
         if (!tetherDebugOn || !host) return;
         const d = tether.debug();
@@ -805,25 +831,35 @@ const planProcedural = (preset: ProcPreset) => {
         tdRegion.style.width = `${r.w}px`;
         tdRegion.style.height = `${r.h}px`;
 
-        // 蓝框「头线」：边长 = 红框一半（面积 1/4），永远压在红框正中；拖动只改角度，不动位置。
-        const box = r.w / 2;
-        tdLine.style.left = `${r.x - box / 2}px`;
-        tdLine.style.top = `${r.y - box / 2}px`;
-        tdLine.style.width = `${box}px`;
-        tdLine.style.height = `${box}px`;
+        // 蓝框「头线」：红框的一半（面积 1/4）。位置 = 红框中心 + 角度合成值在红框内的投影，
+        // 合成值 = 手动 + 动作线 + 姿态（头捕 base 不归蓝框管，归绿圈）。
+        const bw = r.w / 2;
+        const bh = r.h / 2;
+        const nx = clampNum((d.manual.yaw + d.line.yaw + d.pose.yaw) / 22, -1, 1);
+        const ny = clampNum(-(d.manual.pitch + d.line.pitch + d.pose.pitch) / 12, -1, 1);
+        const bx = r.x + nx * (r.w / 2 - bw / 2);
+        const by = r.y + ny * (r.h / 2 - bh / 2);
+        lastBox.x = bx;
+        lastBox.y = by;
+        tdLine.style.left = `${bx - bw / 2}px`;
+        tdLine.style.top = `${by - bh / 2}px`;
+        tdLine.style.width = `${bw}px`;
+        tdLine.style.height = `${bh}px`;
 
-        // 绿圈「头捕」：直径 = 蓝框边长，中心 = 头捕点（CSS translate(-50%,-50%) 居中）。
+        // 绿圈「头捕」：直径 = 蓝框高（短边），中心 = 头捕点（CSS translate(-50%,-50%) 居中）。
         lastCap.x = d.target.x;
         lastCap.y = d.target.y;
         tdHead.style.left = `${lastCap.x}px`;
         tdHead.style.top = `${lastCap.y}px`;
-        tdHead.style.width = `${box}px`;
-        tdHead.style.height = `${box}px`;
+        tdHead.style.width = `${bh}px`;
+        tdHead.style.height = `${bh}px`;
 
-        // 灰点「眼线」：眼线在头捕坐标系里的偏移；eyeX 向右，eyeY 向上（屏幕 y 向下，取负）。
-        const k = Math.max(1, box * 0.5);
-        tdEye.style.left = `${lastCap.x + d.out.eyeX * k}px`;
-        tdEye.style.top = `${lastCap.y - d.out.eyeY * k}px`;
+        // 灰点「眼线」：蓝框子级。eyeX 向右、eyeY 向上（屏幕 y 向下，纵向取负）。
+        const m = 6.5;
+        const ex = bx + clampNum(d.out.eyeX / 0.95, -1, 1) * (bw / 2 - m);
+        const ey = by - clampNum(d.out.eyeY / 0.75, -1, 1) * (bh / 2 - m);
+        tdEye.style.left = `${ex}px`;
+        tdEye.style.top = `${ey}px`;
     };
 
     // 初始按暂停算：attach() 里的 setPaused(false) 负责真正启动 ticker。

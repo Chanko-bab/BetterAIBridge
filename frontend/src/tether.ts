@@ -73,6 +73,10 @@ export interface TetherDebug {
     target: { x: number; y: number; weight: number };
     base: { yaw: number; pitch: number; roll: number };
     line: { yaw: number; pitch: number; roll: number };
+    /** 手动角度（拖蓝框「头线」写入的那份）。 */
+    manual: { yaw: number; pitch: number; roll: number };
+    /** 16 姿态当前角度（setPose 缓动后的值）。 */
+    pose: { yaw: number; pitch: number; roll: number };
     eye: { x: number; y: number };
     out: { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number };
     /** 头捕写出的位置（-1..1，仅 mode=position 时有意义）。 */
@@ -422,6 +426,8 @@ export class Tether {
             target: { ...this.target },
             base: { ...this.base },
             line: { ...this.line },
+            manual: { ...this.manual },
+            pose: { ...this.pose },
             eye: { ...this.eye },
             out: this.compose(),
             pos: { ...this.basePos },

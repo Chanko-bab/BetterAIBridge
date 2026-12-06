@@ -1,6 +1,9 @@
 /**
  * 提线预设：头线动作（headLineFor）与「两维四线」16 姿态表。
  * 调试台与应用共用同一份；层级与映射见「提线16姿态落地方案.md §3」与「立绘接入-执行计划.md §0」。
+ *
+ * 坐标约定：全部是「观众视角」——左 = 屏幕左，右 = 屏幕右（立绘自身的左 = 屏幕右）。
+ * 实测 ParamAngleX / ParamEyeBallX 为负时头部/视线朝屏幕左，所以数据里 x 负 = 左。
  */
 import type { HeadLine, PoseSpec } from "./tether";
 
