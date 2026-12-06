@@ -13,7 +13,7 @@
  * - MEMORY_MB：Cubism 堆，大肥鱼的 moc3 就有 15.7 MiB，默认 16 MB 不够。
  */
 
-import { Tether, type PoseSpec, type PoseState } from "./tether";
+import { TETHER_LIMITS, Tether, type PoseSpec, type PoseState } from "./tether";
 import { headLineFor, pickWeighted, poseByPreset, uniformIn } from "./tether-presets";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
@@ -119,6 +119,8 @@ export interface Live2DStageHandle {
     /** 当前姿态 id，没有则为 null。 */
     currentPose(): PoseState | null;
     tetherDebug(): Record<string, unknown>;
+    /** 只读的尺寸指标（调试用）：模型与画布的宽高、缩放、基准点。 */
+    metrics(): Record<string, number>;
     tetherCaps(): { level: string; params: Record<string, boolean> };
     dispose(): void;
 }
@@ -173,16 +175,18 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const canvas = document.createElement("canvas");
     canvas.className = "l2d-canvas";
 
-    // 提线三框调试叠层：红框活动区 / 绿圈头捕 / 蓝框头线 / 灰点眼线。
+    // 提线叠层：红框 = 最大活动范围；绿圈 = 头捕（头的位置）、蓝框 = 头线（头的角度），两者平级；
+    // 灰点 = 眼线（头线的子级）；黄框 = 锁线（只在动作执行时出现）。
     // 只画不拦事件，定位跟随真身 tether 的实时状态；Ctrl+Shift+T 开关，选择记忆在 localStorage。
     const debugLayer = document.createElement("div");
     debugLayer.className = "l2d-tether-debug";
     debugLayer.innerHTML =
-        '<div class="td-region"></div><div class="td-head"></div><div class="td-line"></div><div class="td-eye"></div>';
+        '<div class="td-region"></div><div class="td-lock"></div><div class="td-line"></div><div class="td-head"></div><div class="td-eye"></div>';
     const tdRegion = debugLayer.children[0] as HTMLElement;
-    const tdHead = debugLayer.children[1] as HTMLElement;
+    const tdLock = debugLayer.children[1] as HTMLElement;
     const tdLine = debugLayer.children[2] as HTMLElement;
-    const tdEye = debugLayer.children[3] as HTMLElement;
+    const tdHead = debugLayer.children[3] as HTMLElement;
+    const tdEye = debugLayer.children[4] as HTMLElement;
     let tetherDebugOn = (() => {
         try {
             return localStorage.getItem("bab.tetherDebug") !== "0";
@@ -208,14 +212,22 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     window.addEventListener("keydown", onDebugKey);
     applyDebugLayer();
 
-    // ---- 拖动：绿圈 = 头捕（头的位置），蓝框 = 头线（头部角度），灰点 = 眼线（眼睛视线）。----
+    /** 正在播放的动作在 yaw / pitch 轴上的峰值幅度（0 = 没有动作在跑），锁线按它收窄。 */
+    let lockAmp = { yaw: 0, pitch: 0 };
+    /** 锁线保持到什么时候：动作期间一直画，结束再留 240ms 便于观察。 */
+    let lockUntil = 0;
+
+    // ---- 拖动：绿圈 = 头捕（圆夹红框），蓝框 = 头线（按角度反解 manual，蓝框中心夹红框），
+    //      灰点 = 眼线（蓝框子级，矩形夹蓝框内）。三者平级/子级关系与渲染一致。----
     tdHead.dataset.kind = "head";
     tdLine.dataset.kind = "line";
     tdEye.dataset.kind = "eye";
     const clampNum = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-    const lastCap = { x: 0, y: 0 };
-    const lastBox = { x: 0, y: 0 };
+    let lastCap = { x: 0, y: 0 };
+    let lastBox = { x: 0, y: 0 };
     let dragKind: "head" | "line" | "eye" | null = null;
+    /** 蓝框边长（红框的一半）：投影、夹取、拖动共用同一份几何。 */
+    const boxSide = (r: { w: number; h: number }) => ({ w: r.w / 2, h: r.h / 2 });
     const stagePoint = (ev: PointerEvent): { x: number; y: number } => {
         const rc = canvas.getBoundingClientRect();
         return {
@@ -226,7 +238,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const onDragDown = (ev: PointerEvent) => {
         if (!tetherDebugOn) return;
         const kind = (ev.currentTarget as HTMLElement).dataset.kind;
-        dragKind = kind === "head" || kind === "line" ? kind : "eye";
+        dragKind = kind === "line" ? "line" : kind === "eye" ? "eye" : "head";
+        // 拖动期间头捕直达：否则 capturePosTau 的平滑会让绿圈「慢半拍」。
+        tether.setCaptureImmediate(true);
         try {
             (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
         } catch {
@@ -238,10 +252,15 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const onDragMove = (ev: PointerEvent) => {
         if (!dragKind) return;
         const p = stagePoint(ev);
+        const r = tether.getRegion();
+        const box = boxSide(r);
+        const yawLimit = Math.max(1, TETHER_LIMITS.yaw);
+        const pitchLimit = Math.max(1, TETHER_LIMITS.pitch);
+        const reachX = Math.max(1, r.w / 2 - box.w / 2);
+        const reachY = Math.max(1, r.h / 2 - box.h / 2);
         if (dragKind === "head") {
-            // 头捕：半径限制——整圆不能离开红框。
-            const r = tether.getRegion();
-            const rad = r.h / 4; // 绿圈半径 = 蓝框高 / 2 = 红框高 / 4
+            // 头捕：绿圈直径 = 蓝框高，整圆留在红框内（半径夹取）。
+            const rad = r.h / 4;
             tether.setHeadCapture(
                 clampNum(p.x, r.x - r.w / 2 + rad, r.x + r.w / 2 - rad),
                 clampNum(p.y, r.y - r.h / 2 + rad, r.y + r.h / 2 - rad),
@@ -250,29 +269,24 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             return;
         }
         if (dragKind === "line") {
-            // 头线：把指针在红框内的位置换算成目标角度，反解出手动通道。
-            const r = tether.getRegion();
-            const nx = clampNum((p.x - r.x) / Math.max(1, r.w / 2 - r.w / 4), -1, 1);
-            const ny = clampNum((p.y - r.y) / Math.max(1, r.h / 2 - r.h / 4), -1, 1);
-            const d = tether.debug();
-            tether.setHeadLine(
-                nx * 22 - d.line.yaw - d.pose.yaw,
-                -ny * 12 - d.line.pitch - d.pose.pitch,
-            );
+            // 头线：只反解 manual 通道；line/pose 保持原样，灰点被蓝框整体带过去。
+            const nx = clampNum((p.x - r.x) / reachX, -1, 1);
+            const ny = clampNum(-(p.y - r.y) / reachY, -1, 1);
+            tether.setHeadLine(nx * yawLimit, ny * pitchLimit, 0);
             return;
         }
-        // 眼线：蓝框子级，按蓝框内位置反算 eyeball。
-        const r = tether.getRegion();
-        const kx = Math.max(1, r.w / 4 - 6.5);
-        const ky = Math.max(1, r.h / 4 - 6.5);
+        // 眼线：以蓝框中心为原点、蓝框为边界矩形，夹紧后换回 eyeX / eyeY。
+        const ex = p.x - lastBox.x;
+        const ey = p.y - lastBox.y;
         tether.setEyeLine(
-            clampNum((p.x - lastBox.x) / kx, -0.95, 0.95),
-            clampNum(-(p.y - lastBox.y) / ky, -0.75, 0.75),
+            clampNum(ex / Math.max(1, box.w / 2 - 6.5), -1, 1) * 0.95,
+            clampNum(-ey / Math.max(1, box.h / 2 - 6.5), -1, 1) * 0.75,
             60,
         );
     };
     const onDragUp = () => {
         dragKind = null;
+        tether.setCaptureImmediate(false);
     };
     tdHead.addEventListener("pointerdown", onDragDown);
     tdLine.addEventListener("pointerdown", onDragDown);
@@ -285,8 +299,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tether.setHeadCapture(r.x, r.y, 1);
     });
     tdLine.addEventListener("dblclick", () => {
-        // 双击蓝框 = 清掉手动角度（蓝框回到「动作线 + 姿态」的合成位置）。
-        tether.setHeadLine(0, 0);
+        if (tetherDebugOn) tether.clearHeadLine();
     });
     window.addEventListener("pointermove", onDragMove);
     window.addEventListener("pointerup", onDragUp);
@@ -377,14 +390,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     })();
 
     const paramIds = {
-        angleX: String(internal.getIdSafe("ParamAngleX")),
-        angleY: String(internal.getIdSafe("ParamAngleY")),
-        angleZ: String(internal.getIdSafe("ParamAngleZ")),
-        bodyZ: String(internal.getIdSafe("ParamBodyAngleZ")),
-        eyeX: String(internal.getIdSafe("ParamEyeBallX")),
-        eyeY: String(internal.getIdSafe("ParamEyeBallY")),
-        eyeL: String(internal.getIdSafe("ParamEyeLOpen")),
-        eyeR: String(internal.getIdSafe("ParamEyeROpen")),
+        // 用 Cubism 标准参数名字符串，不用 getIdSafe 的句柄对象：
+        // 句柄 String() 出来全是同一串，会让 nod/shake 的轴判断串味（nod 被当成 yaw）。
+        angleX: "ParamAngleX",
+        angleY: "ParamAngleY",
+        angleZ: "ParamAngleZ",
+        bodyZ: "ParamBodyAngleZ",
+        eyeX: "ParamEyeBallX",
+        eyeY: "ParamEyeBallY",
+        eyeL: "ParamEyeLOpen",
+        eyeR: "ParamEyeROpen",
     };
     // 本帧已被动作/表情占用的参数下标；微动层看到就不再写。
     const paramMask = new Set<number>();
@@ -443,12 +458,12 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
     // 基准值按「一眼能看出、但不夸张」定；每次播放再在范围内采样。
     const proceduralPresets: Record<string, ProcPreset> = {
-        nod: { axis: paramIds.angleY, amp: -10, ampRange: [0.72, 1.18], burst: 0.15, dur: 420, durRange: [0.82, 1.25], attack: [0.3, 0.45], shape: "pulse" },
-        shake: { axis: paramIds.angleX, amp: 13, ampRange: [0.75, 1.15], burst: 0.1, dur: 620, durRange: [0.85, 1.2], attack: [0.2, 0.3], shape: "wave2" },
-        look_left: { axis: paramIds.angleX, amp: -18, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: -0.7 },
-        look_right: { axis: paramIds.angleX, amp: 18, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: 0.7 },
-        tilt: { axis: paramIds.angleZ, amp: 3.6, ampRange: [0.7, 1.1], burst: 0.1, dur: 700, durRange: [0.9, 1.15], attack: [0.3, 0.45], shape: "pulse" },
-    sway: { axis: paramIds.bodyZ, amp: 9, ampRange: [0.7, 1.25], burst: 0.2, dur: 1400, durRange: [0.85, 1.2], attack: [0.25, 0.4], shape: "wave2", axis2: paramIds.angleZ, axis2Amp: 4 },
+        nod: { axis: paramIds.angleY, amp: -10, ampRange: [0.72, 1.18], burst: 0.15, dur: 620, durRange: [0.82, 1.25], attack: [0.3, 0.45], shape: "pulse" },
+        shake: { axis: paramIds.angleX, amp: 13, ampRange: [0.75, 1.15], burst: 0.1, dur: 900, durRange: [0.85, 1.2], attack: [0.2, 0.3], shape: "wave2" },
+        look_left: { axis: paramIds.angleX, amp: -18, ampRange: [0.8, 1.1], burst: 0.05, dur: 1100, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: -0.7 },
+        look_right: { axis: paramIds.angleX, amp: 18, ampRange: [0.8, 1.1], burst: 0.05, dur: 1100, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: 0.7 },
+        tilt: { axis: paramIds.angleZ, amp: 3.6, ampRange: [0.7, 1.1], burst: 0.1, dur: 950, durRange: [0.9, 1.15], attack: [0.3, 0.45], shape: "pulse" },
+    sway: { axis: paramIds.bodyZ, amp: 9, ampRange: [0.7, 1.25], burst: 0.2, dur: 2000, durRange: [0.85, 1.2], attack: [0.25, 0.4], shape: "wave2", axis2: paramIds.angleZ, axis2Amp: 4 },
     };
 
     const limits = new Map<string, { min: number; max: number }>();
@@ -732,14 +747,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     // ---- 提线：头捕 / 眼线 ----
     // 活动区按模型上半身算：三个头宽、头顶到胸口，换模型/改大小都跟着走。
     const headRegion = () => {
-        // 活动区 = 头部范围，比例对齐手绘图：高 = 绘制高 × 0.28、宽 = 高 × 1.25，上沿贴住绘制顶。
-        // 绘制高 = 舞台高 × 0.94（fit 的约定）；用 baseX/baseY（滑杆基准）而不是 model.position，
-        // 拖动头捕时红框不会跟着跑。
-        const H = app.screen.height * 0.94;
-        const h = Math.max(120, Math.min(H * 0.28, app.screen.width * 0.72));
+        // 活动区 = 头部范围，比例对齐手绘图：高 = 绘制高 × 0.28、宽 = 高 × 1.25，上沿贴住头顶。
+        // 用「实际绘制高」（模型高 × 当前缩放），「大小」滑杆一动，红框和模型一起等比缩放。
+        // Pixi 的 model.height 读取时已经乘过缩放，就是屏幕上的绘制高；再乘 scale 会重复缩放
+        // （之前的 bug：大模型被算成 120px，线框变得很小且不跟着「大小」走）。
+        const drawnH = Math.max(120, model.height || app.screen.height);
+        const h = Math.max(90, Math.min(drawnH * 0.28, app.screen.height * 0.72));
+        const top = (baseY || app.screen.height) - drawnH;
         return {
             x: baseX || app.screen.width / 2,
-            y: (baseY || app.screen.height) - H + h / 2,
+            y: top + h / 2,
             w: h * 1.25,
             h,
         };
@@ -825,12 +842,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     let baseY = 0;
     let tetherOffsetX = 0;
     let tetherOffsetY = 0;
+    const baseWidth = Math.max(1, model.width);
     const fit = () => {
         const width = app.screen.width;
         const height = app.screen.height;
         if (!width || !height) return;
-        // 只按高度适配：大小滑杆只改舞台高度，舞台宽度保持列宽不变。
-        const scale = (height / baseHeight) * FIT_RATIO;
+        // 等比缩放：宽高都取「能装下」的缩放，永远不裁切（之前只按高度适配，
+        // 立绘放大后会横向溢出视口）。
+        const byHeight = (height / baseHeight) * FIT_RATIO;
+        const byWidth = (width / baseWidth) * FIT_RATIO * 0.96;
+        const scale = Math.max(0.05, Math.min(byHeight, byWidth));
         model.scale.set(scale);
         baseX = width / 2 + view.offsetX;
         baseY = height + view.offsetY;
@@ -850,9 +871,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         model.position.set(baseX + micro.driftX * env + ndx + ox, baseY + micro.driftY * env + ndy + oy);
     };
 
-    // 提线三框叠层：直接用 tether.debug() 的实时状态摆四个元素。
-    // 层级：灰点 > 绿圈 > 蓝框 > 红框（红框只当边界，不接指针）。
-    // 眼线是头线的子级：灰点画在蓝框内，随蓝框（角度）一起移动。
+    // 提线叠层（简化版）：红框 = 最大活动范围；蓝框 = 头线（钉在红框中心、尺寸=红框一半）；
+    // 绿圈 = 头捕（在红框里自由移动，直径=蓝框高）；灰点 = 眼线（在绿圈里自由移动）。
     const drawTetherDebug = () => {
         if (!tetherDebugOn || !host) return;
         const d = tether.debug();
@@ -862,35 +882,53 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdRegion.style.width = `${r.w}px`;
         tdRegion.style.height = `${r.h}px`;
 
-        // 蓝框「头线」：红框的一半（面积 1/4）。位置 = 红框中心 + 角度合成值在红框内的投影，
-        // 合成值 = 手动 + 动作线 + 姿态（头捕 base 不归蓝框管，归绿圈）。
-        const bw = r.w / 2;
-        const bh = r.h / 2;
-        const nx = clampNum((d.manual.yaw + d.line.yaw + d.pose.yaw) / 22, -1, 1);
-        const ny = clampNum(-(d.manual.pitch + d.line.pitch + d.pose.pitch) / 12, -1, 1);
-        const bx = r.x + nx * (r.w / 2 - bw / 2);
-        const by = r.y + ny * (r.h / 2 - bh / 2);
+        // 蓝框「头线」：头线 + 头捕平级，蓝框随角度合成移动；尺寸 = 红框一半（面积 1/4）。
+        const box = boxSide(r);
+        const yawLimit = Math.max(1, TETHER_LIMITS.yaw);
+        const pitchLimit = Math.max(1, TETHER_LIMITS.pitch);
+        const reachX = Math.max(1, r.w / 2 - box.w / 2);
+        const reachY = Math.max(1, r.h / 2 - box.h / 2);
+        const nx = Math.max(-1, Math.min(1, (d.manual.yaw + d.line.yaw + d.pose.yaw) / yawLimit));
+        const ny = Math.max(-1, Math.min(1, -(d.manual.pitch + d.line.pitch + d.pose.pitch) / pitchLimit));
+        const bx = r.x + nx * reachX;
+        const by = r.y + ny * reachY;
         lastBox.x = bx;
         lastBox.y = by;
-        tdLine.style.left = `${bx - bw / 2}px`;
-        tdLine.style.top = `${by - bh / 2}px`;
-        tdLine.style.width = `${bw}px`;
-        tdLine.style.height = `${bh}px`;
+        tdLine.style.left = `${bx - box.w / 2}px`;
+        tdLine.style.top = `${by - box.h / 2}px`;
+        tdLine.style.width = `${box.w}px`;
+        tdLine.style.height = `${box.h}px`;
 
-        // 绿圈「头捕」：直径 = 蓝框高（短边），中心 = 头捕点（CSS translate(-50%,-50%) 居中）。
+        // 绿圈「头捕」：直径 = 蓝框高，中心 = 头捕点（CSS translate(-50%,-50%) 居中）。
         lastCap.x = d.target.x;
         lastCap.y = d.target.y;
-        tdHead.style.left = `${lastCap.x}px`;
-        tdHead.style.top = `${lastCap.y}px`;
-        tdHead.style.width = `${bh}px`;
-        tdHead.style.height = `${bh}px`;
+        tdHead.style.left = `${d.target.x}px`;
+        tdHead.style.top = `${d.target.y}px`;
+        tdHead.style.width = `${box.h}px`;
+        tdHead.style.height = `${box.h}px`;
 
-        // 灰点「眼线」：蓝框子级。eyeX 向右、eyeY 向上（屏幕 y 向下，纵向取负）。
-        const m = 6.5;
-        const ex = bx + clampNum(d.out.eyeX / 0.95, -1, 1) * (bw / 2 - m);
-        const ey = by - clampNum(d.out.eyeY / 0.75, -1, 1) * (bh / 2 - m);
-        tdEye.style.left = `${ex}px`;
-        tdEye.style.top = `${ey}px`;
+        // 灰点「眼线」：头线的子级，只在蓝框坐标系里移动。
+        // 直径随红框高变化（=红框高 × 0.1），「大小」一改就跟着缩放。
+        const dot = Math.max(12, Math.min(40, r.h * 0.1));
+        tdEye.style.width = `${dot}px`;
+        tdEye.style.height = `${dot}px`;
+        const ex0 = Math.max(-1, Math.min(1, d.out.eyeX / 0.95)) * Math.max(1, box.w / 2 - dot / 2);
+        const ey0 = Math.max(-1, Math.min(1, d.out.eyeY / 0.75)) * Math.max(1, box.h / 2 - dot / 2);
+        tdEye.style.left = `${bx + ex0}px`;
+        tdEye.style.top = `${by - ey0}px`;
+
+        // 黄框「锁线」：只在动作期间露脸，尺寸按当次动作峰值收窄（幅度越大框越小）。
+        // 锁线是「整个蓝框都落在里面」的区域：半宽 = 蓝框半宽 + 蓝框中心允许的行程。
+        const reachXA = box.w / 2 + reachX * (1 - Math.max(0, lockAmp.yaw) / yawLimit);
+        const reachYA = box.h / 2 + reachY * (1 - Math.max(0, lockAmp.pitch) / pitchLimit);
+        const show = performance.now() < lockUntil && Math.abs(lockAmp.yaw) + Math.abs(lockAmp.pitch) > 0.5;
+        tdLock.classList.toggle("on", show);
+        if (show) {
+            tdLock.style.left = `${r.x - reachXA}px`;
+            tdLock.style.top = `${r.y - reachYA}px`;
+            tdLock.style.width = `${reachXA * 2}px`;
+            tdLock.style.height = `${reachYA * 2}px`;
+        }
     };
 
     // 初始按暂停算：attach() 里的 setPaused(false) 负责真正启动 ticker。
@@ -898,11 +936,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     let disposed = false;
     let host: HTMLElement | null = null;
 
-    // 舞台高度由画布撑开（不再固定）。基准高度只在挂载/窗口尺寸变化时量一次：
-    // 用 getBoundingClientRect().top 每次实时算会被页面滚动带偏，形成「越滚越高」的正反馈。
-    // 1.0 = 铺满舞台宽度、需要向下滚动查看的观感（等价于之前的 1.6 绝对尺寸）。
-    const BASE_SCALE = 1.6;
-
+    // 舞台高度由画布撑开，但画布高度恒为视口可视高：立绘不裁切、不出竖向滚动。
     let baseHeightCache = 0;
     const stageBaseHeight = () => {
         if (baseHeightCache > 0) return baseHeightCache;
@@ -913,15 +947,28 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
     const applySize = () => {
         if (disposed || !host) return;
-        // 宽度铺满舞台；高度 = 基准高 × scale，超出部分交给外层页面滚，不在舞台里滚。
+        // 画布 = 视口：宽度铺满舞台，高度恒为可视高（不再乘 1.6 竖向滚动）。
+        // 「大小」只在这个视口内等比缩放（1.0 = 铺满且不裁切），立绘永远完整可见。
         const width = Math.max(160, Math.round(host.clientWidth));
-        const height = Math.max(240, Math.round(stageBaseHeight() * BASE_SCALE * view.scale));
+        const ratio = Math.max(0.2, Math.min(1, view.scale));
+        const height = Math.max(240, Math.round(stageBaseHeight() * ratio));
         if (width < 2 || height < 2) return;
         app.renderer.resize(width, height);
         canvas.style.width = `${width}px`;
         canvas.style.height = `${height}px`;
         fit();
         tether.setRegion(headRegion());
+        // 红框随「大小」缩放后，头捕点可能落到新红框外：把绿圈整体夹回框内，避免绿圈半个身子出界。
+        {
+            const r = tether.getRegion();
+            const rad = r.h / 4;
+            const t = tether.debug().target;
+            tether.setHeadCapture(
+                Math.max(r.x - r.w / 2 + rad, Math.min(r.x + r.w / 2 - rad, t.x)),
+                Math.max(r.y - r.h / 2 + rad, Math.min(r.y + r.h / 2 - rad, t.y)),
+                1,
+            );
+        }
     };
 
     const observer = new ResizeObserver(() => applySize());
@@ -962,11 +1009,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         applyView(next: ViewSettings) {
             view = {
-                scale: Math.max(0.6, Math.min(1.6, next.scale || 1)),
-                offsetX: Math.max(-120, Math.min(120, next.offsetX || 0)),
-                offsetY: Math.max(-120, Math.min(120, next.offsetY || 0)),
+                scale: Math.max(0.2, Math.min(1, next.scale || 1)),
+                offsetX: Math.max(-100, Math.min(100, next.offsetX || 0)),
+                offsetY: Math.max(-100, Math.min(100, next.offsetY || 0)),
                 exprWeight: Math.max(0.3, Math.min(1, next.exprWeight || 1)),
-                ampScale: Math.max(0.6, Math.min(1.5, next.ampScale || 1)),
+                ampScale: Math.max(0.2, Math.min(2, next.ampScale || 1)),
                 idleMotion: next.idleMotion !== false,
             };
             applySize();
@@ -979,11 +1026,40 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 const preset = action.preset || action.id;
                 const def = proceduralPresets[preset];
                 if (!def) return false;
+                // 先定下这次的动作形状（幅度/拍数），退回与播放必须用同一份 plan。
                 const plan = planProcedural(def, preset);
-                // 程序化动作的时长完全由 plan 决定（拍数/幅度/速度），actions.json 的 ms 只作展示参考。
-                const duration = plan.dur;
+                const axis =
+                    def.axis === paramIds.angleX ? "yaw"
+                    : def.axis === paramIds.angleY ? "pitch"
+                    : def.axis === paramIds.angleZ ? "roll" : null;
                 // 头类预设统一走提线的头线通道；sway 这类身体动作仍由 plan.fn 直接写。
                 const headline = headLineFor(preset, plan);
+                // 执行前「退回」：动作峰值会顶出黄框（可执行范围）时，只把超出部分线性退回，
+                // 让头线贴着黄线、留出这次动作需要的空间再播——不是回正中心。
+                const amp: { yaw?: number; pitch?: number; roll?: number } = {};
+                if (axis && headline) {
+                    amp[axis] = Math.max(...headline.keys.map((k) => Math.abs(k.v)));
+                }
+                if (axis) {
+                    const cur = tether.debug();
+                    const ceil = tether.angleCeilings();
+                    const sum = cur.manual[axis] + cur.pose[axis] + cur.line[axis];
+                    const peak = Math.abs(amp[axis] || 0);
+                    const margin = Math.max(0.5, ceil[axis] * 0.05);
+                    if (Math.abs(sum) + peak >= ceil[axis] - margin) {
+                        const moved = tether.retractHeadline(amp, 200);
+                        // 只退一点点就不必等满 220ms，避免每次点动作都慢半拍。
+                        if (moved > 0.3) {
+                            await new Promise((resolve) => setTimeout(resolve, 220));
+                            if (actionSeq !== seq) return false;
+                        }
+                    }
+                }
+                // 程序化动作的时长完全由 plan 决定（拍数/幅度/速度），actions.json 的 ms 只作展示参考。
+                const duration = plan.dur;
+                // 锁线：本动作在两个角度轴上的峰值决定黄框大小，动作期间一直显示。
+                lockAmp = { yaw: Math.abs(amp.yaw || 0), pitch: Math.abs(amp.pitch || 0) };
+                lockUntil = performance.now() + duration + 240;
                 if (headline) tether.enqueue(headline);
                 // 有些模型（VTube 导出）参数存在但没接进骨架，写 ParamAngle 不动；
                 // 这里给一个几像素的整体位移做兜底，保证「点了有反应」。
@@ -1008,7 +1084,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 }
                 // 不用 procedural === track 判断：到点那一帧 rAF 会先把 procedural 清掉。
                 const completed = actionSeq === seq;
-                if (completed) procedural = null;
+                if (completed) {
+                    procedural = null;
+                    // 动作结束：黄框再留 240ms 让用户看清，然后自动隐去。
+                    lockUntil = Math.min(lockUntil, performance.now() + 240);
+                }
                 return completed;
             }
             if (action.kind === "pose") {
@@ -1089,6 +1169,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             actionSeq += 1;
             procedural = null;
             actionNudge = null;
+            lockAmp = { yaw: 0, pitch: 0 };
             try {
                 (model.internalModel as unknown as { motionManager?: { stopAllMotions(): void } }).motionManager?.stopAllMotions();
             } catch {
@@ -1196,6 +1277,18 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         tetherDebug() {
             return tether.debug() as unknown as Record<string, unknown>;
+        },
+        metrics() {
+            return {
+                w: model.width,
+                h: model.height,
+                sx: model.scale.x,
+                sy: model.scale.y,
+                cw: app.screen.width,
+                ch: app.screen.height,
+                baseX,
+                baseY,
+            };
         },
         tetherCaps(): { level: string; params: Record<string, boolean> } {
             const caps = tether.capabilities();

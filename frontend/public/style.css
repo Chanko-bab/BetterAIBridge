@@ -1512,17 +1512,22 @@ body[data-theme="dark"] .wizard-error summary { color: #e88; }
     border: 1px solid var(--line);
     border-radius: 16px;
     background: var(--card);
+    font-size: 13px;
+    /* 侧栏文字可以被选中/复制（之前全局 user-select:none，只有 b 元素例外，看起来像「点不了」）。 */
+    user-select: text;
 }
-.l2d-side-head { font-weight: 600; margin-bottom: 10px; }
+.l2d-side-head { font-weight: 600; font-size: 14px; margin-bottom: 10px; }
 .l2d-info { display: flex; flex-direction: column; gap: 6px; }
 .l2d-info-empty { margin: 0; color: var(--muted); line-height: 1.7; }
 .l2d-row {
     display: flex;
     justify-content: space-between;
-    gap: 12px;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 12px;
     padding-bottom: 5px;
     border-bottom: 1px dashed rgba(120, 140, 170, .18);
-    font-size: 12px;
+    font-size: 13px;
 }
 .l2d-row span { color: var(--muted); flex: 0 0 auto; }
 .l2d-row b { font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1551,14 +1556,25 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
     flex: 0 0 auto;
     margin: 0 auto;
 }
-/* 提线调试叠层：红框只当边界不接事件；蓝框(头线)/绿圈(头捕)/灰点(眼线)都可整块拖动。 */
+/* 提线叠层：红框 = 活动区；绿圈 = 头捕（圆，可在红框内拖）；蓝框 = 头线（角度投影，可在蓝框内拖）；
+   灰点 = 眼线（头线子级，可在蓝框内拖）；黄框 = 锁线（仅动作期可见）。 */
 .l2d-tether-debug { position: absolute; inset: 0; pointer-events: none; z-index: 3; display: none; }
 .l2d-tether-debug.on { display: block; }
 .l2d-tether-debug > div { position: absolute; box-sizing: border-box; user-select: none; }
 .td-region { z-index: 1; border: 1px solid rgba(232, 84, 102, .55); border-radius: 8px; pointer-events: none; }
-.td-line {
+.td-lock {
     z-index: 2;
-    border: 2px solid rgba(56, 132, 255, .75);
+    border: 2px dashed rgba(242, 176, 34, .85);
+    border-radius: 6px;
+    opacity: 0;
+    transform: scale(1.06);
+    transition: opacity .18s ease, transform .18s ease;
+    pointer-events: none;
+}
+.td-lock.on { opacity: 1; transform: scale(1); }
+.td-line {
+    z-index: 3;
+    border: 2px dashed rgba(56, 132, 255, .55);
     border-radius: 6px;
     pointer-events: auto;
     cursor: grab;
@@ -1566,7 +1582,7 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
 }
 .td-line:active { cursor: grabbing; }
 .td-head {
-    z-index: 3;
+    z-index: 4;
     transform: translate(-50%, -50%);
     border: 2px solid rgba(34, 197, 94, .9);
     border-radius: 50%;
@@ -1576,7 +1592,7 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
 }
 .td-head:active { cursor: grabbing; }
 .td-eye {
-    z-index: 4;
+    z-index: 5;
     width: 13px;
     height: 13px;
     transform: translate(-50%, -50%);
@@ -1695,13 +1711,47 @@ body[data-theme="dark"] .l2d-chip:hover { background: #1b2433; }
     column-gap: 16px;
 }
 
-/* 显示参数滑杆 */
-.l2d-view-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-.l2d-view-name { flex: 0 0 56px; font-size: 11.5px; color: var(--muted); }
-.l2d-view-input { flex: 1; min-width: 0; accent-color: var(--blue); }
-.l2d-view-value { flex: 0 0 34px; text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 显示参数滑杆：标签 + 标尺(min/max) + 滑杆 + 数值框 + 确定 */
+.l2d-view-row { display: flex; align-items: center; gap: 6px; margin: 7px 0; }
+.l2d-view-name { flex: 0 0 60px; font-size: 12.5px; color: var(--muted); }
+.l2d-view-edge { flex: 0 0 auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 22px; text-align: center; }
+.l2d-view-input,
+.l2d-view-range { flex: 1 1 60px; min-width: 40px; accent-color: var(--blue); }
+.l2d-view-num {
+    flex: 0 0 62px;
+    min-width: 0;
+    padding: 3px 5px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.l2d-view-ok {
+    flex: 0 0 auto;
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 12px;
+    cursor: pointer;
+}
+.l2d-view-ok:hover { border-color: var(--blue); color: var(--blue); }
+
+/* 概率性：间隔 / 普通动作概率 / 每动作概率 */
+.l2d-prob-body { display: flex; flex-direction: column; }
+.l2d-prob-list { margin: 4px 0 2px; display: flex; flex-direction: column; gap: 2px; }
+.l2d-prob-line { display: flex; align-items: center; gap: 6px; }
+.l2d-prob-name { flex: 0 0 62px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l2d-prob-line .l2d-view-range { flex: 1 1 40px; min-width: 30px; accent-color: var(--blue); }
+.l2d-view-num-text { flex: 0 0 40px; font-size: 11.5px; color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }
+.l2d-prob-hint { margin-top: 4px; font-size: 10.5px; color: var(--muted); line-height: 1.35; }
+.l2d-chips.is-busy .l2d-chip { opacity: .55; }
+.l2d-chips.is-busy .l2d-chip:not(:disabled) { cursor: progress; }
 .l2d-view-foot { margin-top: 8px; text-align: right; }
-.l2d-view-foot .btn { padding: 5px 10px; font-size: 11.5px; }
+.l2d-view-foot .btn { padding: 5px 10px; font-size: 12px; }
 /* 立绘放大后可滚动：滚动条收窄，不抢视线。 */
 .l2d-stage::-webkit-scrollbar { width: 8px; height: 8px; }
 .l2d-stage::-webkit-scrollbar-thumb { background: rgba(90, 110, 140, .28); border-radius: 999px; }
