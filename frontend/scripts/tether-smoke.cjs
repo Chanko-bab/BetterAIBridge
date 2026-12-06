@@ -95,7 +95,7 @@ written[TETHER_PARAMS.angleX] = 123;
 step(t4, 0.05);
 check("disabled no write", written[TETHER_PARAMS.angleX] === 123);
 
-// 通道独立性：头捕只动头、眼线只动眼（头部仅受 eyeLead 的 15% 影响）。
+// 通道独立性：头捕只动头、眼线只动眼。
 const t5 = new Tether(host);
 t5.setHeadCapture(host.width(), host.height() * 0.2, 1);
 for (let i = 0; i < 12; i += 1) step(t5, 0.05);
@@ -104,12 +104,12 @@ check("head capture turns head", cap.base.yaw > 12, cap.base.yaw.toFixed(2));
 check("head capture keeps eye", Math.abs(cap.eye.x) < 0.02 && Math.abs(cap.eye.y) < 0.02, `${cap.eye.x.toFixed(2)},${cap.eye.y.toFixed(2)}`);
 
 const t6 = new Tether(host);
-t6.setEyeWander(false);
 t6.setEyeLine(-0.6, 0.3, 80);
 for (let i = 0; i < 12; i += 1) step(t6, 0.03);
 const eye = t6.debug();
 check("eye line moves eyes only", Math.abs(eye.eye.x + 0.6) < 0.12 && Math.abs(eye.eye.y - 0.3) < 0.12, `${eye.eye.x.toFixed(2)},${eye.eye.y.toFixed(2)}`);
-check("eye lead stays small", Math.abs(eye.base.yaw) < 0.001 && Math.abs(eye.out.yaw - eye.eye.x * 0.15 * 22) < 0.6, eye.out.yaw.toFixed(2));
+// compose v2：眼线不带动头（原 eyeLead 已删）。
+check("eye line does not move head", Math.abs(eye.out.yaw) < 0.02 && Math.abs(eye.out.pitch) < 0.02, `${eye.out.yaw.toFixed(2)},${eye.out.pitch.toFixed(2)}`);
 
 // 队列与冷却：第二条要等第一条结束并隔 lineGapMs 才起，不能叠加。
 const t7 = new Tether(host);
@@ -123,5 +123,40 @@ check("queue holds second", q1.queued === 1, String(q1.queued));
 for (let i = 0; i < 20; i += 1) step(t7, 0.02);
 const q2 = t7.debug();
 check("queue second runs later", Math.abs(q2.out.pitch) > 2 || q2.queued === 0, `${q2.out.pitch.toFixed(1)},q=${q2.queued}`);
+
+// 16 姿态：setPose 缓动到位；动作与手动叠加在姿态上；clearPose 归零。
+const t8 = new Tether(host);
+t8.setPose({ id: "pose_lu_lu", label: "t", yaw: 17.6, pitch: -6.6, eyeX: 0.98, eyeY: 0.98, ms: 100 });
+for (let i = 0; i < 20; i += 1) step(t8, 0.05);
+const p1 = t8.debug();
+check("pose yaw pitch", Math.abs(p1.out.yaw - 17.6) < 0.5 && Math.abs(p1.out.pitch + 6.6) < 0.5, `${p1.out.yaw.toFixed(2)},${p1.out.pitch.toFixed(2)}`);
+// 眼线限幅：0.98 → eyeX 0.95 / eyeY 0.75（安全限幅，属预期）。
+check("pose eye clamped", Math.abs(p1.out.eyeX - 0.95) < 0.1 && Math.abs(p1.out.eyeY - 0.75) < 0.1, `${p1.out.eyeX.toFixed(2)},${p1.out.eyeY.toFixed(2)}`);
+const posePitch = p1.out.pitch;
+t8.enqueue({ id: "nod", axis: "pitch", mode: "offset", keys: [{ t: 0, v: 0 }, { t: 150, v: -10 }, { t: 400, v: 0 }] });
+for (let i = 0; i < 4; i += 1) step(t8, 0.05);
+const p2 = t8.debug();
+check("action stacks on pose", p2.out.pitch < posePitch - 3, (p2.out.pitch - posePitch).toFixed(2));
+check("pose survives action", p2.out.yaw > 17, p2.out.yaw.toFixed(2));
+t8.setHeadLine(5, 0, 0);
+step(t8, 0.05);
+check("manual stacks on pose", Math.abs(t8.debug().out.yaw - 22.6) < 0.6, t8.debug().out.yaw.toFixed(2));
+t8.clearPose();
+t8.clearHeadLine();
+for (let i = 0; i < 20; i += 1) step(t8, 0.05);
+check("clear pose returns", Math.abs(t8.debug().out.yaw) < 0.5 && Math.abs(t8.debug().out.pitch) < 0.5, `${t8.debug().out.yaw.toFixed(2)},${t8.debug().out.pitch.toFixed(2)}`);
+check("current pose cleared", t8.currentPose() === null);
+
+// 头捕立即生效与跟随度。
+const t9 = new Tether(host);
+t9.setCaptureImmediate(true);
+t9.setHeadCapture(host.width(), 450, 1);
+step(t9, 0.05);
+check("capture immediate jumps", t9.debug().pos.x > 0.6, t9.debug().pos.x.toFixed(2));
+const t10 = new Tether(host);
+t10.setCaptureGain(0.2);
+t10.setHeadCapture(host.width(), 450, 1);
+for (let i = 0; i < 40; i += 1) step(t10, 0.05);
+check("capture gain damps", t10.debug().base.yaw > 4 && t10.debug().base.yaw < 8, t10.debug().base.yaw.toFixed(2));
 
 process.exit(fails ? 1 : 0);

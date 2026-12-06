@@ -109,8 +109,6 @@ export interface Live2DStageHandle {
     setHeadCapture(x: number, y: number, weight?: number): void;
     /** 旧名，等价于 setHeadCapture。 */
     setLookTarget(x: number, y: number, weight?: number): void;
-    /** 眼线随机游走开关。 */
-    setEyeWander(enabled: boolean): void;
     /** 眼线：把注视点移到归一化坐标（-1..1），ms 为 saccade 时长。 */
     setEyeLine(x: number, y: number, ms?: number): void;
     tetherDebug(): Record<string, unknown>;
@@ -1021,9 +1019,6 @@ const planProcedural = (preset: ProcPreset) => {
         },
         setLookTarget(x: number, y: number, weight = 1) {
             tether.setHeadCapture(x, y, weight);
-        },
-        setEyeWander(enabled: boolean) {
-            tether.setEyeWander(enabled);
         },
         setEyeLine(x: number, y: number, ms = 80) {
             tether.setEyeLine(x, y, ms);

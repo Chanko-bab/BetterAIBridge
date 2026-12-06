@@ -1,10 +1,11 @@
 /**
  * 提线（Tether）：用参数自己驱动「头动 + 视线」。
  *
- * 三条线：
- *   头捕 HeadCapture —— 头朝向哪里（基准角），低频、150 ms 时间常数；
- *   头线 HeadLine    —— 头做哪个动作（角度轨道，offset / absolute），排队播放；
- *   眼线 EyeLine     —— 眼看哪里（saccade 跳变），并把 15% 带动到头部。
+ * 层级（16 姿态 = 头线 4 档 × 眼线 4 档）：
+ *   头捕 HeadCapture —— 头的位置（基准角 + 位移），低频、150 ms 时间常数；
+ *   头线 HeadLine    —— 头的角度（角度轨道，offset / absolute），排队播放；
+ *   眼线 EyeLine     —— 眼的朝向（saccade 跳变），头线的子级；只显式驱动，无随机游走。
+ * 头捕与头线平级，都在活动区（红框）下移动；眼线在头线的坐标下移动。
  *
  * 本文件只做纯计算与参数写入，不认识 PIXI、不认识 DOM，方便单测。
  */
@@ -117,13 +118,8 @@ export const TETHER_LIMITS = {
     clampRoll: 10,
     eyeX: 0.95,
     eyeY: 0.75,
-    eyeLead: 0.15,
     captureTau: 0.15,
     saccadeMs: 80,
-    holdMin: 1500,
-    holdMax: 4000,
-    eyeLeadYaw: 22,
-    eyeLeadPitch: 12,
     absoluteBlendMs: 90,
     /** 两条头线之间的最小间隔，避免连点叠成一段抖动。 */
     lineGapMs: 80,
@@ -183,16 +179,16 @@ export class Tether {
     private poseEye = { x: 0, y: 0 };
     private poseTarget = { yaw: 0, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: 260 };
     private poseId = "";
+    /** 头捕立即生效（校准/测试用）；false 时按 captureTau 平滑。 */
+    private captureImmediate = false;
+    /** 头捕跟随度 0.2..1：动作越强，头越少跟着走。 */
+    private captureGain = 1;
     /** 头捕算出的位置，-1..1。 */
     private basePos = { x: 0, y: 0 };
 
     private eye = { x: 0, y: 0 };
     private eyeTarget = { x: 0, y: 0 };
-    private eyeWander = true;
     private eyeSaccadeUntil = 0;
-    private eyeHoldUntil = 0;
-    private eyeRandomUntil = 0;
-    private eyeManualUntil = 0;
 
     private lastTick = 0;
     private dropDuringLine = false;
@@ -209,7 +205,6 @@ export class Tether {
         this.caps = caps ?? this.probe();
         this.region = this.defaultRegion();
         this.lastTick = this.clock();
-        this.scheduleEyeRandom();
     }
 
     // ---------- 探测 ----------
@@ -289,13 +284,6 @@ export class Tether {
         this.setHeadCapture(x, y, weight);
     }
 
-    /** 眼线随机游走开关：关掉后只保留 setEyeLine 的显式驱动。 */
-    setEyeWander(enabled: boolean): void {
-        this.eyeWander = enabled;
-        this.eyeTarget = { x: this.eye.x, y: this.eye.y };
-        this.eyeManualUntil = this.clock() + 1e9;
-    }
-
     /** 头捕：独立通道，只驱动头部基准角。 */
     setHeadCapture(x: number, y: number, weight = 1): void {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -340,13 +328,12 @@ export class Tether {
         this.manual = { yaw: 0, pitch: 0, roll: 0 };
     }
 
-    /** 显式眼线（打断随机游走 3 秒）。 */
+    /** 显式眼线：眼线唯一的驱动来源（随机游走已废除）。 */
     setEyeLine(x: number, y: number, ms: number = TETHER_LIMITS.saccadeMs): void {
         const nx = clamp(x, -TETHER_LIMITS.eyeX, TETHER_LIMITS.eyeX);
         const ny = clamp(y, -TETHER_LIMITS.eyeY, TETHER_LIMITS.eyeY);
         this.eyeTarget = { x: nx, y: ny };
         this.eyeSaccadeUntil = this.clock() + Math.max(16, ms);
-        this.eyeManualUntil = this.clock() + 3000;
     }
 
     enqueue(line: HeadLine): boolean {
@@ -562,10 +549,6 @@ export class Tether {
     }
 
     private updateEye(now: number, dt: number): void {
-        const randomAllowed = this.eyeWander && now > this.eyeManualUntil;
-        if (randomAllowed && now >= this.eyeRandomUntil) this.scheduleEyeRandom();
-        if (randomAllowed && now >= this.eyeHoldUntil) this.pickRandomEye();
-
         if (now < this.eyeSaccadeUntil) {
             const k = 0.35;
             this.eye.x += (this.eyeTarget.x - this.eye.x) * k;
@@ -576,24 +559,10 @@ export class Tether {
         }
     }
 
-    private scheduleEyeRandom(): void {
-        this.eyeRandomUntil = this.clock() + TETHER_LIMITS.holdMin + Math.random() * (TETHER_LIMITS.holdMax - TETHER_LIMITS.holdMin);
-        this.eyeHoldUntil = this.eyeRandomUntil;
-    }
-
-    private pickRandomEye(): void {
-        const x = (Math.random() * 2 - 1) * 0.8;
-        const y = (Math.random() * 2 - 1) * 0.5;
-        this.eyeTarget = { x, y };
-        this.eyeSaccadeUntil = this.clock() + TETHER_LIMITS.saccadeMs;
-    }
-
     private compose(): { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number } {
-        const eyeLeadX = this.eye.x * TETHER_LIMITS.eyeLead * TETHER_LIMITS.eyeLeadYaw;
-        const eyeLeadY = this.eye.y * TETHER_LIMITS.eyeLead * TETHER_LIMITS.eyeLeadPitch;
-
-        const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw + eyeLeadX, -TETHER_LIMITS.clampYaw, TETHER_LIMITS.clampYaw);
-        const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch + eyeLeadY, -TETHER_LIMITS.clampPitch, TETHER_LIMITS.clampPitch);
+        // 无 eyeLead：头捕(基准)+姿态+头线+手动四层相加；眼线只在眼睛通道，不带动头。
+        const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -TETHER_LIMITS.clampYaw, TETHER_LIMITS.clampYaw);
+        const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -TETHER_LIMITS.clampPitch, TETHER_LIMITS.clampPitch);
         const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -TETHER_LIMITS.clampRoll, TETHER_LIMITS.clampRoll);
 
         const eyeX = clamp(this.eye.x + this.poseEye.x, -TETHER_LIMITS.eyeX, TETHER_LIMITS.eyeX);
