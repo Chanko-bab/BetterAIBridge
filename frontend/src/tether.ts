@@ -63,6 +63,9 @@ export interface HeadLine {
     /** offset：叠加在头捕基准上；absolute：直接指定角度，暂时压过基准。 */
     mode: "offset" | "absolute";
     keys: TetherKey[];
+    /** 可选第二轴（对角/路径行为）：与 keys 共享同一时间轴，仅 offset 模式生效。 */
+    axis2?: "yaw" | "pitch" | "roll";
+    keys2?: TetherKey[];
     ease?: "linear" | "outCubic" | "inOutCubic";
 }
 
@@ -597,6 +600,9 @@ export class Tether {
             if (elapsed < this.activeDuration) {
                 const value = this.sampleLine(elapsed);
                 this.line[this.active.axis] = value;
+                if (this.active.axis2 && this.active.keys2) {
+                    this.line[this.active.axis2] = this.sampleKeys(this.active.keys2, elapsed);
+                }
                 return;
             }
             // 到点收尾：绝对头线先记下最后姿态，再做淡回，避免瞬移。

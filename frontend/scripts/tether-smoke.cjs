@@ -240,4 +240,25 @@ check("pose NE_SW values", !!pNE_SW && Math.abs(pNE_SW.yaw - 17.6) < 0.05 && Mat
 const pN_N = poseByPreset("N:N");
 check("pose N_N up", !!pN_N && pN_N.yaw === 0 && Math.abs(pN_N.pitch + 6.6) < 0.05 && pN_N.eyeX === 0 && Math.abs(pN_N.eyeY - 0.75) < 0.01, "");
 
+// 对角点头：yaw 与 pitch 同步往返，两个轴都要有值。
+const nd = headLineFor("nod-diag", { amp: 12, dur: 900, attack: 0.4, beats: 1 });
+check("nod-diag dual axis", !!nd && nd.axis === "yaw" && nd.axis2 === "pitch" && !!nd.keys2 && nd.keys2.length === nd.keys.length, nd ? `${nd.axis},${nd.axis2},${nd.keys2 ? nd.keys2.length : 0}` : "");
+check("nod-diag yaw peak", !!nd && Math.abs(nd.keys[1].v - 12) < 0.01, "");
+check("nod-diag pitch peak", !!nd && nd.keys2 && Math.abs(nd.keys2[1].v + 4.5) < 0.01, nd && nd.keys2 ? nd.keys2[1].v.toFixed(2) : "");
+// 惊讶抬头：跳到 N（pitch 负峰值）快进慢停，yaw 恒 0。
+const gu = headLineFor("glance-up", { amp: -7, dur: 500, attack: 0.3, beats: 1 });
+check("glance-up pitch only", !!gu && gu.axis === "pitch" && !gu.axis2 && Math.abs(gu.keys[1].v + 7) < 0.01, "");
+// 环视弧线：E→SE→S→SW→W，yaw 从 +17.6 走到 -17.6，pitch 从 0 到 +6.6 再回 0。
+const sc = headLineFor("scan-arc", { amp: 17.6, dur: 1800, attack: 0.5, beats: 1 });
+check("scan-arc dual axis", !!sc && sc.axis === "yaw" && sc.axis2 === "pitch", "");
+check("scan-arc yaw span", !!sc && Math.abs(sc.keys[0].v - 17.6) < 0.1 && Math.abs(sc.keys[sc.keys.length - 1].v + 17.6) < 0.1, "");
+check("scan-arc pitch peak", !!sc && sc.keys2 && Math.abs(sc.keys2[2].v - 6.6) < 0.1, sc && sc.keys2 ? sc.keys2[2].v.toFixed(2) : "");
+// 二轴采样：nod-diag 播放时 line.yaw 与 line.pitch 同时非零。
+const t15 = new Tether(host);
+for (let i = 0; i < 5; i += 1) step(t15, 0.05); // 先让 lastTick 有值，enqueue 才能以它为起点。
+t15.enqueue(nd);
+step(t15, 0.2);
+const d15 = t15.debug();
+check("dual axis both write", Math.abs(d15.out.yaw) > 1 && Math.abs(d15.out.pitch) > 1, `${d15.out.yaw.toFixed(1)},${d15.out.pitch.toFixed(1)}`);
+
 process.exit(fails ? 1 : 0);

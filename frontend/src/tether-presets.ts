@@ -172,6 +172,62 @@ export const headLineFor = (
             ],
         };
     }
+    if (preset === "nod-diag") {
+        // 对角点头：沿 NE–SW 轴往返，yaw 与 pitch 同步正弦。
+        // 对角角点比例：yaw 满幅 0.80*22=17.6、pitch 满幅 0.55*12=6.6 → pitch/yaw = 6.6/17.6 = 0.375。
+        const period = dur / beats;
+        const ky: { t: number; v: number }[] = [{ t: 0, v: 0 }];
+        const kp: { t: number; v: number }[] = [{ t: 0, v: 0 }];
+        const ampY = plan.amp;
+        const ampP = -plan.amp * 0.375;
+        for (let i = 0; i < beats; i += 1) {
+            ky.push({ t: Math.round(i * period + plan.attack * period), v: ampY });
+            ky.push({ t: Math.round(i * period + (plan.attack + hold) * period), v: ampY });
+            ky.push({ t: Math.round((i + 1) * period), v: 0 });
+            kp.push({ t: Math.round(i * period + plan.attack * period), v: ampP });
+            kp.push({ t: Math.round(i * period + (plan.attack + hold) * period), v: ampP });
+            kp.push({ t: Math.round((i + 1) * period), v: 0 });
+        }
+        return { axis: "yaw", axis2: "pitch", mode: "offset", keys: ky, keys2: kp };
+    }
+    if (preset === "glance-up") {
+        // 惊讶抬头：跳到 N（pitch 负）快进慢停，yaw 保持 0。
+        return {
+            axis: "pitch",
+            mode: "offset",
+            keys: [
+                { t: 0, v: 0 },
+                { t: Math.round(dur * plan.attack), v: plan.amp },
+                { t: Math.round(dur * (plan.attack + hold)), v: plan.amp },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
+    if (preset === "scan-arc") {
+        // 环视：E→SE→S→SW→W，5 个方向关键帧线性插值；yaw 从 +A 到 -A，pitch 0→+A·0.375→0（0.375=6.6/17.6，矩形角点比例）。
+        const A = plan.amp;
+        const B = A * (6.6 / 17.6);
+        const seg = dur / 4;
+        return {
+            axis: "yaw",
+            axis2: "pitch",
+            mode: "offset",
+            keys: [
+                { t: 0, v: A },
+                { t: Math.round(seg), v: A },
+                { t: Math.round(seg * 2), v: 0 },
+                { t: Math.round(seg * 3), v: -A },
+                { t: dur, v: -A },
+            ],
+            keys2: [
+                { t: 0, v: 0 },
+                { t: Math.round(seg), v: B },
+                { t: Math.round(seg * 2), v: B },
+                { t: Math.round(seg * 3), v: B },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
     return null;
 };
 
