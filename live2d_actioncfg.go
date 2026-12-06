@@ -20,24 +20,39 @@ type Live2DActionProb struct {
 }
 
 type Live2DActionConfig struct {
-	GapMin     float64            `json:"gapMin"`
-	GapMax     float64            `json:"gapMax"`
-	NormalProb int                `json:"normalProb"`
-	Items      []Live2DActionProb `json:"items"`
+	GapMin     float64 `json:"gapMin"`
+	GapMax     float64 `json:"gapMax"`
+	NormalProb int     `json:"normalProb"`
+	// AutoPlay 是「自动动作」总开关：关掉后模型选的动作与空闲随机动作都不播，
+	// 只保留用户手动点动作/姿态。默认开。
+	AutoPlay bool               `json:"autoPlay"`
+	Items    []Live2DActionProb `json:"items"`
 }
 
 var live2DActionSemantics = map[string]string{
-	"nod":       "表示同意、确认、认真听",
-	"shake":     "表示否定、不同意",
-	"look_left": "朝左看，像在思考或回避",
+	"nod":        "表示同意、确认、认真听",
+	"shake":      "表示否定、不同意",
+	"look_left":  "朝左看，像在思考或回避",
 	"look_right": "朝右看，像在思考或回避",
-	"tilt":      "疑惑、装傻",
-	"sway":      "放松、撒娇",
-	"pose_none": "恢复正前方",
+	"tilt":       "疑惑、装傻",
+	"sway":       "放松、撒娇",
+	"pose_none":  "恢复正前方",
 }
 
 func defaultActionCfg() Live2DActionConfig {
-	return Live2DActionConfig{GapMin: 6, GapMax: 18, NormalProb: 80}
+	return Live2DActionConfig{GapMin: 6, GapMax: 18, NormalProb: 80, AutoPlay: true}
+}
+
+// parseBool 解析 actions.txt 里的布尔值；解析不了就用默认值。
+func parseBool(s string, def bool) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "1", "true", "yes", "on", "是", "开":
+		return true
+	case "0", "false", "no", "off", "否", "关":
+		return false
+	default:
+		return def
+	}
 }
 
 func actionCfgPath(root, slug string) string {
@@ -101,6 +116,8 @@ func readActionCfg(root, slug string, specs []ActionSpec) Live2DActionConfig {
 					if n, err := strconv.Atoi(value); err == nil {
 						cfg.NormalProb = n
 					}
+				case "自动播放", "auto_play", "autoPlay":
+					cfg.AutoPlay = parseBool(value, true)
 				}
 			default:
 				switch key {
@@ -167,6 +184,11 @@ func formatActionCfg(slug string, cfg Live2DActionConfig) string {
 	fmt.Fprintf(&b, "间隔最小=%.1f\n", cfg.GapMin)
 	fmt.Fprintf(&b, "间隔最大=%.1f\n", cfg.GapMax)
 	fmt.Fprintf(&b, "普通动作概率=%d\n", cfg.NormalProb)
+	if cfg.AutoPlay {
+		b.WriteString("自动播放=开\n")
+	} else {
+		b.WriteString("自动播放=关\n")
+	}
 	for _, it := range cfg.Items {
 		if it.ID == "" || it.ID == "auto" {
 			continue

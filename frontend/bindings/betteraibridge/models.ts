@@ -362,6 +362,12 @@ export interface Live2DActionConfig {
     "gapMin": number;
     "gapMax": number;
     "normalProb": number;
+
+    /**
+     * AutoPlay 是「自动动作」总开关：关掉后模型选的动作与空闲随机动作都不播，
+     * 只保留用户手动点动作/姿态。默认开。
+     */
+    "autoPlay": boolean;
     "items": Live2DActionProb[] | null;
 }
 

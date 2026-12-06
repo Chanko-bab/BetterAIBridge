@@ -3781,6 +3781,7 @@ const renderChat = () => {
         gapMin: number;
         gapMax: number;
         normalProb: number;
+        autoPlay: boolean;
         items: { id: string; name: string; desc: string; prob: number }[];
     } | null = null;
     let live2dIdleTimer: number | null = null;
@@ -4065,7 +4066,7 @@ const renderChat = () => {
         }
         if (token !== live2dPageToken || !box.isConnected) return;
         type NumKey = "scale" | "offsetX" | "offsetY" | "exprWeight" | "ampScale";
-        // 大小 1.0 = 铺满视口且不裁切（等比缩放的上限）；0.2 起可缩得很小。
+        // 大小 1.0 = 铺满视口不裁切（等比缩放基准）；0.2 起可缩得很小，最大放大到 1.6。
         const rows: [string, NumKey, number, number, number][] = [
             ["大小", "scale", 0.2, 1.6, 0.02],
             ["左右", "offsetX", -100, 100, 1],
@@ -4219,6 +4220,16 @@ const renderChat = () => {
                         if (cfg) cfg.normalProb = v;
                     }),
                 );
+                const autoToggle = document.createElement("label");
+                autoToggle.className = "l2d-view-toggle";
+                autoToggle.innerHTML = `<input type="checkbox" data-auto-play ${cfg.autoPlay ? "checked" : ""}><span>自动动作（模型选动作 + 空闲随机动作）</span>`;
+                autoToggle.querySelector<HTMLInputElement>("input")!.addEventListener("change", (ev) => {
+                    if (!cfg) return;
+                    cfg.autoPlay = (ev.target as HTMLInputElement).checked;
+                    save();
+                    restartIdleRunner(target, token);
+                });
+                body.append(autoToggle);
                 const list = document.createElement("div");
                 list.className = "l2d-prob-list";
                 for (const item of cfg.items) {
@@ -4258,6 +4269,7 @@ const renderChat = () => {
         stopIdleRunner();
         const tick = () => {
             if (token !== live2dPageToken) return;
+            if (live2dActionCfg?.autoPlay === false) return;
             const cfg = live2dActionCfg;
             const gap = cfg
                 ? Math.max(2, cfg.gapMin + Math.random() * Math.max(0, cfg.gapMax - cfg.gapMin))
@@ -4274,7 +4286,7 @@ const renderChat = () => {
         if (token !== live2dPageToken || !live2dStage || !live2dScheduler) return;
         if (document.visibilityState !== "visible") return;
         const cfg = live2dActionCfg;
-        if (!cfg) return;
+        if (!cfg || cfg.autoPlay === false) return;
         const items = live2dIdleSpecs
             .filter((a) => a.class === "exec" && a.kind !== "pose")
             .map((a) => ({ action: a, prob: cfg.items.find((i) => i.id === a.id)?.prob ?? 0 }))
@@ -4332,6 +4344,7 @@ const renderChat = () => {
         stopActionPoll();
         live2dActionPoll = window.setInterval(() => {
             if (token !== live2dPageToken || !live2dScheduler) return;
+            if (live2dActionCfg?.autoPlay === false) return;
             void AppService.TakePendingActions(target)
                 .then((list) => {
                     const normalProb = live2dActionCfg ? live2dActionCfg.normalProb : 100;

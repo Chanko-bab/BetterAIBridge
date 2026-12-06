@@ -847,12 +847,12 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         const width = app.screen.width;
         const height = app.screen.height;
         if (!width || !height) return;
-        // 等比缩放：宽高都取「能装下」的缩放，永远不裁切（之前只按高度适配，
-        // 立绘放大后会横向溢出视口）。
+        // 等比缩放：宽高都取「能装下」的缩放，永远不裁切。基准缩放到视口后，
+        // 再乘「大小」倍率：1.0 = 铺满视口（不裁切），>1 放大、<1 缩小。
         const byHeight = (height / baseHeight) * FIT_RATIO;
-        const byWidth = (width / baseWidth) * FIT_RATIO * 0.96;
-        const scale = Math.max(0.05, Math.min(byHeight, byWidth));
-        model.scale.set(scale);
+        const byWidth = (width / baseWidth) * FIT_RATIO;
+        const base = Math.max(0.05, Math.min(byHeight, byWidth));
+        model.scale.set(base * view.scale);
         baseX = width / 2 + view.offsetX;
         baseY = height + view.offsetY;
         model.position.set(baseX, baseY);
@@ -947,11 +947,10 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
     const applySize = () => {
         if (disposed || !host) return;
-        // 画布 = 视口：宽度铺满舞台，高度恒为可视高（不再乘 1.6 竖向滚动）。
-        // 「大小」只在这个视口内等比缩放（1.0 = 铺满且不裁切），立绘永远完整可见。
+        // 画布 = 视口：宽度铺满舞台，高度恒为可视高。「大小」只作为模型缩放倍率
+        // 在 fit() 里应用（1.0 = 铺满不裁切），画布本身不再随 scale 变高变矮。
         const width = Math.max(160, Math.round(host.clientWidth));
-        const ratio = Math.max(0.2, Math.min(1, view.scale));
-        const height = Math.max(240, Math.round(stageBaseHeight() * ratio));
+        const height = Math.max(240, Math.round(stageBaseHeight()));
         if (width < 2 || height < 2) return;
         app.renderer.resize(width, height);
         canvas.style.width = `${width}px`;
@@ -1008,10 +1007,25 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             else app.ticker.start();
         },
         applyView(next: ViewSettings) {
+            const ns = Math.max(0.2, Math.min(1.6, next.scale || 1));
+            const nx = Math.max(-100, Math.min(100, next.offsetX || 0));
+            const ny = Math.max(-100, Math.min(100, next.offsetY || 0));
+            const oldScale = Math.max(0.2, view.scale || 1);
+            const k = ns / oldScale;
+            const dx = nx - view.offsetX;
+            const dy = ny - view.offsetY;
+            // 头捕点是模型头上的屏幕坐标：模型缩放以脚下锚点 (baseX, baseY) 为准，
+            // 所以「大小」绕锚点缩放、「左右/上下」再平移，否则绿圈会脱节或跑到框边。
+            const t = tether.debug().target;
+            if (t.weight > 0.001 && (k !== 1 || dx !== 0 || dy !== 0)) {
+                const tx = baseX + (t.x - baseX) * k + dx;
+                const ty = baseY + (t.y - baseY) * k + dy;
+                tether.setHeadCapture(tx, ty, t.weight);
+            }
             view = {
-                scale: Math.max(0.2, Math.min(1, next.scale || 1)),
-                offsetX: Math.max(-100, Math.min(100, next.offsetX || 0)),
-                offsetY: Math.max(-100, Math.min(100, next.offsetY || 0)),
+                scale: ns,
+                offsetX: nx,
+                offsetY: ny,
                 exprWeight: Math.max(0.3, Math.min(1, next.exprWeight || 1)),
                 ampScale: Math.max(0.2, Math.min(2, next.ampScale || 1)),
                 idleMotion: next.idleMotion !== false,
