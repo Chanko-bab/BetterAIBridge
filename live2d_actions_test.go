@@ -9,7 +9,7 @@ import (
 
 func TestParseActionFileSkipsBrokenEntries(t *testing.T) {
 	raw := `{
-	  "version": 2,
+	  "version": 3,
 	  "maxPerReply": {"exec": 1, "state": 1},
 	  "actions": [
 	    {"id": "nod", "label": "点头", "class": "exec", "kind": "procedural", "preset": "nod", "ms": 1100},
@@ -93,8 +93,8 @@ func TestBuildActionSkeletonSkipsIdle(t *testing.T) {
 
 func TestBuildActionSkeletonWithoutModel3File(t *testing.T) {
 	specs := buildActionSkeleton(t.TempDir(), live2DMeta{Model3: "model/none.model3.json"})
-	if len(specs) != len(proceduralActions()) {
-		t.Fatalf("want only procedural, got %d", len(specs))
+	if len(specs) != len(proceduralActions())+len(poseActions()) {
+		t.Fatalf("want procedural+pose, got %d", len(specs))
 	}
 }
 
@@ -146,5 +146,28 @@ func TestAppendActionLogRotates(t *testing.T) {
 	fi, err := os.Stat(filepath.Join(dir, live2DActionLogFile))
 	if err != nil || fi.Size() == 0 {
 		t.Fatal("new log missing")
+	}
+}
+
+func TestPoseActions(t *testing.T) {
+	poses := poseActions()
+	if len(poses) != 17 {
+		t.Fatalf("want 17 poses, got %d", len(poses))
+	}
+	seen := map[string]bool{}
+	for _, p := range poses {
+		if p.Class != "state" || p.Kind != "pose" {
+			t.Fatalf("pose spec wrong: %+v", p)
+		}
+		if seen[p.ID] {
+			t.Fatalf("duplicate pose id: %s", p.ID)
+		}
+		seen[p.ID] = true
+	}
+	if poses[0].ID != "pose_lu_lu" || poses[0].Label != "仰首左望" {
+		t.Fatalf("first pose wrong: %+v", poses[0])
+	}
+	if poses[16].ID != "pose_none" || poses[16].Preset != "none" {
+		t.Fatalf("clear pose wrong: %+v", poses[16])
 	}
 }

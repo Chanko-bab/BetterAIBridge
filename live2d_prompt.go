@@ -69,9 +69,16 @@ func (k *Kernel) buildActionsPrompt() string {
 
 	execs := make([]string, 0, 8)
 	states := make([]string, 0, 8)
+	poses := make([]string, 0, 17)
 	current := ""
 	for _, s := range specs {
 		item := fmt.Sprintf("%s(%s)", s.ID, s.Label)
+		if s.Kind == "pose" {
+			if len(poses) < 17 {
+				poses = append(poses, item)
+			}
+			continue
+		}
 		switch s.Class {
 		case "exec":
 			if len(execs) < 12 {
@@ -97,6 +104,10 @@ func (k *Kernel) buildActionsPrompt() string {
 	} else {
 		b.WriteString("表情：这个模型没有表情。\n")
 	}
+	if len(poses) > 0 {
+		b.WriteString("姿势：" + strings.Join(poses, " ") + "\n")
+		b.WriteString("姿势是保持型状态：想换姿势就写 <<act:pose_xx_xx>>，回正写 <<act:pose_none>>；合适才用，不要频繁换。\n")
+	}
 	if current != "" {
 		b.WriteString("当前表情：" + current + "\n")
 	}
@@ -109,21 +120,24 @@ func (k *Kernel) buildActionsPrompt() string {
 }
 
 // pickActionPool 把「可执行动作」按次数平分成两类：模型自带的 motion 与程序化动作。
-// 两类都有时各占一半；只缺一类则全部给另一类，避免把动作池清空。
+// 保持型姿态（kind=pose）永远保留，不参与抽签。
 func pickActionPool(specs []ActionSpec) []ActionSpec {
-	var motions, procs []ActionSpec
+	var motions, procs, poses []ActionSpec
 	for _, spec := range specs {
-		if spec.Kind == "motion" {
+		switch spec.Kind {
+		case "motion":
 			motions = append(motions, spec)
-		} else if spec.Kind == "procedural" {
+		case "procedural":
 			procs = append(procs, spec)
+		case "pose":
+			poses = append(poses, spec)
 		}
 	}
 	if len(motions) == 0 || len(procs) == 0 {
 		return specs
 	}
 	if rand.Intn(2) == 0 {
-		return motions
+		return append(motions, poses...)
 	}
-	return procs
+	return append(procs, poses...)
 }

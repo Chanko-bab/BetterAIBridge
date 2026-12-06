@@ -13,15 +13,15 @@
  * - MEMORY_MB：Cubism 堆，大肥鱼的 moc3 就有 15.7 MiB，默认 16 MB 不够。
  */
 
-import { Tether } from "./tether";
-import { headLineFor } from "./tether-presets";
+import { Tether, type PoseSpec, type PoseState } from "./tether";
+import { headLineFor, poseByPreset } from "./tether-presets";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
 
 /** 一次可执行的动作：由 Go 的 actions.json 描述，前端只负责播。 */
 export interface StageAction {
     id: string;
-    kind: "motion" | "expression" | "procedural";
+    kind: "motion" | "expression" | "procedural" | "pose";
     group?: string;
     index?: number;
     name?: string;
@@ -112,6 +112,12 @@ export interface Live2DStageHandle {
     setLookTarget(x: number, y: number, weight?: number): void;
     /** 眼线：把注视点移到归一化坐标（-1..1），ms 为 saccade 时长。 */
     setEyeLine(x: number, y: number, ms?: number): void;
+    /** 底色姿态（16 姿态）：写一层可保持的偏移，动作叠加在它上面。 */
+    setPose(spec: PoseSpec, opts?: { ms?: number }): void;
+    /** 清除姿态，回到头捕基准。 */
+    clearPose(opts?: { ms?: number }): void;
+    /** 当前姿态 id，没有则为 null。 */
+    currentPose(): PoseState | null;
     tetherDebug(): Record<string, unknown>;
     tetherCaps(): { level: string; params: Record<string, boolean> };
     dispose(): void;
@@ -810,6 +816,17 @@ const planProcedural = (preset: ProcPreset) => {
                 if (completed) procedural = null;
                 return completed;
             }
+            if (action.kind === "pose") {
+                // 保持型姿态：状态语义，立刻生效，不占忙闸门。
+                if (!action.preset || action.preset === "none") {
+                    tether.clearPose();
+                    return true;
+                }
+                const spec = poseByPreset(action.preset);
+                if (!spec) return false;
+                tether.setPose(spec);
+                return true;
+            }
             if (action.kind === "motion") {
                 const group = action.group || "";
                 if (!group) return false;
@@ -972,6 +989,15 @@ const planProcedural = (preset: ProcPreset) => {
         },
         setEyeLine(x: number, y: number, ms = 80) {
             tether.setEyeLine(x, y, ms);
+        },
+        setPose(spec: PoseSpec, opts?: { ms?: number }) {
+            tether.setPose(spec, opts);
+        },
+        clearPose(opts?: { ms?: number }) {
+            tether.clearPose(opts);
+        },
+        currentPose(): PoseState | null {
+            return tether.currentPose();
         },
         tetherDebug() {
             return tether.debug() as unknown as Record<string, unknown>;

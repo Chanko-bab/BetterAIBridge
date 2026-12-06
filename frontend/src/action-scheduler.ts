@@ -9,7 +9,7 @@ export interface SchedulerAction {
     id: string;
     label: string;
     class: "exec" | "state";
-    kind: "motion" | "expression" | "procedural";
+    kind: "motion" | "expression" | "procedural" | "pose";
     group?: string;
     index?: number;
     name?: string;

@@ -20,10 +20,10 @@ const (
 	live2DActionsFile       = "actions.json"
 	live2DActionLogFile     = "action.jsonl"
 	live2DActionStatsFile   = "action.stats.json"
-	live2DActionsVersion    = 2
+	live2DActionsVersion    = 3
 	live2DActionsMaxBytes   = 256 << 10
 	live2DActionLogMaxBytes = 512 << 10
-	live2DActionMaxSpecs    = 32
+	live2DActionMaxSpecs    = 48
 	live2DActionMemoryProb  = 0.24 // 每个完成的 exec 动作写记忆的概率
 	live2DActionMemoryPerDy = 5    // 每个智能体每天最多写几条动作记忆
 	live2DActionBusyTTL     = 8 * time.Second
@@ -90,6 +90,38 @@ func proceduralActions() []ActionSpec {
 		{ID: "sway", Label: "晃一下", Class: "exec", Kind: "procedural", Preset: "sway", Ms: 2400, Memory: "我轻轻晃了一下。"},
 	{ID: "tilt", Label: "歪头", Class: "exec", Kind: "procedural", Preset: "tilt", Ms: 700, Memory: "我歪了歪头。"},
 	}
+}
+
+// poseActions 返回「两维四线」16 姿态 + 回正。
+// class=state：保持型姿态，不占动作忙闸门；kind=pose：走前端 tether.setPose/clearPose。
+// Preset 形如 "lu:lu"（头线档:眼线档），"none" 表示回正。
+func poseActions() []ActionSpec {
+	poses := []struct{ h, e, name string }{
+		{"lu", "lu", "仰首左望"}, {"lu", "ld", "嘴硬遮掩"}, {"lu", "ru", "翻白眼"}, {"lu", "rd", "轻蔑打量"},
+		{"ld", "lu", "委屈试探"}, {"ld", "ld", "沮丧回避"}, {"ld", "ru", "偷瞄憋笑"}, {"ld", "rd", "厌烦嫌恶"},
+		{"ru", "lu", "回瞥警惕"}, {"ru", "ld", "傲慢审视"}, {"ru", "ru", "俏皮向往"}, {"ru", "rd", "意外不信"},
+		{"rd", "lu", "示弱求助"}, {"rd", "ld", "心虚闪躲"}, {"rd", "ru", "隐忍不服"}, {"rd", "rd", "疲惫认命"},
+	}
+	out := make([]ActionSpec, 0, 17)
+	for _, p := range poses {
+		out = append(out, ActionSpec{
+			ID:     "pose_" + p.h + "_" + p.e,
+			Label:  p.name,
+			Class:  "state",
+			Kind:   "pose",
+			Preset: p.h + ":" + p.e,
+			Memory: fmt.Sprintf("我摆出了「%s」的姿势。", p.name),
+		})
+	}
+	out = append(out, ActionSpec{
+		ID:     "pose_none",
+		Label:  "回正",
+		Class:  "state",
+		Kind:   "pose",
+		Preset: "none",
+		Memory: "我收回了姿势。",
+	})
+	return out
 }
 
 // Live2DActions 返回当前动作表。任何失败都返回空表：动作不是聊天必需能力。
@@ -274,7 +306,7 @@ func (s *AppService) ensureActions(slug string, meta live2DMeta) ([]ActionSpec, 
 }
 
 func buildActionSkeleton(modelDir string, meta live2DMeta) []ActionSpec {
-	specs := proceduralActions()
+	specs := append(proceduralActions(), poseActions()...)
 	model3Path := filepath.Join(modelDir, filepath.FromSlash(strings.TrimPrefix(meta.Model3, "model/")))
 	b, err := os.ReadFile(model3Path)
 	if err != nil {
@@ -463,7 +495,7 @@ func parseActionFile(b []byte) ([]ActionSpec, error) {
 			continue
 		}
 		switch spec.Kind {
-		case "motion", "expression", "procedural":
+		case "motion", "expression", "procedural", "pose":
 		default:
 			continue
 		}

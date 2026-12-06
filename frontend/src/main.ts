@@ -1,4 +1,4 @@
-﻿import {AppService} from "../bindings/betteraibridge";
+import {AppService} from "../bindings/betteraibridge";
 import {Events, Window as WailsWindow} from "@wailsio/runtime";
 import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage} from "./live2d-stage";
@@ -3960,6 +3960,9 @@ const renderChat = () => {
         } catch {
             actions = [];
         }
+        // 姿态（kind=pose）不进动作条：保持型状态由模型用 <<act:pose_xx_xx>> 驱动，
+        // 手动验证在调试台完成——启动器界面不增加任何元素。
+        actions = actions.filter((a) => a.kind !== "pose");
         if (token !== live2dPageToken || !side.contains(box)) return;
         const badge = (a: ActionSpec) => (a.kind === "motion" ? "motion" : a.kind === "expression" ? "expr" : "proc");
         chips.innerHTML = actions.map((a, i) => `
