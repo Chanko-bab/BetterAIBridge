@@ -166,21 +166,49 @@ step(t11, 0.05);
 check("headline saturates at natural yaw", Math.abs(t11.debug().out.yaw - 22) < 0.01, t11.debug().out.yaw.toFixed(2));
 
 const t12 = new Tether(host);
-t12.setHeadCapture(host.width(), 450, 1);   // basePos.x → +0.85
-for (let i = 0; i < 12; i += 1) step(t12, 0.05);
+t12.setCaptureImmediate(true);
+t12.setHeadCapture(host.width(), 450, 1);   // 头捕推到最右
+step(t12, 0.05);
 t12.setHeadLine(22, 0, 0);
 step(t12, 0.05);
-// offset≈0.85 → neck≈1-0.35*(0.55)=0.8075 → 天花板≈17.77，out.yaw 必须显著低于 22。
-check("neck strain caps yaw", t12.debug().out.yaw < 18.5, t12.debug().out.yaw.toFixed(2));
+// 天花板固定在自然极限：头捕推边也不影响头线能转的角度。
+check("fixed ceiling ignores capture", Math.abs(t12.debug().out.yaw - 22) < 0.01, t12.debug().out.yaw.toFixed(2));
+
+// 固定天花板：头捕偏移不再收窄可执行上限；manual 钳到固定极限；recenterHeadline 缓回 0。
+const t13 = new Tether(host);
+t13.setCaptureImmediate(true);
+t13.setHeadCapture(host.width(), 450, 1);
+step(t13, 0.05);
+const ceil13 = t13.angleCeilings();
+check("ceilings fixed", Math.abs(ceil13.yaw - 22) < 0.01 && Math.abs(ceil13.pitch - 12) < 0.01 && Math.abs(ceil13.roll - 4) < 0.01, `${ceil13.yaw},${ceil13.pitch},${ceil13.roll}`);
+t13.setHeadLine(30, 30, 0);
+const m13 = t13.debug().manual;
+check("manual clamped to ceiling", Math.abs(m13.yaw - 22) < 0.05 && Math.abs(m13.pitch - 12) < 0.05, `${m13.yaw.toFixed(2)},${m13.pitch.toFixed(2)}`);
+t13.recenterHeadline(200);
+for (let i = 0; i < 15; i += 1) step(t13, 0.03);
+check("recenter returns manual", Math.abs(t13.debug().manual.yaw) < 0.2, t13.debug().manual.yaw.toFixed(2));
 
 // 多拍关键帧与加权采样（纯函数，规则见执行计划 Task 4）。
 const nod2 = headLineFor("nod", { amp: -10, dur: 735, attack: 0.4, beats: 2 });
-check("nod 2 beats 5 keys", nod2 && nod2.keys.length === 5, String(nod2 && nod2.keys.length));
-check("nod 2 beats peak", nod2 && Math.abs(nod2.keys[1].v + 10) < 0.01 && Math.abs(nod2.keys[3].v + 10) < 0.01, "");
-check("nod 2 beats ends 0", nod2 && Math.abs(nod2.keys[4].v) < 0.01, "");
+check("nod 2 beats 7 keys", nod2 && nod2.keys.length === 7, String(nod2 && nod2.keys.length));
+check(
+    "nod 2 beats peak",
+    nod2 && Math.abs(nod2.keys[1].v + 10) < 0.01 && Math.abs(nod2.keys[2].v + 10) < 0.01 &&
+        Math.abs(nod2.keys[4].v + 10) < 0.01 && Math.abs(nod2.keys[5].v + 10) < 0.01,
+    "",
+);
+check("nod 2 beats ends 0", nod2 && Math.abs(nod2.keys[6].v) < 0.01, "");
 const sh2 = headLineFor("shake", { amp: 13, dur: 1200, attack: 0.25, beats: 2 });
 check("shake 2 beats 6 keys", sh2 && sh2.keys.length === 6, String(sh2 && sh2.keys.length));
 check("shake alternates", sh2 && sh2.keys[1].v > 12 && sh2.keys[2].v < -12 && sh2.keys[5].v === 0, "");
 check("pickWeighted deterministic", pickWeighted([{ value: "a", weight: 0.5 }, { value: "b", weight: 0.5 }], 0.4) === "a", "");
+
+// 执行前「退回」：只退到给动作留出空间的那条边界（贴黄线），不回正中心。
+const t14 = new Tether(host);
+t14.setHeadLine(22, 0, 0);
+step(t14, 0.05);
+t14.retractHeadline({ yaw: 13 }, 200);   // 摇头峰值 13，天花板 22 → 只允许 manual ≤ 9
+for (let i = 0; i < 15; i += 1) step(t14, 0.03);
+check("retract leaves room for action", Math.abs(t14.debug().manual.yaw - 9) < 0.4, t14.debug().manual.yaw.toFixed(2));
 
 process.exit(fails ? 1 : 0);

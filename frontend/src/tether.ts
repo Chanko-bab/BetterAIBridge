@@ -83,6 +83,9 @@ export interface TetherDebug {
     pos: { x: number; y: number };
     /** 头捕活动区（舞台像素，左上角为 0,0；x/y 是中心点）。 */
     region: TetherRect;
+    /** 当前可执行的角度天花板（头捕靠近边缘时会收窄），调试叠层用它画黄框。 */
+    ceilYaw: number;
+    ceilPitch: number;
     mode: TetherCaps["mode"];
     headLine: { id: string; elapsed: number; duration: number } | null;
     queued: number;
@@ -119,12 +122,12 @@ export const TETHER_LIMITS = {
     yaw: 22,
     pitch: 12,
     roll: 4,
-    /** 张力耦合：头捕位置偏移每多 1 个身位，角度天花板收窄 neckStrain；deadzone 内不收。 */
-    neckStrain: 0.35,
-    neckDead: 0.3,
     eyeX: 0.95,
     eyeY: 0.75,
-    captureTau: 0.15,
+    /** 头捕位置跟手的时间常数（越小越快）；拖动时另走 captureImmediate。 */
+    capturePosTau: 0.03,
+    /** 头捕角度（倾身/滚转）的时间常数，略慢于位置，避免头抖。 */
+    captureAngleTau: 0.05,
     saccadeMs: 80,
     absoluteBlendMs: 90,
     /** 两条头线之间的最小间隔，避免连点叠成一段抖动。 */
@@ -180,12 +183,15 @@ export class Tether {
 
     /** 头线（蓝框）直接给的角度，保持到被清除。 */
     private manual = { yaw: 0, pitch: 0, roll: 0 };
+    /** 执行动作前的回正：manual 朝目标缓动，manualMs 为过渡时长。 */
+    private manualTarget = { yaw: 0, pitch: 0, roll: 0 };
+    private manualMs = 0;
     /** 底色姿态：动作与手动之下的一层，可保持。 */
     private pose = { yaw: 0, pitch: 0, roll: 0 };
     private poseEye = { x: 0, y: 0 };
     private poseTarget = { yaw: 0, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: 260 };
     private poseId = "";
-    /** 头捕立即生效（校准/测试用）；false 时按 captureTau 平滑。 */
+    /** 头捕立即生效（拖动/校准用）；false 时按 capturePosTau / captureAngleTau 平滑。 */
     private captureImmediate = false;
     /** 头捕跟随度 0.2..1：动作越强，头越少跟着走。 */
     private captureGain = 1;
@@ -261,6 +267,8 @@ export class Tether {
         this.manual.yaw = 0;
         this.manual.pitch = 0;
         this.manual.roll = 0;
+        this.manualTarget = { yaw: 0, pitch: 0, roll: 0 };
+        this.manualMs = 0;
         this.line.yaw = 0;
         this.line.pitch = 0;
         this.line.roll = 0;
@@ -332,15 +340,73 @@ export class Tether {
         if (!Number.isFinite(yaw)) yaw = 0;
         if (!Number.isFinite(pitch)) pitch = 0;
         if (!Number.isFinite(roll)) roll = 0;
-        this.manual = {
-            yaw: clamp(Number(yaw) || 0, -TETHER_LIMITS.yaw, TETHER_LIMITS.yaw),
-            pitch: clamp(Number(pitch) || 0, -TETHER_LIMITS.pitch, TETHER_LIMITS.pitch),
-            roll: clamp(Number(roll) || 0, -TETHER_LIMITS.roll, TETHER_LIMITS.roll),
+        // 钳到「当前可执行上限」：蓝框拖不出真实能转到的位置，免得显示与头脱节。
+        const ceil = this.angleCeilings();
+        const next = {
+            yaw: clamp(Number(yaw) || 0, -ceil.yaw, ceil.yaw),
+            pitch: clamp(Number(pitch) || 0, -ceil.pitch, ceil.pitch),
+            roll: clamp(Number(roll) || 0, -ceil.roll, ceil.roll),
         };
+        this.manual = next;
+        this.manualTarget = { ...next };
+        this.manualMs = 0;
     }
 
     clearHeadLine(): void {
         this.manual = { yaw: 0, pitch: 0, roll: 0 };
+        this.manualTarget = { yaw: 0, pitch: 0, roll: 0 };
+        this.manualMs = 0;
+    }
+
+    /** 头线/头捕平级：角度天花板是固定自然极限，不随头捕位置收窄。
+     *  动作撞红框由「锁线 + 执行前退回」解决，与头捕位置无关。 */
+    angleCeilings(): { yaw: number; pitch: number; roll: number } {
+        return { yaw: TETHER_LIMITS.yaw, pitch: TETHER_LIMITS.pitch, roll: TETHER_LIMITS.roll };
+    }
+
+    /** 执行动作前的回正：manual 在 ms 内缓回 0（不占动作忙闸门，不碰姿态）。 */
+    recenterHeadline(ms = 200): void {
+        this.manualTarget = { yaw: 0, pitch: 0, roll: 0 };
+        this.manualMs = Math.max(16, ms);
+    }
+
+    /** 动作执行前的「退回」：只退到刚好给动作留出空间的边界（贴住黄线），不回正中心。
+     *  amp 是该动作在各轴上的关键帧偏移（含正负），没有的轴按 0 处理。
+     *  返回这次退回需要移动的最大幅度（0 表示当前位置本来就能装下这个动作）。 */
+    retractHeadline(amp: { yaw?: number; pitch?: number; roll?: number } = {}, ms = 200): number {
+        const ceil = this.angleCeilings();
+        const rest = {
+            yaw: this.pose.yaw + this.line.yaw,
+            pitch: this.pose.pitch + this.line.pitch,
+            roll: this.pose.roll + this.line.roll,
+        };
+        const cur = {
+            yaw: rest.yaw + this.manual.yaw,
+            pitch: rest.pitch + this.manual.pitch,
+            roll: rest.roll + this.manual.roll,
+        };
+        const want = { yaw: 0, pitch: 0, roll: 0 };
+        (["yaw", "pitch", "roll"] as const).forEach((axis) => {
+            const limit = ceil[axis];
+            const peak = Math.abs(amp[axis] || 0);
+            const room = Math.max(0, limit - peak);
+            if (room <= 0.001) {
+                want[axis] = 0;
+                return;
+            }
+            want[axis] = clamp(clamp(cur[axis], -room, room), -limit, limit);
+        });
+        this.manualTarget = {
+            yaw: clamp(want.yaw - rest.yaw, -ceil.yaw, ceil.yaw),
+            pitch: clamp(want.pitch - rest.pitch, -ceil.pitch, ceil.pitch),
+            roll: clamp(want.roll - rest.roll, -ceil.roll, ceil.roll),
+        };
+        this.manualMs = Math.max(16, ms);
+        return Math.max(
+            Math.abs(this.manualTarget.yaw - this.manual.yaw),
+            Math.abs(this.manualTarget.pitch - this.manual.pitch),
+            Math.abs(this.manualTarget.roll - this.manual.roll),
+        );
     }
 
     /** 显式眼线：眼线唯一的驱动来源（随机游走已废除）。 */
@@ -401,6 +467,22 @@ export class Tether {
         this.pose.roll = lerpExp(this.pose.roll, this.poseTarget.roll, delta, poseTau);
         this.poseEye.x = lerpExp(this.poseEye.x, this.poseTarget.eyeX, delta, poseTau);
         this.poseEye.y = lerpExp(this.poseEye.y, this.poseTarget.eyeY, delta, poseTau);
+        // 执行前回正：只把「拖蓝框」那份缓回 0，16 姿态底色不动。
+        if (this.manualMs > 0) {
+            const manualTau = Math.max(0.03, this.manualMs / 3000);
+            const nearTarget =
+                Math.abs(this.manual.yaw - this.manualTarget.yaw) +
+                Math.abs(this.manual.pitch - this.manualTarget.pitch) +
+                Math.abs(this.manual.roll - this.manualTarget.roll) < 0.01;
+            if (nearTarget) {
+                this.manual = { ...this.manualTarget };
+                this.manualMs = 0;
+            } else {
+                this.manual.yaw = lerpExp(this.manual.yaw, this.manualTarget.yaw, delta, manualTau);
+                this.manual.pitch = lerpExp(this.manual.pitch, this.manualTarget.pitch, delta, manualTau);
+                this.manual.roll = lerpExp(this.manual.roll, this.manualTarget.roll, delta, manualTau);
+            }
+        }
 
         if (!this.enabled) return;
 
@@ -419,6 +501,7 @@ export class Tether {
     }
 
     debug(): TetherDebug {
+        const ceil = this.angleCeilings();
         return {
             enabled: this.enabled,
             paused: this.paused,
@@ -432,6 +515,8 @@ export class Tether {
             out: this.compose(),
             pos: { ...this.basePos },
             region: { ...this.region },
+            ceilYaw: ceil.yaw,
+            ceilPitch: ceil.pitch,
             mode: this.caps.mode,
             headLine: this.active
                 ? {
@@ -459,9 +544,9 @@ export class Tether {
             return;
         }
         if (this.target.weight <= 0.001) {
-            this.base.yaw = lerpExp(this.base.yaw, 0, dt, TETHER_LIMITS.captureTau);
-            this.base.pitch = lerpExp(this.base.pitch, 0, dt, TETHER_LIMITS.captureTau);
-            this.base.roll = lerpExp(this.base.roll, 0, dt, TETHER_LIMITS.captureTau);
+            this.base.yaw = lerpExp(this.base.yaw, 0, dt, TETHER_LIMITS.captureAngleTau);
+            this.base.pitch = lerpExp(this.base.pitch, 0, dt, TETHER_LIMITS.captureAngleTau);
+            this.base.roll = lerpExp(this.base.roll, 0, dt, TETHER_LIMITS.captureAngleTau);
             return;
         }
 
@@ -474,9 +559,9 @@ export class Tether {
 
         // 头捕 = 头的位置。有位移参数就直接写位置，头跟着点走；
         // 没有时退回倾身（lean）或整体位移（offset），角度只作为近似。
-        this.basePos.x = this.captureImmediate ? u * POSITION_GAIN : lerpExp(this.basePos.x, u * POSITION_GAIN, dt, TETHER_LIMITS.captureTau);
+        this.basePos.x = this.captureImmediate ? u * POSITION_GAIN : lerpExp(this.basePos.x, u * POSITION_GAIN, dt, TETHER_LIMITS.capturePosTau);
         // v 是屏幕坐标（向下为正）；参数 Y 向上为正，这里不加负号会让“往下拖=往上抬头”。
-        this.basePos.y = this.captureImmediate ? v * POSITION_GAIN : lerpExp(this.basePos.y, v * POSITION_GAIN, dt, TETHER_LIMITS.captureTau);
+        this.basePos.y = this.captureImmediate ? v * POSITION_GAIN : lerpExp(this.basePos.y, v * POSITION_GAIN, dt, TETHER_LIMITS.capturePosTau);
 
         // NaN 自愈：任何一次非法写入都不能把 basePos 永久污染。
         if (!Number.isFinite(this.basePos.x)) this.basePos.x = u * POSITION_GAIN;
@@ -487,9 +572,9 @@ export class Tether {
         const leanPitch = this.caps.mode === "position" ? 0 : -Math.tanh(soft * v) * TETHER_LIMITS.pitch;
         const roll = Math.tanh(soft * u) * TETHER_LIMITS.roll;
 
-        this.base.yaw = lerpExp(this.base.yaw, this.caps.angleX ? leanYaw : 0, dt, TETHER_LIMITS.captureTau);
-        this.base.pitch = lerpExp(this.base.pitch, this.caps.angleY ? leanPitch : 0, dt, TETHER_LIMITS.captureTau);
-        this.base.roll = lerpExp(this.base.roll, this.caps.angleZ ? roll : 0, dt, TETHER_LIMITS.captureTau);
+        this.base.yaw = lerpExp(this.base.yaw, this.caps.angleX ? leanYaw : 0, dt, TETHER_LIMITS.captureAngleTau);
+        this.base.pitch = lerpExp(this.base.pitch, this.caps.angleY ? leanPitch : 0, dt, TETHER_LIMITS.captureAngleTau);
+        this.base.roll = lerpExp(this.base.roll, this.caps.angleZ ? roll : 0, dt, TETHER_LIMITS.captureAngleTau);
     }
 
     private startLine(line: HeadLine, duration: number): void {
@@ -580,14 +665,11 @@ export class Tether {
     private compose(): { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number } {
         // 无 eyeLead：头捕(基准)+姿态+头线+手动四层相加；眼线只在眼睛通道，不带动头。
         // 张力耦合：头捕偏得越多，脖子能拧的角度越少——从根上消灭「头线离头捕过远」。
-        const offset = Math.hypot(this.basePos.x, this.basePos.y);
-        const neck = 1 - TETHER_LIMITS.neckStrain * Math.max(0, offset - TETHER_LIMITS.neckDead);
-        const yawCeil = TETHER_LIMITS.yaw * neck;
-        const pitchCeil = TETHER_LIMITS.pitch * neck;
-        const rollCeil = TETHER_LIMITS.roll * neck;
-        const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -yawCeil, yawCeil);
-        const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -pitchCeil, pitchCeil);
-        const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -rollCeil, rollCeil);
+        // 天花板统一走 angleCeilings()：钳制、蓝框投影、手动钳制三处同源，不再各说各话。
+        const ceil = this.angleCeilings();
+        const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -ceil.yaw, ceil.yaw);
+        const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -ceil.pitch, ceil.pitch);
+        const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -ceil.roll, ceil.roll);
 
         const eyeX = clamp(this.eye.x + this.poseEye.x, -TETHER_LIMITS.eyeX, TETHER_LIMITS.eyeX);
         const eyeY = clamp(this.eye.y + this.poseEye.y, -TETHER_LIMITS.eyeY, TETHER_LIMITS.eyeY);
@@ -603,6 +685,8 @@ export class Tether {
     }
 
     private write(out: { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number }): void {
+        // 语义约定：yaw 正 = 观众视角的「向右看」。实测大肥鱼模型 ParamAngleX 正 = 屏幕右，
+        // 所以这里不再取反（曾按 Cubism 文档取负，结果「向右偏移却看左」）。
         if (this.caps.angleX) this.host.writeParam(TETHER_PARAMS.angleX, out.yaw);
         if (this.caps.angleY) this.host.writeParam(TETHER_PARAMS.angleY, out.pitch);
         if (this.caps.angleZ) this.host.writeParam(TETHER_PARAMS.angleZ, out.roll);
