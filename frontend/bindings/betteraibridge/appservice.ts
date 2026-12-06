@@ -364,6 +364,13 @@ export function ListModules(): $CancellablePromise<$models.ModuleView[] | null> 
 }
 
 /**
+ * Live2DActionConfig 返回当前智能体的动作配置（文件缺省时按动作表生成一份）。
+ */
+export function Live2DActionConfig(slug: string): $CancellablePromise<$models.Live2DActionConfig> {
+    return $Call.ByID(1961665050, slug);
+}
+
+/**
  * Live2DActions 返回当前动作表。任何失败都返回空表：动作不是聊天必需能力。
  */
 export function Live2DActions(slug: string): $CancellablePromise<$models.ActionSpec[] | null> {
@@ -640,6 +647,13 @@ export function SaveBackground(dataURL: string, opacity: number): $CancellablePr
  */
 export function SaveLLMConfig(apiKey: string, baseURL: string, model: string): $CancellablePromise<$models.LLMConfigView> {
     return $Call.ByID(160545752, apiKey, baseURL, model);
+}
+
+/**
+ * SaveLive2DActionConfig 写回 actions.txt；越界值夹回允许区间。
+ */
+export function SaveLive2DActionConfig(slug: string, cfg: $models.Live2DActionConfig): $CancellablePromise<void> {
+    return $Call.ByID(979385579, slug, cfg);
 }
 
 export function SaveLive2DConfig(slug: string, cfg: $models.Live2DConfig): $CancellablePromise<$models.Live2DConfig> {

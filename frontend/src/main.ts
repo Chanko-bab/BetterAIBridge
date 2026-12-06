@@ -2209,32 +2209,34 @@ const renderChat = () => {
                 }
             });
         });
-        document.querySelectorAll<HTMLButtonElement>("[data-bind]").forEach((btn) => {
-            btn.addEventListener("click", async () => {
+        // 绑定/解绑走事件委托：列表每次重绘都会换掉按钮节点，逐按钮监听容易
+        // 出现「点了没反应 / 要连点两次」。委托挂在容器上，重绘后依然有效。
+        if (!body.dataset.bindDelegated) {
+            body.dataset.bindDelegated = "1";
+            body.addEventListener("click", async (ev) => {
+                const target = ev.target as HTMLElement | null;
+                const bindBtn = target?.closest<HTMLButtonElement>("[data-bind]");
+                const unbindBtn = target?.closest<HTMLButtonElement>("[data-unbind]");
+                const btn = bindBtn || unbindBtn;
+                if (!btn || btn.disabled) return;
                 btn.disabled = true;
                 try {
-                    await AppService.BindModule(btn.dataset.bind || "");
-                    toast("已绑定给当前智能体");
+                    if (bindBtn) {
+                        await AppService.BindModule(bindBtn.dataset.bind || "");
+                        toast("已绑定给当前智能体");
+                    } else if (unbindBtn) {
+                        await AppService.UnbindModule(unbindBtn.dataset.unbind || "");
+                        toast("已解绑");
+                    }
                     await renderMods();
                 } catch (err) {
                     btn.disabled = false;
                     toast(String(err));
-                }
-            });
-        });
-        document.querySelectorAll<HTMLButtonElement>("[data-unbind]").forEach((btn) => {
-            btn.addEventListener("click", async () => {
-                btn.disabled = true;
-                try {
-                    await AppService.UnbindModule(btn.dataset.unbind || "");
-                    toast("已解绑");
+                    // 失败多半是状态过期（别处已绑走/引用不一致），刷新让按钮回到真实状态。
                     await renderMods();
-                } catch (err) {
-                    btn.disabled = false;
-                    toast(String(err));
                 }
             });
-        });
+        }
         document.querySelectorAll<HTMLButtonElement>("[data-logs]").forEach((btn) => {
             btn.addEventListener("click", () => {
                 const id = btn.dataset.logs || "";
@@ -3774,6 +3776,15 @@ const renderChat = () => {
     let live2dPageToken = 0;
     let live2dVoiceAnalyser: AnalyserNode | null = null;
     let live2dVoicePlaying = false;
+    // actions.txt 的动作语义/概率配置 + 空闲自动动作计时器。
+    let live2dActionCfg: {
+        gapMin: number;
+        gapMax: number;
+        normalProb: number;
+        items: { id: string; name: string; desc: string; prob: number }[];
+    } | null = null;
+    let live2dIdleTimer: number | null = null;
+    let live2dIdleSpecs: ActionSpec[] = [];
 
     const live2dSlug = () => new URLSearchParams(location.search).get("slug") || "";
 
@@ -3953,7 +3964,8 @@ const renderChat = () => {
         const chips = box.querySelector<HTMLElement>(".l2d-chips")!;
         box.dataset.chips = "1";
         (box as unknown as { setChipsBusy?: (busy: boolean) => void }).setChipsBusy = (busy: boolean) => {
-            chips.querySelectorAll<HTMLButtonElement>("button").forEach((btn) => { btn.disabled = busy; });
+            // 忙时只做视觉提示，不禁用按钮：禁用会把单击吞掉，看起来像「要点两次」。
+            chips.classList.toggle("is-busy", busy);
         };
         let actions: ActionSpec[] = [];
         try {
@@ -3971,11 +3983,13 @@ const renderChat = () => {
                 <span class="l2d-chip-label">${esc(a.label)}</span>
                 <i class="l2d-chip-badge">${badge(a)}</i>
             </button>`).join("");
-        chips.querySelectorAll<HTMLButtonElement>("[data-act]").forEach((btn) => {
-            btn.addEventListener("click", () => {
-                const hit = actions.find((a) => a.id === btn.dataset.act);
-                if (hit) void runAction(hit);
-            });
+        // 事件委托：chips 容器只绑一次，内部按钮重建也不会丢监听（之前每次刷新
+        // 都重建按钮，第一次点击常打在旧 DOM 上，于是「要点两次」）。
+        chips.addEventListener("click", (ev) => {
+            const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-act]");
+            if (!btn || !chips.contains(btn)) return;
+            const hit = actions.find((a) => a.id === btn.dataset.act);
+            if (hit) void runAction(hit);
         });
     };
 
@@ -4051,20 +4065,25 @@ const renderChat = () => {
         }
         if (token !== live2dPageToken || !box.isConnected) return;
         type NumKey = "scale" | "offsetX" | "offsetY" | "exprWeight" | "ampScale";
+        // 大小 1.0 = 铺满视口且不裁切（等比缩放的上限）；0.2 起可缩得很小。
         const rows: [string, NumKey, number, number, number][] = [
-            ["大小", "scale", 0.6, 1.6, 0.02],
-            ["左右", "offsetX", -120, 120, 1],
-            ["上下", "offsetY", -120, 120, 1],
+            ["大小", "scale", 0.2, 1.6, 0.02],
+            ["左右", "offsetX", -100, 100, 1],
+            ["上下", "offsetY", -100, 100, 1],
             ["表情强度", "exprWeight", 0.3, 1, 0.01],
-            ["动作幅度", "ampScale", 0.6, 1.5, 0.01],
+            ["动作幅度", "ampScale", 0.2, 2, 0.01],
         ];
+        const fmt = (n: number) => String(Math.round(n * 100) / 100);
         for (const [label, key, min, max, step] of rows) {
             const row = document.createElement("div");
             row.className = "l2d-view-row";
             row.innerHTML = `
                 <span class="l2d-view-name">${label}</span>
-                <input class="l2d-view-input" type="range" data-view="${key}" min="${min}" max="${max}" step="${step}" value="${view[key]}">
-                <span class="l2d-view-value">${String(Math.round(view[key] * 100) / 100)}</span>`;
+                <span class="l2d-view-edge">${fmt(min)}</span>
+                <input class="l2d-view-input" type="range" data-view="${key}" min="${min}" max="${max}" step="${step}" value="${fmt(view[key])}">
+                <span class="l2d-view-edge">${fmt(max)}</span>
+                <input class="l2d-view-num" type="number" data-view-num="${key}" min="${min}" max="${max}" step="${step}" value="${fmt(view[key])}">
+                <button class="l2d-view-ok" data-view-ok="${key}" title="按输入框数值设置">确定</button>`;
             box.appendChild(row);
         }
         const toggle = document.createElement("label");
@@ -4085,6 +4104,28 @@ const renderChat = () => {
                 void AppService.SaveLive2DView(target, view).catch(() => undefined);
             }, 400);
         };
+        const rowOf = (key: string) => box.querySelector<HTMLElement>(`.l2d-view-row:has([data-view="${key}"])`);
+        const syncRow = (key: NumKey) => {
+            const row = rowOf(key);
+            const range = row?.querySelector<HTMLInputElement>(".l2d-view-input");
+            const num = row?.querySelector<HTMLInputElement>(".l2d-view-num");
+            const text = fmt(view[key]);
+            if (range) range.value = text;
+            if (num) num.value = text;
+        };
+        const applyRow = (key: NumKey, raw: number, fromInput = false) => {
+            const row = rowOf(key);
+            const range = row?.querySelector<HTMLInputElement>(".l2d-view-input");
+            const min = Number(range?.min ?? -Infinity);
+            const max = Number(range?.max ?? Infinity);
+            if (!Number.isFinite(raw)) return;
+            const n = Math.max(min, Math.min(max, raw));
+            view[key] = n;
+            syncRow(key);
+            if (fromInput) live2dStage?.applyView(view);
+            save();
+            return n;
+        };
         box.querySelector<HTMLInputElement>("[data-view-idle]")?.addEventListener("change", (ev) => {
             view.idleMotion = (ev.target as HTMLInputElement).checked;
             live2dStage?.applyView(view);
@@ -4093,32 +4134,160 @@ const renderChat = () => {
 
         box.querySelectorAll<HTMLInputElement>("[data-view]").forEach((input) => {
             const key = input.dataset.view as NumKey;
-            const valueLabel = input.closest(".l2d-view-row")?.querySelector<HTMLElement>(".l2d-view-value");
-            const sync = () => {
+            input.addEventListener("input", () => {
                 const n = Number(input.value);
                 view[key] = n;
-                if (valueLabel) {
-                    valueLabel.textContent = String(Math.round(n * 100) / 100);
-                }
+                syncRow(key);
                 live2dStage?.applyView(view);
                 save();
+            });
+        });
+        box.querySelectorAll<HTMLButtonElement>("[data-view-ok]").forEach((btn) => {
+            const key = btn.dataset.viewOk as NumKey;
+            const commit = () => {
+                const num = rowOf(key)?.querySelector<HTMLInputElement>(".l2d-view-num");
+                if (!num) return;
+                applyRow(key, Number(num.value), true);
             };
-            input.addEventListener("input", sync);
-            input.addEventListener("change", save);
+            btn.addEventListener("click", commit);
+            rowOf(key)?.querySelector<HTMLInputElement>(".l2d-view-num")?.addEventListener("keydown", (ev) => {
+                if ((ev as KeyboardEvent).key === "Enter") commit();
+            });
         });
         box.querySelector<HTMLButtonElement>("[data-view-reset]")?.addEventListener("click", () => {
             view = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1, idleMotion: true };
-            box.querySelectorAll<HTMLInputElement>("[data-view]").forEach((input) => {
-                const key = input.dataset.view as keyof typeof view;
-                input.value = String(view[key]);
-                const valueLabel = input.closest(".l2d-view-row")?.querySelector<HTMLElement>(".l2d-view-value");
-                if (valueLabel) {
-                    valueLabel.textContent = `${view[key]}`;
-                }
-            });
+            (["scale", "offsetX", "offsetY", "exprWeight", "ampScale"] as NumKey[]).forEach((key) => syncRow(key));
+            const idle = box.querySelector<HTMLInputElement>("[data-view-idle]");
+            if (idle) idle.checked = true;
             live2dStage?.applyView(view);
             save();
         });
+    };
+
+    // 概率性：读 actions.txt（间隔 + 普通动作概率 + 每动作概率），改完即存。
+    const mountProbabilityBox = (side: HTMLElement, target: string, token: number) => {
+        const box = document.createElement("div");
+        box.className = "l2d-motion-box l2d-prob-box";
+        box.innerHTML = `<div class="l2d-motion-head">概率性</div><div class="l2d-prob-body">正在读 actions.txt…</div>`;
+        side.insertBefore(box, side.querySelector(".l2d-actions"));
+        const body = box.querySelector<HTMLElement>(".l2d-prob-body")!;
+        let cfg: NonNullable<typeof live2dActionCfg> | null = null;
+        const save = () => {
+            if (!cfg) return;
+            void AppService.SaveLive2DActionConfig(target, cfg as never).catch(() => undefined);
+        };
+        const row = (label: string, min: number, max: number, value: number, unit: string, on: (v: number) => void) => {
+            const wrap = document.createElement("div");
+            wrap.className = "l2d-view-row";
+            wrap.innerHTML = `<span class="l2d-view-name">${esc(label)}</span><span class="l2d-view-edge">${min}${unit}</span><input class="l2d-view-range" type="range" min="${min}" max="${max}" step="1" value="${value}"><span class="l2d-view-edge">${max}${unit}</span><input class="l2d-view-num" type="number" min="${min}" max="${max}" value="${value}"><button class="l2d-view-ok" type="button">确定</button>`;
+            const range = wrap.querySelector<HTMLInputElement>("input[type=range]")!;
+            const num = wrap.querySelector<HTMLInputElement>(".l2d-view-num")!;
+            const commit = (raw: number, fromInput: boolean) => {
+                const n = Math.max(min, Math.min(max, Math.round(fromInput ? raw : Number(range.value))));
+                range.value = String(n);
+                num.value = String(n);
+                on(n);
+                save();
+            };
+            range.addEventListener("input", () => commit(Number(range.value), false));
+            wrap.querySelector(".l2d-view-ok")!.addEventListener("click", () => commit(Number(num.value), true));
+            num.addEventListener("keydown", (ev) => {
+                if (ev.key === "Enter") commit(Number(num.value), true);
+            });
+            return wrap;
+        };
+        void Promise.all([
+            AppService.Live2DActionConfig(target) as unknown as Promise<NonNullable<typeof live2dActionCfg>>,
+            AppService.Live2DActions(target) as unknown as Promise<ActionSpec[]>,
+        ])
+            .then(([raw, specs]) => {
+                if (token !== live2dPageToken) return;
+                cfg = raw;
+                live2dActionCfg = cfg;
+                live2dIdleSpecs = specs || [];
+                body.innerHTML = "";
+                body.append(
+                    row("间隔最小", 1, 60, Math.round(cfg.gapMin), "s", (v) => {
+                        if (cfg) cfg.gapMin = v;
+                        restartIdleRunner(target, token);
+                    }),
+                    row("间隔最大", 1, 60, Math.round(cfg.gapMax), "s", (v) => {
+                        if (cfg) cfg.gapMax = v;
+                        restartIdleRunner(target, token);
+                    }),
+                    row("普通动作", 0, 100, cfg.normalProb, "%", (v) => {
+                        if (cfg) cfg.normalProb = v;
+                    }),
+                );
+                const list = document.createElement("div");
+                list.className = "l2d-prob-list";
+                for (const item of cfg.items) {
+                    if (item.id.startsWith("pose_") || !item.name) continue;
+                    const line = document.createElement("div");
+                    line.className = "l2d-prob-line";
+                    line.title = item.desc || item.id;
+                    line.innerHTML = `<span class="l2d-prob-name">${esc(item.name)}</span><input class="l2d-view-range" type="range" min="0" max="100" step="1" value="${item.prob}"><span class="l2d-view-num-text">${item.prob}%</span>`;
+                    const r = line.querySelector<HTMLInputElement>("input")!;
+                    const text = line.querySelector<HTMLElement>(".l2d-view-num-text")!;
+                    r.addEventListener("input", () => {
+                        item.prob = Number(r.value);
+                        text.textContent = `${item.prob}%`;
+                        save();
+                    });
+                    list.append(line);
+                }
+                const hint = document.createElement("div");
+                hint.className = "l2d-prob-hint";
+                hint.textContent = "语义与概率可直接改 actions.txt（数据根/live2d/<slug>/actions.txt）";
+                body.append(list, hint);
+                restartIdleRunner(target, token);
+            })
+            .catch(() => {
+                if (token !== live2dPageToken) return;
+                body.textContent = "读不到 actions.txt。";
+            });
+    };
+
+    const stopIdleRunner = () => {
+        if (live2dIdleTimer !== null) window.clearTimeout(live2dIdleTimer);
+        live2dIdleTimer = null;
+    };
+
+    // 空闲自动动作：每隔 gapMin~gapMax 秒掷一次，按每动作概率加权挑一个执行。
+    const restartIdleRunner = (target: string, token: number) => {
+        stopIdleRunner();
+        const tick = () => {
+            if (token !== live2dPageToken) return;
+            const cfg = live2dActionCfg;
+            const gap = cfg
+                ? Math.max(2, cfg.gapMin + Math.random() * Math.max(0, cfg.gapMax - cfg.gapMin))
+                : 12;
+            live2dIdleTimer = window.setTimeout(() => {
+                runIdleAction(target, token);
+                tick();
+            }, gap * 1000);
+        };
+        tick();
+    };
+
+    const runIdleAction = (target: string, token: number) => {
+        if (token !== live2dPageToken || !live2dStage || !live2dScheduler) return;
+        if (document.visibilityState !== "visible") return;
+        const cfg = live2dActionCfg;
+        if (!cfg) return;
+        const items = live2dIdleSpecs
+            .filter((a) => a.class === "exec" && a.kind !== "pose")
+            .map((a) => ({ action: a, prob: cfg.items.find((i) => i.id === a.id)?.prob ?? 0 }))
+            .filter((x) => x.prob > 0);
+        if (!items.length) return;
+        const total = items.reduce((sum, x) => sum + x.prob, 0);
+        let roll = Math.random() * total;
+        for (const item of items) {
+            roll -= item.prob;
+            if (roll > 0) continue;
+            void live2dScheduler.run(toSchedulerAction(item.action, "model")).catch(() => undefined);
+            return;
+        }
     };
 
     // 姿态 16 格：两维四线（头线 4 × 眼线 4），点一下保持到回正或下一个姿态。
@@ -4165,7 +4334,10 @@ const renderChat = () => {
             if (token !== live2dPageToken || !live2dScheduler) return;
             void AppService.TakePendingActions(target)
                 .then((list) => {
+                    const normalProb = live2dActionCfg ? live2dActionCfg.normalProb : 100;
                     for (const spec of (list || []) as unknown as ActionSpec[]) {
+                        // 普通动作概率：模型挑的动作也按这个概率决定播不播。
+                        if (normalProb < 100 && Math.random() * 100 >= normalProb) continue;
                         void live2dScheduler?.run(toSchedulerAction(spec, "model")).catch(() => undefined);
                     }
                 })
@@ -4206,6 +4378,7 @@ const renderChat = () => {
         void mountExpressionChips(target, side, token);
         void mountViewControls(target, token);
         mountPoseGrid(side);
+        mountProbabilityBox(side, target, token);
         void attachLive2D(stage, target, info, token);
         startActionPoll(target, token);
     };

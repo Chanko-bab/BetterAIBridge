@@ -114,6 +114,19 @@ func (k *Kernel) buildActionsPrompt() string {
 	if actionBusyFor(k.agent.Slug) {
 		b.WriteString("这个动作正在做：这一轮不要再选动作。\n")
 	}
+	// actions.txt 是用户可手写的动作语义与概率表；存在就把语义和节奏告诉模型。
+	cfg := readActionCfg(filepath.Dir(root), k.agent.Slug, specs)
+	semantics := make([]string, 0, 12)
+	for _, it := range cfg.Items {
+		if it.Desc == "" || it.Prob <= 0 || len(semantics) >= 12 {
+			continue
+		}
+		semantics = append(semantics, it.ID+"="+it.Desc)
+	}
+	if len(semantics) > 0 {
+		b.WriteString("动作语义：" + strings.Join(semantics, "；") + "\n")
+	}
+	b.WriteString(fmt.Sprintf("动作频率：普通动作 %d%% 概率执行；空闲时每 %.0f~%.0f 秒可能自己做一个动作（各动作概率见 actions.txt）。\n", cfg.NormalProb, cfg.GapMin, cfg.GapMax))
 	b.WriteString("\n想做一个动作，就在回复的最后单独一行写 <<act:id>>，不要解释这一行。\n")
 	b.WriteString("一轮最多一个动作；表情不主动换。对话里不要写任何括注、旁白、动作描写（〖〗、【】、（）都不行）。")
 	return b.String()

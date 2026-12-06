@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -448,32 +449,68 @@ func (s *AppService) HubLog(limit, days int) []map[string]any {
 		days = 3
 	}
 	cutoff := time.Now().AddDate(0, 0, -days)
+	// 选择者模式（启动器首页）s.slug 是空的：这时把每个智能体的 hub 合成一条时间线，
+	// 否则启动器里的「信息统筹」日志永远是空的。agent 模式仍然只看自己。
+	if strings.TrimSpace(s.slug) == "" {
+		return s.hubLogAll(limit, cutoff)
+	}
 	events := NewHub(s.store.AgentDir(s.slug)).RecentSince(limit, cutoff)
 	// The log is read by people and, later, by the agent itself: show names,
 	// keep the role word in `role` for debugging and filtering.
 	who, _ := s.store.Get(s.slug)
 	out := make([]map[string]any, 0, len(events))
 	for _, e := range events {
-		item := map[string]any{
-			"seq":        e.Seq,
-			"at":         e.At,
-			"project":    e.Project,
-			"function":   e.Function,
-			"actor":      slotLabel(who, e.Actor),
-			"role":       e.Actor,
-			"text":       e.Text,
-			"summary":    e.Summary,
-			"intent":     e.Intent,
-			"references": e.References,
-			"knowledge":  e.Knowledge,
-			"importance": e.Importance,
-			"visibility": e.Visibility,
-			"memory":     e.Memory,
-			"source":     e.Source,
-		}
-		out = append(out, item)
+		out = append(out, hubLogItem(who, e))
 	}
 	return out
+}
+
+// hubLogAll 把全部智能体的 hub 事件按时间合并（选择者模式的日志页用）。
+func (s *AppService) hubLogAll(limit int, cutoff time.Time) []map[string]any {
+	agents, err := s.store.Agents()
+	if err != nil || len(agents) == 0 {
+		return []map[string]any{}
+	}
+	type row struct {
+		at   string
+		item map[string]any
+	}
+	rows := make([]row, 0, limit)
+	for _, who := range agents {
+		events := NewHub(s.store.AgentDir(who.Slug)).RecentSince(limit, cutoff)
+		for _, e := range events {
+			rows = append(rows, row{at: e.At, item: hubLogItem(who, e)})
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].at < rows[j].at })
+	if len(rows) > limit {
+		rows = rows[len(rows)-limit:]
+	}
+	out := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.item)
+	}
+	return out
+}
+
+func hubLogItem(who Agent, e HubEvent) map[string]any {
+	return map[string]any{
+		"seq":        e.Seq,
+		"at":         e.At,
+		"project":    e.Project,
+		"function":   e.Function,
+		"actor":      slotLabel(who, e.Actor),
+		"role":       e.Actor,
+		"text":       e.Text,
+		"summary":    e.Summary,
+		"intent":     e.Intent,
+		"references": e.References,
+		"knowledge":  e.Knowledge,
+		"importance": e.Importance,
+		"visibility": e.Visibility,
+		"memory":     e.Memory,
+		"source":     e.Source,
+	}
 }
 
 func (s *AppService) HubEvents(limit int) []map[string]any {

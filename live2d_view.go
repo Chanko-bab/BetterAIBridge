@@ -32,21 +32,12 @@ func defaultLive2DView() Live2DView {
 func (v Live2DView) normalized() Live2DView {
 	out := v
 	out.Version = live2DViewVersion
-	if out.Scale < 0.6 || out.Scale > 1.6 {
-		out.Scale = 1
-	}
-	if out.OffsetX < -120 || out.OffsetX > 120 {
-		out.OffsetX = 0
-	}
-	if out.OffsetY < -120 || out.OffsetY > 120 {
-		out.OffsetY = 0
-	}
-	if out.ExprWeight < 0.3 || out.ExprWeight > 1 {
-		out.ExprWeight = 1
-	}
-	if out.AmpScale < 0.6 || out.AmpScale > 1.5 {
-		out.AmpScale = 1
-	}
+	// 与前端标尺一致：越界只夹回区间，不整项丢弃（否则用户把滑杆拖到头会被重置）。
+	out.Scale = clampViewFloat(out.Scale, 0.2, 1.6)
+	out.OffsetX = clampViewFloat(out.OffsetX, -100, 100)
+	out.OffsetY = clampViewFloat(out.OffsetY, -100, 100)
+	out.ExprWeight = clampViewFloat(out.ExprWeight, 0.3, 1)
+	out.AmpScale = clampViewFloat(out.AmpScale, 0.2, 2)
 	if out.IdleMotion == nil {
 		on := true
 		out.IdleMotion = &on
@@ -113,11 +104,11 @@ func (s *AppService) SaveLive2DView(slug string, view Live2DView) error {
 
 func clampView(v Live2DView) Live2DView {
 	out := v
-	out.Scale = clampViewFloat(out.Scale, 0.6, 1.6)
-	out.OffsetX = clampViewFloat(out.OffsetX, -120, 120)
-	out.OffsetY = clampViewFloat(out.OffsetY, -120, 120)
+	out.Scale = clampViewFloat(out.Scale, 0.2, 1.6)
+	out.OffsetX = clampViewFloat(out.OffsetX, -100, 100)
+	out.OffsetY = clampViewFloat(out.OffsetY, -100, 100)
 	out.ExprWeight = clampViewFloat(out.ExprWeight, 0.3, 1)
-	out.AmpScale = clampViewFloat(out.AmpScale, 0.6, 1.5)
+	out.AmpScale = clampViewFloat(out.AmpScale, 0.2, 2)
 	if out.IdleMotion == nil {
 		on := true
 		out.IdleMotion = &on

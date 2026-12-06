@@ -358,6 +358,20 @@ export interface LLMConfigView {
     "keyHint": string;
 }
 
+export interface Live2DActionConfig {
+    "gapMin": number;
+    "gapMax": number;
+    "normalProb": number;
+    "items": Live2DActionProb[] | null;
+}
+
+export interface Live2DActionProb {
+    "id": string;
+    "name": string;
+    "desc": string;
+    "prob": number;
+}
+
 /**
  * Live2DConfig 存在 live2d/<slug>/config.json，不进 agents.json：
  * 选择器每 1.4 秒轮询 Store.load，把立绘字段塞进智能体索引会让它反复整表重写。

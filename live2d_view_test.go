@@ -8,7 +8,7 @@ import (
 
 func TestClampViewKeepsRanges(t *testing.T) {
 	got := clampView(Live2DView{Scale: 9, OffsetX: -400, OffsetY: 400, ExprWeight: 0, AmpScale: 3})
-	if got.Scale != 1.6 || got.OffsetX != -120 || got.OffsetY != 120 || got.ExprWeight != 0.3 || got.AmpScale != 1.5 {
+	if got.Scale != 1.6 || got.OffsetX != -100 || got.OffsetY != 100 || got.ExprWeight != 0.3 || got.AmpScale != 2 {
 		t.Fatalf("unexpected clamp: %+v", got)
 	}
 }

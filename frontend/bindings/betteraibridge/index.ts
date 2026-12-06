@@ -30,6 +30,8 @@ export type {
     ImportReport,
     ImportResult,
     LLMConfigView,
+    Live2DActionConfig,
+    Live2DActionProb,
     Live2DConfig,
     Live2DModelInfo,
     Live2DView,

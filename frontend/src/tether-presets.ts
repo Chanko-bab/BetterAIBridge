@@ -96,12 +96,15 @@ export const headLineFor = (
 ): HeadLine | null => {
     const dur = plan.dur;
     const beats = Math.max(1, Math.round(plan.beats || 1));
+    // 峰值停顿：升到峰值后停一小会儿再回，动作更「看得见」。
+    const hold = 0.08;
     if (preset === "nod") {
         // 多拍 = 连续下探回正：每拍一个峰，末拍精确回 0。
         const period = dur / beats;
         const keys: { t: number; v: number }[] = [{ t: 0, v: 0 }];
         for (let i = 0; i < beats; i += 1) {
             keys.push({ t: Math.round(i * period + plan.attack * period), v: plan.amp });
+            keys.push({ t: Math.round(i * period + (plan.attack + hold) * period), v: plan.amp });
             keys.push({ t: Math.round((i + 1) * period), v: 0 });
         }
         return { axis: "pitch", mode: "offset", keys };
@@ -124,6 +127,7 @@ export const headLineFor = (
             keys: [
                 { t: 0, v: 0 },
                 { t: Math.round(dur * plan.attack), v: plan.amp },
+                { t: Math.round(dur * (plan.attack + hold)), v: plan.amp },
                 { t: dur, v: 0 },
             ],
         };
@@ -134,8 +138,8 @@ export const headLineFor = (
             mode: "offset",
             keys: [
                 { t: 0, v: 0 },
-                { t: Math.round(dur * 0.3), v: plan.amp },
-                { t: Math.round(dur * 0.8), v: plan.amp },
+                { t: Math.round(dur * 0.28), v: plan.amp },
+                { t: Math.round(dur * 0.68), v: plan.amp },
                 { t: dur, v: 0 },
             ],
         };
