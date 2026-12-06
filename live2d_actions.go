@@ -83,8 +83,8 @@ var live2DActionBusy = struct {
 
 func proceduralActions() []ActionSpec {
 	return []ActionSpec{
-		{ID: "nod", Label: "点头", Class: "exec", Kind: "procedural", Preset: "nod", Ms: 1100, Memory: "我点了点头。"},
-		{ID: "shake", Label: "摇头", Class: "exec", Kind: "procedural", Preset: "shake", Ms: 1200, Memory: "我摇了摇头。"},
+		{ID: "nod", Label: "点头", Class: "exec", Kind: "procedural", Preset: "nod", Ms: 700, Memory: "我点了点头。"},
+		{ID: "shake", Label: "摇头", Class: "exec", Kind: "procedural", Preset: "shake", Ms: 900, Memory: "我摇了摇头。"},
 		{ID: "look_left", Label: "左看", Class: "exec", Kind: "procedural", Preset: "look_left", Ms: 900, Memory: "我朝左边看了看。"},
 		{ID: "look_right", Label: "右看", Class: "exec", Kind: "procedural", Preset: "look_right", Ms: 900, Memory: "我朝右边看了看。"},
 		{ID: "sway", Label: "晃一下", Class: "exec", Kind: "procedural", Preset: "sway", Ms: 2400, Memory: "我轻轻晃了一下。"},
