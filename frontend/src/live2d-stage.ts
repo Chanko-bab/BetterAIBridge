@@ -443,11 +443,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
     // 基准值按「一眼能看出、但不夸张」定；每次播放再在范围内采样。
     const proceduralPresets: Record<string, ProcPreset> = {
-        nod: { axis: paramIds.angleY, amp: -16, ampRange: [0.72, 1.18], burst: 0.15, dur: 420, durRange: [0.82, 1.25], attack: [0.3, 0.45], shape: "pulse" },
+        nod: { axis: paramIds.angleY, amp: -10, ampRange: [0.72, 1.18], burst: 0.15, dur: 420, durRange: [0.82, 1.25], attack: [0.3, 0.45], shape: "pulse" },
         shake: { axis: paramIds.angleX, amp: 13, ampRange: [0.75, 1.15], burst: 0.1, dur: 620, durRange: [0.85, 1.2], attack: [0.2, 0.3], shape: "wave2" },
-        look_left: { axis: paramIds.angleX, amp: -26, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: -0.7 },
-        look_right: { axis: paramIds.angleX, amp: 26, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: 0.7 },
-        tilt: { axis: paramIds.angleZ, amp: 8, ampRange: [0.8, 1.2], burst: 0.1, dur: 700, durRange: [0.9, 1.15], attack: [0.3, 0.45], shape: "pulse" },
+        look_left: { axis: paramIds.angleX, amp: -18, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: -0.7 },
+        look_right: { axis: paramIds.angleX, amp: 18, ampRange: [0.8, 1.1], burst: 0.05, dur: 900, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: 0.7 },
+        tilt: { axis: paramIds.angleZ, amp: 3.6, ampRange: [0.7, 1.1], burst: 0.1, dur: 700, durRange: [0.9, 1.15], attack: [0.3, 0.45], shape: "pulse" },
     sway: { axis: paramIds.bodyZ, amp: 9, ampRange: [0.7, 1.25], burst: 0.2, dur: 1400, durRange: [0.85, 1.2], attack: [0.25, 0.4], shape: "wave2", axis2: paramIds.angleZ, axis2Amp: 4 },
     };
 
