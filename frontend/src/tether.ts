@@ -77,6 +77,8 @@ export interface TetherDebug {
     out: { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number };
     /** 头捕写出的位置（-1..1，仅 mode=position 时有意义）。 */
     pos: { x: number; y: number };
+    /** 头捕活动区（舞台像素，左上角为 0,0；x/y 是中心点）。 */
+    region: TetherRect;
     mode: TetherCaps["mode"];
     headLine: { id: string; elapsed: number; duration: number } | null;
     queued: number;
@@ -414,6 +416,7 @@ export class Tether {
             eye: { ...this.eye },
             out: this.compose(),
             pos: { ...this.basePos },
+            region: { ...this.region },
             mode: this.caps.mode,
             headLine: this.active
                 ? {

@@ -173,6 +173,41 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const canvas = document.createElement("canvas");
     canvas.className = "l2d-canvas";
 
+    // 提线三框调试叠层：红框活动区 / 绿圈头捕 / 蓝框头线 / 灰点眼线。
+    // 只画不拦事件，定位跟随真身 tether 的实时状态；Ctrl+Shift+T 开关，选择记忆在 localStorage。
+    const debugLayer = document.createElement("div");
+    debugLayer.className = "l2d-tether-debug";
+    debugLayer.innerHTML =
+        '<div class="td-region"></div><div class="td-head"></div><div class="td-line"></div><div class="td-eye"></div>';
+    const tdRegion = debugLayer.children[0] as HTMLElement;
+    const tdHead = debugLayer.children[1] as HTMLElement;
+    const tdLine = debugLayer.children[2] as HTMLElement;
+    const tdEye = debugLayer.children[3] as HTMLElement;
+    let tetherDebugOn = (() => {
+        try {
+            return localStorage.getItem("bab.tetherDebug") !== "0";
+        } catch {
+            return true;
+        }
+    })();
+    const applyDebugLayer = () => {
+        debugLayer.classList.toggle("on", tetherDebugOn);
+    };
+    const onDebugKey = (ev: KeyboardEvent) => {
+        if (!ev.ctrlKey || !ev.shiftKey) return;
+        if (ev.key !== "T" && ev.key !== "t") return;
+        ev.preventDefault();
+        tetherDebugOn = !tetherDebugOn;
+        try {
+            localStorage.setItem("bab.tetherDebug", tetherDebugOn ? "1" : "0");
+        } catch {
+            // 存不了就只在本次会话生效。
+        }
+        applyDebugLayer();
+    };
+    window.addEventListener("keydown", onDebugKey);
+    applyDebugLayer();
+
     const app = new PIXI.Application();
     await app.init({
         canvas,
@@ -655,6 +690,7 @@ const planProcedural = (preset: ProcPreset) => {
         }
         // 位置：漂移 + 动作位移 + 提线头捕位移，每帧绝对写一次。
         placeModel(now);
+        drawTetherDebug();
         // 掩码每帧清空：下一帧由各层重新声明自己占用的参数。
         paramMask.clear();
     });
@@ -698,6 +734,33 @@ const planProcedural = (preset: ProcPreset) => {
         const ox = tetherOffsetX * app.screen.width * 0.12;
         const oy = tetherOffsetY * app.screen.height * 0.06;
         model.position.set(baseX + micro.driftX * env + ndx + ox, baseY + micro.driftY * env + ndy + oy);
+    };
+
+    // 提线三框叠层：直接用 tether.debug() 的实时状态摆四个元素。
+    // 灰点 = 头线坐标系下的眼线：eyeBall 正值看上/看右，屏幕 y 向下，所以纵向取负。
+    const drawTetherDebug = () => {
+        if (!tetherDebugOn || !host) return;
+        const d = tether.debug();
+        const r = d.region;
+        tdRegion.style.left = `${r.x - r.w / 2}px`;
+        tdRegion.style.top = `${r.y - r.h / 2}px`;
+        tdRegion.style.width = `${r.w}px`;
+        tdRegion.style.height = `${r.h}px`;
+
+        const cap = d.target;
+        tdHead.style.left = `${cap.x}px`;
+        tdHead.style.top = `${cap.y}px`;
+
+        const box = Math.max(96, Math.min(170, r.w * 0.62));
+        tdLine.style.left = `${cap.x - box / 2}px`;
+        tdLine.style.top = `${cap.y - box / 2}px`;
+        tdLine.style.width = `${box}px`;
+        tdLine.style.height = `${box}px`;
+
+        const ex = d.out.eyeX * box * 0.3;
+        const ey = -d.out.eyeY * box * 0.3;
+        tdEye.style.left = `${cap.x + ex}px`;
+        tdEye.style.top = `${cap.y + ey}px`;
     };
 
     // 初始按暂停算：attach() 里的 setPaused(false) 负责真正启动 ticker。
@@ -744,6 +807,7 @@ const planProcedural = (preset: ProcPreset) => {
             if (disposed) return;
             host = target;
             if (canvas.parentElement !== target) target.appendChild(canvas);
+            if (debugLayer.parentElement !== target) target.appendChild(debugLayer);
             observer.disconnect();
             observer.observe(target);
             handle.setPaused(false);
@@ -755,6 +819,7 @@ const planProcedural = (preset: ProcPreset) => {
             observer.disconnect();
             host = null;
             canvas.remove();
+            debugLayer.remove();
         },
         resize() {
             applySize();
@@ -1018,6 +1083,7 @@ const planProcedural = (preset: ProcPreset) => {
         dispose() {
             if (disposed) return;
             window.removeEventListener("resize", onWindowResize);
+            window.removeEventListener("keydown", onDebugKey);
             disposed = true;
             observer.disconnect();
             host = null;
@@ -1036,6 +1102,7 @@ const planProcedural = (preset: ProcPreset) => {
                 // 同上。
             }
             canvas.remove();
+            debugLayer.remove();
         },
     };
 

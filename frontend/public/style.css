@@ -1551,6 +1551,14 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
     flex: 0 0 auto;
     margin: 0 auto;
 }
+/* 提线调试叠层：只画不拦事件；红框活动区 / 绿圈头捕 / 蓝框头线 / 灰点眼线。 */
+.l2d-tether-debug { position: absolute; inset: 0; pointer-events: none; z-index: 3; display: none; }
+.l2d-tether-debug.on { display: block; }
+.l2d-tether-debug > div { position: absolute; box-sizing: border-box; }
+.td-region { border: 1px dashed rgba(255, 107, 129, .55); border-radius: 10px; }
+.td-head { width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid rgba(52, 211, 153, .75); border-radius: 50%; }
+.td-line { border: 1px dashed rgba(96, 165, 250, .6); border-radius: 8px; }
+.td-eye { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: rgba(229, 231, 235, .92); }
 .l2d-stage.is-live .l2d-preview { display: none; }
 .l2d-stage.is-loading .l2d-preview { opacity: .35; }
 .l2d-stage-cap {
