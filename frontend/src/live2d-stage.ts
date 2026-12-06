@@ -13,7 +13,8 @@
  * - MEMORY_MB：Cubism 堆，大肥鱼的 moc3 就有 15.7 MiB，默认 16 MB 不够。
  */
 
-import { Tether, type HeadLine } from "./tether";
+import { Tether } from "./tether";
+import { headLineFor } from "./tether-presets";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
 
@@ -360,57 +361,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     };
 
     let lastProcSig = "";
-    /** 把头线预设翻译成关键帧；只有「头」类预设走这条路径，sway 仍留在程序化里。 */
-const headLineFor = (preset: string, plan: { amp: number; dur: number; attack: number }): HeadLine | null => {
-    const dur = plan.dur;
-    if (preset === "nod") {
-        return {
-            axis: "pitch",
-            mode: "offset",
-            keys: [
-                { t: 0, v: 0 },
-                { t: Math.round(dur * plan.attack), v: plan.amp },
-                { t: dur, v: 0 },
-            ],
-        };
-    }
-    if (preset === "shake") {
-        return {
-            axis: "yaw",
-            mode: "offset",
-            keys: [
-                { t: 0, v: 0 },
-                { t: Math.round(dur * 0.25), v: plan.amp },
-                { t: Math.round(dur * 0.75), v: -plan.amp },
-                { t: dur, v: 0 },
-            ],
-        };
-    }
-    if (preset === "tilt") {
-        return {
-            axis: "roll",
-            mode: "offset",
-            keys: [
-                { t: 0, v: 0 },
-                { t: Math.round(dur * plan.attack), v: plan.amp },
-                { t: dur, v: 0 },
-            ],
-        };
-    }
-    if (preset === "look_left" || preset === "look_right") {
-        return {
-            axis: "yaw",
-            mode: "offset",
-            keys: [
-                { t: 0, v: 0 },
-                { t: Math.round(dur * 0.3), v: plan.amp },
-                { t: Math.round(dur * 0.8), v: plan.amp },
-                { t: dur, v: 0 },
-            ],
-        };
-    }
-    return null;
-};
 
 const planProcedural = (preset: ProcPreset) => {
         let amp = preset.amp * sample(preset.ampRange) * view.ampScale;

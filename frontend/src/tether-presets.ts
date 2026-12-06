@@ -1,0 +1,139 @@
+/**
+ * 提线预设：头线动作（headLineFor）与「两维四线」16 姿态表。
+ * 调试台与应用共用同一份；层级与映射见「提线16姿态落地方案.md §3」与「立绘接入-执行计划.md §0」。
+ */
+import type { HeadLine, PoseSpec } from "./tether";
+
+export interface Line {
+    id: string;
+    label: string;
+    x: number;
+    y: number;
+}
+
+/** 头线 4 档：活动区占比坐标（±1=边缘）。yaw = x*22、pitch = -y*12（参数系，正=上）。 */
+export const HEAD_LINES: Line[] = [
+    { id: "lu", label: "头左上", x: -0.80, y: -0.55 },
+    { id: "ld", label: "头左下", x: -0.80, y: 0.55 },
+    { id: "ru", label: "头右上", x: 0.80, y: -0.55 },
+    { id: "rd", label: "头右下", x: 0.80, y: 0.55 },
+];
+
+/** 眼线 4 档：相对头线的偏置，屏幕系（y 上负下正）。写参数时 y 取反。 */
+export const EYE_LINES: Line[] = [
+    // 同一象限时贴到蓝框角落。
+    { id: "lu", label: "眼左上", x: -0.98, y: -0.98 },
+    { id: "ld", label: "眼左下", x: -0.55, y: 0.55 },
+    { id: "ru", label: "眼右上", x: 0.55, y: -0.55 },
+    { id: "rd", label: "眼右下", x: 0.98, y: 0.98 },
+];
+
+export interface Combo {
+    h: number;
+    e: number;
+    name: string;
+    feature: string;
+    kind: "同向" | "反向" | "交叉";
+}
+
+// 顺序与 HEAD_LINES / EYE_LINES 的索引一致：0=左上 1=左下 2=右上 3=右下。
+export const COMBOS: Combo[] = [
+    { h: 0, e: 0, name: "仰首左望", feature: "笃定、向往", kind: "同向" },
+    { h: 0, e: 1, name: "嘴硬遮掩", feature: "嘴硬、遮掩", kind: "交叉" },
+    { h: 0, e: 2, name: "翻白眼", feature: "不服、翻白眼", kind: "交叉" },
+    { h: 0, e: 3, name: "轻蔑打量", feature: "轻蔑打量", kind: "反向" },
+
+    { h: 1, e: 0, name: "委屈试探", feature: "委屈试探", kind: "反向" },
+    { h: 1, e: 1, name: "沮丧回避", feature: "沮丧回避", kind: "同向" },
+    { h: 1, e: 2, name: "偷瞄憋笑", feature: "偷瞄、憋笑", kind: "交叉" },
+    { h: 1, e: 3, name: "厌烦嫌恶", feature: "厌烦嫌恶", kind: "交叉" },
+
+    { h: 2, e: 0, name: "回瞥警惕", feature: "回瞥、警惕", kind: "交叉" },
+    { h: 2, e: 1, name: "傲慢审视", feature: "傲慢审视", kind: "反向" },
+    { h: 2, e: 2, name: "俏皮向往", feature: "俏皮向往", kind: "同向" },
+    { h: 2, e: 3, name: "意外不信", feature: "意外、不信", kind: "交叉" },
+
+    { h: 3, e: 0, name: "示弱求助", feature: "示弱求助", kind: "交叉" },
+    { h: 3, e: 1, name: "心虚闪躲", feature: "心虚闪躲", kind: "交叉" },
+    { h: 3, e: 2, name: "隐忍不服", feature: "隐忍不服", kind: "反向" },
+    { h: 3, e: 3, name: "疲惫认命", feature: "疲惫认命", kind: "同向" },
+];
+
+export const comboOf = (h: number, e: number): Combo => COMBOS[h * 4 + e];
+
+/** 16 姿态 → PoseSpec：yaw = 头线 x*22、pitch = -头线 y*12；眼线 y 取反（参数系）。
+ *  eyeX/eyeY 的 ±0.98 会被 compose 限幅到 ±0.95/±0.75，属预期。 */
+export const POSE_SPECS: PoseSpec[] = COMBOS.map((c) => {
+    const h = HEAD_LINES[c.h];
+    const e = EYE_LINES[c.e];
+    return {
+        id: `pose_${h.id}_${e.id}`,
+        label: c.name,
+        yaw: Math.round(h.x * 22 * 100) / 100,
+        pitch: Math.round(-h.y * 12 * 100) / 100,
+        roll: 0,
+        eyeX: e.x,
+        eyeY: -e.y,
+        ms: 260,
+    };
+});
+
+/** 按 Go 侧 preset（形如 "lu:lu"，"none" 不在这里解析）找姿态。 */
+export const poseByPreset = (preset: string): PoseSpec | null => {
+    const [h, e] = (preset || "").split(":");
+    const hit = POSE_SPECS.find((p) => p.id === `pose_${h}_${e}`);
+    return hit ?? null;
+};
+
+/** 把头线预设翻译成关键帧；只有「头」类预设走这条路径，sway 仍留在程序化里。
+ *  （从 live2d-stage.ts 原闭包原样搬出，行为不变。） */
+export const headLineFor = (preset: string, plan: { amp: number; dur: number; attack: number }): HeadLine | null => {
+    const dur = plan.dur;
+    if (preset === "nod") {
+        return {
+            axis: "pitch",
+            mode: "offset",
+            keys: [
+                { t: 0, v: 0 },
+                { t: Math.round(dur * plan.attack), v: plan.amp },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
+    if (preset === "shake") {
+        return {
+            axis: "yaw",
+            mode: "offset",
+            keys: [
+                { t: 0, v: 0 },
+                { t: Math.round(dur * 0.25), v: plan.amp },
+                { t: Math.round(dur * 0.75), v: -plan.amp },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
+    if (preset === "tilt") {
+        return {
+            axis: "roll",
+            mode: "offset",
+            keys: [
+                { t: 0, v: 0 },
+                { t: Math.round(dur * plan.attack), v: plan.amp },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
+    if (preset === "look_left" || preset === "look_right") {
+        return {
+            axis: "yaw",
+            mode: "offset",
+            keys: [
+                { t: 0, v: 0 },
+                { t: Math.round(dur * 0.3), v: plan.amp },
+                { t: Math.round(dur * 0.8), v: plan.amp },
+                { t: dur, v: 0 },
+            ],
+        };
+    }
+    return null;
+};
