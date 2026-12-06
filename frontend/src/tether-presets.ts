@@ -89,31 +89,33 @@ export const poseByPreset = (preset: string): PoseSpec | null => {
 };
 
 /** 把头线预设翻译成关键帧；只有「头」类预设走这条路径，sway 仍留在程序化里。
- *  （从 live2d-stage.ts 原闭包原样搬出，行为不变。） */
-export const headLineFor = (preset: string, plan: { amp: number; dur: number; attack: number }): HeadLine | null => {
+ *  （从 live2d-stage.ts 原闭包原样搬出，行为不变；beats>1 时为多拍节奏。） */
+export const headLineFor = (
+    preset: string,
+    plan: { amp: number; dur: number; attack: number; beats?: number },
+): HeadLine | null => {
     const dur = plan.dur;
+    const beats = Math.max(1, Math.round(plan.beats || 1));
     if (preset === "nod") {
-        return {
-            axis: "pitch",
-            mode: "offset",
-            keys: [
-                { t: 0, v: 0 },
-                { t: Math.round(dur * plan.attack), v: plan.amp },
-                { t: dur, v: 0 },
-            ],
-        };
+        // 多拍 = 连续下探回正：每拍一个峰，末拍精确回 0。
+        const period = dur / beats;
+        const keys: { t: number; v: number }[] = [{ t: 0, v: 0 }];
+        for (let i = 0; i < beats; i += 1) {
+            keys.push({ t: Math.round(i * period + plan.attack * period), v: plan.amp });
+            keys.push({ t: Math.round((i + 1) * period), v: 0 });
+        }
+        return { axis: "pitch", mode: "offset", keys };
     }
     if (preset === "shake") {
-        return {
-            axis: "yaw",
-            mode: "offset",
-            keys: [
-                { t: 0, v: 0 },
-                { t: Math.round(dur * 0.25), v: plan.amp },
-                { t: Math.round(dur * 0.75), v: -plan.amp },
-                { t: dur, v: 0 },
-            ],
-        };
+        // 多拍 = 连续左右往返：每拍一个「右→左→0」，末拍精确回 0。
+        const period = dur / beats;
+        const keys: { t: number; v: number }[] = [{ t: 0, v: 0 }];
+        for (let i = 0; i < beats; i += 1) {
+            keys.push({ t: Math.round(i * period + 0.25 * period), v: plan.amp });
+            keys.push({ t: Math.round(i * period + 0.75 * period), v: -plan.amp });
+        }
+        keys.push({ t: dur, v: 0 });
+        return { axis: "yaw", mode: "offset", keys };
     }
     if (preset === "tilt") {
         return {
@@ -140,3 +142,26 @@ export const headLineFor = (preset: string, plan: { amp: number; dur: number; at
     }
     return null;
 };
+
+/** 加权随机（纯函数，r∈[0,1)，由调用方给随机数，便于测试）。 */
+export interface Weighted<T> {
+    value: T;
+    weight: number;
+}
+
+export const pickWeighted = <T>(items: Weighted<T>[], r: number): T => {
+    const last = items[items.length - 1];
+    if (!items.length) return last?.value as T;
+    const total = items.reduce((sum, item) => sum + Math.max(0, item.weight), 0);
+    if (total <= 0) return last.value;
+    const target = Math.min(1, Math.max(0, r)) * total;
+    let acc = 0;
+    for (const item of items) {
+        acc += Math.max(0, item.weight);
+        if (target < acc) return item.value;
+    }
+    return last.value;
+};
+
+/** 区间均匀采样（纯函数）。 */
+export const uniformIn = (lo: number, hi: number, r: number): number => lo + Math.min(1, Math.max(0, r)) * (hi - lo);

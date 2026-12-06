@@ -1,5 +1,6 @@
 const path = require("path");
 const { Tether, TETHER_PARAMS } = require(path.join(__dirname, "..", ".tmp-tether", "tether.js"));
+const { headLineFor, pickWeighted } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
 
 const params = {};
 const written = {};
@@ -171,5 +172,15 @@ t12.setHeadLine(22, 0, 0);
 step(t12, 0.05);
 // offset≈0.85 → neck≈1-0.35*(0.55)=0.8075 → 天花板≈17.77，out.yaw 必须显著低于 22。
 check("neck strain caps yaw", t12.debug().out.yaw < 18.5, t12.debug().out.yaw.toFixed(2));
+
+// 多拍关键帧与加权采样（纯函数，规则见执行计划 Task 4）。
+const nod2 = headLineFor("nod", { amp: -10, dur: 735, attack: 0.4, beats: 2 });
+check("nod 2 beats 5 keys", nod2 && nod2.keys.length === 5, String(nod2 && nod2.keys.length));
+check("nod 2 beats peak", nod2 && Math.abs(nod2.keys[1].v + 10) < 0.01 && Math.abs(nod2.keys[3].v + 10) < 0.01, "");
+check("nod 2 beats ends 0", nod2 && Math.abs(nod2.keys[4].v) < 0.01, "");
+const sh2 = headLineFor("shake", { amp: 13, dur: 1200, attack: 0.25, beats: 2 });
+check("shake 2 beats 6 keys", sh2 && sh2.keys.length === 6, String(sh2 && sh2.keys.length));
+check("shake alternates", sh2 && sh2.keys[1].v > 12 && sh2.keys[2].v < -12 && sh2.keys[5].v === 0, "");
+check("pickWeighted deterministic", pickWeighted([{ value: "a", weight: 0.5 }, { value: "b", weight: 0.5 }], 0.4) === "a", "");
 
 process.exit(fails ? 1 : 0);

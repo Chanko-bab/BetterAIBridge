@@ -14,7 +14,7 @@
  */
 
 import { Tether, type PoseSpec, type PoseState } from "./tether";
-import { headLineFor, poseByPreset } from "./tether-presets";
+import { headLineFor, pickWeighted, poseByPreset, uniformIn } from "./tether-presets";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
 
@@ -451,7 +451,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     sway: { axis: paramIds.bodyZ, amp: 9, ampRange: [0.7, 1.25], burst: 0.2, dur: 1400, durRange: [0.85, 1.2], attack: [0.25, 0.4], shape: "wave2", axis2: paramIds.angleZ, axis2Amp: 4 },
     };
 
-    const sample = (range: [number, number]) => range[0] + Math.random() * (range[1] - range[0]);
     const limits = new Map<string, { min: number; max: number }>();
     const limitFor = (id: string) => {
         if (!id) return { min: -180, max: 180 };
@@ -486,17 +485,49 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
     let lastProcSig = "";
 
-const planProcedural = (preset: ProcPreset) => {
-        let amp = preset.amp * sample(preset.ampRange) * view.ampScale;
-        let dur = Math.round(preset.dur * sample(preset.durRange));
-        let sig = `${Math.round(amp)}:${dur}`;
+    // 幅度三档（小/中/大）与拍数概率：同一种点头/摇头每次都不完全一样。
+    const AMP_TIERS = [
+        { lo: 0.72, hi: 0.9, w: 0.55 },
+        { lo: 0.9, hi: 1.06, w: 0.3 },
+        { lo: 1.06, hi: 1.18, w: 0.15 },
+    ] as const;
+    const BEAT_WEIGHTS: Record<string, Array<[number, number]>> = {
+        nod: [[1, 0.6], [2, 0.3], [3, 0.1]],
+        shake: [[1, 0.3], [2, 0.45], [3, 0.25]],
+    };
+    /** 拍数越多、动作越长（索引 = 拍数 - 1）。 */
+    const BEAT_DUR: Record<string, number[]> = {
+        nod: [1, 1.75, 2.4],
+        shake: [1, 1.8, 2.5],
+    };
+
+    const planProcedural = (preset: ProcPreset, name: string) => {
+        const tierIdx = pickWeighted(
+            AMP_TIERS.map((tier, i) => ({ value: i, weight: tier.w })),
+            Math.random(),
+        );
+        const tier = AMP_TIERS[tierIdx];
+        const amp = preset.amp * uniformIn(tier.lo, tier.hi, Math.random()) * view.ampScale;
+        const beatTable = BEAT_WEIGHTS[name];
+        const beats = beatTable
+            ? pickWeighted(
+                  beatTable.map(([b, w]) => ({ value: b, weight: w })),
+                  Math.random(),
+              )
+            : 1;
+        const beatDur = BEAT_DUR[name]?.[beats - 1] ?? 1;
+        let dur = Math.round(
+            preset.dur * beatDur * (1 + 0.06 * tierIdx) * uniformIn(0.95, 1.05, Math.random()),
+        );
+        let sig = `${Math.round(amp)}:${beats}:${dur}`;
         for (let i = 0; i < 3 && sig === lastProcSig; i += 1) {
-            amp = preset.amp * sample(preset.ampRange) * view.ampScale;
-            dur = Math.round(preset.dur * sample(preset.durRange));
-            sig = `${Math.round(amp)}:${dur}`;
+            dur = Math.round(
+                preset.dur * beatDur * (1 + 0.06 * tierIdx) * uniformIn(0.95, 1.05, Math.random()),
+            );
+            sig = `${Math.round(amp)}:${beats}:${dur}`;
         }
         lastProcSig = sig;
-        const attack = sample(preset.attack);
+        const attack = uniformIn(preset.attack[0], preset.attack[1], Math.random());
         const ratio = amp / preset.amp;
         const eyeAmp = preset.eyeAmp ? preset.eyeAmp * ratio : 0;
         const axis2Amp = preset.axis2Amp ? preset.axis2Amp * ratio : 0;
@@ -509,7 +540,7 @@ const planProcedural = (preset: ProcPreset) => {
             if (preset.eye) writeParam(preset.eye, eyeAmp * e);
             if (preset.axis2) writeParam(preset.axis2, axis2Amp * e * wave);
         };
-        return { dur, fn, amp, attack };
+        return { dur, fn, amp, attack, beats };
     };
 
     let voiceAnalyser: AnalyserNode | null = null;
@@ -948,9 +979,9 @@ const planProcedural = (preset: ProcPreset) => {
                 const preset = action.preset || action.id;
                 const def = proceduralPresets[preset];
                 if (!def) return false;
-                const plan = planProcedural(def);
-                // 程序化动作的时长一律由 plan 随机决定，actions.json 里的 ms 只作展示参考。
-                const duration = Math.max(160, ms || plan.dur);
+                const plan = planProcedural(def, preset);
+                // 程序化动作的时长完全由 plan 决定（拍数/幅度/速度），actions.json 的 ms 只作展示参考。
+                const duration = plan.dur;
                 // 头类预设统一走提线的头线通道；sway 这类身体动作仍由 plan.fn 直接写。
                 const headline = headLineFor(preset, plan);
                 if (headline) tether.enqueue(headline);
