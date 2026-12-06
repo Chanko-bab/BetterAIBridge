@@ -119,6 +119,9 @@ export const TETHER_LIMITS = {
     yaw: 22,
     pitch: 12,
     roll: 4,
+    /** 张力耦合：头捕位置偏移每多 1 个身位，角度天花板收窄 neckStrain；deadzone 内不收。 */
+    neckStrain: 0.35,
+    neckDead: 0.3,
     eyeX: 0.95,
     eyeY: 0.75,
     captureTau: 0.15,
@@ -576,9 +579,15 @@ export class Tether {
 
     private compose(): { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number } {
         // 无 eyeLead：头捕(基准)+姿态+头线+手动四层相加；眼线只在眼睛通道，不带动头。
-        const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -TETHER_LIMITS.yaw, TETHER_LIMITS.yaw);
-        const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -TETHER_LIMITS.pitch, TETHER_LIMITS.pitch);
-        const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -TETHER_LIMITS.roll, TETHER_LIMITS.roll);
+        // 张力耦合：头捕偏得越多，脖子能拧的角度越少——从根上消灭「头线离头捕过远」。
+        const offset = Math.hypot(this.basePos.x, this.basePos.y);
+        const neck = 1 - TETHER_LIMITS.neckStrain * Math.max(0, offset - TETHER_LIMITS.neckDead);
+        const yawCeil = TETHER_LIMITS.yaw * neck;
+        const pitchCeil = TETHER_LIMITS.pitch * neck;
+        const rollCeil = TETHER_LIMITS.roll * neck;
+        const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -yawCeil, yawCeil);
+        const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -pitchCeil, pitchCeil);
+        const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -rollCeil, rollCeil);
 
         const eyeX = clamp(this.eye.x + this.poseEye.x, -TETHER_LIMITS.eyeX, TETHER_LIMITS.eyeX);
         const eyeY = clamp(this.eye.y + this.poseEye.y, -TETHER_LIMITS.eyeY, TETHER_LIMITS.eyeY);

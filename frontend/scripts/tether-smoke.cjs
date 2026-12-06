@@ -164,4 +164,12 @@ t11.setHeadLine(30, 0, 0);
 step(t11, 0.05);
 check("headline saturates at natural yaw", Math.abs(t11.debug().out.yaw - 22) < 0.01, t11.debug().out.yaw.toFixed(2));
 
+const t12 = new Tether(host);
+t12.setHeadCapture(host.width(), 450, 1);   // basePos.x → +0.85
+for (let i = 0; i < 12; i += 1) step(t12, 0.05);
+t12.setHeadLine(22, 0, 0);
+step(t12, 0.05);
+// offset≈0.85 → neck≈1-0.35*(0.55)=0.8075 → 天花板≈17.77，out.yaw 必须显著低于 22。
+check("neck strain caps yaw", t12.debug().out.yaw < 18.5, t12.debug().out.yaw.toFixed(2));
+
 process.exit(fails ? 1 : 0);
