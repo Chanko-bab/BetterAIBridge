@@ -166,6 +166,25 @@ for (let i = 0; i < 20; i += 1) step(t8, 0.05);
 check("clear pose returns", Math.abs(t8.debug().out.yaw) < 0.5 && Math.abs(t8.debug().out.pitch) < 0.5, `${t8.debug().out.yaw.toFixed(2)},${t8.debug().out.pitch.toFixed(2)}`);
 check("current pose cleared", t8.currentPose() === null);
 
+// 姿态：线性过渡（不传送）——200ms 走到一半时应约 50%。
+const t8b = new Tether(host);
+step(t8b, 0.016);
+t8b.setPose({ id: "pose_E_C", label: "t", yaw: 22, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: 200 });
+step(t8b, 0.1);
+const midYaw = t8b.debug().pose.yaw;
+check("pose linear mid ≈ 50%", midYaw > 8 && midYaw < 14, midYaw.toFixed(2));
+for (let i = 0; i < 10; i += 1) step(t8b, 0.05);
+check("pose linear done", Math.abs(t8b.debug().pose.yaw - 22) < 0.5, t8b.debug().pose.yaw.toFixed(2));
+
+// 头捕与头线平级：姿态不得重置 θ/d 提线。
+const t8c = new Tether(host);
+t8c.setThetaTier(1.5);
+t8c.setDepthTier(-2);
+t8c.setPose({ id: "pose_E_C", label: "t", yaw: 22, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: 100 });
+for (let i = 0; i < 6; i += 1) step(t8c, 0.05);
+check("pose keeps theta tier", t8c.thetaTierValue() === 1.5, String(t8c.thetaTierValue()));
+check("pose keeps depth tier", t8c.depthTierValue() === -2, String(t8c.depthTierValue()));
+
 // 头捕立即生效与跟随度。
 const t9 = new Tether(host);
 t9.setCaptureImmediate(true);

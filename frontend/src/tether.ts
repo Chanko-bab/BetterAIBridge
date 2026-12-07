@@ -222,6 +222,10 @@ export class Tether {
     /** 底色姿态：动作与手动之下的一层，可保持。 */
     private pose = { yaw: 0, pitch: 0, roll: 0 };
     private poseTarget = { yaw: 0, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: 260 };
+    /** 姿态线性过渡：起点、起始时刻、时长（ms）；到位后 t 恒为 1。 */
+    private poseFrom = { yaw: 0, pitch: 0, roll: 0 };
+    private poseT0 = 0;
+    private poseDurMs = 0;
     private poseId = "";
     /** 头捕立即生效（拖动/校准用）；false 时按 capturePosTau / captureAngleTau 平滑。 */
     private captureImmediate = false;
@@ -234,7 +238,10 @@ export class Tether {
      *  单一真源：姿态设置它、拖动改写它、回正清零它；头线移动不改变它。 */
     private eye = { x: 0, y: 0 };
     private eyeTarget = { x: 0, y: 0 };
-    private eyeMs = 0;
+    /** 眼线线性过渡起点/起始时刻/时长（与姿态同步）。 */
+    private eyeFrom = { x: 0, y: 0 };
+    private eyeT0 = 0;
+    private eyeDurMs = 0;
 
     /** 头捕 θ 滚转档位（-2..+2 整数）与平滑值（度，写 ParamAngleZ）。 */
     private thetaTier = 0;
@@ -382,7 +389,12 @@ export class Tether {
 
     /** 底色姿态：写一层可保持的偏移，动作叠加在它上面。 */
     setPose(spec: PoseSpec, opts?: { ms?: number }): void {
-        const ms = opts?.ms ?? spec.ms ?? 260;
+        const ms = Math.max(1, opts?.ms ?? spec.ms ?? 260);
+        const now = this.clock();
+        // 线性过渡：起点取当前值，目标取姿态值，ms 内匀速到位（不传送）。
+        this.poseFrom = { ...this.pose };
+        this.poseT0 = now;
+        this.poseDurMs = ms;
         this.poseTarget = {
             yaw: spec.yaw,
             pitch: spec.pitch,
@@ -392,27 +404,32 @@ export class Tether {
             ms,
         };
         this.poseId = spec.id;
-        // 姿态 = 绝对头线状态：清掉拖拽残留，否则头线会叠加在当前偏移上
-        // （用户反馈的「姿态把当前位置当成活线中心」）。姿态同时定义完整头态 → θ/d 归零。
-        this.manual = { yaw: 0, pitch: 0, roll: 0 };
+        // 姿态 = 绝对头线状态：拖拽残留（manual）随姿态过渡线性回流到 0，而不是瞬清。
+        // 头捕不属于头线：θ/d 提线一律不动（头捕与头线平级）。
         this.manualTarget = { yaw: 0, pitch: 0, roll: 0 };
-        this.manualMs = 0;
-        this.thetaTier = 0;
-        this.depthTier = 0;
-        // 眼线也是姿态的一部分：眼态直接设成灰点的目标位置（与手动拖共用同一份 eyeTarget）。
+        this.manualMs = ms;
+        // 眼线也是姿态的一部分：同样线性过渡到姿态眼态。
+        this.eyeFrom = { ...this.eye };
+        this.eyeT0 = now;
+        this.eyeDurMs = ms;
         this.eyeTarget = {
             x: clamp(spec.eyeX / TETHER_LIMITS.eyeX, -1, 1),
             y: clamp(spec.eyeY / TETHER_LIMITS.eyeY, -1, 1),
         };
-        this.eyeMs = ms;
     }
 
     clearPose(opts?: { ms?: number }): void {
-        const ms = opts?.ms ?? 260;
+        const ms = Math.max(1, opts?.ms ?? 260);
+        const now = this.clock();
+        this.poseFrom = { ...this.pose };
+        this.poseT0 = now;
+        this.poseDurMs = ms;
         this.poseTarget = { yaw: 0, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms };
         this.poseId = "";
+        this.eyeFrom = { ...this.eye };
+        this.eyeT0 = now;
+        this.eyeDurMs = ms;
         this.eyeTarget = { x: 0, y: 0 };
-        this.eyeMs = ms;
     }
 
     currentPose(): PoseState | null {
@@ -525,9 +542,11 @@ export class Tether {
         const cx = clamp((this.pose.yaw + this.line.yaw + this.manual.yaw) / TETHER_LIMITS.yaw, -1, 1);
         const cy = clamp((this.pose.pitch + this.line.pitch + this.manual.pitch) / TETHER_LIMITS.pitch, -1, 1);
         const r = this.eyeReach(cx, cy);
+        this.eyeFrom = { ...this.eye };
+        this.eyeT0 = this.clock();
+        this.eyeDurMs = Math.max(0, ms ?? 0);
         this.eyeTarget = { x: clamp(x, r.x[0], r.x[1]), y: clamp(y, r.y[0], r.y[1]) };
-        this.eyeMs = Math.max(0, ms ?? 0);
-        if (this.eyeMs <= 0) this.eye = { ...this.eyeTarget };
+        if (this.eyeDurMs <= 0) this.eye = { ...this.eyeTarget };
     }
 
     enqueue(line: HeadLine): boolean {
@@ -573,15 +592,15 @@ export class Tether {
         const delta = dt ?? Math.min(0.1, Math.max(0, (now - this.lastTick) / 1000));
         this.lastTick = now;
 
-        // 底色姿态缓动（260 ms 量级），动作与手动在其上叠加。
-        const poseTau = Math.max(0.05, this.poseTarget.ms / 3000);
-        this.pose.yaw = lerpExp(this.pose.yaw, this.poseTarget.yaw, delta, poseTau);
-        this.pose.pitch = lerpExp(this.pose.pitch, this.poseTarget.pitch, delta, poseTau);
-        this.pose.roll = lerpExp(this.pose.roll, this.poseTarget.roll, delta, poseTau);
-        // 眼线缓动：姿态设目标、拖动改写目标，都收敛到这同一份眼偏移。
-        const eyeTau = Math.max(0.03, this.eyeMs / 3000);
-        this.eye.x = lerpExp(this.eye.x, this.eyeTarget.x, delta, eyeTau);
-        this.eye.y = lerpExp(this.eye.y, this.eyeTarget.y, delta, eyeTau);
+        // 底色姿态线性过渡（ms 内匀速到位），动作与手动在其上叠加。
+        const poseT = this.poseDurMs > 0 ? clamp((now - this.poseT0) / this.poseDurMs, 0, 1) : 1;
+        this.pose.yaw = this.poseFrom.yaw + (this.poseTarget.yaw - this.poseFrom.yaw) * poseT;
+        this.pose.pitch = this.poseFrom.pitch + (this.poseTarget.pitch - this.poseFrom.pitch) * poseT;
+        this.pose.roll = this.poseFrom.roll + (this.poseTarget.roll - this.poseFrom.roll) * poseT;
+        // 眼线线性过渡：姿态设目标、拖动改写目标，都收敛到这同一份眼偏移。
+        const eyeT = this.eyeDurMs > 0 ? clamp((now - this.eyeT0) / this.eyeDurMs, 0, 1) : 1;
+        this.eye.x = this.eyeFrom.x + (this.eyeTarget.x - this.eyeFrom.x) * eyeT;
+        this.eye.y = this.eyeFrom.y + (this.eyeTarget.y - this.eyeFrom.y) * eyeT;
         // 头捕 θ/d 档位平滑（0.06s）：滚轮跳档不硬切。档位 × 每档角度 = 目标角。
         const thetaTarget = this.thetaTier * THETA_DEG_PER_TIER;
         const depthTarget = this.depthTier * DEPTH_DEG_PER_TIER;
