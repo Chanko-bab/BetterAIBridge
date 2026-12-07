@@ -181,13 +181,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const debugLayer = document.createElement("div");
     debugLayer.className = "l2d-tether-debug";
     debugLayer.innerHTML =
-        '<div class="td-region"></div><div class="td-lock"></div><div class="td-line"></div><div class="td-eyelock"></div><div class="td-head"></div><div class="td-eye"></div>';
+        '<div class="td-region"></div><div class="td-lock"></div><div class="td-line"></div>' +
+        '<div class="td-eyelock td-eyelock-x"></div><div class="td-eyelock td-eyelock-y"></div>' +
+        '<div class="td-head"></div><div class="td-eye"></div>';
     const tdRegion = debugLayer.children[0] as HTMLElement;
     const tdLock = debugLayer.children[1] as HTMLElement;
     const tdLine = debugLayer.children[2] as HTMLElement;
-    const tdEyeLock = debugLayer.children[3] as HTMLElement;
-    const tdHead = debugLayer.children[4] as HTMLElement;
-    const tdEye = debugLayer.children[5] as HTMLElement;
+    const tdEyeLockX = debugLayer.children[3] as HTMLElement;
+    const tdEyeLockY = debugLayer.children[4] as HTMLElement;
+    const tdHead = debugLayer.children[5] as HTMLElement;
+    const tdEye = debugLayer.children[6] as HTMLElement;
     let tetherDebugOn = (() => {
         try {
             return localStorage.getItem("bab.tetherDebug") !== "0";
@@ -916,20 +919,36 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdEye.style.left = `${bx + exN * rxg}px`;
         tdEye.style.top = `${by - eyN * ryg}px`;
 
-        // 眼线锁线：入侵区域 = 蓝框内眼不可到达的那半边（随头线方向平移）。
-        // headNx>0 → 左半边入侵；headNx<0 → 右半边；=0 → 无。y 轴同理。
+        // 眼线锁线（被锁住、不可到达的区域）= 蓝框内两轴 blocked 半带之 union。
+        // 头线方向 h：hnx>0 = 头右 → 锁左半；hny>0 = 头下（屏幕）→ 锁上半。与入侵公式补集一致。
         const hnx = Math.max(-1, Math.min(1, (d.manual.yaw + d.line.yaw + d.pose.yaw) / yawLimit));
         const hny = Math.max(-1, Math.min(1, -(d.manual.pitch + d.line.pitch + d.pose.pitch) / pitchLimit));
-        let elx = 0, elw = 0, ely = 0, elh = 0;
-        if (hnx > 0.01) { elx = bx - box.w / 2; elw = (hnx - 1) * box.w / 2 + box.w / 2; }
-        else if (hnx < -0.01) { elx = bx + (hnx + 1) * box.w / 2; elw = box.w / 2 - (hnx + 1) * box.w / 2; }
-        if (hny > 0.01) { ely = by - box.h / 2; elh = (hny - 1) * box.h / 2 + box.h / 2; }
-        else if (hny < -0.01) { ely = by + (hny + 1) * box.h / 2; elh = box.h / 2 - (hny + 1) * box.h / 2; }
-        tdEyeLock.style.left = `${elx}px`;
-        tdEyeLock.style.top = `${ely}px`;
-        tdEyeLock.style.width = `${elw}px`;
-        tdEyeLock.style.height = `${elh}px`;
-        tdEyeLock.style.display = elw > 1 || elh > 1 ? "block" : "none";
+        const L = bx - box.w / 2;
+        const R = bx + box.w / 2;
+        const T = by - box.h / 2;
+        const B = by + box.h / 2;
+        // X 带（全高）
+        let xl = 0, xw = 0;
+        if (hnx > 0.01) { xl = L; xw = (hnx * box.w) / 2; }
+        else if (hnx < -0.01) { xw = (-hnx * box.w) / 2; xl = R - xw; }
+        // Y 带（避开 X 带，保证 union 内 alpha 均匀）
+        let yt = 0, yh = 0, yl = L, yw = box.w;
+        if (hny > 0.01) { yt = T; yh = (hny * box.h) / 2; }
+        else if (hny < -0.01) { yh = (-hny * box.h) / 2; yt = B - yh; }
+        if (xw > 1 && yh > 1) {
+            if (hnx > 0) { yl = xl + xw; yw = R - yl; }
+            else { yl = L; yw = xl - L; }
+        }
+        tdEyeLockX.style.left = `${xl}px`;
+        tdEyeLockX.style.top = `${T}px`;
+        tdEyeLockX.style.width = `${xw}px`;
+        tdEyeLockX.style.height = `${box.h}px`;
+        tdEyeLockX.style.display = xw > 1 ? "block" : "none";
+        tdEyeLockY.style.left = `${yl}px`;
+        tdEyeLockY.style.top = `${yt}px`;
+        tdEyeLockY.style.width = `${yw}px`;
+        tdEyeLockY.style.height = `${yh}px`;
+        tdEyeLockY.style.display = yh > 1 ? "block" : "none";
 
         // 黄框「锁线」：只在动作期间露脸，尺寸按当次动作峰值收窄（幅度越大框越小）。
         // 锁线是「整个蓝框都落在里面」的区域：半宽 = 蓝框半宽 + 蓝框中心允许的行程。
