@@ -231,11 +231,10 @@ export interface PathDef {
     peaks?: [number, number];
 }
 
-/** 头线动作路径表（8 条内置动作；点/角/扫掠都由同一套编译生成）。 */
+/** 头线动作路径表（7 条内置动作；点/角/扫掠都由同一套编译生成；tilt 由 θ 滚动取代）。 */
 export const HEAD_PATHS: PathDef[] = [
     { id: "nod", axis: "pitch", shape: "pulse", perBeat: true, from: "C", to: "S" },
     { id: "shake", axis: "yaw", shape: "sweep", perBeat: true, from: "W", to: "E" },
-    { id: "tilt", axis: "roll", shape: "pulse" },
     { id: "look_left", axis: "yaw", shape: "pulse", peaks: [0.28, 0.68], from: "C", to: "W" },
     { id: "look_right", axis: "yaw", shape: "pulse", peaks: [0.28, 0.68], from: "C", to: "E" },
     { id: "nod-diag", axis: "yaw", axis2: "pitch", ampRatio: 0.375, shape: "pulse", perBeat: true, from: "C", to: "NE" },

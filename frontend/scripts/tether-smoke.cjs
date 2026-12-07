@@ -331,7 +331,7 @@ check("headState E", headState(0.6, 0.1) === "E");
 check("headState SW", headState(-0.8, -0.7) === "SW");
 
 // 路径表：8 条动作路径、20 条几何路径；眼线路径受入侵限制。
-check("head paths 8", HEAD_PATHS.length === 8, String(HEAD_PATHS.length));
+check("head paths 7", HEAD_PATHS.length === 7, String(HEAD_PATHS.length));
 check("head path pairs 20", HEAD_PATH_PAIRS.length === 20, String(HEAD_PATH_PAIRS.length));
 check("eye path pairs 20", EYE_PATH_PAIRS.length === 20, String(EYE_PATH_PAIRS.length));
 check("eye path reachable at h=0", eyePathReachable("C", "W", { x: 0, y: 0 }) === true);
