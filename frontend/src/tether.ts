@@ -10,6 +10,7 @@
  * 本文件只做纯计算与参数写入，不认识 PIXI、不认识 DOM，方便单测。
  */
 import { headState } from "./tether-presets";
+import { LINE_REGISTRY, type LineId, type ResolvedLine } from "./lines";
 
 export type TetherLevel = "full" | "noRoll" | "eyesOnly" | "offsetOnly";
 
@@ -104,6 +105,8 @@ export interface TetherDebug {
     mode: TetherCaps["mode"];
     headLine: { id: string; elapsed: number; duration: number } | null;
     queued: number;
+    /** 每帧解析后的提线值（L0..L11 中当前参与的子集），调试层同源读取。 */
+    lines: ResolvedLine[];
 }
 
 /** 提线需要宿主提供的最小能力。 */
@@ -631,8 +634,7 @@ export class Tether {
         }
         this.updateLines(now);
 
-        const out = this.compose();
-        this.write(out);
+        this.apply(this.resolve());
     }
 
     debug(): TetherDebug {
@@ -668,6 +670,7 @@ export class Tether {
                   }
                 : null,
             queued: this.queue.length,
+            lines: this.resolve(),
         };
     }
 
@@ -793,14 +796,15 @@ export class Tether {
         return keys[keys.length - 1].v;
     }
 
-    private compose(): { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number } {
+    /** 解析：每帧把各通道合成为「提线值」（归一单位），应用层与调试层同源使用。 */
+    private resolve(): ResolvedLine[] {
         // 无 eyeLead：头捕(基准)+姿态+头线+手动四层相加；眼线只在眼睛通道，不带动头。
         // 天花板统一走 angleCeilings()：钳制、蓝框投影、手动钳制三处同源。
         const ceil = this.angleCeilings();
         const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -ceil.yaw, ceil.yaw);
         const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -ceil.pitch, ceil.pitch);
         // roll 由 θ 独占（头捕位置的倾身已移除）：theta + 姿态 + 头线 + 手动。
-        const roll = clamp(this.theta + this.pose.roll + this.line.roll + this.manual.roll, -ceil.roll, ceil.roll);
+        const tilt = clamp(this.theta + this.pose.roll + this.line.roll + this.manual.roll, -ceil.roll, ceil.roll);
 
         // 眼线 = 头线子级偏移（头相对）。灰点位置就是眼睛偏移 e，单一真源在 this.eye。
         // 眼线锁线入侵公式：头线方向 h = (pose+line+manual)/天花板；眼可达 [max(-1,h-1), min(1,h+1)]。
@@ -809,52 +813,70 @@ export class Tether {
         const reach = this.eyeReach(headNx, headNy);
         const eyeNx = clamp(this.eye.x, reach.x[0], reach.x[1]);
         const eyeNy = clamp(this.eye.y, reach.y[0], reach.y[1]);
-        // 眼参数 = 视线(e) − 头向(h)：灰点在蓝框中心(e=0)时眼睛反向补偿头转角，视线始终正视前方；
-        // 拖头线只转眼睛、不改 e，所以视线不变。eyeReach 已保证 e−h ∈ [-1,1]。
-        const eyeX = clamp(eyeNx - headNx, -1, 1) * TETHER_LIMITS.eyeX;
-        const eyeY = clamp(eyeNy - headNy, -1, 1) * TETHER_LIMITS.eyeY;
 
         const ny = (v: number) => (Number.isFinite(v) ? v : 0);
+        return [
+            { id: "L3", axes: { x: ny(this.basePos.x), y: ny(this.basePos.y) }, source: "manual" },
+            { id: "L4", axes: { yaw: ny(yaw), pitch: ny(pitch) }, source: "manual" },
+            { id: "L5", axes: { tilt: ny(tilt) }, source: "manual" },
+            { id: "L6", axes: { lean: ny(this.depth) }, source: "manual" },
+            { id: "L7", axes: { x: ny(eyeNx - headNx), y: ny(eyeNy - headNy) }, source: "manual" },
+        ];
+    }
+
+    /** 兼容旧名：由提线值合成最终参数（参数单位），供 debug 与单测。 */
+    private compose(): { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number } {
+        const lines = this.resolve();
+        const l4 = lines.find((l) => l.id === "L4")!;
+        const l5 = lines.find((l) => l.id === "L5")!;
+        const l7 = lines.find((l) => l.id === "L7")!;
         return {
-            yaw: ny(yaw),
-            pitch: ny(pitch),
-            roll: ny(roll),
-            eyeX: ny(eyeX),
-            eyeY: ny(eyeY),
+            yaw: l4.axes.yaw,
+            pitch: l4.axes.pitch,
+            roll: l5.axes.tilt,
+            // 眼参数 = 视线(e) − 头向(h)：灰点在蓝框中心(e=0)时眼睛反向补偿头转角，视线始终正视前方。
+            eyeX: clamp(l7.axes.x, -1, 1) * TETHER_LIMITS.eyeX,
+            eyeY: clamp(l7.axes.y, -1, 1) * TETHER_LIMITS.eyeY,
         };
     }
 
-    private write(out: { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number }): void {
-        // 语义约定：yaw 正 = 观众视角的「向右看」。实测大肥鱼模型 ParamAngleX 正 = 屏幕右，
-        // 所以这里不再取反（曾按 Cubism 文档取负，结果「向右偏移却看左」）。
-        if (this.caps.angleX) this.host.writeParam(TETHER_PARAMS.angleX, out.yaw);
-        if (this.caps.angleY) this.host.writeParam(TETHER_PARAMS.angleY, out.pitch);
-        if (this.caps.angleZ) this.host.writeParam(TETHER_PARAMS.angleZ, out.roll);
-        // 头捕前倾：ParamBodyAngleY（胸腔 Y 轴，带动整个上半身含头；LeanInput 只驱动布料，废弃）。
-        // d 满档 ±2 档（±8°）对齐躯干俯仰满幅 ±30；LEAN_SIGN 使前倾=负值、后仰=正值。
-        if (this.caps.bodyPitch) {
-            this.host.writeParam(
-                TETHER_PARAMS.bodyPitch,
-                LEAN_SIGN * (this.depth / (DEPTH_DEG_PER_TIER * 2)) * DEPTH_PITCH_FULL,
-            );
-        }
-        if (this.caps.eyeBallX) this.host.writeParam(TETHER_PARAMS.eyeBallX, out.eyeX);
-        if (this.caps.eyeBallY) this.host.writeParam(TETHER_PARAMS.eyeBallY, out.eyeY);
-        if (this.host.setOffset) {
-            // 头捕=头的位置：所有模式都把位移交给舞台（lean 模型同时还有角度通道）。
-            this.host.setOffset(this.basePos.x, this.basePos.y);
-        }
+    /** 应用：按注册表把提线值写成参数（增益/极性/别名/可用性都在这里）。 */
+    private apply(lines: ResolvedLine[]): void {
+        const byId = new Map<LineId, ResolvedLine>(lines.map((l) => [l.id, l] as [LineId, ResolvedLine]));
+        const write = (lineId: LineId, axis: string) => {
+            const def = LINE_REGISTRY[lineId];
+            const a = def.axes[axis];
+            const binding = a?.binding;
+            if (!binding) return;
+            const v = byId.get(lineId)?.axes[axis];
+            if (!Number.isFinite(v)) return;
+            const id = this.host.hasParam(binding.param)
+                ? binding.param
+                : (binding.alias ?? []).find((n) => this.host.hasParam(n));
+            if (!id) return;
+            this.host.writeParam(id, (v as number) * (binding.gain ?? 1) * (a.pol ?? 1));
+        };
+        // 语义约定：yaw 正 = 观众视角的「向右看」。实测大肥鱼 ParamAngleX 正 = 屏幕右，不取反。
+        write("L4", "yaw");
+        write("L4", "pitch");
+        write("L5", "tilt");
+        write("L6", "lean");
+        write("L7", "x");
+        write("L7", "y");
+        // L3 头捕：所有模式都把位移交给舞台（lean 模型同时还有角度通道）。
+        const l3 = byId.get("L3");
+        if (l3 && this.host.setOffset) this.host.setOffset(l3.axes.x, l3.axes.y);
         if (this.caps.mode === "position") {
             // 有 Position 参数但常被物理占用：统一用整体位移兜底（观感就是人平移）。
             return;
         }
         if (this.caps.posX) {
             const id = TETHER_POSITION.x.find((n) => this.host.hasParam(n));
-            if (id) this.host.writeParam(id, this.basePos.x);
+            if (id) this.host.writeParam(id, l3?.axes.x ?? 0);
         }
         if (this.caps.posY) {
             const id = TETHER_POSITION.y.find((n) => this.host.hasParam(n));
-            if (id) this.host.writeParam(id, this.basePos.y);
+            if (id) this.host.writeParam(id, l3?.axes.y ?? 0);
         }
     }
 }

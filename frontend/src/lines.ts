@@ -1,0 +1,301 @@
+/**
+ * 提线注册表（单一数据源）。
+ *
+ * 一根线 = 木偶身上一个可独立控制的自由度（或一组同源自由度）。
+ * 名称/参数/量程/极性/写入层/渲染规格都从这里读：
+ *   - 运行时（tether.apply）用它决定「值 → 哪个参数、增益多少、极性如何」；
+ *   - 调试层（live2d-stage）用它决定「画什么几何、什么颜色」；
+ * 词汇契约见 提线标准-定义与总表.md，架构见 提线系统-总体设计.md。
+ */
+
+export type LineId =
+    | "L0"
+    | "L1"
+    | "L2"
+    | "L3"
+    | "L4"
+    | "L5"
+    | "L6"
+    | "L7"
+    | "L8"
+    | "L9"
+    | "L10"
+    | "L11";
+
+export type Driver = "manual" | "pose" | "action" | "emotion" | "voice" | "engine";
+
+export interface LineAxis {
+    min: number;
+    max: number;
+    /** 极性：+1 原样写，-1 取反写。 */
+    pol?: 1 | -1;
+    /** 正方向含义（文档/调试用）。 */
+    pos?: string;
+    /** 参数绑定；非参数通道（如 L3 位移）不填。 */
+    binding?: ParamBinding;
+}
+
+export interface ParamBinding {
+    /** 标准参数名（Cubism  официальный 命名）。 */
+    param: string;
+    /** 别名兜底：按顺序探测，取第一个存在的（非标准/自定义模型用）。 */
+    alias?: string[];
+    /** 归一值 → 原始值 增益，默认 1。 */
+    gain?: number;
+    /** true = 引擎独占：应用层只「读基线 + 写偏移」（呼吸/眨眼/口型）。 */
+    baseline?: boolean;
+}
+
+export type RenderKind =
+    | "rect"
+    | "circle"
+    | "dot"
+    | "cross"
+    | "arc"
+    | "bar"
+    | "segment"
+    | "skeleton";
+
+export interface RenderSpec {
+    kind: RenderKind;
+    color: string;
+    /** 几何锚点：舞台坐标 / 头捕点 / 胸腔 / 面部。 */
+    anchor: "stage" | "head" | "torso" | "face";
+    /** 可选几何尺寸（像素），各 kind 解释不同。 */
+    size?: number;
+    /** 叠层 z 序。 */
+    z?: number;
+}
+
+export interface LineDef {
+    id: LineId;
+    /** 中文名（一字一名：身/肩/臂/头捕/头/θ/d/眼/表情/呼吸/眨眼/口型）。 */
+    name: string;
+    unit: "deg" | "norm" | "px";
+    axes: Record<string, LineAxis>;
+    /** 写入层：4 动作 / 3 手动 / 2 姿态 / 1 情绪 / 0 引擎。 */
+    layer: number;
+    owners: Driver[];
+    render: RenderSpec;
+    /** param：普通参数线；position：交给舞台位移（头捕）；engine：引擎独占基线+偏移。 */
+    channel: "param" | "position" | "engine";
+}
+
+/** 每帧解析后的提线值（归一单位），应用层与调试层同源读取。 */
+export interface ResolvedLine {
+    id: LineId;
+    axes: Record<string, number>;
+    source: Driver;
+}
+
+export const LAYER = {
+    action: 4,
+    manual: 3,
+    pose: 2,
+    emotion: 1,
+    engine: 0,
+} as const;
+
+export const LINE_REGISTRY: Record<LineId, LineDef> = {
+    L0: {
+        id: "L0",
+        name: "身线",
+        unit: "deg",
+        axes: {
+            x: { min: -10, max: 10, pos: "向右倒", binding: { param: "ParamBodyAngleX", gain: 1 } },
+            y: { min: -10, max: 10, pos: "前倾", binding: { param: "ParamBodyAngleY", gain: 1 } },
+            z: { min: -10, max: 10, pos: "顺时针扭", binding: { param: "ParamBodyAngleZ", gain: 1 } },
+        },
+        layer: LAYER.manual,
+        owners: ["manual", "action", "pose", "emotion"],
+        render: { kind: "cross", color: "#94a3b8", anchor: "torso", size: 40, z: 1 },
+        channel: "param",
+    },
+    L1: {
+        id: "L1",
+        name: "肩线",
+        unit: "norm",
+        axes: {
+            y: { min: -1, max: 1, pos: "耸肩", binding: { param: "ParamShoulderY", gain: 1 } },
+        },
+        layer: LAYER.manual,
+        owners: ["manual", "action"],
+        render: { kind: "segment", color: "#818cf8", anchor: "torso", size: 12, z: 1 },
+        channel: "param",
+    },
+    L2: {
+        id: "L2",
+        name: "臂线",
+        unit: "norm",
+        axes: {
+            la: { min: 0, max: 1, binding: { param: "ParamArmLA", alias: ["ArmLA"], gain: 1 } },
+            ra: { min: 0, max: 1, binding: { param: "ParamArmRA", alias: ["ArmRA"], gain: 1 } },
+            lb: { min: 0, max: 1, binding: { param: "ParamArmLB", alias: ["ArmLB"], gain: 1 } },
+            rb: { min: 0, max: 1, binding: { param: "ParamArmRB", alias: ["ArmRB"], gain: 1 } },
+            hl: { min: -1, max: 1, binding: { param: "ParamHandL", alias: ["HandL"], gain: 1 } },
+            hr: { min: -1, max: 1, binding: { param: "ParamHandR", alias: ["HandR"], gain: 1 } },
+        },
+        layer: LAYER.manual,
+        owners: ["manual", "action"],
+        render: { kind: "skeleton", color: "#2dd4bf", anchor: "torso", size: 3, z: 1 },
+        channel: "param",
+    },
+    L3: {
+        id: "L3",
+        name: "头捕线",
+        unit: "norm",
+        axes: {
+            x: { min: -1, max: 1, pos: "右" },
+            y: { min: -1, max: 1, pos: "下" },
+        },
+        layer: LAYER.manual,
+        owners: ["manual", "action"],
+        render: { kind: "circle", color: "#34d399", anchor: "stage", z: 2 },
+        channel: "position",
+    },
+    L4: {
+        id: "L4",
+        name: "头线",
+        unit: "deg",
+        axes: {
+            yaw: { min: -22, max: 22, pos: "看向观众右", binding: { param: "ParamAngleX", gain: 1 } },
+            pitch: { min: -12, max: 12, pos: "仰头", binding: { param: "ParamAngleY", gain: 1 } },
+        },
+        layer: LAYER.manual,
+        owners: ["manual", "action", "pose"],
+        render: { kind: "rect", color: "#60a5fa", anchor: "head", z: 1 },
+        channel: "param",
+    },
+    L5: {
+        id: "L5",
+        name: "θ线",
+        unit: "deg",
+        axes: {
+            tilt: { min: -16, max: 16, pos: "顺时针歪头", binding: { param: "ParamAngleZ", gain: 1 } },
+        },
+        layer: LAYER.manual,
+        owners: ["manual", "pose", "action"],
+        render: { kind: "arc", color: "#a78bfa", anchor: "head", z: 3 },
+        channel: "param",
+    },
+    L6: {
+        id: "L6",
+        name: "d线",
+        unit: "deg",
+        axes: {
+            lean: {
+                min: -8,
+                max: 8,
+                pos: "前倾（脸靠近）",
+                pol: -1,
+                binding: { param: "ParamBodyAngleY", gain: 3.75 },
+            },
+        },
+        layer: LAYER.manual,
+        owners: ["manual"],
+        render: { kind: "circle", color: "#fb923c", anchor: "head", z: 2 },
+        channel: "param",
+    },
+    L7: {
+        id: "L7",
+        name: "眼线",
+        unit: "norm",
+        axes: {
+            x: { min: -1, max: 1, pos: "看右", binding: { param: "ParamEyeBallX", gain: 0.95 } },
+            y: { min: -1, max: 1, pos: "看上", binding: { param: "ParamEyeBallY", gain: 0.75 } },
+        },
+        layer: LAYER.manual,
+        owners: ["manual", "pose", "action", "emotion"],
+        render: { kind: "dot", color: "#e5e7eb", anchor: "head", size: 12, z: 4 },
+        channel: "param",
+    },
+    L8: {
+        id: "L8",
+        name: "表情线",
+        unit: "norm",
+        axes: {
+            browLY: { min: -1, max: 1, binding: { param: "ParamBrowLY", gain: 1 } },
+            browRY: { min: -1, max: 1, binding: { param: "ParamBrowRY", gain: 1 } },
+            browLX: { min: -1, max: 1, binding: { param: "ParamBrowLX", gain: 1 } },
+            browRX: { min: -1, max: 1, binding: { param: "ParamBrowRX", gain: 1 } },
+            browLAngle: { min: -1, max: 1, binding: { param: "ParamBrowLAngle", gain: 1 } },
+            browRAngle: { min: -1, max: 1, binding: { param: "ParamBrowRAngle", gain: 1 } },
+            browLForm: { min: -1, max: 1, binding: { param: "ParamBrowLForm", gain: 1 } },
+            browRForm: { min: -1, max: 1, binding: { param: "ParamBrowRForm", gain: 1 } },
+            eyeSmileL: { min: 0, max: 1, binding: { param: "ParamEyeLSmile", gain: 1 } },
+            eyeSmileR: { min: 0, max: 1, binding: { param: "ParamEyeRSmile", gain: 1 } },
+            eyeForm: { min: -1, max: 1, binding: { param: "ParamEyeBallForm", gain: 1 } },
+            mouthForm: { min: -1, max: 1, binding: { param: "ParamMouthForm", gain: 1 } },
+            cheek: { min: 0, max: 1, binding: { param: "ParamCheek", gain: 1 } },
+        },
+        layer: LAYER.emotion,
+        owners: ["emotion", "pose", "manual"],
+        render: { kind: "bar", color: "#f472b6", anchor: "face", z: 1 },
+        channel: "param",
+    },
+    L9: {
+        id: "L9",
+        name: "呼吸线",
+        unit: "norm",
+        axes: {
+            offset: {
+                min: -0.2,
+                max: 0.2,
+                binding: { param: "ParamBreath", gain: 1, baseline: true },
+            },
+        },
+        layer: LAYER.engine,
+        owners: ["engine", "emotion"],
+        render: { kind: "circle", color: "#22d3ee", anchor: "torso", z: 1 },
+        channel: "engine",
+    },
+    L10: {
+        id: "L10",
+        name: "眨眼线",
+        unit: "norm",
+        axes: {
+            left: { min: 0, max: 1, binding: { param: "ParamEyeLOpen", gain: 1, baseline: true } },
+            right: { min: 0, max: 1, binding: { param: "ParamEyeROpen", gain: 1, baseline: true } },
+        },
+        layer: LAYER.engine,
+        owners: ["engine", "emotion"],
+        render: { kind: "bar", color: "#fde047", anchor: "face", z: 2 },
+        channel: "engine",
+    },
+    L11: {
+        id: "L11",
+        name: "口型线",
+        unit: "norm",
+        axes: {
+            open: { min: 0, max: 1, binding: { param: "ParamMouthOpenY", gain: 1 } },
+        },
+        layer: LAYER.action,
+        owners: ["voice"],
+        render: { kind: "bar", color: "#f87171", anchor: "face", z: 3 },
+        channel: "param",
+    },
+};
+
+export const LINE_ORDER: LineId[] = [
+    "L0",
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6",
+    "L7",
+    "L8",
+    "L9",
+    "L10",
+    "L11",
+];
+
+/** 找到某个参数实际可用的名字（标准名优先，其次别名）。 */
+export function resolveParam(binding: ParamBinding, has: (id: string) => boolean): string | null {
+    if (has(binding.param)) return binding.param;
+    for (const alias of binding.alias ?? []) {
+        if (has(alias)) return alias;
+    }
+    return null;
+}
