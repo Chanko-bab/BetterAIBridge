@@ -4344,6 +4344,8 @@ const renderChat = () => {
         });
         clear.addEventListener("click", () => {
             live2dStage?.clearPose({ ms: 240 });
+            live2dStage?.clearHeadLine();
+            live2dStage?.setGaze(0, 0);
             window.setTimeout(apply, 80);
         });
         apply();

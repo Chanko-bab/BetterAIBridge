@@ -116,6 +116,8 @@ export interface Live2DStageHandle {
     setPose(spec: PoseSpec, opts?: { ms?: number }): void;
     /** 清除姿态，回到头捕基准。 */
     clearPose(opts?: { ms?: number }): void;
+    /** 头线归零（回正按钮用：姿态、头线、眼线一起归位）。 */
+    clearHeadLine(): void;
     /** 当前姿态 id，没有则为 null。 */
     currentPose(): PoseState | null;
     tetherDebug(): Record<string, unknown>;
@@ -1310,6 +1312,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         clearPose(opts?: { ms?: number }) {
             tether.clearPose(opts);
+        },
+        clearHeadLine() {
+            tether.clearHeadLine();
         },
         currentPose(): PoseState | null {
             return tether.currentPose();

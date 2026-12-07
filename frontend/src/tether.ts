@@ -192,8 +192,6 @@ export class Tether {
     private manualMs = 0;
     /** 底色姿态：动作与手动之下的一层，可保持。 */
     private pose = { yaw: 0, pitch: 0, roll: 0 };
-    /** 姿态的眼睛方向（头相对，眼参数单位 ±eyeX/±eyeY）：恢复 16/64 同向/反向/交叉语义。 */
-    private poseEye = { x: 0, y: 0 };
     private poseTarget = { yaw: 0, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: 260 };
     private poseId = "";
     /** 头捕立即生效（拖动/校准用）；false 时按 capturePosTau / captureAngleTau 平滑。 */
@@ -203,8 +201,11 @@ export class Tether {
     /** 头捕算出的位置，-1..1。 */
     private basePos = { x: 0, y: 0 };
 
-    /** 手动视线（灰点）：蓝框坐标 -1..1，蓝框中心 = 正前方锚点。跟手直写，不单独平滑。 */
-    private gaze = { x: 0, y: 0 };
+    /** 眼线（灰点）= 眼睛在眼眶里的偏移 e，蓝框坐标 -1..1；0=眼睛正中=视线对正前方。
+     *  单一真源：姿态设置它、拖动改写它、回正清零它；头线移动不改变它。 */
+    private eye = { x: 0, y: 0 };
+    private eyeTarget = { x: 0, y: 0 };
+    private eyeMs = 0;
 
     private lastTick = 0;
     private dropDuringLine = false;
@@ -319,20 +320,30 @@ export class Tether {
 
     /** 底色姿态：写一层可保持的偏移，动作叠加在它上面。 */
     setPose(spec: PoseSpec, opts?: { ms?: number }): void {
+        const ms = opts?.ms ?? spec.ms ?? 260;
         this.poseTarget = {
             yaw: spec.yaw,
             pitch: spec.pitch,
             roll: spec.roll ?? 0,
             eyeX: spec.eyeX,
             eyeY: spec.eyeY,
-            ms: opts?.ms ?? spec.ms ?? 260,
+            ms,
         };
         this.poseId = spec.id;
+        // 眼线也是姿态的一部分：眼态直接设成灰点的目标位置（与手动拖共用同一份 eyeTarget）。
+        this.eyeTarget = {
+            x: clamp(spec.eyeX / TETHER_LIMITS.eyeX, -1, 1),
+            y: clamp(spec.eyeY / TETHER_LIMITS.eyeY, -1, 1),
+        };
+        this.eyeMs = ms;
     }
 
     clearPose(opts?: { ms?: number }): void {
-        this.poseTarget = { yaw: 0, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: opts?.ms ?? 260 };
+        const ms = opts?.ms ?? 260;
+        this.poseTarget = { yaw: 0, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms };
         this.poseId = "";
+        this.eyeTarget = { x: 0, y: 0 };
+        this.eyeMs = ms;
     }
 
     currentPose(): PoseState | null {
@@ -421,12 +432,15 @@ export class Tether {
         };
     }
 
-    /** 手动视线（灰点）：蓝框坐标 -1..1，蓝框中心 = 正前方。跟手直写。 */
-    setGaze(x: number, y: number, _ms?: number): void {
+    /** 眼线（灰点）：蓝框坐标 -1..1，蓝框中心 = 眼睛正中。直接写这份唯一真源。
+     *  钳到当前头线的可达范围（入侵公式），ms<=0 时立即到位。 */
+    setGaze(x: number, y: number, ms?: number): void {
         const cx = clamp((this.pose.yaw + this.line.yaw + this.manual.yaw) / TETHER_LIMITS.yaw, -1, 1);
         const cy = clamp((this.pose.pitch + this.line.pitch + this.manual.pitch) / TETHER_LIMITS.pitch, -1, 1);
         const r = this.eyeReach(cx, cy);
-        this.gaze = { x: clamp(x, r.x[0], r.x[1]), y: clamp(y, r.y[0], r.y[1]) };
+        this.eyeTarget = { x: clamp(x, r.x[0], r.x[1]), y: clamp(y, r.y[0], r.y[1]) };
+        this.eyeMs = Math.max(0, ms ?? 0);
+        if (this.eyeMs <= 0) this.eye = { ...this.eyeTarget };
     }
 
     enqueue(line: HeadLine): boolean {
@@ -477,9 +491,10 @@ export class Tether {
         this.pose.yaw = lerpExp(this.pose.yaw, this.poseTarget.yaw, delta, poseTau);
         this.pose.pitch = lerpExp(this.pose.pitch, this.poseTarget.pitch, delta, poseTau);
         this.pose.roll = lerpExp(this.pose.roll, this.poseTarget.roll, delta, poseTau);
-        // 姿态视线是「头相对」的眼参数（±eyeX/±eyeY）：不除以限幅，恢复 16/64 同向/反向/交叉语义。
-        this.poseEye.x = lerpExp(this.poseEye.x, this.poseTarget.eyeX, delta, poseTau);
-        this.poseEye.y = lerpExp(this.poseEye.y, this.poseTarget.eyeY, delta, poseTau);
+        // 眼线缓动：姿态设目标、拖动改写目标，都收敛到这同一份眼偏移。
+        const eyeTau = Math.max(0.03, this.eyeMs / 3000);
+        this.eye.x = lerpExp(this.eye.x, this.eyeTarget.x, delta, eyeTau);
+        this.eye.y = lerpExp(this.eye.y, this.eyeTarget.y, delta, eyeTau);
         // 执行前回正：只把「拖蓝框」那份缓回 0，16 姿态底色不动。
         if (this.manualMs > 0) {
             const manualTau = Math.max(0.03, this.manualMs / 3000);
@@ -520,7 +535,7 @@ export class Tether {
             line: { ...this.line },
             manual: { ...this.manual },
             pose: { ...this.pose },
-            gaze: { ...this.gaze },
+            gaze: { ...this.eye },
             out: this.compose(),
             pos: { ...this.basePos },
             region: { ...this.region },
@@ -671,15 +686,15 @@ export class Tether {
         const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -ceil.pitch, ceil.pitch);
         const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -ceil.roll, ceil.roll);
 
-        // 眼线 = 头线子级偏移（头相对）。眼偏移 = 姿态眼 + 手动视线，再套眼线锁线入侵公式：
-        // 头线方向 h = (pose+line+manual)/天花板；眼可达 [max(-1,h-1), min(1,h+1)]。
+        // 眼线 = 头线子级偏移（头相对）。灰点位置就是眼睛偏移 e，单一真源在 this.eye。
+        // 眼线锁线入侵公式：头线方向 h = (pose+line+manual)/天花板；眼可达 [max(-1,h-1), min(1,h+1)]。
         const headNx = clamp((this.pose.yaw + this.line.yaw + this.manual.yaw) / ceil.yaw, -1, 1);
         const headNy = clamp((this.pose.pitch + this.line.pitch + this.manual.pitch) / ceil.pitch, -1, 1);
-        const eyeRawNx = clamp(this.poseEye.x / TETHER_LIMITS.eyeX + this.gaze.x, -1, 1);
-        const eyeRawNy = clamp(this.poseEye.y / TETHER_LIMITS.eyeY + this.gaze.y, -1, 1);
         const reach = this.eyeReach(headNx, headNy);
-        const eyeX = clamp(eyeRawNx, reach.x[0], reach.x[1]) * TETHER_LIMITS.eyeX;
-        const eyeY = clamp(eyeRawNy, reach.y[0], reach.y[1]) * TETHER_LIMITS.eyeY;
+        const eyeNx = clamp(this.eye.x, reach.x[0], reach.x[1]);
+        const eyeNy = clamp(this.eye.y, reach.y[0], reach.y[1]);
+        const eyeX = eyeNx * TETHER_LIMITS.eyeX;
+        const eyeY = eyeNy * TETHER_LIMITS.eyeY;
 
         const ny = (v: number) => (Number.isFinite(v) ? v : 0);
         return {
