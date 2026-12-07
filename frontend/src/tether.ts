@@ -11,6 +11,7 @@
  */
 import { headState } from "./tether-presets";
 import { LINE_REGISTRY, resolveParam, type LineId, type ResolvedLine } from "./lines";
+import type { CapabilityTable } from "./capability";
 
 export type TetherLevel = "full" | "noRoll" | "eyesOnly" | "offsetOnly";
 
@@ -276,6 +277,9 @@ export class Tether {
     private offsetBase = new Map<string, number>();
     private offsetWritten = new Map<string, number>();
 
+    /** 能力自检结果（探测抓到的确切参数表）；null = 未探测，按注册表静态绑定。 */
+    private capability: CapabilityTable | null = null;
+
     private lastTick = 0;
     private dropDuringLine = false;
     private lineCooldownUntil = 0;
@@ -318,6 +322,23 @@ export class Tether {
 
     capabilities(): TetherCaps {
         return { ...this.caps };
+    }
+
+    /**
+     * 应用能力表（效果探测结果）。null = 清空，回到注册表静态绑定。
+     * 表里 available:false 的线在 apply 里被彻底切断（不写任何参数）。
+     */
+    setCapability(table: CapabilityTable | null): void {
+        this.capability = table;
+        // 绑定可能整体换名：清掉写入记忆，避免旧参数上的残留值/基线串到新绑定。
+        this.lastWritten.clear();
+        this.offsetWritten.clear();
+        this.offsetBase.clear();
+    }
+
+    /** 当前能力表（调试/展示用）。 */
+    capabilityTable(): CapabilityTable | null {
+        return this.capability;
     }
 
     // ---------- 控制 ----------
@@ -943,6 +964,7 @@ export class Tether {
     /** 应用：按注册表把提线值写成参数（增益/极性/别名/可用性都在这里）。 */
     private apply(lines: ResolvedLine[]): void {
         const byId = new Map<LineId, ResolvedLine>(lines.map((l) => [l.id, l] as [LineId, ResolvedLine]));
+        const capOf = (lineId: LineId) => this.capability?.lines?.[lineId] ?? null;
         const write = (lineId: LineId, axis: string) => {
             const def = LINE_REGISTRY[lineId];
             const a = def.axes[axis];
@@ -950,6 +972,21 @@ export class Tether {
             if (!binding) return;
             const v = byId.get(lineId)?.axes[axis];
             if (!Number.isFinite(v)) return;
+            // 能力表优先：探测抓到的确切参数；available=false 的线彻底切断（「无」）。
+            const lc = capOf(lineId);
+            if (lc) {
+                if (!lc.available) return;
+                const ov = lc.axes?.[axis];
+                if (ov) {
+                    if (!this.host.hasParam(ov.param)) return;
+                    const prev0 = this.lastWritten.get(ov.param) ?? 0;
+                    const next0 = (v as number) * ov.gain * ov.pol;
+                    if (Math.abs(next0) < 1e-6 && Math.abs(prev0) < 1e-6) return;
+                    this.lastWritten.set(ov.param, next0);
+                    this.host.writeParam(ov.param, next0);
+                    return;
+                }
+            }
             const id = this.host.hasParam(binding.param)
                 ? binding.param
                 : (binding.alias ?? []).find((n) => this.host.hasParam(n));
@@ -969,8 +1006,23 @@ export class Tether {
             if (!binding || !this.host.readParam) return;
             const v = byId.get(lineId)?.axes[axis];
             if (!Number.isFinite(v)) return;
-            const id = resolveParam(binding, (n) => this.host.hasParam(n));
+            // 能力表优先：override 参数/增益/极性；available=false 彻底切断。
+            const lc = capOf(lineId);
+            let gain = binding.gain ?? 1;
+            let pol = a.pol ?? 1;
+            let forcedParam: string | null = null;
+            if (lc) {
+                if (!lc.available) return;
+                const ov = lc.axes?.[axis];
+                if (ov) {
+                    gain = ov.gain;
+                    pol = ov.pol;
+                    forcedParam = ov.param;
+                }
+            }
+            const id = forcedParam ?? resolveParam(binding, (n) => this.host.hasParam(n));
             if (!id) return;
+            if (forcedParam && !this.host.hasParam(forcedParam)) return;
             const prevOff = this.offsetWritten.get(id) ?? 0;
             if (Math.abs(v as number) < 1e-6) {
                 // 偏移归零：若之前写过偏移，用「冻结的基线」还原一次，之后不再干预引擎。
@@ -993,7 +1045,7 @@ export class Tether {
             const base0 = this.offsetBase.get(id);
             if (base0 == null) return;
             this.offsetWritten.set(id, v as number);
-            const next = base0 + (v as number) * (binding.gain ?? 1) * (a.pol ?? 1);
+            const next = base0 + (v as number) * gain * pol;
             this.host.writeParam(id, clamp(next, -1, 1));
         };
         // 身体层：L0 身线（x/z 手动、y=d）、L1 肩线、L2 臂线；缺参数由别名兜底并静默跳过。

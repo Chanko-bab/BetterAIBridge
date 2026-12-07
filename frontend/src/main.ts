@@ -3,6 +3,7 @@ import {Events, Window as WailsWindow} from "@wailsio/runtime";
 import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage} from "./live2d-stage";
 import type {Live2DStageHandle, StageAction, ExpressionSpec} from "./live2d-stage";
+import {capabilityRows, parseCapability} from "./capability";
 import {COMBOS, HEAD_LINES, EYE_LINES, POSE_COLUMNS, poseByPreset} from "./tether-presets";
 import {emotionToDirection, poseFromEmotion} from "./emotion-pose";
 import type {ActionSpec, Live2DModelInfo} from "../bindings/betteraibridge/models";
@@ -3922,6 +3923,7 @@ const renderChat = () => {
             const handle = await mountLive2DStage({
                 host: stage,
                 modelURL: `/live2d/${encodeURIComponent(target)}/${info.model3.split("/").map(encodeURIComponent).join("/")}`,
+                slug: target,
                 expressions: expressions as unknown as ExpressionSpec[],
                 onStatus: (status, message) => {
                     if (token !== live2dPageToken) return;
@@ -3944,6 +3946,25 @@ const renderChat = () => {
             live2dStage = handle;
             (window as unknown as { __babLive2DStage?: Live2DStageHandle }).__babLive2DStage = handle;
             live2dStageKey = key;
+            // 能力表：有缓存且 moc3 哈希一致 → 直接用；否则后台跑一次效果探测并落盘。
+            void (async () => {
+                try {
+                    const hash = await AppService.Live2DModelHash(target).catch(() => "");
+                    if (!hash) return;
+                    const cachedText = await AppService.ReadLive2DCapability(target).catch(() => "");
+                    const cached = cachedText ? parseCapability(cachedText, hash) : null;
+                    if (cached) {
+                        handle.applyCapability(cached);
+                        return;
+                    }
+                    const table = await handle.probeCapability(hash);
+                    if (!table) return;
+                    handle.applyCapability(table);
+                    void AppService.WriteLive2DCapability(target, JSON.stringify(table)).catch(() => undefined);
+                } catch {
+                    // 探测失败静默回退注册表静态绑定，不影响使用。
+                }
+            })();
             if (view) {
                 handle.applyView({
                     scale: view.scale,
@@ -4239,6 +4260,64 @@ const renderChat = () => {
                     restartIdleRunner(target, token);
                 });
                 body.append(autoToggle);
+
+                // 能力自检：检测模型能力（效果探测抓参数）+ 查看参数表（只读）。
+                const capBar = document.createElement("div");
+                capBar.className = "l2d-view-row";
+                capBar.innerHTML = `<span class="l2d-view-name">能力自检</span><button class="btn" data-cap-detect>检测模型能力</button><button class="btn" data-cap-view>查看参数表</button>`;
+                body.append(capBar);
+                const capList = document.createElement("div");
+                capList.className = "l2d-cap-list";
+                capList.hidden = true;
+                body.append(capList);
+                const renderCap = () => {
+                    capList.innerHTML = "";
+                    const rows = capabilityRows(live2dStage?.capabilityTable() ?? null);
+                    if (!rows.length) {
+                        capList.textContent = "还没有能力表：加载模型后会自动探测，或点「检测模型能力」。";
+                        return;
+                    }
+                    for (const r of rows) {
+                        const line = document.createElement("div");
+                        line.className = "l2d-cap-line";
+                        line.textContent = r.available && r.param
+                            ? `${r.lineId} → ${r.param}   gain ${r.gain.toFixed(2)}   pol ${r.pol > 0 ? "+" : "-"}`
+                            : `${r.lineId} → 无`;
+                        capList.append(line);
+                    }
+                };
+                capBar.querySelector<HTMLButtonElement>("[data-cap-view]")!.addEventListener("click", () => {
+                    capList.hidden = !capList.hidden;
+                    if (!capList.hidden) renderCap();
+                });
+                capBar.querySelector<HTMLButtonElement>("[data-cap-detect]")!.addEventListener("click", () => {
+                    void (async () => {
+                        const handle = live2dStage;
+                        const btn = capBar.querySelector<HTMLButtonElement>("[data-cap-detect]")!;
+                        if (!handle || !handle.isReady) {
+                            toast("模型还没准备好");
+                            return;
+                        }
+                        btn.disabled = true;
+                        btn.textContent = "检测中…";
+                        try {
+                            const hash = await AppService.Live2DModelHash(target).catch(() => "");
+                            const table = await handle.probeCapability(hash || "manual");
+                            if (table) {
+                                handle.applyCapability(table);
+                                void AppService.WriteLive2DCapability(target, JSON.stringify(table)).catch(() => undefined);
+                            }
+                            capList.hidden = false;
+                            renderCap();
+                        } catch (err) {
+                            toast(String(err));
+                        } finally {
+                            btn.disabled = false;
+                            btn.textContent = "检测模型能力";
+                        }
+                    })();
+                });
+
                 const list = document.createElement("div");
                 list.className = "l2d-prob-list";
                 for (const item of cfg.items) {

@@ -304,3 +304,62 @@ export function resolveParam(binding: ParamBinding, has: (id: string) => boolean
     }
     return null;
 }
+
+// ---- 能力自检：候选参数 + 区域 ROI（设计见 提线能力自检与参数抓取-方案.md） ----
+
+/** 每条线每轴的候选参数名（标准名在前，变体/别名在后）。 */
+export const PROBE_CANDIDATES: Record<LineId, Record<string, string[]>> = {
+    L4: {
+        yaw: ["ParamAngleX", "ParamAngleX1", "ParamAngleDY", "ParamAngleY1", "ParamAngleY2"],
+        pitch: ["ParamAngleY", "ParamAngleY1", "ParamAngleY2", "ParamAngleX", "ParamAngleX1"],
+    },
+    L5: { tilt: ["ParamAngleZ", "ParamAngleZ1", "ParamAngleX1", "ParamAngleDY"] },
+    L7: { x: ["ParamEyeBallX"], y: ["ParamEyeBallY"] },
+    L0: {
+        x: ["ParamBodyAngleX", "ParamBodyAngleX1"],
+        y: ["ParamBodyAngleY", "ParamBodyAngleY1"],
+        z: ["ParamBodyAngleZ", "ParamBodyAngleZ1"],
+    },
+    L1: { y: ["ParamShoulderY", "ParamShoulder", "ShoulderY"] },
+    L2: {
+        la: ["ParamArmLA", "ArmLA"], ra: ["ParamArmRA", "ArmRA"],
+        lb: ["ParamArmLB", "ArmLB"], rb: ["ParamArmRB", "ArmRB"],
+        hl: ["ParamHandL", "HandL", "ParamHandLB", "LHand"],
+        hr: ["ParamHandR", "HandR", "ParamHandRB", "RHand"],
+    },
+    L9: { offset: ["ParamBreath"] },
+    L10: { left: ["ParamEyeLOpen"], right: ["ParamEyeROpen"] },
+    L11: { open: ["ParamMouthOpenY"] },
+    L8: {
+        mouthForm: ["ParamMouthForm"], browLY: ["ParamBrowLY"], browRY: ["ParamBrowRY"],
+        cheek: ["ParamCheek", "ParamCheekPuff"],
+    },
+    // L3 是位移通道、L6 是 d 档位（收进 L0.y），不参与参数探测。
+    L3: {},
+    L6: {},
+};
+
+/** 画面区域（相对模型绘制盒的比例）。 */
+export interface RoiSpec {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+/** 每条线归属的 ROI（比例初值，实测可微调；只影响归因精度不影响正确性）。 */
+export const LINE_ROI: Partial<Record<LineId, RoiSpec>> = {
+    L4: { x: 0.30, y: 0.02, w: 0.40, h: 0.30 },
+    L5: { x: 0.30, y: 0.02, w: 0.40, h: 0.30 },
+    L7: { x: 0.34, y: 0.10, w: 0.32, h: 0.10 },
+    L0: { x: 0.30, y: 0.32, w: 0.40, h: 0.40 },
+    L1: { x: 0.32, y: 0.30, w: 0.36, h: 0.10 },
+    L2: { x: 0.05, y: 0.32, w: 0.40, h: 0.45 },
+    L9: { x: 0.28, y: 0.20, w: 0.44, h: 0.55 },
+    L10: { x: 0.34, y: 0.10, w: 0.32, h: 0.06 },
+    L11: { x: 0.40, y: 0.22, w: 0.20, h: 0.08 },
+    L8: { x: 0.30, y: 0.16, w: 0.40, h: 0.16 },
+};
+
+/** 探测顺序：头线优先，其余按视觉显著性。 */
+export const PROBE_PRIORITY: LineId[] = ["L4", "L5", "L7", "L0", "L1", "L2", "L9", "L10", "L11", "L8"];

@@ -385,6 +385,13 @@ export function Live2DExpressions(slug: string): $CancellablePromise<$models.Exp
 }
 
 /**
+ * Live2DModelHash 返回 moc3 文件内容 sha256 的前 16 hex；找不到 moc3 返回空串。
+ */
+export function Live2DModelHash(slug: string): $CancellablePromise<string> {
+    return $Call.ByID(3816438611, slug);
+}
+
+/**
  * Live2DStatus 读取磁盘上的安装状态。没装不是错误，返回 Installed=false。
  */
 export function Live2DStatus(slug: string): $CancellablePromise<$models.Live2DModelInfo> {
@@ -575,6 +582,13 @@ export function Presence(): $CancellablePromise<{ [_ in string]?: any } | null> 
 
 export function QuitControl(): $CancellablePromise<void> {
     return $Call.ByID(2932567978);
+}
+
+/**
+ * ReadLive2DCapability 返回模型目录下 capability.json 原文；没有则返回空串。
+ */
+export function ReadLive2DCapability(slug: string): $CancellablePromise<string> {
+    return $Call.ByID(382224596, slug);
 }
 
 /**
@@ -846,4 +860,11 @@ export function VoiceLimits(): $CancellablePromise<{ [_ in string]?: any } | nul
  */
 export function VoicePacks(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(3488353098);
+}
+
+/**
+ * WriteLive2DCapability 写入能力表（JSON 原文）；返回是否成功。
+ */
+export function WriteLive2DCapability(slug: string, body: string): $CancellablePromise<boolean> {
+    return $Call.ByID(2062601979, slug, body);
 }

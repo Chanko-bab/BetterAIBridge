@@ -14,8 +14,51 @@
  */
 
 import { TETHER_LIMITS, Tether, type PoseSpec, type PoseState } from "./tether";
-import { LINE_ORDER, LINE_REGISTRY, resolveParam, type LineId, type ResolvedLine } from "./lines";
+import { LINE_ORDER, LINE_REGISTRY, LINE_ROI, PROBE_CANDIDATES, PROBE_PRIORITY, resolveParam, type LineId, type ResolvedLine } from "./lines";
 import { headLineFor, pickWeighted, poseByPreset, uniformIn } from "./tether-presets";
+import { PROBE_MAGS, buildCapabilityTable, diffRatio, type CapabilityTable, type ProbeHit } from "./capability";
+
+interface ScreenShot {
+    px: Uint8Array;
+    w: number;
+    h: number;
+}
+
+/** 一帧灰度投影（列投影随 x、行投影随 y），用于估计整幅画面平移方向。 */
+const frameProfile = (shot: ScreenShot): { cols: Float32Array; rows: Float32Array } => {
+    const cols = new Float32Array(shot.w);
+    const rows = new Float32Array(shot.h);
+    for (let y = 0; y < shot.h; y += 1) {
+        let rowSum = 0;
+        for (let x = 0; x < shot.w; x += 1) {
+            const i = (y * shot.w + x) * 4;
+            const lum = shot.px[i] * 0.299 + shot.px[i + 1] * 0.587 + shot.px[i + 2] * 0.114;
+            cols[x] += lum;
+            rowSum += lum;
+        }
+        rows[y] = rowSum;
+    }
+    return { cols, rows };
+};
+
+/** 两条投影按 SAD 找最佳整像素平移量。 */
+const profileShift = (a: Float32Array, b: Float32Array, maxShift: number): number => {
+    let best = 0;
+    let bestCost = Infinity;
+    for (let s = -maxShift; s <= maxShift; s += 1) {
+        let cost = 0;
+        let n = 0;
+        for (let i = maxShift; i < a.length - maxShift; i += 1) {
+            cost += Math.abs(a[i] - b[i + s]);
+            n += 1;
+        }
+        if (n && cost / n < bestCost) {
+            bestCost = cost / n;
+            best = s;
+        }
+    }
+    return best;
+};
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
 
@@ -68,6 +111,8 @@ export interface ExpressionSpec {
 export interface Live2DStageOptions {
     host: HTMLElement;
     modelURL: string;
+    /** 智能体 slug：能力表缓存的读写键（可选，缺省则不读写缓存）。 */
+    slug?: string;
     expressions?: ExpressionSpec[];
     onStatus?: (status: Live2DStageStatus, detail?: string) => void;
 }
@@ -102,6 +147,8 @@ export interface Live2DStageHandle {
     debugParams(): string[];
     /** 读任一参数当前值，排查表情用。 */
     debugParam(id: string): number;
+    /** 调试用：直接写一个参数并回读（验证写入通道）。 */
+    debugWriteParam(id: string, value: number): number;
     /** 模型能力探测：哪些参数真实存在、有哪些表情。 */
     capabilities(): { params: Record<string, boolean>; expressions: Array<{ id: string; level: string }> };
     /** 微动状态，给验收用。 */
@@ -122,6 +169,16 @@ export interface Live2DStageHandle {
     /** 当前姿态 id，没有则为 null。 */
     currentPose(): PoseState | null;
     tetherDebug(): Record<string, unknown>;
+    /** 应用能力表（探测结果）；null = 清空，回到注册表静态绑定。 */
+    applyCapability(table: CapabilityTable | null): void;
+    /** 当前能力表（未探测/未加载缓存时为 null）。 */
+    capabilityTable(): CapabilityTable | null;
+    /** 跑一次效果探测，返回能力表（失败返回 null）。modelHash 用于绑定缓存。 */
+    probeCapability(modelHash: string, opts?: { onProgress?: (msg: string) => void }): Promise<CapabilityTable | null>;
+    /** 最近一次探测失败的原因（空串 = 没失败），排查用。 */
+    capabilityError(): string;
+    /** 最近一次探测的逐轴诊断，排查用。 */
+    capabilityDiagnostics(): string[];
     /** 只读的尺寸指标（调试用）：模型与画布的宽高、缩放、基准点。 */
     metrics(): Record<string, number>;
     tetherCaps(): { level: string; params: Record<string, boolean> };
@@ -618,7 +675,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         getIdSafe(id: string): unknown;
         motionManager: { lipSyncIds: string[] };
         on(event: string, fn: () => void): void;
-        idManager: { getString(id: unknown): string };
+        idManager: { getId(id: string): unknown };
         coreModel: {
             getParameterIndex(id: unknown): number;
             getParameterValueById(id: unknown): number;
@@ -626,6 +683,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             getParameterCount(): number;
             getParameterId(index: number): unknown;
         };
+    };
+
+    /** CubismId 句柄转参数名：本引擎 getName 在 CubismId 上（返回 csmString.s），不在 idManager 上。 */
+    const idHandleName = (h: unknown): string => {
+        const handle = h as { getString?: () => unknown };
+        const v = typeof handle?.getString === "function" ? handle.getString() : h;
+        if (typeof v === "string") return v;
+        const s = (v as { s?: unknown } | null)?.s;
+        if (typeof s === "string") return s;
+        return String(v);
     };
 
     const mouth = ((): MouthWiring | null => {
@@ -1057,7 +1124,289 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     tether.setLineCooldown(true);
     let tetherLast = performance.now();
 
+    // ---- 能力自检：效果探测（设计见 提线能力自检与参数抓取-方案.md） ----
+    // 探测期间整套自写（提线/微动/位移）全部让路，只有探测自己的写入生效；
+    // beforeModelUpdate 里的主循环看到 probing=true 直接返回。
+    let probing = false;
+    let capability: CapabilityTable | null = null;
+    /** 最近一次探测失败的原因（空串 = 没失败）。 */
+    let capabilityError = "";
+    /** 最近一次探测的逐轴诊断（排查用，最多保留几十行）。 */
+    let capabilityDiag: string[] = [];
+
+    const setRawParam = (name: string, value: number) => {
+        try {
+            internal.coreModel.setParameterValueById(internal.getIdSafe(name), value);
+        } catch {
+            // 单参数失败不影响探测其它参数。
+        }
+    };
+    const readParamLimit = (name: string): number => {
+        try {
+            const raw = internal.coreModel as unknown as {
+                getParameterIndex(x: unknown): number;
+                getParameterMaximumValue(i: number): number;
+                getParameterMinimumValue(i: number): number;
+            };
+            const idx = raw.getParameterIndex(internal.getIdSafe(name));
+            if (idx < 0) return 30;
+            return Math.max(Math.abs(raw.getParameterMaximumValue(idx)), Math.abs(raw.getParameterMinimumValue(idx)), 1);
+        } catch {
+            return 30;
+        }
+    };
+    /**
+     * 抓整张舞台像素：渲成纹理后返回 { px, w, h }。
+     * 不用 generateTexture(frame)：frame 的坐标系在缩放模型上不可靠；
+     * extract.pixels 返回的是 { pixels, width, height }，不是裸数组。
+     */
+    const captureScreen = (): { px: Uint8Array; w: number; h: number } | null => {
+        try {
+            const r = app.renderer as unknown as {
+                generateTexture(options: unknown): { width: number; height: number; destroy(deep?: boolean): void };
+                extract: { pixels(options: unknown): Uint8Array | { pixels?: Uint8Array } };
+            };
+            const tex = r.generateTexture({ target: app.stage });
+            try {
+                const got = r.extract.pixels(tex);
+                const px = (Array.isArray(got) ? got : (got as { pixels?: Uint8Array })?.pixels) as Uint8Array | undefined;
+                const w = Math.round(tex.width);
+                const h = Math.round(tex.height);
+                if (!px || !w || !h) return null;
+                return { px, w, h };
+            } finally {
+                tex.destroy(true);
+            }
+        } catch {
+            return null;
+        }
+    };
+    /** 从整屏像素裁出逻辑坐标 ROI（纹理可能是 dpr 倍，按屏宽换算）。 */
+    const cropRoi = (shot: { px: Uint8Array; w: number; h: number }, rect: { x: number; y: number; w: number; h: number }): Uint8Array | null => {
+        const screenW = Math.max(1, app.renderer.screen.width);
+        const k = shot.w / screenW;
+        const tw = shot.w;
+        const th = shot.h;
+        const x0 = Math.max(0, Math.min(tw - 2, Math.round(rect.x * k)));
+        const y0 = Math.max(0, Math.min(th - 2, Math.round(rect.y * k)));
+        const w = Math.max(2, Math.min(Math.round(rect.w * k), tw - x0));
+        const h = Math.max(2, Math.min(Math.round(rect.h * k), th - y0));
+        const out = new Uint8Array(w * h * 4);
+        for (let row = 0; row < h; row += 1) {
+            const src = ((y0 + row) * tw + x0) * 4;
+            out.set(shot.px.subarray(src, src + w * 4), row * w * 4);
+        }
+        return out;
+    };
+    /** 整屏差分（抽样 1/4 像素，便宜且对「整脸/整身动」敏感）。 */
+    const diffRatioScreen = (a: { px: Uint8Array; w: number; h: number }, b: { px: Uint8Array; w: number; h: number }): number => {
+        const n = Math.min(a.px.length, b.px.length);
+        let changed = 0;
+        let total = 0;
+        for (let i = 0; i + 12 < n; i += 16) {
+            total += 1;
+            if (
+                Math.abs(a.px[i] - b.px[i]) > 12 ||
+                Math.abs(a.px[i + 1] - b.px[i + 1]) > 12 ||
+                Math.abs(a.px[i + 2] - b.px[i + 2]) > 12 ||
+                Math.abs(a.px[i + 3] - b.px[i + 3]) > 12
+            ) {
+                changed += 1;
+            }
+        }
+        return total ? changed / total : 0;
+    };
+
+    const applyCapability = (table: CapabilityTable | null) => {
+        capability = table;
+        tether.setCapability(table);
+    };
+
+    /** 各线的命中阈值：默认 0.8%；眼线/手部像素变化天生小，单独放宽。 */
+    const PROBE_MIN_SCORE: Partial<Record<LineId, number>> = { L7: 0.0005, L2: 0.002 };
+
+    const probeCapability = async (modelHash: string, opts?: { onProgress?: (msg: string) => void }): Promise<CapabilityTable | null> => {
+        if (disposed || probing) return capability;
+        capabilityError = "";
+        capabilityDiag = [];
+        const present = new Set<string>();
+        try {
+            const count = internal.coreModel.getParameterCount();
+            for (let i = 0; i < count; i += 1) {
+                present.add(idHandleName(internal.coreModel.getParameterId(i)));
+            }
+        } catch (err) {
+            capabilityError = `枚举参数失败：${err instanceof Error ? err.message : String(err)}`;
+            return null;
+        }
+        if (!present.size) {
+            capabilityError = "模型没有参数";
+            return null;
+        }
+        probing = true;
+        const prevPhysics = (internal as unknown as { physics?: unknown }).physics;
+        const wasPaused = paused;
+        capabilityDiag.push(`params=${present.size}`);
+        app.ticker.stop();
+        try {
+            (internal as unknown as { physics?: unknown }).physics = undefined;
+            // ROI 用「画布可见区」的比例坐标：模型贴图按舞台铺满，比例与视觉位置一致。
+            const screenW = Math.max(1, app.renderer.screen.width);
+            const screenH = Math.max(1, app.renderer.screen.height);
+            const roiRect = (lineId: LineId) => {
+                const spec = LINE_ROI[lineId];
+                if (!spec) return null;
+                return {
+                    x: screenW * spec.x,
+                    y: screenH * spec.y,
+                    w: Math.max(8, screenW * spec.w),
+                    h: Math.max(8, screenH * spec.h),
+                };
+            };
+            const hits: ProbeHit[] = [];
+            for (const lineId of PROBE_PRIORITY) {
+                const axes = PROBE_CANDIDATES[lineId];
+                if (!axes) continue;
+                for (const [axis, candidates] of Object.entries(axes)) {
+                    const def = LINE_REGISTRY[lineId];
+                    const axisDef = def.axes[axis];
+                    if (!axisDef) continue;
+                    const half = Math.max(1, Math.abs(axisDef.max) || Math.abs(axisDef.min) || 1);
+                    const rect = roiRect(lineId);
+                    if (!rect) continue;
+                    for (const param of candidates) {
+                        if (!present.has(param)) continue;
+                        // 参数只算给它的「本族」轴：ParamAngleX 只服务 yaw，不抢 pitch。
+                        const ownAxis = Object.entries(axes).find(([, list]) => list.includes(param))?.[0];
+                        if (ownAxis !== axis) continue;
+                        const sat = readParamLimit(param);
+                        const maxMag = Math.min(PROBE_MAGS[PROBE_MAGS.length - 1], sat);
+                        // 基准帧：参数归零后的 ROI + 整屏。
+                        setRawParam(param, 0);
+                        model.update(1000 / 60);
+                        const baseShot = captureScreen();
+                        const base = baseShot ? cropRoi(baseShot, rect) : null;
+                        if (!baseShot || !base) {
+                            capabilityDiag.push(`${lineId}.${axis} ${param} capture:null rect=${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.w)}x${Math.round(rect.h)} screen=${Math.round(screenW)}x${Math.round(screenH)}`);
+                            continue;
+                        }
+                        let bestScore = 0;
+                        let bestMag = maxMag;
+                        let bestPol: 1 | -1 = 1;
+                        for (const mag of PROBE_MAGS) {
+                            if (mag > maxMag * 1.01) break;
+                            setRawParam(param, mag);
+                            model.update(1000 / 60);
+                            const plusShot = captureScreen();
+                            const plus = plusShot ? cropRoi(plusShot, rect) : null;
+                            const plusScore = plus && plusShot ? Math.max(diffRatio(base, plus), diffRatioScreen(baseShot, plusShot)) : 0;
+                            setRawParam(param, -mag);
+                            model.update(1000 / 60);
+                            const minusShot = captureScreen();
+                            const minus = minusShot ? cropRoi(minusShot, rect) : null;
+                            const minusScore = minus && minusShot ? Math.max(diffRatio(base, minus), diffRatioScreen(baseShot, minusShot)) : 0;
+                            const pol: 1 | -1 = plusScore >= minusScore ? 1 : -1;
+                            const score = Math.max(plusScore, minusScore);
+                            if (score > bestScore) {
+                                bestScore = score;
+                                bestMag = mag;
+                                bestPol = pol;
+                            }
+                            setRawParam(param, 0);
+                        }
+                        setRawParam(param, 0);
+                        // 方向：取「极性×幅值」那一帧与基准帧做整屏灰度投影，估平移方向，
+                        // 用来区分参数驱动的是横向（yaw）还是纵向（pitch）——模型参数名不可靠。
+                        setRawParam(param, bestMag * bestPol);
+                        model.update(1000 / 60);
+                        const dirShot = captureScreen();
+                        setRawParam(param, 0);
+                        let dx = 0;
+                        let dy = 0;
+                        if (dirShot) {
+                            const p0 = frameProfile(baseShot);
+                            const p1 = frameProfile(dirShot);
+                            dx = profileShift(p0.cols, p1.cols, 24);
+                            dy = profileShift(p0.rows, p1.rows, 24);
+                        }
+                        if (bestScore >= (PROBE_MIN_SCORE[lineId] ?? 0.008)) {
+                            hits.push({
+                                lineId,
+                                axis,
+                                param,
+                                mag: bestMag,
+                                gain: Math.max(0.05, Math.min(50, bestMag / half)),
+                                roiScore: bestScore,
+                                pol: bestPol,
+                                centroidDx: dx,
+                                centroidDy: dy,
+                            });
+                        }
+                        opts?.onProgress?.(`探测 ${lineId}.${axis} ← ${param}：${(bestScore * 100).toFixed(1)}%`);
+                        capabilityDiag.push(`${lineId}.${axis} ${param} sat=${sat.toFixed(1)} score=${bestScore.toFixed(4)} mag=${bestMag} pol=${bestPol} dx=${dx} dy=${dy}`);
+                    }
+                }
+            }
+            // 去重：同一参数只保留分数最高的命中。
+            const byParam = new Map<string, ProbeHit>();
+            for (const h of hits) {
+                const cur = byParam.get(h.param);
+                if (!cur || h.roiScore > cur.roiScore) byParam.set(h.param, h);
+            }
+            const allHits = [...byParam.values()];
+            const chosen: ProbeHit[] = [];
+            const usedParams = new Set<string>();
+            // 头线最难：模型参数名不可靠（例如 乐魂 的 ParamAngleY2 可能驱动横向）。
+            // 规则：先认语义名/同族别名（ParamAngleX* / ParamAngleY*），再用实测平移方向兜底。
+            const CANONICAL_YAW = "ParamAngleX";
+            const CANONICAL_PITCH = "ParamAngleY";
+            const headHits = allHits.filter((h) => h.lineId === "L4").sort((a, b) => b.roiScore - a.roiScore);
+            const yawHit =
+                headHits.find((h) => h.param === CANONICAL_YAW) ??
+                headHits.find((h) => h.param.startsWith("ParamAngleX")) ??
+                headHits.find((h) => !h.param.startsWith("ParamAngleY") && Math.abs(h.centroidDx) > Math.abs(h.centroidDy));
+            if (yawHit) {
+                chosen.push({ ...yawHit, axis: "yaw" });
+                usedParams.add(yawHit.param);
+            }
+            const pitchHit =
+                headHits.find((h) => !usedParams.has(h.param) && h.param === CANONICAL_PITCH) ??
+                headHits.find((h) => !usedParams.has(h.param) && h.param.startsWith("ParamAngleY")) ??
+                headHits.find((h) => !usedParams.has(h.param) && Math.abs(h.centroidDy) > Math.abs(h.centroidDx));
+            if (pitchHit) {
+                chosen.push({ ...pitchHit, axis: "pitch" });
+                usedParams.add(pitchHit.param);
+            }
+            // 其余线：同一「线.轴」取最高分；L4 的 yaw/pitch 已手工分好。
+            const axisBest = new Map<string, ProbeHit>();
+            for (const h of allHits) {
+                if (usedParams.has(h.param)) continue;
+                if (h.lineId === "L4" && (h.axis === "yaw" || h.axis === "pitch")) continue;
+                const key = `${h.lineId}.${h.axis}`;
+                const cur = axisBest.get(key);
+                if (!cur || h.roiScore > cur.roiScore) axisBest.set(key, h);
+            }
+            chosen.push(...axisBest.values());
+            const table = buildCapabilityTable(modelHash, chosen);
+            // 「无」：靠 PROBE_CANDIDATES 出现过、但一个轴都没命中的线，显式标记切断。
+            for (const lineId of PROBE_PRIORITY) {
+                if (!table.lines[lineId] && LINE_ROI[lineId]) {
+                    table.lines[lineId] = { available: false, axes: {}, source: "none" };
+                }
+            }
+            return table;
+        } catch (err) {
+            capabilityError = err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
+            return null;
+        } finally {
+            (internal as unknown as { physics?: unknown }).physics = prevPhysics;
+            probing = false;
+            if (!wasPaused) app.ticker.start();
+        }
+    };
+
     internal.on("beforeModelUpdate", () => {
+        if (probing) return;
         const now = performance.now();
         if (view.idleMotion) {
             const busy = motionBusy();
@@ -1699,13 +2048,18 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         debugParam(id: string) {
             return exprReadParam(exprParamIndex(id));
         },
+        /** 调试用：直接写一个参数并回读（验证写入通道是否真的生效）。 */
+        debugWriteParam(id: string, value: number) {
+            setRawParam(id, value);
+            return exprReadParam(exprParamIndex(id));
+        },
         debugParams() {
             if (disposed) return [];
             const out: string[] = [];
             try {
                 const count = internal.coreModel.getParameterCount();
                 for (let i = 0; i < count; i += 1) {
-                    out.push(internal.idManager.getString(internal.coreModel.getParameterId(i)));
+                    out.push(idHandleName(internal.coreModel.getParameterId(i)));
                 }
             } catch {
                 // 枚举失败就返回空，调用方按无力自处。
@@ -1752,6 +2106,21 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         tetherDebug() {
             return tether.debug() as unknown as Record<string, unknown>;
+        },
+        applyCapability(table: CapabilityTable | null) {
+            applyCapability(table);
+        },
+        capabilityTable(): CapabilityTable | null {
+            return capability;
+        },
+        probeCapability(modelHash: string, opts?: { onProgress?: (msg: string) => void }) {
+            return probeCapability(modelHash, opts);
+        },
+        capabilityError(): string {
+            return capabilityError;
+        },
+        capabilityDiagnostics(): string[] {
+            return capabilityDiag.slice();
         },
         metrics() {
             return {

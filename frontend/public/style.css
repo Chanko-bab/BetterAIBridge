@@ -1897,6 +1897,9 @@ body[data-theme="dark"] .l2d-chip:hover { background: #1b2433; }
 .l2d-prob-line .l2d-view-range { flex: 1 1 40px; min-width: 30px; accent-color: var(--blue); }
 .l2d-view-num-text { flex: 0 0 40px; font-size: 11.5px; color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }
 .l2d-prob-hint { margin-top: 4px; font-size: 10.5px; color: var(--muted); line-height: 1.35; }
+/* 能力自检：探测结果（确切参数表）只读展示 */
+.l2d-cap-list { margin: 2px 0 4px; display: flex; flex-direction: column; gap: 1px; }
+.l2d-cap-line { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.5; }
 .l2d-chips.is-busy .l2d-chip { opacity: .55; }
 .l2d-chips.is-busy .l2d-chip:not(:disabled) { cursor: progress; }
 .l2d-view-foot { margin-top: 8px; text-align: right; }
