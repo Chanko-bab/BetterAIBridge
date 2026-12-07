@@ -1,9 +1,10 @@
 /**
- * 提线预设：头线动作（headLineFor）与「两维四线」16 姿态表。
- * 调试台与应用共用同一份；层级与映射见「提线16姿态落地方案.md §3」与「立绘接入-执行计划.md §0」。
+ * 提线预设：头线动作（headLineFor）与「两维九线」49 姿态表。
+ * 调试台与应用共用同一份；层级与映射见「眼线锁线与49姿态-执行计划.md」与「提线设计.txt」。
  *
  * 坐标约定：全部是「观众视角」——左 = 屏幕左，右 = 屏幕右（立绘自身的左 = 屏幕右）。
  * 实测 ParamAngleX / ParamEyeBallX 为负时头部/视线朝屏幕左，所以数据里 x 负 = 左。
+ * 眼线是「头线子级偏移」：eyeToPose 的 eyeX/eyeY 是相对头线的眼偏移（0=目视前方），正=右/上。
  */
 import type { HeadLine, PoseSpec } from "./tether";
 
@@ -15,6 +16,9 @@ export interface Line {
 }
 
 export type DirId = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
+
+/** 姿态九态：8 方向 + C（正/中心）。 */
+export type StateId = "C" | DirId;
 
 /** 8 方向单位向量（从活动区中心指向该方向；ux 正=右，uy 正=上）。单一数据源。 */
 export const DIRS = [
@@ -30,46 +34,55 @@ export const DIRS = [
 
 export const dirOf = (id: DirId) => DIRS.find((d) => d.id === id)!;
 
-const sign = (n: number) => (n > 0 ? 1 : n < 0 ? -1 : 0);
-
-/** 头线矩形角点：对角取 (±0.80, ±0.55)，十字取单轴满幅（sign(0)=0）。 */
-export const headToPose = (dir: DirId) => {
-    const d = dirOf(dir);
-    const x = sign(d.ux) * 0.80;
-    const y = sign(d.uy) * 0.55;
-    return { yaw: +(x * 22).toFixed(1), pitch: +(y * 12).toFixed(1) };
+/** 九态归一化坐标（x 正=右，y 正=上，取值 -1/0/1）。满幅映射与入侵过滤的唯一数据源。 */
+export const STATE_COORD: Record<StateId, { x: number; y: number }> = {
+    C:  { x: 0,  y: 0  },
+    N:  { x: 0,  y: 1  },
+    NE: { x: 1,  y: 1  },
+    E:  { x: 1,  y: 0  },
+    SE: { x: 1,  y: -1 },
+    S:  { x: 0,  y: -1 },
+    SW: { x: -1, y: -1 },
+    W:  { x: -1, y: 0  },
+    NW: { x: -1, y: 1  },
 };
 
-/** 眼线矩形角点：对角 (±0.95, ±0.75)，十字单轴满幅。 */
-export const eyeToPose = (dir: DirId) => {
-    const d = dirOf(dir);
-    const x = sign(d.ux) * 0.95;
-    const y = sign(d.uy) * 0.75;
-    return { eyeX: +(x).toFixed(2), eyeY: +(y).toFixed(2) };
+/** 头线满幅角：yaw = x*22、pitch = y*12（x/y 取 -1/0/1，正=右/上）。 */
+export const headToPose = (id: StateId) => {
+    const c = STATE_COORD[id];
+    return { yaw: +(c.x * 22).toFixed(1), pitch: +(c.y * 12).toFixed(1) };
 };
 
-/** 头线 8 档：矩形角点（活动区占比坐标）。yaw = x*22、pitch = y*12（参数系，正=上）。 */
+/** 眼线满幅偏移（头线子级）：eyeX = x*0.95、eyeY = y*0.75（0=目视前方，正=右/上）。 */
+export const eyeToPose = (id: StateId) => {
+    const c = STATE_COORD[id];
+    return { eyeX: +(c.x * 0.95).toFixed(2), eyeY: +(c.y * 0.75).toFixed(2) };
+};
+
+/** 头线 9 档（含 C 正）。x/y 用 STATE_COORD 归一化值。 */
 export const HEAD_LINES: Line[] = [
-    { id: "N",  label: "仰头", x: 0,     y: 0.55 },
-    { id: "NE", label: "右上", x: 0.80,  y: 0.55 },
-    { id: "E",  label: "看右", x: 0.80,  y: 0 },
-    { id: "SE", label: "右下", x: 0.80,  y: -0.55 },
-    { id: "S",  label: "低头", x: 0,     y: -0.55 },
-    { id: "SW", label: "左下", x: -0.80, y: -0.55 },
-    { id: "W",  label: "看左", x: -0.80, y: 0 },
-    { id: "NW", label: "左上", x: -0.80, y: 0.55 },
+    { id: "C",  label: "正视", x: 0,  y: 0  },
+    { id: "N",  label: "仰头", x: 0,  y: 1  },
+    { id: "NE", label: "右上", x: 1,  y: 1  },
+    { id: "E",  label: "看右", x: 1,  y: 0  },
+    { id: "SE", label: "右下", x: 1,  y: -1 },
+    { id: "S",  label: "低头", x: 0,  y: -1 },
+    { id: "SW", label: "左下", x: -1, y: -1 },
+    { id: "W",  label: "看左", x: -1, y: 0  },
+    { id: "NW", label: "左上", x: -1, y: 1  },
 ];
 
-/** 眼线 8 档：矩形角点，参数系（y 正=上看，负=下看）。 */
+/** 眼线 9 档（含 C 眼正）。 */
 export const EYE_LINES: Line[] = [
-    { id: "N",  label: "抬眼", x: 0,     y: 0.75 },
-    { id: "NE", label: "右上", x: 0.95,  y: 0.75 },
-    { id: "E",  label: "看右", x: 0.95,  y: 0 },
-    { id: "SE", label: "右下", x: 0.95,  y: -0.75 },
-    { id: "S",  label: "垂眼", x: 0,     y: -0.75 },
-    { id: "SW", label: "左下", x: -0.95, y: -0.75 },
-    { id: "W",  label: "看左", x: -0.95, y: 0 },
-    { id: "NW", label: "左上", x: -0.95, y: 0.75 },
+    { id: "C",  label: "眼正", x: 0,  y: 0  },
+    { id: "N",  label: "抬眼", x: 0,  y: 1  },
+    { id: "NE", label: "右上", x: 1,  y: 1  },
+    { id: "E",  label: "看右", x: 1,  y: 0  },
+    { id: "SE", label: "右下", x: 1,  y: -1 },
+    { id: "S",  label: "垂眼", x: 0,  y: -1 },
+    { id: "SW", label: "左下", x: -1, y: -1 },
+    { id: "W",  label: "看左", x: -1, y: 0  },
+    { id: "NW", label: "左上", x: -1, y: 1  },
 ];
 
 export interface Combo {
@@ -77,28 +90,96 @@ export interface Combo {
     e: number;
     name: string;
     feature: string;
-    kind: "同向" | "反向" | "交叉";
 }
 
-// 8 个「纯向」姿态的语义名（head==eye）；其余 56 个合成「头向语义 · 眼向语义」。
-export const COMBOS: Combo[] = DIRS.flatMap((h, hi) =>
-    DIRS.map((e, ei) => {
-        const pure = hi === ei;
-        const name = pure
-            ? HEAD_LINES[hi].label
-            : `${HEAD_LINES[hi].label}·${EYE_LINES[ei].label}`;
-        // kind：同向（同方向）/ 反向（对角相反）/ 交叉（其余）。
-        const opp = (hi + 4) % 8 === ei;
-        const kind: Combo["kind"] = pure ? "同向" : opp ? "反向" : "交叉";
-        return { h: hi, e: ei, name, feature: "", kind };
+// 姿态语义名（键 "h:e"）。49 项，来自姿态表.txt；feature 用语义标签（逗号分隔）。
+const POS_NAME: Record<string, string> = {
+    "C:C": "正视前方", "C:N": "头正·眼上", "C:S": "头正·眼下", "C:W": "头正·眼左", "C:E": "头正·眼右",
+    "C:NW": "头正·眼左上", "C:SW": "头正·眼左下", "C:NE": "头正·眼右上", "C:SE": "头正·眼右下",
+    "N:C": "头上·眼正", "N:N": "头上·眼上", "N:W": "头上·眼左", "N:E": "头上·眼右", "N:NW": "头上·眼左上", "N:NE": "头上·眼右上",
+    "S:C": "头下·眼正", "S:S": "头下·眼下", "S:W": "头下·眼左", "S:E": "头下·眼右", "S:SW": "头下·眼左下", "S:SE": "头下·眼右下",
+    "W:C": "头左·眼正", "W:N": "头左·眼上", "W:S": "头左·眼下", "W:W": "头左·眼左", "W:NW": "头左·眼左上", "W:SW": "头左·眼左下",
+    "E:C": "头右·眼正", "E:N": "头右·眼上", "E:S": "头右·眼下", "E:E": "头右·眼右", "E:NE": "头右·眼右上", "E:SE": "头右·眼右下",
+    "NW:C": "头左上·眼正", "NW:N": "头左上·眼上", "NW:W": "头左上·眼左", "NW:NW": "头左上·眼左上",
+    "NE:C": "头右上·眼正", "NE:N": "头右上·眼上", "NE:E": "头右上·眼右", "NE:NE": "头右上·眼右上",
+    "SW:C": "头左下·眼正", "SW:S": "头左下·眼下", "SW:W": "头左下·眼左", "SW:SW": "头左下·眼左下",
+    "SE:C": "头右下·眼正", "SE:S": "头右下·眼下", "SE:E": "头右下·眼右", "SE:SE": "头右下·眼右下",
+};
+
+const POS_FEATURE: Record<string, string> = {
+    "C:C": "平静的、坦诚的、专注的、礼貌的、中性的",
+    "C:N": "仰慕的、憧憬的、祈愿的、沉思的、天真的",
+    "C:S": "谦逊的、羞怯的、沉思的、审视的、忧郁的",
+    "C:W": "回忆的、倾听的、内省的、回避的、疑惑的",
+    "C:E": "想象的、警觉的、评估的、建构的、迟疑的",
+    "C:NW": "回忆的、梦幻的、内省的、怀旧的",
+    "C:SW": "内省的、羞怯的、忧郁的、自我对话的",
+    "C:NE": "想象的、策划的、展望的、建构的、乐观的",
+    "C:SE": "感受的、怀疑的、内省的、犹豫的",
+    "N:C": "高傲的、轻蔑的、自信的、优越的、疏离的",
+    "N:N": "傲慢的、倨傲的、戏剧化的、向往的、不可一世的",
+    "N:W": "怀疑的、不屑的、回忆的、疏离的、斜睨的",
+    "N:E": "评估的、警觉的、不屑的、算计的、疏离的",
+    "N:NW": "轻蔑的、回忆的、不屑的、怀旧的、遐想的",
+    "N:NE": "傲慢的、想象的、算计的、鄙视的、展望的",
+    "S:C": "谦卑的、顺从的、沉思的、羞怯的、专注的",
+    "S:S": "沮丧的、羞怯的、卑屈的、沉思的、忧郁的",
+    "S:W": "内省的、回忆的、羞怯的、回避的、忧郁的",
+    "S:E": "迟疑的、评估的、内疚的、回避的、思索的",
+    "S:SW": "忧郁的、内省的、羞怯的、自责的、感受的",
+    "S:SE": "内疚的、怀疑的、感受的、沉思的、退缩的",
+    "W:C": "好奇的、疑惑的、倾听的、亲昵的、询问的",
+    "W:N": "天真的、好奇的、遐想的、调情的、向往的",
+    "W:S": "羞怯的、犹豫的、同情的、内省的、忧郁的",
+    "W:W": "回忆的、倾听的、内省的、回避的、疑惑的",
+    "W:NW": "怀旧的、回忆的、梦幻的、亲昵的、调情的",
+    "W:SW": "内省的、羞怯的、忧郁的、倾听的、同情的",
+    "E:C": "警觉的、评估的、好奇的、不信任的、询问的",
+    "E:N": "遐想的、乐观的、好奇的、期待的、天真的",
+    "E:S": "怀疑的、审慎的、内疚的、忧郁的、评估的",
+    "E:E": "警觉的、评估的、建构的、不信任的、观察的",
+    "E:NE": "想象的、策划的、乐观的、展望的、算计的",
+    "E:SE": "怀疑的、感受的、内省的、犹豫的、评估的",
+    "NW:C": "思考的、犹豫的、询问的、梦幻的",
+    "NW:N": "憧憬的、梦幻的、怀旧的、天真的、浪漫的",
+    "NW:W": "回忆的、内省的、怀旧的、回避的、梦幻的",
+    "NW:NW": "怀旧的、梦幻的、内省的、浪漫的、遐想的",
+    "NE:C": "策划的、好奇的、评估的、自信的",
+    "NE:N": "乐观的、展望的、傲慢的、憧憬的、戏剧化的",
+    "NE:E": "建构的、策划的、算计的、警觉的、观察的",
+    "NE:NE": "想象的、策划的、乐观的、展望的、自信的",
+    "SW:C": "内省的、羞怯的、忧郁的、询问的",
+    "SW:S": "沮丧的、羞怯的、忧郁的、自责的",
+    "SW:W": "内省的、回忆的、忧郁的、回避的、倾听的",
+    "SW:SW": "忧郁的、内省的、自责的、羞怯的、感受的",
+    "SE:C": "怀疑的、内省的、犹豫的、询问的",
+    "SE:S": "内疚的、怀疑的、忧郁的、退缩的",
+    "SE:E": "评估的、怀疑的、内省的、观察的",
+    "SE:SE": "怀疑的、感受的、内省的、犹豫的、自我对话的",
+};
+
+// 49 组合 = 9 头态 × 9 眼态，按入侵公式过滤（每轴 |e-h| ≤ 1）。
+const HEAD_IDS: StateId[] = ["C", "N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const EYE_IDS: StateId[] = ["C", "N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+export const COMBOS: Combo[] = HEAD_IDS.flatMap((h) =>
+    EYE_IDS.filter((e) => {
+        const hc = STATE_COORD[h];
+        const ec = STATE_COORD[e];
+        return Math.abs(ec.x - hc.x) <= 1 && Math.abs(ec.y - hc.y) <= 1; // 入侵：|e-h|≤1 每轴
+    }).map((e) => {
+        const key = h + ":" + e;
+        return { h: HEAD_IDS.indexOf(h), e: EYE_IDS.indexOf(e), name: POS_NAME[key], feature: POS_FEATURE[key] ?? "" };
     }),
 );
 
 export const POSE_SPECS: PoseSpec[] = COMBOS.map((c) => {
-    const h = headToPose(DIRS[c.h].id);
-    const e = eyeToPose(DIRS[c.e].id);
+    const hid = HEAD_IDS[c.h];
+    const eid = EYE_IDS[c.e];
+    const h = headToPose(hid);
+    const e = eyeToPose(eid);
     return {
-        id: `pose_${DIRS[c.h].id}_${DIRS[c.e].id}`,
+        id: `pose_${hid}_${eid}`,
         label: c.name,
         yaw: h.yaw,
         pitch: h.pitch,

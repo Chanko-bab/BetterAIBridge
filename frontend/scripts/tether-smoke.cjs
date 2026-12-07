@@ -1,6 +1,6 @@
 const path = require("path");
 const { Tether, TETHER_PARAMS } = require(path.join(__dirname, "..", ".tmp-tether", "tether.js"));
-const { headLineFor, pickWeighted, headToPose, eyeToPose, DIRS, dirOf, COMBOS, POSE_SPECS, poseByPreset } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
+const { headLineFor, pickWeighted, headToPose, eyeToPose, STATE_COORD, DIRS, dirOf, COMBOS, POSE_SPECS, poseByPreset } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
 const { emotionToDirection, poseFromEmotion, EMOTION_VA } = require(path.join(__dirname, "..", ".tmp-tether", "emotion-pose.js"));
 
 const params = {};
@@ -213,34 +213,46 @@ t14.retractHeadline({ yaw: 13 }, 200);   // 摇头峰值 13，天花板 22 → �
 for (let i = 0; i < 15; i += 1) step(t14, 0.03);
 check("retract leaves room for action", Math.abs(t14.debug().manual.yaw - 9) < 0.4, t14.debug().manual.yaw.toFixed(2));
 
-// 8 方向：对角必须落在矩形角点 (0.80, 0.55)，不是单位向量缩放。
+// 9 态满幅：头角满幅 yaw ±22 / pitch ±12；眼满幅 ±0.95 / ±0.75；C=中心(0,0)。
+const headC = headToPose("C");
+check("head C center", Math.abs(headC.yaw) < 0.05 && Math.abs(headC.pitch) < 0.05, `${headC.yaw},${headC.pitch}`);
 const headN = headToPose("N");
-check("head N up", headN.yaw === 0 && Math.abs(headN.pitch - 6.6) < 0.05, `${headN.yaw},${headN.pitch}`);
+check("head N up", headN.yaw === 0 && Math.abs(headN.pitch - 12) < 0.05, `${headN.yaw},${headN.pitch}`);
 const headNE = headToPose("NE");
-check("head NE corner", Math.abs(headNE.yaw - 17.6) < 0.05 && Math.abs(headNE.pitch - 6.6) < 0.05, `${headNE.yaw},${headNE.pitch}`);
+check("head NE corner full", Math.abs(headNE.yaw - 22) < 0.05 && Math.abs(headNE.pitch - 12) < 0.05, `${headNE.yaw},${headNE.pitch}`);
 const headE = headToPose("E");
-check("head E right", Math.abs(headE.yaw - 17.6) < 0.05 && headE.pitch === 0, `${headE.yaw},${headE.pitch}`);
+check("head E full", Math.abs(headE.yaw - 22) < 0.05 && Math.abs(headE.pitch) < 0.05, `${headE.yaw},${headE.pitch}`);
 const headSE = headToPose("SE");
-check("head SE corner", Math.abs(headSE.yaw - 17.6) < 0.05 && Math.abs(headSE.pitch + 6.6) < 0.05, `${headSE.yaw},${headSE.pitch}`);
+check("head SE corner full", Math.abs(headSE.yaw - 22) < 0.05 && Math.abs(headSE.pitch + 12) < 0.05, `${headSE.yaw},${headSE.pitch}`);
 const headW = headToPose("W");
-check("head W left", Math.abs(headW.yaw + 17.6) < 0.05 && headW.pitch === 0, `${headW.yaw},${headW.pitch}`);
+check("head W left", Math.abs(headW.yaw + 22) < 0.05 && headW.pitch === 0, `${headW.yaw},${headW.pitch}`);
 
 const eyeN = eyeToPose("N");
 check("eye N up", eyeN.eyeX === 0 && Math.abs(eyeN.eyeY - 0.75) < 0.01, `${eyeN.eyeX},${eyeN.eyeY}`);
 const eyeNE = eyeToPose("NE");
 check("eye NE corner", Math.abs(eyeNE.eyeX - 0.95) < 0.01 && Math.abs(eyeNE.eyeY - 0.75) < 0.01, `${eyeNE.eyeX},${eyeNE.eyeY}`);
+const eyeC = eyeToPose("C");
+check("eye C center", eyeC.eyeX === 0 && eyeC.eyeY === 0, `${eyeC.eyeX},${eyeC.eyeY}`);
 const eyeS = eyeToPose("S");
 check("eye S down", eyeS.eyeX === 0 && Math.abs(eyeS.eyeY + 0.75) < 0.01, `${eyeS.eyeX},${eyeS.eyeY}`);
+check("state coord 9", Object.keys(STATE_COORD).length === 9, String(Object.keys(STATE_COORD).length));
 check("dirs 8", DIRS.length === 8, String(DIRS.length));
 check("dirOf roundtrip", dirOf("NW").ux === -0.707 && dirOf("NW").uy === 0.707, "");
 
+// 49 姿态 = 9 头态 × 入侵过滤后的眼向（|e-h|≤1 每轴）。
 const comboCount = COMBOS.length;
-check("combos 64", comboCount === 64, String(comboCount));
-check("pose specs 64", POSE_SPECS.length === 64, String(POSE_SPECS.length));
-const pNE_SW = poseByPreset("NE:SW");
-check("pose NE_SW values", !!pNE_SW && Math.abs(pNE_SW.yaw - 17.6) < 0.05 && Math.abs(pNE_SW.pitch - 6.6) < 0.05 && Math.abs(pNE_SW.eyeX + 0.95) < 0.01 && Math.abs(pNE_SW.eyeY + 0.75) < 0.01, pNE_SW ? `${pNE_SW.yaw},${pNE_SW.pitch},${pNE_SW.eyeX},${pNE_SW.eyeY}` : "");
-const pN_N = poseByPreset("N:N");
-check("pose N_N up", !!pN_N && pN_N.yaw === 0 && Math.abs(pN_N.pitch - 6.6) < 0.05 && pN_N.eyeX === 0 && Math.abs(pN_N.eyeY - 0.75) < 0.01, "");
+check("combos 49", comboCount === 49, String(comboCount));
+check("pose specs 49", POSE_SPECS.length === 49, String(POSE_SPECS.length));
+const hasPose = (id) => POSE_SPECS.some((p) => p.id === id);
+check("invasion E:W banned", !hasPose("pose_E_W"));
+check("invasion E:C kept", hasPose("pose_E_C"));
+check("invasion NE:SW banned", !hasPose("pose_NE_SW"));
+check("invasion C:N kept", hasPose("pose_C_N"));
+const pC_C = poseByPreset("C:C");
+check("pose C:C name", !!pC_C && pC_C.label === "正视前方", pC_C ? pC_C.label : "");
+const pE_C = poseByPreset("E:C");
+check("pose E:C name", !!pE_C && pE_C.label === "头右·眼正", pE_C ? pE_C.label : "");
+check("pose E:C full yaw", !!pE_C && Math.abs(pE_C.yaw - 22) < 0.05 && Math.abs(pE_C.eyeX) < 0.01, pE_C ? `${pE_C.yaw},${pE_C.eyeX}` : "");
 
 // 对角点头：yaw 与 pitch 同步往返，两个轴都要有值。
 const nd = headLineFor("nod-diag", { amp: 12, dur: 900, attack: 0.4, beats: 1 });
@@ -274,6 +286,6 @@ check("emotion sadness SW", !!sad && sad.dir === "SW" && Math.abs(sad.k - 0.8) <
 const mixed = emotionToDirection({ joy: 9000, sadness: 9000, anger: 5000 });
 check("emotion mixed has intensity", !!mixed && mixed.k > 0.6, mixed ? `${mixed.dir},${mixed.k.toFixed(2)}` : "");
 const pose = poseFromEmotion({ dir: "NE", k: 0.5 });
-check("pose from emotion NE k0.5", Math.abs(pose.yaw - 8.8) < 0.1 && Math.abs(pose.pitch - 3.3) < 0.1 && Math.abs(pose.eyeX - 0.475) < 0.05, `${pose.yaw},${pose.pitch},${pose.eyeX}`);
+check("pose from emotion NE k0.5", Math.abs(pose.yaw - 11) < 0.1 && Math.abs(pose.pitch - 6) < 0.1 && Math.abs(pose.eyeX - 0.475) < 0.05, `${pose.yaw},${pose.pitch},${pose.eyeX}`);
 
 process.exit(fails ? 1 : 0);
