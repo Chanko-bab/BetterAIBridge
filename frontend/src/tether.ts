@@ -263,6 +263,7 @@ export class Tether {
     private body = { x: 0, z: 0 };
     /** L1 肩线手动通道（-1..1，正=耸肩）。 */
     private shoulder = 0;
+    private arm = { la: 0, ra: 0, lb: 0, rb: 0, hl: 0, hr: 0 };
     /** L9 呼吸偏移（±0.2）：引擎独占参数只做「基线 + 偏移」。 */
     private breathOffset = 0;
     /** L10 眨眼偏移（±0.2，负=眯）：双眼联动。 */
@@ -351,6 +352,7 @@ export class Tether {
         this.body.x = 0;
         this.body.z = 0;
         this.shoulder = 0;
+        this.arm = { la: 0, ra: 0, lb: 0, rb: 0, hl: 0, hr: 0 };
         this.breathOffset = 0;
         this.eyeOpenOffset = 0;
         this.lastWritten.clear();
@@ -408,6 +410,24 @@ export class Tether {
 
     shoulderValue(): number {
         return this.shoulder;
+    }
+
+    /** L2 臂线手动：la/ra=上臂前后摆，lb/rb=前臂抬起，hl/hr=手腕；各 ±1，缺参数由别名兜底。 */
+    setArm(p: { la?: number; ra?: number; lb?: number; rb?: number; hl?: number; hr?: number }): void {
+        const put = (k: "la" | "ra" | "lb" | "rb" | "hl" | "hr") => {
+            const v = p[k];
+            if (Number.isFinite(v)) this.arm[k] = clamp(v as number, -1, 1);
+        };
+        put("la");
+        put("ra");
+        put("lb");
+        put("rb");
+        put("hl");
+        put("hr");
+    }
+
+    armValue(): { la: number; ra: number; lb: number; rb: number; hl: number; hr: number } {
+        return { ...this.arm };
     }
 
     /** L9 呼吸偏移（±0.2）：只偏移引擎基线，不覆盖 Idle。 */
@@ -892,7 +912,7 @@ export class Tether {
             // 身体层：身线 x/z 手动、y 由 d（前倾档位）驱动；肩/臂暂无手动驱动（0 = 中性）。
             { id: "L0", axes: { x: ny(this.body.x), y: ny(this.depth), z: ny(this.body.z) }, source: "manual" },
             { id: "L1", axes: { y: ny(this.shoulder) }, source: "manual" },
-            { id: "L2", axes: { la: 0, ra: 0, lb: 0, rb: 0, hl: 0, hr: 0 }, source: "manual" },
+            { id: "L2", axes: { ...this.arm, la: ny(this.arm.la), ra: ny(this.arm.ra), lb: ny(this.arm.lb), rb: ny(this.arm.rb), hl: ny(this.arm.hl), hr: ny(this.arm.hr) }, source: "manual" },
             { id: "L3", axes: { x: ny(this.basePos.x), y: ny(this.basePos.y) }, source: "manual" },
             { id: "L4", axes: { yaw: ny(yaw), pitch: ny(pitch) }, source: "manual" },
             { id: "L5", axes: { tilt: ny(tilt) }, source: "manual" },

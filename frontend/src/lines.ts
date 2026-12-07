@@ -117,7 +117,11 @@ export const LINE_REGISTRY: Record<LineId, LineDef> = {
         name: "肩线",
         unit: "norm",
         axes: {
-            y: { min: -1, max: 1, pos: "耸肩", binding: { param: "ParamShoulderY", gain: 1 } },
+            // 标准名 ParamShoulderY 无模型使用：Hiyori 实测 ParamShoulder，大肥鱼实测 ShoulderY（无 Param 前缀）。
+            y: {
+                min: -1, max: 1, pos: "耸肩",
+                binding: { param: "ParamShoulderY", alias: ["ParamShoulder", "ShoulderY"], gain: 1 },
+            },
         },
         layer: LAYER.manual,
         owners: ["manual", "action"],
@@ -133,8 +137,8 @@ export const LINE_REGISTRY: Record<LineId, LineDef> = {
             ra: { min: 0, max: 1, binding: { param: "ParamArmRA", alias: ["ArmRA"], gain: 1 } },
             lb: { min: 0, max: 1, binding: { param: "ParamArmLB", alias: ["ArmLB"], gain: 1 } },
             rb: { min: 0, max: 1, binding: { param: "ParamArmRB", alias: ["ArmRB"], gain: 1 } },
-            hl: { min: -1, max: 1, binding: { param: "ParamHandL", alias: ["HandL"], gain: 1 } },
-            hr: { min: -1, max: 1, binding: { param: "ParamHandR", alias: ["HandR"], gain: 1 } },
+            hl: { min: -1, max: 1, binding: { param: "ParamHandL", alias: ["HandL", "ParamHandLB", "LHand"], gain: 1 } },
+            hr: { min: -1, max: 1, binding: { param: "ParamHandR", alias: ["HandR", "ParamHandRB", "RHand"], gain: 1 } },
         },
         layer: LAYER.manual,
         owners: ["manual", "action"],

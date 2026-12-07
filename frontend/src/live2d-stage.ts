@@ -359,6 +359,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     tdStepDepth.dataset.kind = "stepDepth";
     tdL0Knob.dataset.kind = "body";
     tdL1Seg.dataset.kind = "shoulder";
+    tdL2L.dataset.kind = "arml";
+    tdL2R.dataset.kind = "armr";
     tdL9Knob.dataset.kind = "breath";
     tdL10Knob.dataset.kind = "eyes";
     const clampNum = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -367,9 +369,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     /** 身体层几何锚点（绘制时更新，拖动时反解）。 */
     let lastTorso = { x: 0, y: 0 };
     let lastShoulderY = 0;
+    let lastArmStart = { x: 0, y: 0 };
+    let armDragBase = { la: 0, ra: 0, lb: 0, rb: 0, hl: 0, hr: 0 };
     let lastBreathY = 0;
     let lastEyesY = 0;
-    let dragKind: "head" | "line" | "eye" | "stepTheta" | "stepDepth" | "body" | "shoulder" | "breath" | "eyes" | null = null;
+    let dragKind: "head" | "line" | "eye" | "stepTheta" | "stepDepth" | "body" | "shoulder" | "arml" | "armr" | "breath" | "eyes" | null = null;
     // 拖完抓柄后浏览器还会补一个 click：用时间戳把这次 click 吃掉，避免拖动完又循环一档。
     let suppressClickUntil = 0;
     /** 蓝框边长（红框的一半）：投影、夹取、拖动共用同一份几何。 */
@@ -384,10 +388,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const onDragDown = (ev: PointerEvent) => {
         if (!tetherDebugOn) return;
         const raw = (ev.currentTarget as HTMLElement).dataset.kind ?? "";
-        const kinds = ["line", "eye", "stepTheta", "stepDepth", "body", "shoulder", "breath", "eyes"] as const;
+        const kinds = ["line", "eye", "stepTheta", "stepDepth", "body", "shoulder", "arml", "armr", "breath", "eyes"] as const;
         dragKind = (kinds as readonly string[]).includes(raw)
             ? (raw as (typeof kinds)[number])
             : "head";
+        if (dragKind === "arml" || dragKind === "armr") {
+            lastArmStart = stagePoint(ev);
+            armDragBase = tether.armValue();
+        }
         // 拖动期间头捕直达：否则 capturePosTau 的平滑会让绿圈「慢半拍」。
         tether.setCaptureImmediate(true);
         try {
@@ -454,6 +462,23 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             tether.setShoulder(clampNum(-(p.y - lastShoulderY) / 12, -1, 1));
             return;
         }
+        if (dragKind === "arml" || dragKind === "armr") {
+            // L2 臂线：横向 → 上臂前后摆（la/ra），向上 → 前臂抬起（lb/rb），±1；从按下点起算增量。
+            const dx = (p.x - lastArmStart.x) / 36;
+            const dy = -(p.y - lastArmStart.y) / 36;
+            if (dragKind === "arml") {
+                tether.setArm({
+                    la: clampNum(armDragBase.la + dx, -1, 1),
+                    lb: clampNum(armDragBase.lb + dy, -1, 1),
+                });
+            } else {
+                tether.setArm({
+                    ra: clampNum(armDragBase.ra + dx, -1, 1),
+                    rb: clampNum(armDragBase.rb + dy, -1, 1),
+                });
+            }
+            return;
+        }
         if (dragKind === "breath") {
             // L9 呼吸：上下拖 → 偏移 ±0.2。
             tether.setBreathOffset(clampNum(-(p.y - lastBreathY) / 20, -1, 1) * 0.2);
@@ -481,6 +506,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     tdStepDepth.addEventListener("pointerdown", onDragDown);
     tdL0Knob.addEventListener("pointerdown", onDragDown);
     tdL1Seg.addEventListener("pointerdown", onDragDown);
+    tdL2L.addEventListener("pointerdown", onDragDown);
+    tdL2R.addEventListener("pointerdown", onDragDown);
     tdL9Knob.addEventListener("pointerdown", onDragDown);
     tdL10Knob.addEventListener("pointerdown", onDragDown);
     /** 点击柄：每次 +0.5 档，到 +2 后回到 -2。 */
@@ -1253,6 +1280,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         const l2c = withAlpha(colorOf("L2"), 0.8);
         const armLen = Math.max(44, r.w * 0.34);
         for (const [el, sign] of [[tdL2L, -1], [tdL2R, 1]] as Array<[SVGSVGElement, number]>) {
+            const arm = byId.get("L2");
+            const aVal = sign < 0 ? arm?.axes.la ?? 0 : arm?.axes.ra ?? 0;
+            const bVal = sign < 0 ? arm?.axes.lb ?? 0 : arm?.axes.rb ?? 0;
+            const ox = aVal * 12;
+            const oy = -bVal * 12;
             const sx = torsoX + sign * r.w * 0.26;
             const sy = shY + 6;
             const a1 = (sign * 38) * (Math.PI / 180);
@@ -1264,11 +1296,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             el.style.left = `${sx}px`;
             el.style.top = `${sy}px`;
             const path = el.querySelector("path") as SVGPathElement;
-            path.setAttribute("d", `M0,0 L${ex - sx},${ey - sy} L${wx - sx},${wy - sy}`);
+            path.setAttribute("d", `M0,0 L${ex - sx + ox},${ey - sy + oy} L${wx - sx + ox},${wy - sy + oy}`);
             path.setAttribute("stroke", l2c);
             const dot = el.querySelector("circle") as SVGCircleElement;
-            dot.setAttribute("cx", String(wx - sx));
-            dot.setAttribute("cy", String(wy - sy));
+            dot.setAttribute("cx", String(wx - sx + ox));
+            dot.setAttribute("cy", String(wy - sy + oy));
             dot.setAttribute("fill", l2c);
         }
         // L9 呼吸抓柄：胸腔左下，竖向拖（±0.2）。
