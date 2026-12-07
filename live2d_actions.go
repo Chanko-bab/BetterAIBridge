@@ -23,7 +23,7 @@ const (
 	live2DActionsVersion    = 3
 	live2DActionsMaxBytes   = 256 << 10
 	live2DActionLogMaxBytes = 512 << 10
-	live2DActionMaxSpecs    = 48
+	live2DActionMaxSpecs    = 96
 	live2DActionMemoryProb  = 0.24 // 每个完成的 exec 动作写记忆的概率
 	live2DActionMemoryPerDy = 5    // 每个智能体每天最多写几条动作记忆
 	live2DActionBusyTTL     = 8 * time.Second
@@ -92,26 +92,50 @@ func proceduralActions() []ActionSpec {
 	}
 }
 
-// poseActions 返回「两维四线」16 姿态 + 回正。
+// poseActions 返回「两维九线」49 姿态 + 回正。
 // class=state：保持型姿态，不占动作忙闸门；kind=pose：走前端 tether.setPose/clearPose。
-// Preset 形如 "lu:lu"（头线档:眼线档），"none" 表示回正。
+// Preset 形如 "h:e"（头态:眼态，h/e ∈ C|N|NE|E|SE|S|SW|W|NW），"none" 表示回正。
+// 49 = 9 头态 × 9 眼态，按眼线锁线入侵公式过滤（每轴 |e-h| ≤ 1）。
 func poseActions() []ActionSpec {
-	poses := []struct{ h, e, name string }{
-		{"lu", "lu", "仰首左望"}, {"lu", "ld", "嘴硬遮掩"}, {"lu", "ru", "翻白眼"}, {"lu", "rd", "轻蔑打量"},
-		{"ld", "lu", "委屈试探"}, {"ld", "ld", "沮丧回避"}, {"ld", "ru", "偷瞄憋笑"}, {"ld", "rd", "厌烦嫌恶"},
-		{"ru", "lu", "回瞥警惕"}, {"ru", "ld", "傲慢审视"}, {"ru", "ru", "俏皮向往"}, {"ru", "rd", "意外不信"},
-		{"rd", "lu", "示弱求助"}, {"rd", "ld", "心虚闪躲"}, {"rd", "ru", "隐忍不服"}, {"rd", "rd", "疲惫认命"},
+	type st struct{ id string; x, y int }
+	states := []st{
+		{"C", 0, 0}, {"N", 0, 1}, {"NE", 1, 1}, {"E", 1, 0}, {"SE", 1, -1},
+		{"S", 0, -1}, {"SW", -1, -1}, {"W", -1, 0}, {"NW", -1, 1},
 	}
-	out := make([]ActionSpec, 0, 17)
-	for _, p := range poses {
-		out = append(out, ActionSpec{
-			ID:     "pose_" + p.h + "_" + p.e,
-			Label:  p.name,
-			Class:  "state",
-			Kind:   "pose",
-			Preset: p.h + ":" + p.e,
-			Memory: fmt.Sprintf("我摆出了「%s」的姿势。", p.name),
-		})
+	names := map[string]string{
+		"C:C": "正视前方", "C:N": "头正·眼上", "C:S": "头正·眼下", "C:W": "头正·眼左", "C:E": "头正·眼右",
+		"C:NW": "头正·眼左上", "C:SW": "头正·眼左下", "C:NE": "头正·眼右上", "C:SE": "头正·眼右下",
+		"N:C": "头上·眼正", "N:N": "头上·眼上", "N:W": "头上·眼左", "N:E": "头上·眼右", "N:NW": "头上·眼左上", "N:NE": "头上·眼右上",
+		"S:C": "头下·眼正", "S:S": "头下·眼下", "S:W": "头下·眼左", "S:E": "头下·眼右", "S:SW": "头下·眼左下", "S:SE": "头下·眼右下",
+		"W:C": "头左·眼正", "W:N": "头左·眼上", "W:S": "头左·眼下", "W:W": "头左·眼左", "W:NW": "头左·眼左上", "W:SW": "头左·眼左下",
+		"E:C": "头右·眼正", "E:N": "头右·眼上", "E:S": "头右·眼下", "E:E": "头右·眼右", "E:NE": "头右·眼右上", "E:SE": "头右·眼右下",
+		"NW:C": "头左上·眼正", "NW:N": "头左上·眼上", "NW:W": "头左上·眼左", "NW:NW": "头左上·眼左上",
+		"NE:C": "头右上·眼正", "NE:N": "头右上·眼上", "NE:E": "头右上·眼右", "NE:NE": "头右上·眼右上",
+		"SW:C": "头左下·眼正", "SW:S": "头左下·眼下", "SW:W": "头左下·眼左", "SW:SW": "头左下·眼左下",
+		"SE:C": "头右下·眼正", "SE:S": "头右下·眼下", "SE:E": "头右下·眼右", "SE:SE": "头右下·眼右下",
+	}
+	out := make([]ActionSpec, 0, 50)
+	abs := func(v int) int {
+		if v < 0 {
+			return -v
+		}
+		return v
+	}
+	for _, h := range states {
+		for _, e := range states {
+			if abs(e.x-h.x) > 1 || abs(e.y-h.y) > 1 { // 入侵：每轴 |e-h| ≤ 1
+				continue
+			}
+			name := names[h.id+":"+e.id]
+			out = append(out, ActionSpec{
+				ID:     "pose_" + h.id + "_" + e.id,
+				Label:  name,
+				Class:  "state",
+				Kind:   "pose",
+				Preset: h.id + ":" + e.id,
+				Memory: fmt.Sprintf("我摆出了「%s」的姿势。", name),
+			})
+		}
 	}
 	out = append(out, ActionSpec{
 		ID:     "pose_none",

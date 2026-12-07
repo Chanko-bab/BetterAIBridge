@@ -151,8 +151,8 @@ func TestAppendActionLogRotates(t *testing.T) {
 
 func TestPoseActions(t *testing.T) {
 	poses := poseActions()
-	if len(poses) != 17 {
-		t.Fatalf("want 17 poses, got %d", len(poses))
+	if len(poses) != 50 { // 49 姿态 + pose_none
+		t.Fatalf("want 50 poses, got %d", len(poses))
 	}
 	seen := map[string]bool{}
 	for _, p := range poses {
@@ -164,10 +164,17 @@ func TestPoseActions(t *testing.T) {
 		}
 		seen[p.ID] = true
 	}
-	if poses[0].ID != "pose_lu_lu" || poses[0].Label != "仰首左望" {
+	if poses[0].ID != "pose_C_C" || poses[0].Label != "正视前方" {
 		t.Fatalf("first pose wrong: %+v", poses[0])
 	}
-	if poses[16].ID != "pose_none" || poses[16].Preset != "none" {
-		t.Fatalf("clear pose wrong: %+v", poses[16])
+	if poses[49].ID != "pose_none" || poses[49].Preset != "none" {
+		t.Fatalf("clear pose wrong: %+v", poses[49])
+	}
+	// 入侵过滤：头右满幅（E）时眼不可向左（W），头右时眼左组合应不存在。
+	if seen["pose_E_W"] {
+		t.Fatal("pose_E_W must be filtered by invasion formula")
+	}
+	if !seen["pose_E_C"] || !seen["pose_C_N"] {
+		t.Fatal("pose_E_C / pose_C_N should exist")
 	}
 }
