@@ -88,7 +88,6 @@ func proceduralActions() []ActionSpec {
 		{ID: "look_left", Label: "左看", Class: "exec", Kind: "procedural", Preset: "look_left", Ms: 900, Memory: "我朝左边看了看。"},
 		{ID: "look_right", Label: "右看", Class: "exec", Kind: "procedural", Preset: "look_right", Ms: 900, Memory: "我朝右边看了看。"},
 		{ID: "sway", Label: "晃一下", Class: "exec", Kind: "procedural", Preset: "sway", Ms: 2400, Memory: "我轻轻晃了一下。"},
-	{ID: "tilt", Label: "歪头", Class: "exec", Kind: "procedural", Preset: "tilt", Ms: 700, Memory: "我歪了歪头。"},
 	}
 }
 
@@ -97,7 +96,10 @@ func proceduralActions() []ActionSpec {
 // Preset 形如 "h:e"（头态:眼态，h/e ∈ C|N|NE|E|SE|S|SW|W|NW），"none" 表示回正。
 // 49 = 9 头态 × 9 眼态，按眼线锁线入侵公式过滤（每轴 |e-h| ≤ 1）。
 func poseActions() []ActionSpec {
-	type st struct{ id string; x, y int }
+	type st struct {
+		id   string
+		x, y int
+	}
 	states := []st{
 		{"C", 0, 0}, {"N", 0, 1}, {"NE", 1, 1}, {"E", 1, 0}, {"SE", 1, -1},
 		{"S", 0, -1}, {"SW", -1, -1}, {"W", -1, 0}, {"NW", -1, 1},

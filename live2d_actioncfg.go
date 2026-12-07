@@ -34,7 +34,6 @@ var live2DActionSemantics = map[string]string{
 	"shake":      "表示否定、不同意",
 	"look_left":  "朝左看，像在思考或回避",
 	"look_right": "朝右看，像在思考或回避",
-	"tilt":       "疑惑、装傻",
 	"sway":       "放松、撒娇",
 	"pose_none":  "恢复正前方",
 }
