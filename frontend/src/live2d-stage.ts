@@ -558,6 +558,45 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     model.anchor.set(0.5, 1);
     app.stage.addChild(model);
 
+    // 模型自带 Idle 动作组：部分模型（Hiyori 的 Idle 有 9 条）在加载后、以及每次动作结束后都会被
+    // 引擎自动续播，表现为「常态复播某个动作」，还会和提线抢头/身/手参数。默认整组禁用：
+    // ① 清空 idle 组；② 兜底拦掉 startRandomMotion 的 idle 请求（引擎初始化可能晚于这里写回组名）；
+    // ③ 停掉已开播的动作。只保留提线 + 显式动作。
+    try {
+        type MotionManagerLike = {
+            groups?: { idle?: string };
+            startRandomMotion?: (group: string | undefined, priority?: number) => boolean;
+            stopAllMotions?: () => void;
+        };
+        const mm = (model.internalModel as unknown as { motionManager?: MotionManagerLike }).motionManager;
+        if (mm) {
+            mm.groups = mm.groups ?? {};
+            mm.groups.idle = undefined;
+            const origStart = mm.startRandomMotion?.bind(mm);
+            if (origStart) {
+                mm.startRandomMotion = (group, priority) =>
+                    group === undefined || group === "Idle" ? false : origStart(group, priority);
+            }
+            mm.stopAllMotions?.();
+        }
+    } catch {
+        // 拿不到内部结构就跳过，不影响正常使用。
+    }
+
+    // 引擎自带呼吸：CubismBreath 每帧给 ParamAngleX/Y/Z、ParamBodyAngleX、ParamBreath 做加法
+    // （峰值 15°/8°/10°/4°/0.5），且发生在提线写入之后 → 静置时头身自己晃，还会和提线抢参数。
+    // 关掉引擎呼吸，呼吸改由 L9 呼吸线（基线 + 偏移）独占驱动。
+    try {
+        const im = model.internalModel as unknown as {
+            breath?: unknown;
+            options?: { breathDepth?: number };
+        };
+        if (im.options) im.options.breathDepth = 0;
+        im.breath = null;
+    } catch {
+        // 拿不到内部结构就跳过。
+    }
+
     // 嘴型：引擎自带的 lip sync 用 addParameterValueById（累加），实测一帧就顶到 1 并卡住，
     // 所以关掉它，改在 beforeModelUpdate 里「绝对赋值」。这个事件正好在 model.update() 之前，
     // 参数能参与本帧变形；随后 loadParameters() 会还原基准，不会跨帧累积。
