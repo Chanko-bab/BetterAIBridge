@@ -970,11 +970,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdHLine.style.width = `${Math.max(8, headR - chLeft)}px`;
         tdHLine.style.height = "2px";
 
-        // 抓柄：θ 在绿圈顶（绕头捕点转），d 在绿圈右（左右拖改前倾档）。
-        tdStepTheta.style.left = `${d.target.x}px`;
-        tdStepTheta.style.top = `${d.target.y - headR}px`;
-        tdStepDepth.style.left = `${d.target.x + headR}px`;
-        tdStepDepth.style.top = `${d.target.y}px`;
+        // 抓柄：θ 在绿圈顶、d 在绿圈右——**随 θ 一起绕头捕点转动**（灰线不画，转动由抓柄体现）。
+        const knobRad = (d.theta * Math.PI) / 180;
+        const knobCos = Math.cos(knobRad);
+        const knobSin = Math.sin(knobRad);
+        tdStepTheta.style.left = `${d.target.x + headR * knobSin}px`;
+        tdStepTheta.style.top = `${d.target.y - headR * knobCos}px`;
+        tdStepDepth.style.left = `${d.target.x + headR * knobCos}px`;
+        tdStepDepth.style.top = `${d.target.y + headR * knobSin}px`;
 
         // 灰点「眼线」：头线子级，画在蓝框坐标里（蓝框中心=目视前方）。
         // 显示的是视线 e（不是眼参数 e−h）：拖头线时灰点在框内相对位置不变、视线不变。
