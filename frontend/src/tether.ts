@@ -22,8 +22,8 @@ export interface TetherCaps {
     /** 有头部位移参数时为 true（PositionX / ParamPositionX1 …）。 */
     posX: boolean;
     posY: boolean;
-    /** 有自定义「前倾」参数 LeanInput 时为 true。 */
-    leanInput: boolean;
+    /** 有「躯干俯仰」参数 ParamBodyAngleY（胸腔 Y 轴，带动整个上半身）时为 true。 */
+    bodyPitch: boolean;
     /** position：写位置参数；lean：倾身近似；offset：整体位移兜底。 */
     mode: "position" | "lean" | "offset";
     level: TetherLevel;
@@ -122,7 +122,8 @@ export const TETHER_PARAMS = {
     angleZ: "ParamAngleZ",
     eyeBallX: "ParamEyeBallX",
     eyeBallY: "ParamEyeBallY",
-    leanInput: "LeanInput",
+    /** 躯干俯仰（胸腔 Y 轴）：前倾/后仰要带动整个上半身（含头），LeanInput 只驱动布料物理，不能用。 */
+    bodyPitch: "ParamBodyAngleY",
 } as const;
 
 /** 头部位移参数的候选名，按优先级（大肥鱼 PositionX，小幽灵 ParamPositionX1）。 */
@@ -158,9 +159,11 @@ export const TETHER_LIMITS = {
 export const THETA_DEG_PER_TIER = 8;
 /** 头捕修饰：d 每档 4°（-2..+2 → -8..+8，试标）。 */
 export const DEPTH_DEG_PER_TIER = 4;
-/** 绿圈系数：r(d) = r0 * (1 + DEPTH_RADIUS_K * d角度)。 */
+/** 绿圈系数：r(d) = r0 * (1 - DEPTH_RADIUS_K * d角度)；d 正（前倾）→ 圈收缩。 */
 export const DEPTH_RADIUS_K = 0.025;
-/** 前倾方向：大肥鱼 前倾.exp3.json = {LeanInput:-30}，前倾=负值；实测反了只改这里。 */
+/** d 满档（±2 档 = ±8°）对应的躯干俯仰满幅（ParamBodyAngleY 范围 ±30）。 */
+export const DEPTH_PITCH_FULL = 30;
+/** 俯仰方向：实测 ParamBodyAngleY = -30 为前倾（头/上半身压低前探），前倾=负值。 */
 export const LEAN_SIGN = -1;
 /** θ/d 档位平滑时间常数（秒）。 */
 export const THETA_DEPTH_TAU = 0.06;
@@ -236,7 +239,7 @@ export class Tether {
     /** 头捕 θ 滚转档位（-2..+2 整数）与平滑值（度，写 ParamAngleZ）。 */
     private thetaTier = 0;
     private theta = 0;
-    /** 头捕 d 前倾档位（-2..+2 整数）与平滑值（度，写 LeanInput，正=后仰）。 */
+    /** 头捕 d 前倾档位（-2..+2 整数）与平滑值（度，写 ParamBodyAngleY，正值=后仰）。 */
     private depthTier = 0;
     private depth = 0;
 
@@ -268,7 +271,7 @@ export class Tether {
 
         const posX = TETHER_POSITION.x.some((id) => this.host.hasParam(id));
         const posY = TETHER_POSITION.y.some((id) => this.host.hasParam(id));
-        const leanInput = this.host.hasParam(TETHER_PARAMS.leanInput);
+        const bodyPitch = this.host.hasParam(TETHER_PARAMS.bodyPitch);
 
         let level: TetherLevel;
         if (angleX && angleY && angleZ) level = "full";
@@ -277,7 +280,7 @@ export class Tether {
         else level = "offsetOnly";
 
         const mode = posX || posY ? "position" : angleX || angleY ? "lean" : "offset";
-        return { angleX, angleY, angleZ, eyeBallX, eyeBallY, posX, posY, leanInput, mode, level };
+        return { angleX, angleY, angleZ, eyeBallX, eyeBallY, posX, posY, bodyPitch, mode, level };
     }
 
     capabilities(): TetherCaps {
@@ -334,7 +337,7 @@ export class Tether {
         return this.thetaTier;
     }
 
-    /** 头捕 d：前倾档位（-2..+2，5 档），写 LeanInput 并改变绿圈半径。 */
+    /** 头捕 d：前倾档位（-2..+2，5 档），写 ParamBodyAngleY 并改变绿圈半径。 */
     setDepthTier(tier: number): void {
         this.depthTier = tierIndex(tier);
     }
@@ -808,8 +811,14 @@ export class Tether {
         if (this.caps.angleX) this.host.writeParam(TETHER_PARAMS.angleX, out.yaw);
         if (this.caps.angleY) this.host.writeParam(TETHER_PARAMS.angleY, out.pitch);
         if (this.caps.angleZ) this.host.writeParam(TETHER_PARAMS.angleZ, out.roll);
-        // 头捕前倾：LeanInput（大肥鱼 前倾=负值，故乘 LEAN_SIGN）。
-        if (this.caps.leanInput) this.host.writeParam(TETHER_PARAMS.leanInput, LEAN_SIGN * this.depth);
+        // 头捕前倾：ParamBodyAngleY（胸腔 Y 轴，带动整个上半身含头；LeanInput 只驱动布料，废弃）。
+        // d 满档 ±2 档（±8°）对齐躯干俯仰满幅 ±30；LEAN_SIGN 使前倾=负值、后仰=正值。
+        if (this.caps.bodyPitch) {
+            this.host.writeParam(
+                TETHER_PARAMS.bodyPitch,
+                LEAN_SIGN * (this.depth / (DEPTH_DEG_PER_TIER * 2)) * DEPTH_PITCH_FULL,
+            );
+        }
         if (this.caps.eyeBallX) this.host.writeParam(TETHER_PARAMS.eyeBallX, out.eyeX);
         if (this.caps.eyeBallY) this.host.writeParam(TETHER_PARAMS.eyeBallY, out.eyeY);
         if (this.host.setOffset) {

@@ -337,7 +337,7 @@ check("eye path pairs 20", EYE_PATH_PAIRS.length === 20, String(EYE_PATH_PAIRS.l
 check("eye path reachable at h=0", eyePathReachable("C", "W", { x: 0, y: 0 }) === true);
 check("eye path blocked at h=E", eyePathReachable("C", "W", { x: 1, y: 0 }) === false);
 
-// ---- 头捕提线：θ 滚转（5 档 → ParamAngleZ）与 d 前倾（5 档 → LeanInput + 绿圈 r(d)）----
+// ---- 头捕提线：θ 滚转（5 档 → ParamAngleZ）与 d 前倾（5 档 → ParamBodyAngleY + 绿圈 r(d)）----
 const tt = new Tether(host);
 tt.setThetaTier(2);
 for (let i = 0; i < 30; i += 1) step(tt, 0.05);
@@ -363,7 +363,7 @@ const dd = new Tether(host);
 check("green radius base = region.h/4", Math.abs(dd.greenRadius() - dd.getRegion().h / 4) < 0.01, dd.greenRadius().toFixed(2));
 dd.setDepthTier(2);
 for (let i = 0; i < 30; i += 1) step(dd, 0.05);
-check("depth +2 → LeanInput -8 (前倾负)", Math.abs(written["LeanInput"] + 8) < 0.5, String(written["LeanInput"]));
+check("depth +2 → ParamBodyAngleY -30 (满幅前倾)", Math.abs(written["ParamBodyAngleY"] + 30) < 0.5, String(written["ParamBodyAngleY"]));
 check("green radius +2 → ×0.80", Math.abs(dd.greenRadius() / (dd.getRegion().h / 4) - 0.8) < 0.01, (dd.greenRadius() / (dd.getRegion().h / 4)).toFixed(3));
 dd.setDepthTier(-2);
 for (let i = 0; i < 30; i += 1) step(dd, 0.05);

@@ -310,7 +310,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 tether.setThetaTier(clampNum(deg / 8, -2, 2));
             } else {
                 const R = Math.max(40, tether.debug().headRadius);
-                tether.setDepthTier(clampNum((p.x - head.x) / (R * 0.35), -2, 2));
+                tether.setDepthTier(clampNum(-(p.x - head.x) / (R * 0.35), -2, 2));
             }
             return;
         }
