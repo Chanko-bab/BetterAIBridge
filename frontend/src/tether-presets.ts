@@ -103,6 +103,7 @@ export const EYE_LINES: Line[] = [
 export interface Combo {
     h: number;
     e: number;
+    key: string;
     name: string;
     feature: string;
 }
@@ -184,7 +185,7 @@ export const COMBOS: Combo[] = HEAD_IDS.flatMap((h) =>
         return Math.abs(ec.x - hc.x) <= 1 && Math.abs(ec.y - hc.y) <= 1; // 入侵：|e-h|≤1 每轴
     }).map((e) => {
         const key = h + ":" + e;
-        return { h: HEAD_IDS.indexOf(h), e: EYE_IDS.indexOf(e), name: POS_NAME[key], feature: POS_FEATURE[key] ?? "" };
+        return { h: HEAD_IDS.indexOf(h), e: EYE_IDS.indexOf(e), key, name: POS_NAME[key], feature: POS_FEATURE[key] ?? "" };
     }),
 );
 
@@ -390,3 +391,49 @@ export const pickWeighted = <T>(items: Weighted<T>[], r: number): T => {
 
 /** 区间均匀采样（纯函数）。 */
 export const uniformIn = (lo: number, hi: number, r: number): number => lo + Math.min(1, Math.max(0, r)) * (hi - lo);
+
+/**
+ * 8 个语义栏目（与 49 姿态表的语义标签对齐；一条姿态可属多栏，故 keys 可重复出现）。
+ * 注意：keys 必须都在 POSE_SPECS 内（smoke 有不变量校验）；8 栏合计覆盖 49/49。
+ * 顺序即操作台显示顺序。
+ */
+export const POSE_COLUMNS: readonly { id: string; label: string; keys: string[] }[] = [
+    { id: "c1", label: "平静·专注", keys: ["C:C", "C:S", "S:C"] },
+    {
+        id: "c2",
+        label: "积极·期待",
+        keys: ["C:N", "C:NE", "N:N", "N:NE", "W:N", "E:N", "E:NE", "NW:C", "NW:N", "NE:N", "NE:NE"],
+    },
+    {
+        id: "c3",
+        label: "回忆·内省",
+        keys: [
+            "C:W", "C:NW", "C:SW", "C:SE", "N:W", "N:NW", "S:W", "W:W", "W:NW", "W:SW",
+            "E:SE", "NW:C", "NW:W", "NW:NW", "SW:C", "SW:W", "SW:SW", "SE:C", "SE:E", "SE:SE",
+        ],
+    },
+    {
+        id: "c4",
+        label: "羞怯·忧郁",
+        keys: ["C:S", "C:SW", "S:C", "S:S", "S:SW", "W:S", "W:SW", "E:S", "SW:C", "SW:S", "SW:SW", "SE:S"],
+    },
+    { id: "c5", label: "高傲·轻蔑", keys: ["N:C", "N:N", "N:W", "N:E", "N:NW", "N:NE", "NE:N"] },
+    {
+        id: "c6",
+        label: "怀疑·警觉",
+        keys: [
+            "C:E", "C:SE", "N:W", "N:E", "S:E", "S:SE", "E:C", "E:S", "E:E", "E:SE", "NE:E",
+            "SE:C", "SE:S", "SE:E", "SE:SE",
+        ],
+    },
+    {
+        id: "c7",
+        label: "好奇·亲昵",
+        keys: ["C:W", "W:C", "W:N", "W:S", "W:W", "W:NW", "W:SW", "E:C", "E:N", "NW:C", "NE:C", "SW:C", "SW:W", "SE:C"],
+    },
+    {
+        id: "c8",
+        label: "迟疑·退缩",
+        keys: ["C:E", "C:SE", "S:E", "S:SE", "W:S", "E:SE", "NW:C", "SE:C", "SE:S", "SE:SE"],
+    },
+];

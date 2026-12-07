@@ -1,6 +1,6 @@
 const path = require("path");
 const { Tether, TETHER_PARAMS } = require(path.join(__dirname, "..", ".tmp-tether", "tether.js"));
-const { headLineFor, pickWeighted, headToPose, eyeToPose, STATE_COORD, DIRS, dirOf, COMBOS, POSE_SPECS, poseByPreset, headState, HEAD_PATHS, HEAD_PATH_PAIRS, EYE_PATH_PAIRS, eyePathReachable } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
+const { headLineFor, pickWeighted, headToPose, eyeToPose, STATE_COORD, DIRS, dirOf, COMBOS, POSE_SPECS, poseByPreset, headState, HEAD_PATHS, HEAD_PATH_PAIRS, EYE_PATH_PAIRS, eyePathReachable, POSE_COLUMNS } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
 const { emotionToDirection, poseFromEmotion, EMOTION_VA } = require(path.join(__dirname, "..", ".tmp-tether", "emotion-pose.js"));
 
 const params = {};
@@ -288,6 +288,21 @@ check("pose C:C name", !!pC_C && pC_C.label === "正视前方", pC_C ? pC_C.labe
 const pE_C = poseByPreset("E:C");
 check("pose E:C name", !!pE_C && pE_C.label === "头右·眼正", pE_C ? pE_C.label : "");
 check("pose E:C full yaw", !!pE_C && Math.abs(pE_C.yaw - 22) < 0.05 && Math.abs(pE_C.eyeX) < 0.01, pE_C ? `${pE_C.yaw},${pE_C.eyeX}` : "");
+
+// 栏目不变量：每个 key 都在 POSE_SPECS 里；8 栏并集覆盖 49/49；条数与设计一致。
+const poseKeySet = new Set(COMBOS.map((c) => c.key));
+check("columns 8", POSE_COLUMNS.length === 8, String(POSE_COLUMNS.length));
+const colKeySet = new Set();
+let colBad = "";
+for (const col of POSE_COLUMNS) {
+    for (const k of col.keys) {
+        colKeySet.add(k);
+        if (!poseKeySet.has(k)) colBad = `${col.id}:${k}`;
+    }
+}
+check("column keys all exist", colBad === "", colBad);
+check("columns cover 49", colKeySet.size === 49, String(colKeySet.size));
+check("column counts", POSE_COLUMNS.map((c) => c.keys.length).join(",") === "3,11,20,12,7,15,14,10", POSE_COLUMNS.map((c) => c.keys.length).join(","));
 
 // 对角点头：yaw 与 pitch 同步往返，两个轴都要有值。
 const nd = headLineFor("nod-diag", { amp: 12, dur: 900, attack: 0.4, beats: 1 });

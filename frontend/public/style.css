@@ -1818,6 +1818,36 @@ body[data-theme="dark"] .l2d-chip:hover { background: #1b2433; }
 }
 .l2d-view-toggle input { width: 14px; height: 14px; accent-color: var(--blue); }
 
+/* 栏目筛选：8 个语义栏目 + 全部，2 行 chip。 */
+.l2d-col-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: 6px 0 2px;
+}
+.l2d-col-chip {
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink-soft);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 12px;
+    line-height: 1.4;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.l2d-col-chip .cnt {
+    margin-left: 3px;
+    font-size: 10px;
+    color: var(--muted);
+}
+.l2d-col-chip:hover { border-color: var(--blue); color: var(--blue); }
+.l2d-col-chip.on {
+    border-color: var(--blue);
+    color: var(--blue);
+    background: var(--blue-soft);
+}
+
 /* 64 姿态网格：8×8，按钮小、选中态用蓝色描边。 */
 .l2d-pose-grid {
     display: grid;

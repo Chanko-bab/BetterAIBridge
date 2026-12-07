@@ -3,7 +3,7 @@ import {Events, Window as WailsWindow} from "@wailsio/runtime";
 import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage} from "./live2d-stage";
 import type {Live2DStageHandle, StageAction, ExpressionSpec} from "./live2d-stage";
-import {COMBOS, HEAD_LINES, EYE_LINES, poseByPreset} from "./tether-presets";
+import {COMBOS, HEAD_LINES, EYE_LINES, POSE_COLUMNS, poseByPreset} from "./tether-presets";
 import {emotionToDirection, poseFromEmotion} from "./emotion-pose";
 import type {ActionSpec, Live2DModelInfo} from "../bindings/betteraibridge/models";
 
@@ -4315,9 +4315,10 @@ const renderChat = () => {
     const mountPoseGrid = (side: HTMLElement) => {
         const box = document.createElement("div");
         box.className = "l2d-motion-box l2d-pose-box";
-        box.innerHTML = `<div class="l2d-motion-head">姿态</div><div class="l2d-pose-grid"></div><div class="l2d-pose-foot"><button class="btn" data-pose-clear>回正</button><span class="l2d-pose-hint">两维九线 · 49 姿态</span></div>`;
+        box.innerHTML = `<div class="l2d-motion-head">姿态</div><div class="l2d-col-row"><button class="l2d-col-chip on" data-col="all">全部 49</button>${POSE_COLUMNS.map((col) => `<button class="l2d-col-chip" data-col="${esc(col.id)}" title="${esc(col.label)}">${esc(col.label)}<span class="cnt">${col.keys.length}</span></button>`).join("")}</div><div class="l2d-pose-grid"></div><div class="l2d-pose-foot"><button class="btn" data-pose-clear>回正</button><span class="l2d-pose-hint">两维九线 · 49 姿态</span></div>`;
         side.insertBefore(box, side.querySelector(".l2d-actions"));
         const grid = box.querySelector<HTMLElement>(".l2d-pose-grid")!;
+        const colRow = box.querySelector<HTMLElement>(".l2d-col-row")!;
         const clear = box.querySelector<HTMLButtonElement>("[data-pose-clear]")!;
         const presetOf = (c: (typeof COMBOS)[number]) => `${HEAD_LINES[c.h].id}:${EYE_LINES[c.e].id}`;
         const apply = () => {
@@ -4330,7 +4331,7 @@ const renderChat = () => {
         grid.innerHTML = COMBOS.map((c) => {
             const pose = poseByPreset(presetOf(c));
             if (!pose) return "";
-            return `<button class="l2d-pose-btn" data-pose="${esc(pose.id)}" title="${esc(c.feature)}">${esc(c.name)}</button>`;
+            return `<button class="l2d-pose-btn" data-pose="${esc(pose.id)}" data-key="${esc(presetOf(c))}" title="${esc(c.feature)}">${esc(c.name)}</button>`;
         }).join("");
         grid.querySelectorAll<HTMLButtonElement>("[data-pose]").forEach((btn) => {
             btn.addEventListener("click", () => {
@@ -4341,6 +4342,19 @@ const renderChat = () => {
                 live2dStage?.setPose(pose, { ms: 240 });
                 window.setTimeout(apply, 80);
             });
+        });
+        const filterBy = (colId: string) => {
+            const col = POSE_COLUMNS.find((x) => x.id === colId);
+            const keys = col ? new Set(col.keys) : null;
+            grid.querySelectorAll<HTMLButtonElement>("[data-pose]").forEach((btn) => {
+                btn.hidden = !!keys && !keys.has(btn.dataset.key || "");
+            });
+            colRow.querySelectorAll<HTMLElement>("[data-col]").forEach((chip) => {
+                chip.classList.toggle("on", chip.dataset.col === colId);
+            });
+        };
+        colRow.querySelectorAll<HTMLElement>("[data-col]").forEach((chip) => {
+            chip.addEventListener("click", () => filterBy(chip.dataset.col || "all"));
         });
         clear.addEventListener("click", () => {
             live2dStage?.clearPose({ ms: 240 });
