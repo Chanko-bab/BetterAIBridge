@@ -319,6 +319,11 @@ func (s *AppService) ensureActions(slug string, meta live2DMeta) ([]ActionSpec, 
 	if fi, err := os.Stat(path); err == nil && fi.Size() > 0 && fi.Size() <= live2DActionsMaxBytes {
 		if b, err := os.ReadFile(path); err == nil {
 			if specs, err := parseActionFile(b); err == nil && len(specs) > 0 {
+				// 旧动作表里可能还留着已下线的内置动作（如 tilt）：过滤掉并回写一次。
+				if filtered := pruneStaleActions(specs); len(filtered) != len(specs) {
+					_ = writeActionFile(path, filtered)
+					return filtered, nil
+				}
 				return specs, nil
 			}
 		}
@@ -329,6 +334,26 @@ func (s *AppService) ensureActions(slug string, meta live2DMeta) ([]ActionSpec, 
 	}
 	_ = writeActionFile(path, specs)
 	return specs, nil
+}
+
+// pruneStaleActions 去掉动作表里已下线的内置动作（例如 tilt：头线已改由头捕 θ 五档承担）。
+// 只裁 procedural/pose 两类内置动作；模型自带的 motion/expression 一律保留。
+func pruneStaleActions(specs []ActionSpec) []ActionSpec {
+	valid := make(map[string]bool, 32)
+	for _, s := range proceduralActions() {
+		valid[s.ID] = true
+	}
+	for _, s := range poseActions() {
+		valid[s.ID] = true
+	}
+	out := specs[:0]
+	for _, s := range specs {
+		if (s.Kind == "procedural" || s.Kind == "pose") && !valid[s.ID] {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func buildActionSkeleton(modelDir string, meta live2DMeta) []ActionSpec {

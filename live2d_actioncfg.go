@@ -134,6 +134,20 @@ func readActionCfg(root, slug string, specs []ActionSpec) Live2DActionConfig {
 		flush()
 	}
 
+	// 动作表里已不存在的旧配置（如已下线的 tilt）直接丢弃，避免概率块出现幽灵项。
+	valid := make(map[string]bool, len(specs))
+	for _, spec := range specs {
+		valid[spec.ID] = true
+	}
+	kept := cfg.Items[:0]
+	for _, it := range cfg.Items {
+		if !valid[it.ID] {
+			continue
+		}
+		kept = append(kept, it)
+	}
+	cfg.Items = kept
+
 	// 补齐动作表里没有配置的动作（例如换模型后新出现的动作）。
 	seen := map[string]bool{}
 	for _, it := range cfg.Items {

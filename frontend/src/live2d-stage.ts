@@ -241,6 +241,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     let lastCap = { x: 0, y: 0 };
     let lastBox = { x: 0, y: 0 };
     let dragKind: "head" | "line" | "eye" | "stepTheta" | "stepDepth" | null = null;
+    // 拖完抓柄后浏览器还会补一个 click：用时间戳把这次 click 吃掉，避免拖动完又循环一档。
+    let suppressClickUntil = 0;
     /** 蓝框边长（红框的一半）：投影、夹取、拖动共用同一份几何。 */
     const boxSide = (r: { w: number; h: number }) => ({ w: r.w / 2, h: r.h / 2 });
     const stagePoint = (ev: PointerEvent): { x: number; y: number } => {
@@ -301,13 +303,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         }
         if (dragKind === "stepTheta" || dragKind === "stepDepth") {
             // 抓柄 → 档位：θ 看指针相对头捕点的偏角（竖直向上为 0），d 看横向距离。
+            suppressClickUntil = Date.now() + 300;
             const head = tether.debug().target;
             if (dragKind === "stepTheta") {
                 const deg = (Math.atan2(p.x - head.x, head.y - p.y) * 180) / Math.PI;
                 tether.setThetaTier(clampNum(deg / 8, -2, 2));
             } else {
                 const R = Math.max(40, tether.debug().headRadius);
-                tether.setDepthTier(clampNum(-(p.x - head.x) / (R * 0.35), -2, 2));
+                tether.setDepthTier(clampNum((p.x - head.x) / (R * 0.35), -2, 2));
             }
             return;
         }
@@ -333,9 +336,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     /** 点击柄：每次 +0.5 档，到 +2 后回到 -2。 */
     const stepTier = (cur: number) => (cur + 0.5 > 2 ? -2 : cur + 0.5);
     tdStepTheta.addEventListener("click", () => {
+        if (Date.now() < suppressClickUntil) return;
         if (tetherDebugOn) tether.setThetaTier(stepTier(tether.thetaTierValue()));
     });
     tdStepDepth.addEventListener("click", () => {
+        if (Date.now() < suppressClickUntil) return;
         if (tetherDebugOn) tether.setDepthTier(stepTier(tether.depthTierValue()));
     });
     tdEye.addEventListener("dblclick", () => {
@@ -1377,6 +1382,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         clearHeadLine() {
             tether.clearHeadLine();
+            // 回正按钮 = 全回正：θ/d 也归零。
+            tether.setThetaTier(0);
+            tether.setDepthTier(0);
         },
         currentPose(): PoseState | null {
             return tether.currentPose();

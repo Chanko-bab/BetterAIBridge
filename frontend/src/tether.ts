@@ -343,9 +343,9 @@ export class Tether {
         return this.depthTier;
     }
 
-    /** 绿圈半径 r(d)：基准 region.h/4，前倾越大圈越大（系数 0.80~1.20）。 */
+    /** 绿圈半径 r(d)：基准 region.h/4，前倾（d>0）头肩缩短 → 圈变小（系数 0.80~1.20）。 */
     greenRadius(): number {
-        return (this.region.h / 4) * (1 + DEPTH_RADIUS_K * this.depth);
+        return Math.max(12, (this.region.h / 4) * (1 - DEPTH_RADIUS_K * this.depth));
     }
 
     setPaused(paused: boolean): void {
@@ -390,10 +390,12 @@ export class Tether {
         };
         this.poseId = spec.id;
         // 姿态 = 绝对头线状态：清掉拖拽残留，否则头线会叠加在当前偏移上
-        // （用户反馈的「姿态把当前位置当成活线中心」）。
+        // （用户反馈的「姿态把当前位置当成活线中心」）。姿态同时定义完整头态 → θ/d 归零。
         this.manual = { yaw: 0, pitch: 0, roll: 0 };
         this.manualTarget = { yaw: 0, pitch: 0, roll: 0 };
         this.manualMs = 0;
+        this.thetaTier = 0;
+        this.depthTier = 0;
         // 眼线也是姿态的一部分：眼态直接设成灰点的目标位置（与手动拖共用同一份 eyeTarget）。
         this.eyeTarget = {
             x: clamp(spec.eyeX / TETHER_LIMITS.eyeX, -1, 1),

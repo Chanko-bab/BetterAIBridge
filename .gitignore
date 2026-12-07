@@ -8,3 +8,5 @@ frontend/node_modules
 betteraibridge.exe
 devdata*/
 frontend/.tmp-tether/
+
+.tmp-*\n

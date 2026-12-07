@@ -364,10 +364,10 @@ check("green radius base = region.h/4", Math.abs(dd.greenRadius() - dd.getRegion
 dd.setDepthTier(2);
 for (let i = 0; i < 30; i += 1) step(dd, 0.05);
 check("depth +2 → LeanInput -8 (前倾负)", Math.abs(written["LeanInput"] + 8) < 0.5, String(written["LeanInput"]));
-check("green radius +2 → ×1.20", Math.abs(dd.greenRadius() / (dd.getRegion().h / 4) - 1.2) < 0.01, (dd.greenRadius() / (dd.getRegion().h / 4)).toFixed(3));
+check("green radius +2 → ×0.80", Math.abs(dd.greenRadius() / (dd.getRegion().h / 4) - 0.8) < 0.01, (dd.greenRadius() / (dd.getRegion().h / 4)).toFixed(3));
 dd.setDepthTier(-2);
 for (let i = 0; i < 30; i += 1) step(dd, 0.05);
-check("green radius -2 → ×0.80", Math.abs(dd.greenRadius() / (dd.getRegion().h / 4) - 0.8) < 0.01, (dd.greenRadius() / (dd.getRegion().h / 4)).toFixed(3));
+check("green radius -2 → ×1.20", Math.abs(dd.greenRadius() / (dd.getRegion().h / 4) - 1.2) < 0.01, (dd.greenRadius() / (dd.getRegion().h / 4)).toFixed(3));
 dd.setDepthTier(-9);
 check("depth clamps to -2", dd.depthTierValue() === -2, String(dd.depthTierValue()));
 
