@@ -10,7 +10,7 @@
  * 本文件只做纯计算与参数写入，不认识 PIXI、不认识 DOM，方便单测。
  */
 import { headState } from "./tether-presets";
-import { LINE_REGISTRY, type LineId, type ResolvedLine } from "./lines";
+import { LINE_REGISTRY, resolveParam, type LineId, type ResolvedLine } from "./lines";
 
 export type TetherLevel = "full" | "noRoll" | "eyesOnly" | "offsetOnly";
 
@@ -117,6 +117,8 @@ export interface TetherHost {
     height(): number;
     hasParam(id: string): boolean;
     writeParam(id: string, value: number): void;
+    /** 可选：读参数当前值（引擎独占线的「基线 + 偏移」用，呼吸/眨眼）。 */
+    readParam?(id: string): number | null;
     /** 可选：用整体位移实现头捕（模型没有可用的 Position 参数时）。 */
     setOffset?(x: number, y: number): void;
 }
@@ -257,6 +259,22 @@ export class Tether {
     private depthTier = 0;
     private depth = 0;
 
+    /** L0 身线手动通道（度，±10）：x=左右倒，z=扭转；y 由 d 档位（depth）驱动，不另设。 */
+    private body = { x: 0, z: 0 };
+    /** L1 肩线手动通道（-1..1，正=耸肩）。 */
+    private shoulder = 0;
+    /** L9 呼吸偏移（±0.2）：引擎独占参数只做「基线 + 偏移」。 */
+    private breathOffset = 0;
+    /** L10 眨眼偏移（±0.2，负=眯）：双眼联动。 */
+    private eyeOpenOffset = 0;
+
+    /** 每个参数上一次写入值（跳过「一直是 0」的写入，避免压掉引擎 Idle 的自主摆动）。 */
+    private lastWritten = new Map<string, number>();
+
+    /** 引擎独占线（呼吸/眨眼）的偏移状态：冻结基线 + 当前已写偏移。 */
+    private offsetBase = new Map<string, number>();
+    private offsetWritten = new Map<string, number>();
+
     private lastTick = 0;
     private dropDuringLine = false;
     private lineCooldownUntil = 0;
@@ -330,6 +348,14 @@ export class Tether {
         this.line.roll = 0;
         this.theta = 0;
         this.depth = 0;
+        this.body.x = 0;
+        this.body.z = 0;
+        this.shoulder = 0;
+        this.breathOffset = 0;
+        this.eyeOpenOffset = 0;
+        this.lastWritten.clear();
+        this.offsetBase.clear();
+        this.offsetWritten.clear();
     }
 
     setCaptureImmediate(on: boolean): void {
@@ -363,6 +389,43 @@ export class Tether {
 
     depthTierValue(): number {
         return this.depthTier;
+    }
+
+    /** L0 身线手动：x=左右倒、z=扭转（度，±10）；y（前倾）由 d 档位驱动。 */
+    setBody(p: { x?: number; z?: number }): void {
+        if (Number.isFinite(p.x)) this.body.x = clamp(p.x as number, -10, 10);
+        if (Number.isFinite(p.z)) this.body.z = clamp(p.z as number, -10, 10);
+    }
+
+    bodyValue(): { x: number; y: number; z: number } {
+        return { x: this.body.x, y: this.depth, z: this.body.z };
+    }
+
+    /** L1 肩线手动：−1..+1，正=耸肩（模型无 ParamShoulderY 时静默跳过）。 */
+    setShoulder(v: number): void {
+        if (Number.isFinite(v)) this.shoulder = clamp(v, -1, 1);
+    }
+
+    shoulderValue(): number {
+        return this.shoulder;
+    }
+
+    /** L9 呼吸偏移（±0.2）：只偏移引擎基线，不覆盖 Idle。 */
+    setBreathOffset(v: number): void {
+        if (Number.isFinite(v)) this.breathOffset = clamp(v, -0.2, 0.2);
+    }
+
+    breathOffsetValue(): number {
+        return this.breathOffset;
+    }
+
+    /** L10 眨眼偏移（±0.2，负=眯）：双眼联动。 */
+    setEyeOpenOffset(v: number): void {
+        if (Number.isFinite(v)) this.eyeOpenOffset = clamp(v, -0.2, 0.2);
+    }
+
+    eyeOpenOffsetValue(): number {
+        return this.eyeOpenOffset;
     }
 
     /** 绿圈半径 r(d)：基准 region.h/4，前倾（d>0）头肩缩短 → 圈变小（系数 0.80~1.20）。 */
@@ -826,11 +889,18 @@ export class Tether {
 
         const ny = (v: number) => (Number.isFinite(v) ? v : 0);
         return [
+            // 身体层：身线 x/z 手动、y 由 d（前倾档位）驱动；肩/臂暂无手动驱动（0 = 中性）。
+            { id: "L0", axes: { x: ny(this.body.x), y: ny(this.depth), z: ny(this.body.z) }, source: "manual" },
+            { id: "L1", axes: { y: ny(this.shoulder) }, source: "manual" },
+            { id: "L2", axes: { la: 0, ra: 0, lb: 0, rb: 0, hl: 0, hr: 0 }, source: "manual" },
             { id: "L3", axes: { x: ny(this.basePos.x), y: ny(this.basePos.y) }, source: "manual" },
             { id: "L4", axes: { yaw: ny(yaw), pitch: ny(pitch) }, source: "manual" },
             { id: "L5", axes: { tilt: ny(tilt) }, source: "manual" },
             { id: "L6", axes: { lean: ny(this.depth) }, source: "manual" },
             { id: "L7", axes: { x: ny(eyeNx - headNx), y: ny(eyeNy - headNy) }, source: "manual" },
+            // 引擎独占线：值 = 偏移量，应用层读基线后叠加（不覆盖 Idle / 微动）。
+            { id: "L9", axes: { offset: ny(this.breathOffset) }, source: "engine" },
+            { id: "L10", axes: { left: ny(this.eyeOpenOffset), right: ny(this.eyeOpenOffset) }, source: "engine" },
         ];
     }
 
@@ -864,15 +934,65 @@ export class Tether {
                 ? binding.param
                 : (binding.alias ?? []).find((n) => this.host.hasParam(n));
             if (!id) return;
-            this.host.writeParam(id, (v as number) * (binding.gain ?? 1) * (a.pol ?? 1));
+            // 不打扰引擎：值一直是 0 时完全不写，保留引擎 Idle 的自主摆动（如 ParamBodyAngleX/Z）。
+            const prev = this.lastWritten.get(id) ?? 0;
+            const next = (v as number) * (binding.gain ?? 1) * (a.pol ?? 1);
+            if (Math.abs(next) < 1e-6 && Math.abs(prev) < 1e-6) return;
+            this.lastWritten.set(id, next);
+            this.host.writeParam(id, next);
         };
+        // 引擎独占线：读当前值（引擎/微动刚写过的基线）后叠加偏移，只偏移不覆盖。
+        const writeBaseline = (lineId: LineId, axis: string) => {
+            const def = LINE_REGISTRY[lineId];
+            const a = def.axes[axis];
+            const binding = a?.binding;
+            if (!binding || !this.host.readParam) return;
+            const v = byId.get(lineId)?.axes[axis];
+            if (!Number.isFinite(v)) return;
+            const id = resolveParam(binding, (n) => this.host.hasParam(n));
+            if (!id) return;
+            const prevOff = this.offsetWritten.get(id) ?? 0;
+            if (Math.abs(v as number) < 1e-6) {
+                // 偏移归零：若之前写过偏移，用「冻结的基线」还原一次，之后不再干预引擎。
+                if (Math.abs(prevOff) > 1e-6) {
+                    const base0 = this.offsetBase.get(id);
+                    if (base0 != null) {
+                        this.host.writeParam(id, clamp(base0, -1, 1));
+                    }
+                }
+                this.offsetWritten.delete(id);
+                this.offsetBase.delete(id);
+                return;
+            }
+            if (prevOff === 0) {
+                // 偏移起步：冻结当前引擎基线（之后每帧 base + offset，避免把上帧的写入当基线）。
+                const live = this.host.readParam(id);
+                if (live == null || !Number.isFinite(live)) return;
+                this.offsetBase.set(id, live);
+            }
+            const base0 = this.offsetBase.get(id);
+            if (base0 == null) return;
+            this.offsetWritten.set(id, v as number);
+            const next = base0 + (v as number) * (binding.gain ?? 1) * (a.pol ?? 1);
+            this.host.writeParam(id, clamp(next, -1, 1));
+        };
+        // 身体层：L0 身线（x/z 手动、y=d）、L1 肩线、L2 臂线；缺参数由别名兜底并静默跳过。
+        write("L0", "x");
+        write("L0", "y");
+        write("L0", "z");
+        write("L1", "y");
+        for (const axis of ["la", "ra", "lb", "rb", "hl", "hr"]) write("L2", axis);
         // 语义约定：yaw 正 = 观众视角的「向右看」。实测大肥鱼 ParamAngleX 正 = 屏幕右，不取反。
         write("L4", "yaw");
         write("L4", "pitch");
         write("L5", "tilt");
-        write("L6", "lean");
+        // L6 d 不再单独写 ParamBodyAngleY：d 是 L0.y 的手动输入，统一由 L0 写（避免双写）。
         write("L7", "x");
         write("L7", "y");
+        // 引擎独占：L9 呼吸偏移、L10 眨眼偏移（基线 + 偏移）。
+        writeBaseline("L9", "offset");
+        writeBaseline("L10", "left");
+        writeBaseline("L10", "right");
         // L3 头捕：所有模式都把位移交给舞台（lean 模型同时还有角度通道）。
         const l3 = byId.get("L3");
         if (l3 && this.host.setOffset) this.host.setOffset(l3.axes.x, l3.axes.y);

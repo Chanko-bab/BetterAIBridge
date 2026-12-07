@@ -103,7 +103,8 @@ export const LINE_REGISTRY: Record<LineId, LineDef> = {
         unit: "deg",
         axes: {
             x: { min: -10, max: 10, pos: "向右倒", binding: { param: "ParamBodyAngleX", gain: 1 } },
-            y: { min: -10, max: 10, pos: "前倾", binding: { param: "ParamBodyAngleY", gain: 1 } },
+            // y（前倾）由 d 档位驱动：±8°档 × 3.75 = ParamBodyAngleY ±30（d 正=前倾=参数负，pol -1）。
+            y: { min: -10, max: 10, pos: "前倾", pol: -1, binding: { param: "ParamBodyAngleY", gain: 3.75 } },
             z: { min: -10, max: 10, pos: "顺时针扭", binding: { param: "ParamBodyAngleZ", gain: 1 } },
         },
         layer: LAYER.manual,
@@ -183,12 +184,11 @@ export const LINE_REGISTRY: Record<LineId, LineDef> = {
         name: "d线",
         unit: "deg",
         axes: {
+            // 无绑定：d 已降级为 L0.y 的手动输入，参数由 L0 统一写（避免双写）。
             lean: {
                 min: -8,
                 max: 8,
                 pos: "前倾（脸靠近）",
-                pol: -1,
-                binding: { param: "ParamBodyAngleY", gain: 3.75 },
             },
         },
         layer: LAYER.manual,
@@ -254,8 +254,9 @@ export const LINE_REGISTRY: Record<LineId, LineDef> = {
         name: "眨眼线",
         unit: "norm",
         axes: {
-            left: { min: 0, max: 1, binding: { param: "ParamEyeLOpen", gain: 1, baseline: true } },
-            right: { min: 0, max: 1, binding: { param: "ParamEyeROpen", gain: 1, baseline: true } },
+            // 偏移量（不是绝对值）：应用层读引擎基线后叠加，负 = 眯。
+            left: { min: -0.2, max: 0.2, binding: { param: "ParamEyeLOpen", gain: 1, baseline: true } },
+            right: { min: -0.2, max: 0.2, binding: { param: "ParamEyeROpen", gain: 1, baseline: true } },
         },
         layer: LAYER.engine,
         owners: ["engine", "emotion"],

@@ -14,7 +14,7 @@
  */
 
 import { TETHER_LIMITS, Tether, type PoseSpec, type PoseState } from "./tether";
-import { LINE_ORDER, LINE_REGISTRY, type LineId, type ResolvedLine } from "./lines";
+import { LINE_ORDER, LINE_REGISTRY, resolveParam, type LineId, type ResolvedLine } from "./lines";
 import { headLineFor, pickWeighted, poseByPreset, uniformIn } from "./tether-presets";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
@@ -191,7 +191,13 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         '<div class="td-step td-step-depth">d</div><div class="td-eye"></div>' +
         '<div class="td-hud"><div class="td-hud-head"><span class="td-hud-title">提线</span>' +
         '<button type="button" class="td-hud-toggle">收起</button></div>' +
-        '<div class="td-hud-body"></div></div>';
+        '<div class="td-hud-body"></div></div>' +
+        // 身体层（L0 身线十字 + 抓柄 / L1 肩线 / L2 臂骨架）与引擎独占线抓柄（呼/眨）。
+        '<div class="td-l0cross"><div class="td-l0v"></div><div class="td-l0h"></div></div>' +
+        '<div class="td-l0knob"></div><div class="td-l1seg"></div><div class="td-l1arrow"></div>' +
+        '<svg class="td-l2svg td-l2l" width="240" height="240"><path></path><circle r="3"></circle></svg>' +
+        '<svg class="td-l2svg td-l2r" width="240" height="240"><path></path><circle r="3"></circle></svg>' +
+        '<div class="td-l9knob">呼</div><div class="td-l10knob">眨</div>';
     const tdRegion = debugLayer.children[0] as HTMLElement;
     const tdLock = debugLayer.children[1] as HTMLElement;
     const tdLine = debugLayer.children[2] as HTMLElement;
@@ -205,6 +211,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const tdStepDepth = debugLayer.children[8] as HTMLElement;
     const tdEye = debugLayer.children[9] as HTMLElement;
     const tdHud = debugLayer.children[10] as HTMLElement;
+    const tdL0Cross = debugLayer.children[11] as HTMLElement;
+    const tdL0Knob = debugLayer.children[12] as HTMLElement;
+    const tdL1Seg = debugLayer.children[13] as HTMLElement;
+    const tdL1Arrow = debugLayer.children[14] as HTMLElement;
+    const tdL2L = debugLayer.children[15] as SVGSVGElement;
+    const tdL2R = debugLayer.children[16] as SVGSVGElement;
+    const tdL9Knob = debugLayer.children[17] as HTMLElement;
+    const tdL10Knob = debugLayer.children[18] as HTMLElement;
     const tdHudBody = tdHud.querySelector(".td-hud-body") as HTMLElement;
     const tdHudToggle = tdHud.querySelector(".td-hud-toggle") as HTMLButtonElement;
     // HUD：12 根线逐行显示（值 + 来源驱动）；没接线的行显示灰态「无参数」。
@@ -287,10 +301,19 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     tdEye.dataset.kind = "eye";
     tdStepTheta.dataset.kind = "stepTheta";
     tdStepDepth.dataset.kind = "stepDepth";
+    tdL0Knob.dataset.kind = "body";
+    tdL1Seg.dataset.kind = "shoulder";
+    tdL9Knob.dataset.kind = "breath";
+    tdL10Knob.dataset.kind = "eyes";
     const clampNum = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
     let lastCap = { x: 0, y: 0 };
     let lastBox = { x: 0, y: 0 };
-    let dragKind: "head" | "line" | "eye" | "stepTheta" | "stepDepth" | null = null;
+    /** 身体层几何锚点（绘制时更新，拖动时反解）。 */
+    let lastTorso = { x: 0, y: 0 };
+    let lastShoulderY = 0;
+    let lastBreathY = 0;
+    let lastEyesY = 0;
+    let dragKind: "head" | "line" | "eye" | "stepTheta" | "stepDepth" | "body" | "shoulder" | "breath" | "eyes" | null = null;
     // 拖完抓柄后浏览器还会补一个 click：用时间戳把这次 click 吃掉，避免拖动完又循环一档。
     let suppressClickUntil = 0;
     /** 蓝框边长（红框的一半）：投影、夹取、拖动共用同一份几何。 */
@@ -304,17 +327,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     };
     const onDragDown = (ev: PointerEvent) => {
         if (!tetherDebugOn) return;
-        const kind = (ev.currentTarget as HTMLElement).dataset.kind;
-        dragKind =
-            kind === "line"
-                ? "line"
-                : kind === "eye"
-                  ? "eye"
-                  : kind === "stepTheta"
-                    ? "stepTheta"
-                    : kind === "stepDepth"
-                      ? "stepDepth"
-                      : "head";
+        const raw = (ev.currentTarget as HTMLElement).dataset.kind ?? "";
+        const kinds = ["line", "eye", "stepTheta", "stepDepth", "body", "shoulder", "breath", "eyes"] as const;
+        dragKind = (kinds as readonly string[]).includes(raw)
+            ? (raw as (typeof kinds)[number])
+            : "head";
         // 拖动期间头捕直达：否则 capturePosTau 的平滑会让绿圈「慢半拍」。
         tether.setCaptureImmediate(true);
         try {
@@ -368,6 +385,29 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         const dot = Math.max(12, Math.min(40, r.h * 0.1));
         const rx = Math.max(1, box.w / 2 - dot / 2);
         const ry = Math.max(1, box.h / 2 - dot / 2);
+        if (dragKind === "body") {
+            // L0 身线：十字抓柄 2D 拖动 → x（左右倒）/ z（扭转），±10°。
+            tether.setBody({
+                x: clampNum((p.x - lastTorso.x) / 36, -1, 1) * 10,
+                z: clampNum((p.y - lastTorso.y) / 36, -1, 1) * 10,
+            });
+            return;
+        }
+        if (dragKind === "shoulder") {
+            // L1 肩线：上下拖 → 耸肩 −1..+1（模型无参数时静默）。
+            tether.setShoulder(clampNum(-(p.y - lastShoulderY) / 12, -1, 1));
+            return;
+        }
+        if (dragKind === "breath") {
+            // L9 呼吸：上下拖 → 偏移 ±0.2。
+            tether.setBreathOffset(clampNum(-(p.y - lastBreathY) / 20, -1, 1) * 0.2);
+            return;
+        }
+        if (dragKind === "eyes") {
+            // L10 眨眼：上下拖 → 偏移 ±0.2（负=眯）。
+            tether.setEyeOpenOffset(clampNum(-(p.y - lastEyesY) / 20, -1, 1) * 0.2);
+            return;
+        }
         tether.setGaze(
             clampNum((p.x - lastBox.x) / rx, -1, 1),
             clampNum(-(p.y - lastBox.y) / ry, -1, 1),
@@ -383,6 +423,10 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     tdEye.addEventListener("pointerdown", onDragDown);
     tdStepTheta.addEventListener("pointerdown", onDragDown);
     tdStepDepth.addEventListener("pointerdown", onDragDown);
+    tdL0Knob.addEventListener("pointerdown", onDragDown);
+    tdL1Seg.addEventListener("pointerdown", onDragDown);
+    tdL9Knob.addEventListener("pointerdown", onDragDown);
+    tdL10Knob.addEventListener("pointerdown", onDragDown);
     /** 点击柄：每次 +0.5 档，到 +2 后回到 -2。 */
     const stepTier = (cur: number) => (cur + 0.5 > 2 ? -2 : cur + 0.5);
     tdStepTheta.addEventListener("click", () => {
@@ -867,6 +911,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         height: () => app.screen.height,
         hasParam: (id) => exprParamIndex(id) >= 0,
         writeParam: (id, v) => writeIdx(exprParamIndex(id), v),
+        // 引擎独占线（呼吸/眨眼）要「读基线 + 叠加偏移」：只读不写。
+        readParam: (id) => {
+            const idx = exprParamIndex(id);
+            if (idx < 0) return null;
+            try {
+                return internal.coreModel.getParameterValueById(internal.getIdSafe(id));
+            } catch {
+                return null;
+            }
+        },
         // 模型没有接骨架的位置参数时，用整体位移兜底（与调试台同一套）。
         setOffset: (x, y) => { tetherOffsetX = x; tetherOffsetY = y; },
     });
@@ -1096,6 +1150,86 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             tdLock.style.height = `${reachYA * 2}px`;
         }
 
+        // ---- 身体层：L0 身线（胸腔十字 + 2D 抓柄）/ L1 肩线（水平双肩线 + 抓柄）/ L2 臂骨架 ----
+        // 锚点：脊线 = 画面下 62%（红框中心正下方，胸腔高度）。
+        const torsoX = r.x;
+        // 脊线锚点：胸腔 = 距画面底部 62%（即距顶部 38%），再保底压在红框下缘之下。
+        const torsoY = Math.min(app.screen.height - 40, Math.max(r.y + r.h, app.screen.height * 0.38));
+        lastTorso = { x: torsoX, y: torsoY };
+        const l0 = byId.get("L0");
+        const l0x = l0 ? l0.axes.x : 0;
+        const l0z = l0 ? l0.axes.z : 0;
+        const l0c = withAlpha(colorOf("L0"), 0.75);
+        tdL0Cross.style.left = `${torsoX}px`;
+        tdL0Cross.style.top = `${torsoY}px`;
+        // 扭转弧：z 转动整条十字（视觉即「胸腔顺时针扭」）。
+        tdL0Cross.style.transform = `rotate(${-l0z * 2}deg)`;
+        const l0v = tdL0Cross.children[0] as HTMLElement;
+        const l0h = tdL0Cross.children[1] as HTMLElement;
+        l0v.style.left = "-1px";
+        l0v.style.top = "-40px";
+        l0v.style.width = "2px";
+        l0v.style.height = "80px";
+        l0v.style.background = l0c;
+        l0h.style.left = "-40px";
+        l0h.style.top = "-1px";
+        l0h.style.width = "80px";
+        l0h.style.height = "2px";
+        l0h.style.background = l0c;
+        // L0 抓柄：2D 位置 = (x/10*36, z/10*36)。
+        tdL0Knob.style.left = `${torsoX + (l0x / 10) * 36}px`;
+        tdL0Knob.style.top = `${torsoY + (l0z / 10) * 36}px`;
+        tdL0Knob.style.borderColor = colorOf("L0");
+        // L1 肩线：双肩水平线段随 ShoulderY 升降（−1..+1 → ±12px），中央升降箭头指示方向。
+        const l1 = byId.get("L1");
+        const sh = l1 ? l1.axes.y : 0;
+        const shY = torsoY - 44 - sh * 12;
+        lastShoulderY = shY;
+        tdL1Seg.style.left = `${torsoX - r.w * 0.28}px`;
+        tdL1Seg.style.top = `${shY}px`;
+        tdL1Seg.style.width = `${r.w * 0.56}px`;
+        tdL1Seg.style.borderColor = colorOf("L1");
+        tdL1Arrow.style.left = `${torsoX}px`;
+        tdL1Arrow.style.top = `${shY}px`;
+        tdL1Arrow.style.borderBottomColor = colorOf("L1");
+        tdL1Arrow.style.transform = `rotate(${sh >= 0 ? 0 : 180}deg)`;
+        // L2 臂骨架：肩 → 肘 → 腕三段（+末端圆）；无参数时仅示意，不可拖。
+        const l2c = withAlpha(colorOf("L2"), 0.8);
+        const armLen = Math.max(44, r.w * 0.34);
+        for (const [el, sign] of [[tdL2L, -1], [tdL2R, 1]] as Array<[SVGSVGElement, number]>) {
+            const sx = torsoX + sign * r.w * 0.26;
+            const sy = shY + 6;
+            const a1 = (sign * 38) * (Math.PI / 180);
+            const ex = sx + Math.sin(a1) * armLen * 0.55;
+            const ey = sy + Math.cos(a1) * armLen * 0.55;
+            const a2 = (sign * 16) * (Math.PI / 180);
+            const wx = ex + Math.sin(a2) * armLen * 0.45;
+            const wy = ey + Math.cos(a2) * armLen * 0.45;
+            el.style.left = `${sx}px`;
+            el.style.top = `${sy}px`;
+            const path = el.querySelector("path") as SVGPathElement;
+            path.setAttribute("d", `M0,0 L${ex - sx},${ey - sy} L${wx - sx},${wy - sy}`);
+            path.setAttribute("stroke", l2c);
+            const dot = el.querySelector("circle") as SVGCircleElement;
+            dot.setAttribute("cx", String(wx - sx));
+            dot.setAttribute("cy", String(wy - sy));
+            dot.setAttribute("fill", l2c);
+        }
+        // L9 呼吸抓柄：胸腔左下，竖向拖（±0.2）。
+        const breath = byId.get("L9");
+        const bo = breath ? breath.axes.offset : 0;
+        lastBreathY = torsoY + 26;
+        tdL9Knob.style.left = `${torsoX - r.w * 0.3}px`;
+        tdL9Knob.style.top = `${lastBreathY - (bo / 0.2) * 10}px`;
+        tdL9Knob.style.borderColor = colorOf("L9");
+        // L10 眨眼抓柄：胸腔右上，竖向拖（±0.2，负=眯）。
+        const eyes = byId.get("L10");
+        const eo = eyes ? eyes.axes.left : 0;
+        lastEyesY = torsoY - 14;
+        tdL10Knob.style.left = `${torsoX + r.w * 0.3}px`;
+        tdL10Knob.style.top = `${lastEyesY - (eo / 0.2) * 10}px`;
+        tdL10Knob.style.borderColor = colorOf("L10");
+
         // HUD：与几何取同一份 ResolvedLine[]；未接线的行显示灰态「无参数」。
         tdHud.style.display = d.hud ? "" : "none";
         if (d.hud) {
@@ -1104,7 +1238,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 if (!row) continue;
                 const line = byId.get(id);
                 const def = LINE_REGISTRY[id];
-                if (!line) {
+                // 模型是否真的接了这条线：任一轴能找到参数（标准名或别名）才算「有参数」。
+                const wired = Object.values(def.axes).some(
+                    (a) => !a.binding || resolveParam(a.binding, (n) => exprParamIndex(n) >= 0) !== null,
+                );
+                if (!line || !wired) {
                     row.val.textContent = "无参数";
                     row.val.classList.add("none");
                     row.src.textContent = "";

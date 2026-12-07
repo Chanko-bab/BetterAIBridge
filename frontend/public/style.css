@@ -1684,6 +1684,63 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
 .td-hud-val { color: #1e293b; white-space: nowrap; font-size: 10px; overflow: hidden; }
 .td-hud-val.none { color: #b6c2d2; }
 .td-hud-src { color: #2563eb; font-size: 9.5px; white-space: nowrap; }
+/* 身体层：L0 身线十字+抓柄、L1 肩线、L2 臂骨架、L9/L10 引擎偏移抓柄（z 序 < 框 6 层）。 */
+.td-l0cross { z-index: 3; }
+.td-l0v, .td-l0h { position: absolute; }
+.td-l0knob {
+    width: 13px;
+    height: 13px;
+    margin: -6.5px 0 0 -6.5px;
+    border: 2px solid #94a3b8;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .92);
+    cursor: grab;
+    pointer-events: auto;
+    z-index: 5;
+}
+.td-l0knob:active { cursor: grabbing; }
+.td-l1seg {
+    height: 0;
+    border-top: 2px dashed #818cf8;
+    cursor: ns-resize;
+    pointer-events: auto;
+    z-index: 4;
+}
+.td-l1arrow {
+    width: 0;
+    height: 0;
+    margin: -4px 0 0 -5px;
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-bottom: 8px solid #818cf8;
+    pointer-events: none;
+    z-index: 4;
+}
+.td-l2svg {
+    position: absolute;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 3;
+}
+.td-l2svg path { fill: none; stroke-width: 2; stroke-dasharray: 3 3; }
+.td-l2svg circle { stroke: none; }
+.td-l9knob, .td-l10knob {
+    width: 17px;
+    height: 17px;
+    margin: -8.5px 0 0 -8.5px;
+    border: 2px solid #22d3ee;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .92);
+    font: 600 9px/1 "Microsoft YaHei", system-ui, sans-serif;
+    color: #475569;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: ns-resize;
+    pointer-events: auto;
+    user-select: none;
+    z-index: 5;
+}
 .l2d-stage.is-live .l2d-preview { display: none; }
 .l2d-stage.is-loading .l2d-preview { opacity: .35; }
 .l2d-stage-cap {
