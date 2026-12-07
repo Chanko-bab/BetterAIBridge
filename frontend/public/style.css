@@ -1573,7 +1573,7 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
 }
 .td-lock.on { opacity: 1; transform: scale(1); }
 .td-line {
-    z-index: 3;
+    z-index: 4;
     border: 2px dashed rgba(56, 132, 255, .55);
     border-radius: 6px;
     pointer-events: auto;
@@ -1587,8 +1587,30 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
     border: 1px dashed rgba(239, 68, 68, .45);
     pointer-events: none;
 }
+/* 十字线：头捕内的 θ/d 提线（厚度靠子元素画，容器是零尺寸旋转原点）。 */
+.td-cross { z-index: 3; width: 0; height: 0; pointer-events: none; }
+.td-vline, .td-hline { position: absolute; background: rgba(100, 116, 139, .9); border-radius: 1px; }
+.td-step {
+    z-index: 6;
+    width: 16px;
+    height: 16px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: rgba(248, 250, 252, .96);
+    border: 1px solid rgba(100, 116, 139, .75);
+    color: #475569;
+    font: 600 9px/14px "Microsoft YaHei", system-ui, sans-serif;
+    text-align: center;
+    cursor: grab;
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+}
+.td-step:active { cursor: grabbing; }
+.td-step-theta { background: rgba(224, 242, 254, .96); }
+.td-step-depth { background: rgba(254, 243, 199, .96); }
 .td-head {
-    z-index: 4;
+    z-index: 2;
     transform: translate(-50%, -50%);
     border: 2px solid rgba(34, 197, 94, .9);
     border-radius: 50%;

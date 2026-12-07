@@ -185,14 +185,21 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     debugLayer.innerHTML =
         '<div class="td-region"></div><div class="td-lock"></div><div class="td-line"></div>' +
         '<div class="td-eyelock td-eyelock-x"></div><div class="td-eyelock td-eyelock-y"></div>' +
-        '<div class="td-head"></div><div class="td-eye"></div>';
+        '<div class="td-cross"><div class="td-vline"></div><div class="td-hline"></div></div>' +
+        '<div class="td-head"></div><div class="td-step td-step-theta">θ</div>' +
+        '<div class="td-step td-step-depth">d</div><div class="td-eye"></div>';
     const tdRegion = debugLayer.children[0] as HTMLElement;
     const tdLock = debugLayer.children[1] as HTMLElement;
     const tdLine = debugLayer.children[2] as HTMLElement;
     const tdEyeLockX = debugLayer.children[3] as HTMLElement;
     const tdEyeLockY = debugLayer.children[4] as HTMLElement;
-    const tdHead = debugLayer.children[5] as HTMLElement;
-    const tdEye = debugLayer.children[6] as HTMLElement;
+    const tdCross = debugLayer.children[5] as HTMLElement;
+    const tdVLine = tdCross.children[0] as HTMLElement;
+    const tdHLine = tdCross.children[1] as HTMLElement;
+    const tdHead = debugLayer.children[6] as HTMLElement;
+    const tdStepTheta = debugLayer.children[7] as HTMLElement;
+    const tdStepDepth = debugLayer.children[8] as HTMLElement;
+    const tdEye = debugLayer.children[9] as HTMLElement;
     let tetherDebugOn = (() => {
         try {
             return localStorage.getItem("bab.tetherDebug") !== "0";
@@ -228,10 +235,12 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     tdHead.dataset.kind = "head";
     tdLine.dataset.kind = "line";
     tdEye.dataset.kind = "eye";
+    tdStepTheta.dataset.kind = "stepTheta";
+    tdStepDepth.dataset.kind = "stepDepth";
     const clampNum = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
     let lastCap = { x: 0, y: 0 };
     let lastBox = { x: 0, y: 0 };
-    let dragKind: "head" | "line" | "eye" | null = null;
+    let dragKind: "head" | "line" | "eye" | "stepTheta" | "stepDepth" | null = null;
     /** 蓝框边长（红框的一半）：投影、夹取、拖动共用同一份几何。 */
     const boxSide = (r: { w: number; h: number }) => ({ w: r.w / 2, h: r.h / 2 });
     const stagePoint = (ev: PointerEvent): { x: number; y: number } => {
@@ -244,7 +253,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const onDragDown = (ev: PointerEvent) => {
         if (!tetherDebugOn) return;
         const kind = (ev.currentTarget as HTMLElement).dataset.kind;
-        dragKind = kind === "line" ? "line" : kind === "eye" ? "eye" : "head";
+        dragKind =
+            kind === "line"
+                ? "line"
+                : kind === "eye"
+                  ? "eye"
+                  : kind === "stepTheta"
+                    ? "stepTheta"
+                    : kind === "stepDepth"
+                      ? "stepDepth"
+                      : "head";
         // 拖动期间头捕直达：否则 capturePosTau 的平滑会让绿圈「慢半拍」。
         tether.setCaptureImmediate(true);
         try {
@@ -265,8 +283,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         const reachX = Math.max(1, r.w / 2 - box.w / 2);
         const reachY = Math.max(1, r.h / 2 - box.h / 2);
         if (dragKind === "head") {
-            // 头捕：绿圈直径 = 蓝框高，整圆留在红框内（半径夹取）。
-            const rad = r.h / 4;
+            // 头捕：绿圈半径 r(d) 随前倾档位变化，整圆留在红框内（半径夹取）。
+            const rad = Math.max(12, tether.debug().headRadius);
             tether.setHeadCapture(
                 clampNum(p.x, r.x - r.w / 2 + rad, r.x + r.w / 2 - rad),
                 clampNum(p.y, r.y - r.h / 2 + rad, r.y + r.h / 2 - rad),
@@ -279,6 +297,18 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             const nx = clampNum((p.x - r.x) / reachX, -1, 1);
             const ny = clampNum(-(p.y - r.y) / reachY, -1, 1);
             tether.setHeadLine(nx * yawLimit, ny * pitchLimit, 0);
+            return;
+        }
+        if (dragKind === "stepTheta" || dragKind === "stepDepth") {
+            // 抓柄 → 档位：θ 看指针相对头捕点的偏角（竖直向上为 0），d 看横向距离。
+            const head = tether.debug().target;
+            if (dragKind === "stepTheta") {
+                const deg = (Math.atan2(p.x - head.x, head.y - p.y) * 180) / Math.PI;
+                tether.setThetaTier(clampNum(deg / 8, -2, 2));
+            } else {
+                const R = Math.max(40, tether.debug().headRadius);
+                tether.setDepthTier(clampNum(-(p.x - head.x) / (R * 0.35), -2, 2));
+            }
             return;
         }
         // 眼线 = 头线子级：以蓝框中心 lastBox 为原点，映射到 -1..1（正=右/上）。
@@ -298,6 +328,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     tdHead.addEventListener("pointerdown", onDragDown);
     tdLine.addEventListener("pointerdown", onDragDown);
     tdEye.addEventListener("pointerdown", onDragDown);
+    tdStepTheta.addEventListener("pointerdown", onDragDown);
+    tdStepDepth.addEventListener("pointerdown", onDragDown);
+    /** 点击柄：每次 +0.5 档，到 +2 后回到 -2。 */
+    const stepTier = (cur: number) => (cur + 0.5 > 2 ? -2 : cur + 0.5);
+    tdStepTheta.addEventListener("click", () => {
+        if (tetherDebugOn) tether.setThetaTier(stepTier(tether.thetaTierValue()));
+    });
+    tdStepDepth.addEventListener("click", () => {
+        if (tetherDebugOn) tether.setDepthTier(stepTier(tether.depthTierValue()));
+    });
     tdEye.addEventListener("dblclick", () => {
         tether.setGaze(0, 0, 120);
     });
@@ -469,8 +509,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         shake: { axis: paramIds.angleX, amp: 13, ampRange: [0.75, 1.15], burst: 0.1, dur: 900, durRange: [0.85, 1.2], attack: [0.2, 0.3], shape: "wave2" },
         look_left: { axis: paramIds.angleX, amp: -18, ampRange: [0.8, 1.1], burst: 0.05, dur: 1100, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: -0.7 },
         look_right: { axis: paramIds.angleX, amp: 18, ampRange: [0.8, 1.1], burst: 0.05, dur: 1100, durRange: [0.9, 1.15], attack: [0.35, 0.5], shape: "pulse", eye: paramIds.eyeX, eyeAmp: 0.7 },
-        tilt: { axis: paramIds.angleZ, amp: 3.6, ampRange: [0.7, 1.1], burst: 0.1, dur: 950, durRange: [0.9, 1.15], attack: [0.3, 0.45], shape: "pulse" },
-    sway: { axis: paramIds.bodyZ, amp: 9, ampRange: [0.7, 1.25], burst: 0.2, dur: 2000, durRange: [0.85, 1.2], attack: [0.25, 0.4], shape: "wave2", axis2: paramIds.angleZ, axis2Amp: 4 },
+        sway: { axis: paramIds.bodyZ, amp: 9, ampRange: [0.7, 1.25], burst: 0.2, dur: 2000, durRange: [0.85, 1.2], attack: [0.25, 0.4], shape: "wave2", axis2: paramIds.angleZ, axis2Amp: 4 },
     };
 
     const limits = new Map<string, { min: number; max: number }>();
@@ -901,13 +940,36 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdLine.style.width = `${box.w}px`;
         tdLine.style.height = `${box.h}px`;
 
-        // 绿圈「头捕」：直径 = 蓝框高，中心 = 头捕点（CSS translate(-50%,-50%) 居中）。
+        // 绿圈「头捕」：半径 r(d)（d 改变半径），中心 = 头捕点。
+        const headR = Math.max(12, d.headRadius);
         lastCap.x = d.target.x;
         lastCap.y = d.target.y;
         tdHead.style.left = `${d.target.x}px`;
         tdHead.style.top = `${d.target.y}px`;
-        tdHead.style.width = `${box.h}px`;
-        tdHead.style.height = `${box.h}px`;
+        tdHead.style.width = `${headR * 2}px`;
+        tdHead.style.height = `${headR * 2}px`;
+
+        // 十字线：竖尾贴蓝框上下边，横尾左贴蓝框左边、右到绿圈右缘；整体随 θ 绕头捕点转。
+        tdCross.style.left = `${d.target.x}px`;
+        tdCross.style.top = `${d.target.y}px`;
+        tdCross.style.transform = `rotate(${d.theta}deg)`;
+        const cvTop = by - box.h / 2 - d.target.y;
+        const cvBot = by + box.h / 2 - d.target.y;
+        tdVLine.style.left = "-1px";
+        tdVLine.style.top = `${cvTop}px`;
+        tdVLine.style.width = "2px";
+        tdVLine.style.height = `${Math.max(8, cvBot - cvTop)}px`;
+        const chLeft = bx - box.w / 2 - d.target.x;
+        tdHLine.style.left = `${chLeft}px`;
+        tdHLine.style.top = "-1px";
+        tdHLine.style.width = `${Math.max(8, headR - chLeft)}px`;
+        tdHLine.style.height = "2px";
+
+        // 抓柄：θ 在绿圈顶（绕头捕点转），d 在绿圈右（左右拖改前倾档）。
+        tdStepTheta.style.left = `${d.target.x}px`;
+        tdStepTheta.style.top = `${d.target.y - headR}px`;
+        tdStepDepth.style.left = `${d.target.x + headR}px`;
+        tdStepDepth.style.top = `${d.target.y}px`;
 
         // 灰点「眼线」：头线子级，画在蓝框坐标里（蓝框中心=目视前方）。
         // 显示的是视线 e（不是眼参数 e−h）：拖头线时灰点在框内相对位置不变、视线不变。
@@ -987,7 +1049,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         // 红框随「大小」缩放后，头捕点可能落到新红框外：把绿圈整体夹回框内，避免绿圈半个身子出界。
         {
             const r = tether.getRegion();
-            const rad = r.h / 4;
+            const rad = Math.max(12, tether.debug().headRadius);
             const t = tether.debug().target;
             tether.setHeadCapture(
                 Math.max(r.x - r.w / 2 + rad, Math.min(r.x + r.w / 2 - rad, t.x)),

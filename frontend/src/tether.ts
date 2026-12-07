@@ -154,10 +154,10 @@ export const TETHER_LIMITS = {
     releaseMs: 300,
 } as const;
 
-/** 头捕修饰：θ 滚转（tier -2..+2 → 角度，满幅 roll）。 */
-export const THETA_TIERS = [-16, -8, 0, 8, 16] as const;
-/** 头捕修饰：d 前倾（tier -2..+2 → 角度，试标）。 */
-export const DEPTH_TIERS = [-8, -4, 0, 4, 8] as const;
+/** 头捕修饰：θ 每档 8°（-2..+2 → -16..+16）。 */
+export const THETA_DEG_PER_TIER = 8;
+/** 头捕修饰：d 每档 4°（-2..+2 → -8..+8，试标）。 */
+export const DEPTH_DEG_PER_TIER = 4;
 /** 绿圈系数：r(d) = r0 * (1 + DEPTH_RADIUS_K * d角度)。 */
 export const DEPTH_RADIUS_K = 0.025;
 /** 前倾方向：大肥鱼 前倾.exp3.json = {LeanInput:-30}，前倾=负值；实测反了只改这里。 */
@@ -165,8 +165,8 @@ export const LEAN_SIGN = -1;
 /** θ/d 档位平滑时间常数（秒）。 */
 export const THETA_DEPTH_TAU = 0.06;
 
-/** 把档位夹到 -2..+2 整数。 */
-const tierIndex = (tier: number): number => clamp(Math.round(Number.isFinite(tier) ? tier : 0), -2, 2);
+/** 把档位夹到 -2..+2，允许 0.5 步进（点击柄）。 */
+const tierIndex = (tier: number): number => clamp(Math.round(Number.isFinite(tier) ? tier * 2 : 0) / 2, -2, 2);
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -577,9 +577,11 @@ export class Tether {
         const eyeTau = Math.max(0.03, this.eyeMs / 3000);
         this.eye.x = lerpExp(this.eye.x, this.eyeTarget.x, delta, eyeTau);
         this.eye.y = lerpExp(this.eye.y, this.eyeTarget.y, delta, eyeTau);
-        // 头捕 θ/d 档位平滑（0.06s）：滚轮跳档不硬切。
-        this.theta = lerpExp(this.theta, THETA_TIERS[this.thetaTier + 2], delta, THETA_DEPTH_TAU);
-        this.depth = lerpExp(this.depth, DEPTH_TIERS[this.depthTier + 2], delta, THETA_DEPTH_TAU);
+        // 头捕 θ/d 档位平滑（0.06s）：滚轮跳档不硬切。档位 × 每档角度 = 目标角。
+        const thetaTarget = this.thetaTier * THETA_DEG_PER_TIER;
+        const depthTarget = this.depthTier * DEPTH_DEG_PER_TIER;
+        this.theta = Math.abs(thetaTarget - this.theta) < 0.01 ? thetaTarget : lerpExp(this.theta, thetaTarget, delta, THETA_DEPTH_TAU);
+        this.depth = Math.abs(depthTarget - this.depth) < 0.01 ? depthTarget : lerpExp(this.depth, depthTarget, delta, THETA_DEPTH_TAU);
         // 执行前回正：只把「拖蓝框」那份缓回 0，16 姿态底色不动。
         if (this.manualMs > 0) {
             const manualTau = Math.max(0.03, this.manualMs / 3000);
