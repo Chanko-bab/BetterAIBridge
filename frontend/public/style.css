@@ -1634,6 +1634,56 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
 /* 视觉 24px，命中区扩到 40px，方便抓。 */
 .td-eye::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
 .td-eye:active { cursor: grabbing; }
+/* 提线 HUD（第 6 层）：12 根线的实时数值 + 来源驱动，头部按钮单独折叠。 */
+.td-hud {
+    z-index: 7;
+    top: 8px;
+    left: 8px;
+    width: 246px;
+    max-height: calc(100% - 16px);
+    overflow: auto;
+    padding: 6px 8px 7px;
+    border: 1px solid rgba(148, 163, 184, .55);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .93);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, .08);
+    pointer-events: auto;
+    font: 11px/1.45 "Consolas", "Cascadia Mono", monospace;
+    color: #334155;
+}
+.td-hud-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(148, 163, 184, .35);
+}
+.td-hud-title { font: 600 11px/1.4 "Microsoft YaHei", system-ui, sans-serif; color: #475569; }
+.td-hud-toggle {
+    padding: 0 6px;
+    border: 1px solid rgba(148, 163, 184, .6);
+    border-radius: 4px;
+    background: #fff;
+    color: #475569;
+    font: 11px/16px "Microsoft YaHei", system-ui, sans-serif;
+    cursor: pointer;
+}
+.td-hud-toggle:hover { background: #f1f5f9; }
+.td-hud.collapsed .td-hud-body { display: none; }
+.td-hud-row {
+    display: grid;
+    grid-template-columns: 50px 1fr 38px;
+    gap: 4px;
+    align-items: baseline;
+    padding: 1px 0 1px 6px;
+    border-left: 3px solid var(--line-color, #94a3b8);
+}
+.td-hud-row + .td-hud-row { margin-top: 1px; }
+.td-hud-name { color: #64748b; white-space: nowrap; }
+.td-hud-val { color: #1e293b; white-space: nowrap; font-size: 10px; overflow: hidden; }
+.td-hud-val.none { color: #b6c2d2; }
+.td-hud-src { color: #2563eb; font-size: 9.5px; white-space: nowrap; }
 .l2d-stage.is-live .l2d-preview { display: none; }
 .l2d-stage.is-loading .l2d-preview { opacity: .35; }
 .l2d-stage-cap {

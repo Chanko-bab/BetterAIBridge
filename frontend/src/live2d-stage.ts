@@ -14,6 +14,7 @@
  */
 
 import { TETHER_LIMITS, Tether, type PoseSpec, type PoseState } from "./tether";
+import { LINE_ORDER, LINE_REGISTRY, type LineId, type ResolvedLine } from "./lines";
 import { headLineFor, pickWeighted, poseByPreset, uniformIn } from "./tether-presets";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
@@ -187,7 +188,10 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         '<div class="td-eyelock td-eyelock-x"></div><div class="td-eyelock td-eyelock-y"></div>' +
         '<div class="td-cross"><div class="td-vline"></div><div class="td-hline"></div></div>' +
         '<div class="td-head"></div><div class="td-step td-step-theta">θ</div>' +
-        '<div class="td-step td-step-depth">d</div><div class="td-eye"></div>';
+        '<div class="td-step td-step-depth">d</div><div class="td-eye"></div>' +
+        '<div class="td-hud"><div class="td-hud-head"><span class="td-hud-title">提线</span>' +
+        '<button type="button" class="td-hud-toggle">收起</button></div>' +
+        '<div class="td-hud-body"></div></div>';
     const tdRegion = debugLayer.children[0] as HTMLElement;
     const tdLock = debugLayer.children[1] as HTMLElement;
     const tdLine = debugLayer.children[2] as HTMLElement;
@@ -200,6 +204,52 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const tdStepTheta = debugLayer.children[7] as HTMLElement;
     const tdStepDepth = debugLayer.children[8] as HTMLElement;
     const tdEye = debugLayer.children[9] as HTMLElement;
+    const tdHud = debugLayer.children[10] as HTMLElement;
+    const tdHudBody = tdHud.querySelector(".td-hud-body") as HTMLElement;
+    const tdHudToggle = tdHud.querySelector(".td-hud-toggle") as HTMLButtonElement;
+    // HUD：12 根线逐行显示（值 + 来源驱动）；没接线的行显示灰态「无参数」。
+    const hudRows = new Map<string, { val: HTMLElement; src: HTMLElement }>();
+    for (const id of LINE_ORDER) {
+        const def = LINE_REGISTRY[id];
+        const row = document.createElement("div");
+        row.className = "td-hud-row";
+        row.dataset.id = id;
+        row.style.setProperty("--line-color", def.render.color);
+        const name = document.createElement("span");
+        name.className = "td-hud-name";
+        name.textContent = `${id} ${def.name}`;
+        const val = document.createElement("span");
+        val.className = "td-hud-val";
+        const src = document.createElement("span");
+        src.className = "td-hud-src";
+        row.append(name, val, src);
+        tdHudBody.appendChild(row);
+        hudRows.set(id, { val, src });
+    }
+    // HUD 单独折叠（与 Ctrl+Shift+T 总开关相互独立）。
+    let hudCollapsed = (() => {
+        try {
+            return localStorage.getItem("bab.tetherHud") === "0";
+        } catch {
+            return false;
+        }
+    })();
+    const applyHudState = () => {
+        tdHud.classList.toggle("collapsed", hudCollapsed);
+        tdHudToggle.textContent = hudCollapsed ? "展开" : "收起";
+    };
+    tdHudToggle.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        hudCollapsed = !hudCollapsed;
+        try {
+            localStorage.setItem("bab.tetherHud", hudCollapsed ? "0" : "1");
+        } catch {
+            // 存不了就只在本次会话生效。
+        }
+        applyHudState();
+    });
+    applyHudState();
     let tetherDebugOn = (() => {
         try {
             return localStorage.getItem("bab.tetherDebug") !== "0";
@@ -917,12 +967,19 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         model.position.set(baseX + micro.driftX * env + ndx + ox, baseY + micro.driftY * env + ndy + oy);
     };
 
-    // 提线叠层（简化版）：红框 = 最大活动范围；蓝框 = 头线（钉在红框中心、尺寸=红框一半）；
-    // 绿圈 = 头捕（在红框里自由移动，直径=蓝框高）；灰点 = 眼线（在绿圈里自由移动）。
+    // 提线叠层（注册表驱动）：颜色/尺寸规格读 LINE_REGISTRY[id].render，数值统一取 tether.debug().lines；
+    // 红框 = 活动区；蓝框 = 头线 L4；绿圈 = 头捕 L3；十字/θ 抓柄 = L5；d 抓柄 = L6；灰点/眼锁 = L7；
+    // L0/L1/L2/L8..L11 暂无几何，只进 HUD。Ctrl+Shift+T 总开关，HUD 头部按钮单独折叠。
     const drawTetherDebug = () => {
         if (!tetherDebugOn || !host) return;
         const d = tether.debug();
         const r = d.region;
+        const byId = new Map<LineId, ResolvedLine>(d.lines.map((l) => [l.id, l] as [LineId, ResolvedLine]));
+        const colorOf = (id: LineId): string => LINE_REGISTRY[id].render.color;
+        const withAlpha = (hex: string, a: number): string => {
+            const n = parseInt(hex.slice(1), 16);
+            return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+        };
         tdRegion.style.left = `${r.x - r.w / 2}px`;
         tdRegion.style.top = `${r.y - r.h / 2}px`;
         tdRegion.style.width = `${r.w}px`;
@@ -944,6 +1001,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdLine.style.top = `${by - box.h / 2}px`;
         tdLine.style.width = `${box.w}px`;
         tdLine.style.height = `${box.h}px`;
+        // 颜色由注册表 L4.render.color 驱动（虚线透明度沿用旧值）。
+        tdLine.style.borderColor = withAlpha(colorOf("L4"), 0.55);
 
         // 绿圈「头捕」：半径 r(d)（d 改变半径），中心 = 头捕点。
         const headR = Math.max(12, d.headRadius);
@@ -953,6 +1012,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdHead.style.top = `${d.target.y}px`;
         tdHead.style.width = `${headR * 2}px`;
         tdHead.style.height = `${headR * 2}px`;
+        // 颜色由注册表 L3.render.color 驱动。
+        tdHead.style.borderColor = withAlpha(colorOf("L3"), 0.9);
 
         // 十字线：竖尾贴蓝框上下边，横尾左贴蓝框左边、右到绿圈右缘；整体随 θ 绕头捕点转。
         tdCross.style.left = `${d.target.x}px`;
@@ -1033,6 +1094,30 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             tdLock.style.top = `${r.y - reachYA}px`;
             tdLock.style.width = `${reachXA * 2}px`;
             tdLock.style.height = `${reachYA * 2}px`;
+        }
+
+        // HUD：与几何取同一份 ResolvedLine[]；未接线的行显示灰态「无参数」。
+        tdHud.style.display = d.hud ? "" : "none";
+        if (d.hud) {
+            for (const id of LINE_ORDER) {
+                const row = hudRows.get(id);
+                if (!row) continue;
+                const line = byId.get(id);
+                const def = LINE_REGISTRY[id];
+                if (!line) {
+                    row.val.textContent = "无参数";
+                    row.val.classList.add("none");
+                    row.src.textContent = "";
+                    continue;
+                }
+                row.val.classList.remove("none");
+                const unit = def.unit === "deg" ? "°" : "";
+                const fix = def.unit === "deg" ? 1 : 2;
+                row.val.textContent = Object.entries(line.axes)
+                    .map(([axis, val]) => `${axis} ${val >= 0 ? "+" : ""}${(val as number).toFixed(fix)}${unit}`)
+                    .join("  ");
+                row.src.textContent = line.source;
+            }
         }
     };
 

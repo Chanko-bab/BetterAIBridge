@@ -107,6 +107,8 @@ export interface TetherDebug {
     queued: number;
     /** 每帧解析后的提线值（L0..L11 中当前参与的子集），调试层同源读取。 */
     lines: ResolvedLine[];
+    /** HUD 是否可见（调试层单独折叠；Ctrl+Shift+T 管总开关）。 */
+    hud: boolean;
 }
 
 /** 提线需要宿主提供的最小能力。 */
@@ -232,6 +234,8 @@ export class Tether {
     private poseId = "";
     /** 头捕立即生效（拖动/校准用）；false 时按 capturePosTau / captureAngleTau 平滑。 */
     private captureImmediate = false;
+    /** HUD 面板显隐（调试层单独折叠，Ctrl+Shift+T 管总开关）。 */
+    private hudOn = true;
     /** 头捕跟随度 0.2..1：动作越强，头越少跟着走。 */
     private captureGain = 1;
     /** 头捕算出的位置，-1..1。 */
@@ -330,6 +334,11 @@ export class Tether {
 
     setCaptureImmediate(on: boolean): void {
         this.captureImmediate = on;
+    }
+
+    /** 调试层 HUD 面板显隐（独立于 Ctrl+Shift+T 总开关）。 */
+    setHudVisible(on: boolean): void {
+        this.hudOn = on;
     }
 
     /** 头捕跟随度：动作越强，头越少跟着身体走。 */
@@ -671,6 +680,7 @@ export class Tether {
                 : null,
             queued: this.queue.length,
             lines: this.resolve(),
+            hud: this.hudOn,
         };
     }
 
