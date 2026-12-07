@@ -425,6 +425,24 @@ export class Tether {
     }
 
     /** 眼线锁线：给定头线方向 h（归一化 -1..1），返回眼偏移可达到范围（入侵公式，每轴）。 */
+    /** 当前头线（pose+line+manual）归一化的头向，与蓝框投影同源。 */
+    private headNormalized(): { x: number; y: number } {
+        return {
+            x: clamp((this.pose.yaw + this.line.yaw + this.manual.yaw) / TETHER_LIMITS.yaw, -1, 1),
+            y: clamp((this.pose.pitch + this.line.pitch + this.manual.pitch) / TETHER_LIMITS.pitch, -1, 1),
+        };
+    }
+
+    /** 视线（蓝框坐标 -1..1）经入侵公式钳到当前头线可达范围后的实际值（灰点应显示这个）。 */
+    effectiveGaze(): { x: number; y: number } {
+        const h = this.headNormalized();
+        const reach = this.eyeReach(h.x, h.y);
+        return {
+            x: clamp(this.eye.x, reach.x[0], reach.x[1]),
+            y: clamp(this.eye.y, reach.y[0], reach.y[1]),
+        };
+    }
+
     private eyeReach(headNx: number, headNy: number): { x: [number, number]; y: [number, number] } {
         return {
             x: [Math.max(-1, headNx - 1), Math.min(1, headNx + 1)],
@@ -535,7 +553,7 @@ export class Tether {
             line: { ...this.line },
             manual: { ...this.manual },
             pose: { ...this.pose },
-            gaze: { ...this.eye },
+            gaze: this.effectiveGaze(),
             out: this.compose(),
             pos: { ...this.basePos },
             region: { ...this.region },
@@ -693,8 +711,10 @@ export class Tether {
         const reach = this.eyeReach(headNx, headNy);
         const eyeNx = clamp(this.eye.x, reach.x[0], reach.x[1]);
         const eyeNy = clamp(this.eye.y, reach.y[0], reach.y[1]);
-        const eyeX = eyeNx * TETHER_LIMITS.eyeX;
-        const eyeY = eyeNy * TETHER_LIMITS.eyeY;
+        // 眼参数 = 视线(e) − 头向(h)：灰点在蓝框中心(e=0)时眼睛反向补偿头转角，视线始终正视前方；
+        // 拖头线只转眼睛、不改 e，所以视线不变。eyeReach 已保证 e−h ∈ [-1,1]。
+        const eyeX = clamp(eyeNx - headNx, -1, 1) * TETHER_LIMITS.eyeX;
+        const eyeY = clamp(eyeNy - headNy, -1, 1) * TETHER_LIMITS.eyeY;
 
         const ny = (v: number) => (Number.isFinite(v) ? v : 0);
         return {

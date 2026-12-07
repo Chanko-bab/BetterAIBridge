@@ -113,13 +113,14 @@ check("gaze moves eyes only", Math.abs(eye.gaze.x + 0.6) < 0.12 && Math.abs(eye.
 // compose v2：眼线不带动头（原 eyeLead 已删）。
 check("gaze does not move head", Math.abs(eye.out.yaw) < 0.02 && Math.abs(eye.out.pitch) < 0.02, `${eye.out.yaw.toFixed(2)},${eye.out.pitch.toFixed(2)}`);
 
-// 眼线入侵公式：头右满幅时眼不可向左越中线；头正时眼可正常到 -0.95。
+// 眼线入侵公式：头右满幅时视线不可越过中线向左；眼睛反向补偿 → 眼参数到 -0.95。
 const g1 = new Tether(host);
 g1.update(0.016, 0);
 g1.setHeadLine(22, 0, 0);          // 头右满幅
-g1.setGaze(-1, 0, 0);
+g1.setGaze(-1, 0, 0);              // 想看向最左 → 被钳到中线
 g1.update(0.016, 16);
-check("invasion clamps eye-left when head-right", Math.abs(g1.debug().out.eyeX) < 0.05, g1.debug().out.eyeX.toFixed(2));
+check("invasion clamps gaze at center-line", Math.abs(g1.debug().gaze.x) < 0.05, g1.debug().gaze.x.toFixed(2));
+check("eyes compensate head turn (e-h)", Math.abs(g1.debug().out.eyeX + 0.95) < 0.05, g1.debug().out.eyeX.toFixed(2));
 
 const g2 = new Tether(host);
 g2.update(0.016, 0);
@@ -146,10 +147,10 @@ t8.setPose({ id: "pose_lu_lu", label: "t", yaw: 17.6, pitch: -6.6, eyeX: 0.98, e
 for (let i = 0; i < 20; i += 1) step(t8, 0.05);
 const p1 = t8.debug();
 check("pose yaw pitch", Math.abs(p1.out.yaw - 17.6) < 0.5 && Math.abs(p1.out.pitch + 6.6) < 0.5, `${p1.out.yaw.toFixed(2)},${p1.out.pitch.toFixed(2)}`);
-// 眼线 = 头线子级偏移：spec.eyeX 0.98 → 归一化 1.03→钳 1；头 yaw17.6(headNx0.8)、pitch-6.6(headNy-0.55)。
+// 眼线 = 视线 e（姿态给的世界视线）：spec.eyeX 0.98 → 归一化 1.03→钳 1；头 yaw17.6(headNx0.8)、pitch-6.6(headNy-0.55)。
 // 入侵公式 reach.x=[max(-1,0.8-1),min(1,0.8+1)]=[-0.2,1]；reach.y=[-1,min(1,-0.55+1)=0.45]。
-// eyeX = clamp(1,-0.2,1)*0.95=0.95；eyeY = clamp(1,-1,0.45)*0.75=0.34。
-check("pose eye head-relative invasion", Math.abs(p1.out.eyeX - 0.95) < 0.05 && Math.abs(p1.out.eyeY - 0.34) < 0.05, `${p1.out.eyeX.toFixed(2)},${p1.out.eyeY.toFixed(2)}`);
+// e=(1,0.45)；眼参数 = e−h：x (1-0.8)*0.95=0.19；y (0.45+0.55)*0.75=0.75。
+check("pose eye = gaze-head invasion", Math.abs(p1.out.eyeX - 0.19) < 0.05 && Math.abs(p1.out.eyeY - 0.75) < 0.05, `${p1.out.eyeX.toFixed(2)},${p1.out.eyeY.toFixed(2)}`);
 const posePitch = p1.out.pitch;
 t8.enqueue({ id: "nod", axis: "pitch", mode: "offset", keys: [{ t: 0, v: 0 }, { t: 150, v: -10 }, { t: 400, v: 0 }] });
 for (let i = 0; i < 4; i += 1) step(t8, 0.05);

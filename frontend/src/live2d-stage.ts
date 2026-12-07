@@ -910,12 +910,12 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdHead.style.height = `${box.h}px`;
 
         // 灰点「眼线」：头线子级，画在蓝框坐标里（蓝框中心=目视前方）。
-        // out.eyeX/eyeY 已是「头相对偏移」，直接归一化到蓝框半宽/半高。
+        // 显示的是视线 e（不是眼参数 e−h）：拖头线时灰点在框内相对位置不变、视线不变。
         const dot = Math.max(12, Math.min(40, r.h * 0.1));
         tdEye.style.width = `${dot}px`;
         tdEye.style.height = `${dot}px`;
-        const exN = Math.max(-1, Math.min(1, d.out.eyeX / 0.95));
-        const eyN = Math.max(-1, Math.min(1, d.out.eyeY / 0.75));
+        const exN = Math.max(-1, Math.min(1, d.gaze.x));
+        const eyN = Math.max(-1, Math.min(1, d.gaze.y));
         const rxg = Math.max(1, box.w / 2 - dot / 2);
         const ryg = Math.max(1, box.h / 2 - dot / 2);
         tdEye.style.left = `${bx + exN * rxg}px`;
