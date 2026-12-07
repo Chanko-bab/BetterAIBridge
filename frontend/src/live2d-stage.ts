@@ -185,7 +185,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     debugLayer.innerHTML =
         '<div class="td-region"></div><div class="td-lock"></div><div class="td-line"></div>' +
         '<div class="td-eyelock td-eyelock-x"></div><div class="td-eyelock td-eyelock-y"></div>' +
-        '<div class="td-cross"><div class="td-vline"></div><div class="td-hline"></div></div>' +
         '<div class="td-head"></div><div class="td-step td-step-theta">θ</div>' +
         '<div class="td-step td-step-depth">d</div><div class="td-eye"></div>';
     const tdRegion = debugLayer.children[0] as HTMLElement;
@@ -193,13 +192,10 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const tdLine = debugLayer.children[2] as HTMLElement;
     const tdEyeLockX = debugLayer.children[3] as HTMLElement;
     const tdEyeLockY = debugLayer.children[4] as HTMLElement;
-    const tdCross = debugLayer.children[5] as HTMLElement;
-    const tdVLine = tdCross.children[0] as HTMLElement;
-    const tdHLine = tdCross.children[1] as HTMLElement;
-    const tdHead = debugLayer.children[6] as HTMLElement;
-    const tdStepTheta = debugLayer.children[7] as HTMLElement;
-    const tdStepDepth = debugLayer.children[8] as HTMLElement;
-    const tdEye = debugLayer.children[9] as HTMLElement;
+    const tdHead = debugLayer.children[5] as HTMLElement;
+    const tdStepTheta = debugLayer.children[6] as HTMLElement;
+    const tdStepDepth = debugLayer.children[7] as HTMLElement;
+    const tdEye = debugLayer.children[8] as HTMLElement;
     let tetherDebugOn = (() => {
         try {
             return localStorage.getItem("bab.tetherDebug") !== "0";
@@ -953,22 +949,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdHead.style.top = `${d.target.y}px`;
         tdHead.style.width = `${headR * 2}px`;
         tdHead.style.height = `${headR * 2}px`;
-
-        // 十字线：竖尾贴蓝框上下边，横尾左贴蓝框左边、右到绿圈右缘；整体随 θ 绕头捕点转。
-        tdCross.style.left = `${d.target.x}px`;
-        tdCross.style.top = `${d.target.y}px`;
-        tdCross.style.transform = `rotate(${d.theta}deg)`;
-        const cvTop = by - box.h / 2 - d.target.y;
-        const cvBot = by + box.h / 2 - d.target.y;
-        tdVLine.style.left = "-1px";
-        tdVLine.style.top = `${cvTop}px`;
-        tdVLine.style.width = "2px";
-        tdVLine.style.height = `${Math.max(8, cvBot - cvTop)}px`;
-        const chLeft = bx - box.w / 2 - d.target.x;
-        tdHLine.style.left = `${chLeft}px`;
-        tdHLine.style.top = "-1px";
-        tdHLine.style.width = `${Math.max(8, headR - chLeft)}px`;
-        tdHLine.style.height = "2px";
 
         // 抓柄：θ 在绿圈顶（绕头捕点转），d 在绿圈右（左右拖改前倾档）。
         tdStepTheta.style.left = `${d.target.x}px`;

@@ -1587,9 +1587,7 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
     border: 1px dashed rgba(239, 68, 68, .45);
     pointer-events: none;
 }
-/* 十字线：头捕内的 θ/d 提线（厚度靠子元素画，容器是零尺寸旋转原点）。 */
-.td-cross { z-index: 3; width: 0; height: 0; pointer-events: none; }
-.td-vline, .td-hline { position: absolute; background: rgba(100, 116, 139, .9); border-radius: 1px; }
+/* 抓柄：头捕内的 θ/d 提线控制键（灰线本身不渲染，只留两个键）。 */
 .td-step {
     z-index: 6;
     width: 16px;
