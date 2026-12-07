@@ -365,7 +365,8 @@ export interface Live2DActionConfig {
 
     /**
      * AutoPlay 是「自动动作」总开关：关掉后模型选的动作与空闲随机动作都不播，
-     * 只保留用户手动点动作/姿态。默认开。
+     * 只保留用户手动点动作/姿态。默认关（自动点头/摇头是调试功能，不是常驻行为），
+     * 需要时在立绘页勾选或写 自动播放=开。
      */
     "autoPlay": boolean;
     "items": Live2DActionProb[] | null;

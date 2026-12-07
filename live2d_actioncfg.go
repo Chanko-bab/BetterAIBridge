@@ -24,7 +24,8 @@ type Live2DActionConfig struct {
 	GapMax     float64 `json:"gapMax"`
 	NormalProb int     `json:"normalProb"`
 	// AutoPlay 是「自动动作」总开关：关掉后模型选的动作与空闲随机动作都不播，
-	// 只保留用户手动点动作/姿态。默认开。
+	// 只保留用户手动点动作/姿态。默认关（自动点头/摇头是调试功能，不是常驻行为），
+	// 需要时在立绘页勾选或写 自动播放=开。
 	AutoPlay bool               `json:"autoPlay"`
 	Items    []Live2DActionProb `json:"items"`
 }
@@ -39,7 +40,7 @@ var live2DActionSemantics = map[string]string{
 }
 
 func defaultActionCfg() Live2DActionConfig {
-	return Live2DActionConfig{GapMin: 6, GapMax: 18, NormalProb: 80, AutoPlay: true}
+	return Live2DActionConfig{GapMin: 6, GapMax: 18, NormalProb: 80, AutoPlay: false}
 }
 
 // parseBool 解析 actions.txt 里的布尔值；解析不了就用默认值。
@@ -116,7 +117,7 @@ func readActionCfg(root, slug string, specs []ActionSpec) Live2DActionConfig {
 						cfg.NormalProb = n
 					}
 				case "自动播放", "auto_play", "autoPlay":
-					cfg.AutoPlay = parseBool(value, true)
+					cfg.AutoPlay = parseBool(value, false)
 				}
 			default:
 				switch key {
