@@ -559,33 +559,41 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     app.stage.addChild(model);
 
     // 模型自带 Idle 动作组：部分模型（Hiyori 的 Idle 有 9 条）在加载后、以及每次动作结束后都会被
-    // 引擎自动续播，表现为「常态复播某个动作」，还会和提线抢头/身/手参数。默认整组禁用：
-    // ① 清空 idle 组；② 兜底拦掉 startRandomMotion 的 idle 请求（引擎初始化可能晚于这里写回组名）；
-    // ③ 停掉已开播的动作。只保留提线 + 显式动作。
-    try {
-        type MotionManagerLike = {
-            groups?: { idle?: string };
-            startRandomMotion?: (group: string | undefined, priority?: number) => boolean;
-            stopAllMotions?: () => void;
-        };
-        const mm = (model.internalModel as unknown as { motionManager?: MotionManagerLike }).motionManager;
-        if (mm) {
-            mm.groups = mm.groups ?? {};
-            mm.groups.idle = undefined;
-            const origStart = mm.startRandomMotion?.bind(mm);
-            if (origStart) {
-                mm.startRandomMotion = (group, priority) =>
-                    group === undefined || group === "Idle" ? false : origStart(group, priority);
-            }
-            mm.stopAllMotions?.();
+    // 引擎自动续播，表现为「常态复播某个动作」，还会和提线抢头/身/手参数。默认整组禁用 ——
+    // 自动动作只是调试功能、不是常驻行为：仅当显式把 localStorage 的 bab.l2dAutoMotion 置 1 才放行。
+    const allowAutoMotion = (() => {
+        try {
+            return window.localStorage.getItem("bab.l2dAutoMotion") === "1";
+        } catch {
+            return false;
         }
-    } catch {
-        // 拿不到内部结构就跳过，不影响正常使用。
+    })();
+    if (!allowAutoMotion) {
+        try {
+            type MotionManagerLike = {
+                groups?: { idle?: string };
+                startRandomMotion?: (group: string | undefined, priority?: number) => boolean;
+                stopAllMotions?: () => void;
+            };
+            const mm = (model.internalModel as unknown as { motionManager?: MotionManagerLike }).motionManager;
+            if (mm) {
+                mm.groups = mm.groups ?? {};
+                mm.groups.idle = undefined;
+                const origStart = mm.startRandomMotion?.bind(mm);
+                if (origStart) {
+                    mm.startRandomMotion = (group, priority) =>
+                        group === undefined || group === "Idle" ? false : origStart(group, priority);
+                }
+                mm.stopAllMotions?.();
+            }
+        } catch {
+            // 拿不到内部结构就跳过，不影响正常使用。
+        }
     }
 
-    // 引擎自带呼吸：CubismBreath 每帧给 ParamAngleX/Y/Z、ParamBodyAngleX、ParamBreath 做加法
-    // （峰值 15°/8°/10°/4°/0.5），且发生在提线写入之后 → 静置时头身自己晃，还会和提线抢参数。
-    // 关掉引擎呼吸，呼吸改由 L9 呼吸线（基线 + 偏移）独占驱动。
+    // 引擎呼吸（CubismBreath）：每帧给 ParamAngleX/Y/Z、ParamBodyAngleX、ParamBreath 做加法，
+    // 峰值 15°/8°/10°/4°/0.5°——直接开着就是持续的点头/摆身（实测静置 2.5s 变化 56%），
+    // 所以默认关掉：参数本身不封死，提线（L4/L9 等）照常直接写这些 Param*，自编行为走提线。
     try {
         const im = model.internalModel as unknown as {
             breath?: unknown;
