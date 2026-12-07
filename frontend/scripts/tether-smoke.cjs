@@ -1,6 +1,6 @@
 const path = require("path");
 const { Tether, TETHER_PARAMS } = require(path.join(__dirname, "..", ".tmp-tether", "tether.js"));
-const { headLineFor, pickWeighted, headToPose, eyeToPose, STATE_COORD, DIRS, dirOf, COMBOS, POSE_SPECS, poseByPreset } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
+const { headLineFor, pickWeighted, headToPose, eyeToPose, STATE_COORD, DIRS, dirOf, COMBOS, POSE_SPECS, poseByPreset, headState, HEAD_PATHS, HEAD_PATH_PAIRS, EYE_PATH_PAIRS, eyePathReachable } = require(path.join(__dirname, "..", ".tmp-tether", "tether-presets.js"));
 const { emotionToDirection, poseFromEmotion, EMOTION_VA } = require(path.join(__dirname, "..", ".tmp-tether", "emotion-pose.js"));
 
 const params = {};
@@ -303,5 +303,38 @@ const mixed = emotionToDirection({ joy: 9000, sadness: 9000, anger: 5000 });
 check("emotion mixed has intensity", !!mixed && mixed.k > 0.6, mixed ? `${mixed.dir},${mixed.k.toFixed(2)}` : "");
 const pose = poseFromEmotion({ dir: "NE", k: 0.5 });
 check("pose from emotion NE k0.5", Math.abs(pose.yaw - 11) < 0.1 && Math.abs(pose.pitch - 6) < 0.1 && Math.abs(pose.eyeX - 0.475) < 0.05, `${pose.yaw},${pose.pitch},${pose.eyeX}`);
+
+// 姿态绝对化回归：拖过头线后点姿态，manual 要被清掉，头回到姿态的绝对位置。
+const specC = { id: "pose_C_C", label: "正视前方", yaw: 0, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: 260 };
+const t16 = new Tether(host);
+t16.setHeadLine(22, 12, 0);
+step(t16, 0.05);
+check("manual dragged to NE", Math.abs(t16.debug().manual.yaw - 22) < 0.05 && Math.abs(t16.debug().manual.pitch - 12) < 0.05, `${t16.debug().manual.yaw.toFixed(1)},${t16.debug().manual.pitch.toFixed(1)}`);
+t16.setPose(specC);
+for (let i = 0; i < 20; i += 1) step(t16, 0.05);
+const d16 = t16.debug();
+check("pose clears manual residual", Math.abs(d16.manual.yaw) < 0.05 && Math.abs(d16.manual.pitch) < 0.05, `${d16.manual.yaw.toFixed(2)},${d16.manual.pitch.toFixed(2)}`);
+check("pose absolute head center", Math.abs(d16.out.yaw) < 0.1 && Math.abs(d16.out.pitch) < 0.1, `${d16.out.yaw.toFixed(2)},${d16.out.pitch.toFixed(2)}`);
+
+// 先拖左再点「头右」：头落到 yaw=22（不是 -22+22 的叠加）。
+const t17 = new Tether(host);
+t17.setHeadLine(-22, 0, 0);
+step(t17, 0.05);
+t17.setPose({ id: "pose_E_C", label: "头右·眼正", yaw: 22, pitch: 0, roll: 0, eyeX: 0, eyeY: 0, ms: 260 });
+for (let i = 0; i < 20; i += 1) step(t17, 0.05);
+check("pose lands absolute yaw", Math.abs(t17.debug().out.yaw - 22) < 0.2, t17.debug().out.yaw.toFixed(2));
+
+// 头线状态判定：最近参考点。
+check("headState center", headState(0, 0) === "C");
+check("headState NE", headState(0.9, 0.9) === "NE");
+check("headState E", headState(0.6, 0.1) === "E");
+check("headState SW", headState(-0.8, -0.7) === "SW");
+
+// 路径表：8 条动作路径、20 条几何路径；眼线路径受入侵限制。
+check("head paths 8", HEAD_PATHS.length === 8, String(HEAD_PATHS.length));
+check("head path pairs 20", HEAD_PATH_PAIRS.length === 20, String(HEAD_PATH_PAIRS.length));
+check("eye path pairs 20", EYE_PATH_PAIRS.length === 20, String(EYE_PATH_PAIRS.length));
+check("eye path reachable at h=0", eyePathReachable("C", "W", { x: 0, y: 0 }) === true);
+check("eye path blocked at h=E", eyePathReachable("C", "W", { x: 1, y: 0 }) === false);
 
 process.exit(fails ? 1 : 0);

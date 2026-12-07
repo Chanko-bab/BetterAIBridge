@@ -9,6 +9,7 @@
  *
  * 本文件只做纯计算与参数写入，不认识 PIXI、不认识 DOM，方便单测。
  */
+import { headState } from "./tether-presets";
 
 export type TetherLevel = "full" | "noRoll" | "eyesOnly" | "offsetOnly";
 
@@ -78,6 +79,8 @@ export interface TetherDebug {
     line: { yaw: number; pitch: number; roll: number };
     /** 手动角度（拖蓝框「头线」写入的那份）。 */
     manual: { yaw: number; pitch: number; roll: number };
+    /** 当前头线状态（九参考点里最近的一个：C/N/NE/E/SE/S/SW/W/NW）。 */
+    headState: string;
     /** 16 姿态当前角度（setPose 缓动后的值）。 */
     pose: { yaw: number; pitch: number; roll: number };
     /** 手动视线（灰点），蓝框坐标 -1..1（蓝框中心 = 正前方锚点；正=右/上）。 */
@@ -330,6 +333,11 @@ export class Tether {
             ms,
         };
         this.poseId = spec.id;
+        // 姿态 = 绝对头线状态：清掉拖拽残留，否则头线会叠加在当前偏移上
+        // （用户反馈的「姿态把当前位置当成活线中心」）。
+        this.manual = { yaw: 0, pitch: 0, roll: 0 };
+        this.manualTarget = { yaw: 0, pitch: 0, roll: 0 };
+        this.manualMs = 0;
         // 眼线也是姿态的一部分：眼态直接设成灰点的目标位置（与手动拖共用同一份 eyeTarget）。
         this.eyeTarget = {
             x: clamp(spec.eyeX / TETHER_LIMITS.eyeX, -1, 1),
@@ -554,6 +562,10 @@ export class Tether {
             manual: { ...this.manual },
             pose: { ...this.pose },
             gaze: this.effectiveGaze(),
+            headState: (() => {
+                const h = this.headNormalized();
+                return headState(h.x, h.y);
+            })(),
             out: this.compose(),
             pos: { ...this.basePos },
             region: { ...this.region },

@@ -34,18 +34,33 @@ export const DIRS = [
 
 export const dirOf = (id: DirId) => DIRS.find((d) => d.id === id)!;
 
-/** 九态归一化坐标（x 正=右，y 正=上，取值 -1/0/1）。满幅映射与入侵过滤的唯一数据源。 */
-export const STATE_COORD: Record<StateId, { x: number; y: number }> = {
-    C:  { x: 0,  y: 0  },
-    N:  { x: 0,  y: 1  },
-    NE: { x: 1,  y: 1  },
-    E:  { x: 1,  y: 0  },
-    SE: { x: 1,  y: -1 },
-    S:  { x: 0,  y: -1 },
-    SW: { x: -1, y: -1 },
-    W:  { x: -1, y: 0  },
-    NW: { x: -1, y: 1  },
+/**
+ * 九参考点（中心 / 四边中点 / 四角）：几何唯一数据源。
+ * x 正 = 屏幕右，y 正 = 上（归一化 -1..1）。
+ */
+export type Ref9 = StateId;
+
+export const REF9: Record<Ref9, { x: number; y: number; label: string }> = {
+    C:  { x: 0,  y: 0,  label: "中心" },
+    N:  { x: 0,  y: 1,  label: "上边中点" },
+    NE: { x: 1,  y: 1,  label: "右上角" },
+    E:  { x: 1,  y: 0,  label: "右边中点" },
+    SE: { x: 1,  y: -1, label: "右下角" },
+    S:  { x: 0,  y: -1, label: "下边中点" },
+    SW: { x: -1, y: -1, label: "左下角" },
+    W:  { x: -1, y: 0,  label: "左边中点" },
+    NW: { x: -1, y: 1,  label: "左上角" },
 };
+
+/** 九态归一化坐标（由 REF9 派生；保持既有导出形状）。 */
+export const STATE_COORD: Record<StateId, { x: number; y: number }> = Object.keys(REF9).reduce(
+    (acc, id) => {
+        const c = REF9[id as Ref9];
+        acc[id as StateId] = { x: c.x, y: c.y };
+        return acc;
+    },
+    {} as Record<StateId, { x: number; y: number }>,
+);
 
 /** 头线满幅角：yaw = x*22、pitch = y*12（x/y 取 -1/0/1，正=右/上）。 */
 export const headToPose = (id: StateId) => {
@@ -197,121 +212,163 @@ export const poseByPreset = (preset: string): PoseSpec | null => {
     return hit ?? null;
 };
 
-/** 把头线预设翻译成关键帧；只有「头」类预设走这条路径，sway 仍留在程序化里。
- *  （从 live2d-stage.ts 原闭包原样搬出，行为不变；beats>1 时为多拍节奏。） */
+/** 路径形状：pulse=单峰往返（含多拍）；sweep=往返；arc=多段弧线。 */
+export type PathShape = "pulse" | "sweep" | "arc";
+
+/** 一条可编译的「头线动作路径」：轴 + 形状 + 参考点语义（from→to）。 */
+export interface PathDef {
+    id: string;
+    axis: "yaw" | "pitch" | "roll";
+    axis2?: "yaw" | "pitch" | "roll";
+    /** 第二轴幅度比（对角路径用；6.6/17.6 = 0.375）。 */
+    ampRatio?: number;
+    from?: Ref9;
+    to?: Ref9;
+    shape: PathShape;
+    /** 多拍（每拍一个峰）。 */
+    perBeat?: boolean;
+    /** 单拍内峰值起止（归一化）；缺省用 plan.attack / attack+hold。 */
+    peaks?: [number, number];
+}
+
+/** 头线动作路径表（8 条内置动作；点/角/扫掠都由同一套编译生成）。 */
+export const HEAD_PATHS: PathDef[] = [
+    { id: "nod", axis: "pitch", shape: "pulse", perBeat: true, from: "C", to: "S" },
+    { id: "shake", axis: "yaw", shape: "sweep", perBeat: true, from: "W", to: "E" },
+    { id: "tilt", axis: "roll", shape: "pulse" },
+    { id: "look_left", axis: "yaw", shape: "pulse", peaks: [0.28, 0.68], from: "C", to: "W" },
+    { id: "look_right", axis: "yaw", shape: "pulse", peaks: [0.28, 0.68], from: "C", to: "E" },
+    { id: "nod-diag", axis: "yaw", axis2: "pitch", ampRatio: 0.375, shape: "pulse", perBeat: true, from: "C", to: "NE" },
+    { id: "glance-up", axis: "pitch", shape: "pulse", from: "C", to: "N" },
+    { id: "scan-arc", axis: "yaw", axis2: "pitch", ampRatio: 0.375, shape: "arc", from: "E", to: "W" },
+];
+
+export const HEAD_PATH_BY_ID: Record<string, PathDef> = HEAD_PATHS.reduce(
+    (acc, p) => {
+        acc[p.id] = p;
+        return acc;
+    },
+    {} as Record<string, PathDef>,
+);
+
+/** 参考点对：一条路径记作「X 点 → Y 点」。 */
+export interface PathPair {
+    id: string;
+    from: Ref9;
+    to: Ref9;
+    kind: "radial" | "sweep" | "return";
+}
+
+const RADIAL_TARGETS: Ref9[] = ["N", "S", "W", "E", "NW", "NE", "SW", "SE"];
+const SWEEP_PAIRS: [Ref9, Ref9][] = [
+    ["W", "E"],
+    ["N", "S"],
+    ["NW", "SE"],
+    ["NE", "SW"],
+];
+
+/** 头线几何路径 20 条：8 放射 + 4 扫掠 + 8 回正。 */
+export const HEAD_PATH_PAIRS: PathPair[] = [
+    ...RADIAL_TARGETS.map((t) => ({ id: `C->${t}`, from: "C" as Ref9, to: t, kind: "radial" as const })),
+    ...SWEEP_PAIRS.map(([a, b]) => ({ id: `${a}<->${b}`, from: a, to: b, kind: "sweep" as const })),
+    ...RADIAL_TARGETS.map((t) => ({ id: `${t}->C`, from: t, to: "C" as Ref9, kind: "return" as const })),
+];
+
+/** 眼线几何路径 20 条（蓝框坐标系，与头线同构；可达性受入侵公式限制）。 */
+export const EYE_PATH_PAIRS: PathPair[] = HEAD_PATH_PAIRS.map((p) => ({ ...p }));
+
+/** 眼线路径可达性：from/to 两个端点是否都在入侵允许区内（头向 h，归一化）。 */
+export const eyePathReachable = (from: Ref9, to: Ref9, h: { x: number; y: number }): boolean => {
+    const ok = (id: Ref9) => {
+        const c = STATE_COORD[id];
+        return Math.abs(c.x - h.x) <= 1 && Math.abs(c.y - h.y) <= 1;
+    };
+    return ok(from) && ok(to);
+};
+
+/** 归一化头向 → 最近参考点（最近点判定，0 附近自然吸附到中心）。 */
+export const headState = (nx: number, ny: number): Ref9 => {
+    let best: Ref9 = "C";
+    let bestD = Infinity;
+    for (const id of Object.keys(REF9) as Ref9[]) {
+        const c = REF9[id];
+        const d = (c.x - nx) * (c.x - nx) + (c.y - ny) * (c.y - ny);
+        if (d < bestD) {
+            bestD = d;
+            best = id;
+        }
+    }
+    return best;
+};
+
+/** 把一条路径编译成关键帧（与改造前 headLineFor 的关键帧逐点一致）。 */
+export const compilePath = (
+    def: PathDef,
+    plan: { amp: number; dur: number; attack: number; beats?: number },
+): HeadLine => {
+    const dur = plan.dur;
+    const beats = Math.max(1, Math.round(plan.beats || 1));
+    const hold = 0.08;
+    const amp = plan.amp;
+    const amp2 = amp * (def.ampRatio ?? 0);
+    const mk = (t: number, v: number) => ({ t: Math.round(t), v });
+    if (def.shape === "arc") {
+        const seg = dur / 4;
+        return {
+            axis: def.axis,
+            axis2: def.axis2!,
+            mode: "offset",
+            keys: [mk(0, amp), mk(seg, amp), mk(seg * 2, 0), mk(seg * 3, -amp), mk(dur, -amp)],
+            keys2: [mk(0, 0), mk(seg, -amp2), mk(seg * 2, -amp2), mk(seg * 3, -amp2), mk(dur, 0)],
+        };
+    }
+    if (def.shape === "sweep") {
+        const period = dur / beats;
+        const keys: { t: number; v: number }[] = [mk(0, 0)];
+        for (let i = 0; i < beats; i += 1) {
+            keys.push(mk(i * period + 0.25 * period, amp));
+            keys.push(mk(i * period + 0.75 * period, -amp));
+        }
+        keys.push(mk(dur, 0));
+        return { axis: def.axis, mode: "offset", keys };
+    }
+    const [p0, p1] = def.peaks ?? [plan.attack, plan.attack + hold];
+    if (def.perBeat) {
+        const period = dur / beats;
+        const keys: { t: number; v: number }[] = [mk(0, 0)];
+        const keys2: { t: number; v: number }[] | null = def.axis2 ? [mk(0, 0)] : null;
+        for (let i = 0; i < beats; i += 1) {
+            keys.push(mk(i * period + p0 * period, amp));
+            keys.push(mk(i * period + p1 * period, amp));
+            keys.push(mk((i + 1) * period, 0));
+            if (keys2) {
+                keys2.push(mk(i * period + p0 * period, amp2));
+                keys2.push(mk(i * period + p1 * period, amp2));
+                keys2.push(mk((i + 1) * period, 0));
+            }
+        }
+        const line: HeadLine = { axis: def.axis, mode: "offset", keys };
+        if (def.axis2 && keys2) {
+            line.axis2 = def.axis2;
+            line.keys2 = keys2;
+        }
+        return line;
+    }
+    return {
+        axis: def.axis,
+        mode: "offset",
+        keys: [mk(0, 0), mk(dur * p0, amp), mk(dur * p1, amp), mk(dur, 0)],
+    };
+};
+
+/** 把头线预设翻译成关键帧：查路径表 → 通用编译（未知预设返回 null）。 */
 export const headLineFor = (
     preset: string,
     plan: { amp: number; dur: number; attack: number; beats?: number },
 ): HeadLine | null => {
-    const dur = plan.dur;
-    const beats = Math.max(1, Math.round(plan.beats || 1));
-    // 峰值停顿：升到峰值后停一小会儿再回，动作更「看得见」。
-    const hold = 0.08;
-    if (preset === "nod") {
-        // 多拍 = 连续下探回正：每拍一个峰，末拍精确回 0。
-        const period = dur / beats;
-        const keys: { t: number; v: number }[] = [{ t: 0, v: 0 }];
-        for (let i = 0; i < beats; i += 1) {
-            keys.push({ t: Math.round(i * period + plan.attack * period), v: plan.amp });
-            keys.push({ t: Math.round(i * period + (plan.attack + hold) * period), v: plan.amp });
-            keys.push({ t: Math.round((i + 1) * period), v: 0 });
-        }
-        return { axis: "pitch", mode: "offset", keys };
-    }
-    if (preset === "shake") {
-        // 多拍 = 连续左右往返：每拍一个「右→左→0」，末拍精确回 0。
-        const period = dur / beats;
-        const keys: { t: number; v: number }[] = [{ t: 0, v: 0 }];
-        for (let i = 0; i < beats; i += 1) {
-            keys.push({ t: Math.round(i * period + 0.25 * period), v: plan.amp });
-            keys.push({ t: Math.round(i * period + 0.75 * period), v: -plan.amp });
-        }
-        keys.push({ t: dur, v: 0 });
-        return { axis: "yaw", mode: "offset", keys };
-    }
-    if (preset === "tilt") {
-        return {
-            axis: "roll",
-            mode: "offset",
-            keys: [
-                { t: 0, v: 0 },
-                { t: Math.round(dur * plan.attack), v: plan.amp },
-                { t: Math.round(dur * (plan.attack + hold)), v: plan.amp },
-                { t: dur, v: 0 },
-            ],
-        };
-    }
-    if (preset === "look_left" || preset === "look_right") {
-        return {
-            axis: "yaw",
-            mode: "offset",
-            keys: [
-                { t: 0, v: 0 },
-                { t: Math.round(dur * 0.28), v: plan.amp },
-                { t: Math.round(dur * 0.68), v: plan.amp },
-                { t: dur, v: 0 },
-            ],
-        };
-    }
-    if (preset === "nod-diag") {
-        // 对角点头：沿 NE–SW 轴往返，yaw 与 pitch 同步正弦。
-        // 对角角点比例：yaw 满幅 0.80*22=17.6、pitch 满幅 0.55*12=6.6 → pitch/yaw = 6.6/17.6 = 0.375。
-        const period = dur / beats;
-        const ky: { t: number; v: number }[] = [{ t: 0, v: 0 }];
-        const kp: { t: number; v: number }[] = [{ t: 0, v: 0 }];
-        const ampY = plan.amp;
-        const ampP = plan.amp * 0.375;
-        for (let i = 0; i < beats; i += 1) {
-            ky.push({ t: Math.round(i * period + plan.attack * period), v: ampY });
-            ky.push({ t: Math.round(i * period + (plan.attack + hold) * period), v: ampY });
-            ky.push({ t: Math.round((i + 1) * period), v: 0 });
-            kp.push({ t: Math.round(i * period + plan.attack * period), v: ampP });
-            kp.push({ t: Math.round(i * period + (plan.attack + hold) * period), v: ampP });
-            kp.push({ t: Math.round((i + 1) * period), v: 0 });
-        }
-        return { axis: "yaw", axis2: "pitch", mode: "offset", keys: ky, keys2: kp };
-    }
-    if (preset === "glance-up") {
-        // 惊讶抬头：跳到 N（pitch 正）快进慢停，yaw 保持 0。
-        return {
-            axis: "pitch",
-            mode: "offset",
-            keys: [
-                { t: 0, v: 0 },
-                { t: Math.round(dur * plan.attack), v: plan.amp },
-                { t: Math.round(dur * (plan.attack + hold)), v: plan.amp },
-                { t: dur, v: 0 },
-            ],
-        };
-    }
-    if (preset === "scan-arc") {
-        // 环视：E→SE→S→SW→W，5 个方向关键帧线性插值；yaw 从 +A 到 -A，pitch 0→-A·0.375→0（0.375=6.6/17.6，矩形角点比例；俯视向下为负）。
-        const A = plan.amp;
-        const B = A * (6.6 / 17.6);
-        const seg = dur / 4;
-        return {
-            axis: "yaw",
-            axis2: "pitch",
-            mode: "offset",
-            keys: [
-                { t: 0, v: A },
-                { t: Math.round(seg), v: A },
-                { t: Math.round(seg * 2), v: 0 },
-                { t: Math.round(seg * 3), v: -A },
-                { t: dur, v: -A },
-            ],
-            keys2: [
-                { t: 0, v: 0 },
-                { t: Math.round(seg), v: -B },
-                { t: Math.round(seg * 2), v: -B },
-                { t: Math.round(seg * 3), v: -B },
-                { t: dur, v: 0 },
-            ],
-        };
-    }
-    return null;
+    const def = HEAD_PATH_BY_ID[preset];
+    return def ? compilePath(def, plan) : null;
 };
-
 /** 加权随机（纯函数，r∈[0,1)，由调用方给随机数，便于测试）。 */
 export interface Weighted<T> {
     value: T;
