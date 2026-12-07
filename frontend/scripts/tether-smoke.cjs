@@ -198,7 +198,7 @@ t13.setCaptureImmediate(true);
 t13.setHeadCapture(host.width(), 450, 1);
 step(t13, 0.05);
 const ceil13 = t13.angleCeilings();
-check("ceilings fixed", Math.abs(ceil13.yaw - 22) < 0.01 && Math.abs(ceil13.pitch - 12) < 0.01 && Math.abs(ceil13.roll - 4) < 0.01, `${ceil13.yaw},${ceil13.pitch},${ceil13.roll}`);
+check("ceilings fixed", Math.abs(ceil13.yaw - 22) < 0.01 && Math.abs(ceil13.pitch - 12) < 0.01 && Math.abs(ceil13.roll - 16) < 0.01, `${ceil13.yaw},${ceil13.pitch},${ceil13.roll}`);
 t13.setHeadLine(30, 30, 0);
 const m13 = t13.debug().manual;
 check("manual clamped to ceiling", Math.abs(m13.yaw - 22) < 0.05 && Math.abs(m13.pitch - 12) < 0.05, `${m13.yaw.toFixed(2)},${m13.pitch.toFixed(2)}`);
@@ -336,5 +336,39 @@ check("head path pairs 20", HEAD_PATH_PAIRS.length === 20, String(HEAD_PATH_PAIR
 check("eye path pairs 20", EYE_PATH_PAIRS.length === 20, String(EYE_PATH_PAIRS.length));
 check("eye path reachable at h=0", eyePathReachable("C", "W", { x: 0, y: 0 }) === true);
 check("eye path blocked at h=E", eyePathReachable("C", "W", { x: 1, y: 0 }) === false);
+
+// ---- 头捕提线：θ 滚转（5 档 → ParamAngleZ）与 d 前倾（5 档 → LeanInput + 绿圈 r(d)）----
+const tt = new Tether(host);
+tt.setThetaTier(2);
+for (let i = 0; i < 30; i += 1) step(tt, 0.05);
+check("theta +2 → roll +16", Math.abs(tt.debug().out.roll - 16) < 0.2, tt.debug().out.roll.toFixed(2));
+tt.setThetaTier(-2);
+for (let i = 0; i < 30; i += 1) step(tt, 0.05);
+check("theta -2 → roll -16", Math.abs(tt.debug().out.roll + 16) < 0.2, tt.debug().out.roll.toFixed(2));
+tt.setThetaTier(-9);
+check("theta clamps to -2", tt.thetaTierValue() === -2, String(tt.thetaTierValue()));
+tt.setThetaTier(9);
+check("theta clamps to +2", tt.thetaTierValue() === 2, String(tt.thetaTierValue()));
+for (let i = 0; i < 30; i += 1) step(tt, 0.05);
+check("theta writes ParamAngleZ", Math.abs(written["ParamAngleZ"] - 16) < 0.5, String(written["ParamAngleZ"]));
+
+// θ 是唯一 roll 来源：头捕位置推边不再产生 base.roll 倾身。
+const tr = new Tether(host);
+tr.setCaptureImmediate(true);
+tr.setHeadCapture(host.width(), 450, 1);
+step(tr, 0.05);
+check("capture no longer rolls", Math.abs(tr.debug().base.roll) < 0.01, tr.debug().base.roll.toFixed(3));
+
+const dd = new Tether(host);
+check("green radius base = region.h/4", Math.abs(dd.greenRadius() - dd.getRegion().h / 4) < 0.01, dd.greenRadius().toFixed(2));
+dd.setDepthTier(2);
+for (let i = 0; i < 30; i += 1) step(dd, 0.05);
+check("depth +2 → LeanInput -8 (前倾负)", Math.abs(written["LeanInput"] + 8) < 0.5, String(written["LeanInput"]));
+check("green radius +2 → ×1.20", Math.abs(dd.greenRadius() / (dd.getRegion().h / 4) - 1.2) < 0.01, (dd.greenRadius() / (dd.getRegion().h / 4)).toFixed(3));
+dd.setDepthTier(-2);
+for (let i = 0; i < 30; i += 1) step(dd, 0.05);
+check("green radius -2 → ×0.80", Math.abs(dd.greenRadius() / (dd.getRegion().h / 4) - 0.8) < 0.01, (dd.greenRadius() / (dd.getRegion().h / 4)).toFixed(3));
+dd.setDepthTier(-9);
+check("depth clamps to -2", dd.depthTierValue() === -2, String(dd.depthTierValue()));
 
 process.exit(fails ? 1 : 0);

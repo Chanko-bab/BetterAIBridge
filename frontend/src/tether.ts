@@ -22,6 +22,8 @@ export interface TetherCaps {
     /** 有头部位移参数时为 true（PositionX / ParamPositionX1 …）。 */
     posX: boolean;
     posY: boolean;
+    /** 有自定义「前倾」参数 LeanInput 时为 true。 */
+    leanInput: boolean;
     /** position：写位置参数；lean：倾身近似；offset：整体位移兜底。 */
     mode: "position" | "lean" | "offset";
     level: TetherLevel;
@@ -88,6 +90,12 @@ export interface TetherDebug {
     out: { yaw: number; pitch: number; roll: number; eyeX: number; eyeY: number };
     /** 头捕写出的位置（-1..1，仅 mode=position 时有意义）。 */
     pos: { x: number; y: number };
+    /** 头捕 θ 滚转（度，平滑后）。 */
+    theta: number;
+    /** 头捕 d 前倾（度，平滑后）。 */
+    depth: number;
+    /** 绿圈半径 r(d)（像素）。 */
+    headRadius: number;
     /** 头捕活动区（舞台像素，左上角为 0,0；x/y 是中心点）。 */
     region: TetherRect;
     /** 当前可执行的角度天花板（头捕靠近边缘时会收窄），调试叠层用它画黄框。 */
@@ -114,6 +122,7 @@ export const TETHER_PARAMS = {
     angleZ: "ParamAngleZ",
     eyeBallX: "ParamEyeBallX",
     eyeBallY: "ParamEyeBallY",
+    leanInput: "LeanInput",
 } as const;
 
 /** 头部位移参数的候选名，按优先级（大肥鱼 PositionX，小幽灵 ParamPositionX1）。 */
@@ -128,7 +137,7 @@ const POSITION_GAIN = 0.85;
 export const TETHER_LIMITS = {
     yaw: 22,
     pitch: 12,
-    roll: 4,
+    roll: 16,
     eyeX: 0.95,
     eyeY: 0.75,
     /** 头捕位置跟手的时间常数（越小越快）；拖动时另走 captureImmediate。 */
@@ -144,6 +153,20 @@ export const TETHER_LIMITS = {
     /** 绝对头线结束后的淡回时长。 */
     releaseMs: 300,
 } as const;
+
+/** 头捕修饰：θ 滚转（tier -2..+2 → 角度，满幅 roll）。 */
+export const THETA_TIERS = [-16, -8, 0, 8, 16] as const;
+/** 头捕修饰：d 前倾（tier -2..+2 → 角度，试标）。 */
+export const DEPTH_TIERS = [-8, -4, 0, 4, 8] as const;
+/** 绿圈系数：r(d) = r0 * (1 + DEPTH_RADIUS_K * d角度)。 */
+export const DEPTH_RADIUS_K = 0.025;
+/** 前倾方向：大肥鱼 前倾.exp3.json = {LeanInput:-30}，前倾=负值；实测反了只改这里。 */
+export const LEAN_SIGN = -1;
+/** θ/d 档位平滑时间常数（秒）。 */
+export const THETA_DEPTH_TAU = 0.06;
+
+/** 把档位夹到 -2..+2 整数。 */
+const tierIndex = (tier: number): number => clamp(Math.round(Number.isFinite(tier) ? tier : 0), -2, 2);
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -210,6 +233,13 @@ export class Tether {
     private eyeTarget = { x: 0, y: 0 };
     private eyeMs = 0;
 
+    /** 头捕 θ 滚转档位（-2..+2 整数）与平滑值（度，写 ParamAngleZ）。 */
+    private thetaTier = 0;
+    private theta = 0;
+    /** 头捕 d 前倾档位（-2..+2 整数）与平滑值（度，写 LeanInput，正=后仰）。 */
+    private depthTier = 0;
+    private depth = 0;
+
     private lastTick = 0;
     private dropDuringLine = false;
     private lineCooldownUntil = 0;
@@ -238,6 +268,7 @@ export class Tether {
 
         const posX = TETHER_POSITION.x.some((id) => this.host.hasParam(id));
         const posY = TETHER_POSITION.y.some((id) => this.host.hasParam(id));
+        const leanInput = this.host.hasParam(TETHER_PARAMS.leanInput);
 
         let level: TetherLevel;
         if (angleX && angleY && angleZ) level = "full";
@@ -246,7 +277,7 @@ export class Tether {
         else level = "offsetOnly";
 
         const mode = posX || posY ? "position" : angleX || angleY ? "lean" : "offset";
-        return { angleX, angleY, angleZ, eyeBallX, eyeBallY, posX, posY, mode, level };
+        return { angleX, angleY, angleZ, eyeBallX, eyeBallY, posX, posY, leanInput, mode, level };
     }
 
     capabilities(): TetherCaps {
@@ -280,6 +311,8 @@ export class Tether {
         this.line.yaw = 0;
         this.line.pitch = 0;
         this.line.roll = 0;
+        this.theta = 0;
+        this.depth = 0;
     }
 
     setCaptureImmediate(on: boolean): void {
@@ -290,6 +323,29 @@ export class Tether {
     setCaptureGain(gain: number): void {
         const g = Number.isFinite(gain) ? gain : 1;
         this.captureGain = Math.max(0.2, Math.min(1, g));
+    }
+
+    /** 头捕 θ：滚转档位（-2..+2，5 档），唯一 roll 来源。 */
+    setThetaTier(tier: number): void {
+        this.thetaTier = tierIndex(tier);
+    }
+
+    thetaTierValue(): number {
+        return this.thetaTier;
+    }
+
+    /** 头捕 d：前倾档位（-2..+2，5 档），写 LeanInput 并改变绿圈半径。 */
+    setDepthTier(tier: number): void {
+        this.depthTier = tierIndex(tier);
+    }
+
+    depthTierValue(): number {
+        return this.depthTier;
+    }
+
+    /** 绿圈半径 r(d)：基准 region.h/4，前倾越大圈越大（系数 0.80~1.20）。 */
+    greenRadius(): number {
+        return (this.region.h / 4) * (1 + DEPTH_RADIUS_K * this.depth);
     }
 
     setPaused(paused: boolean): void {
@@ -521,6 +577,9 @@ export class Tether {
         const eyeTau = Math.max(0.03, this.eyeMs / 3000);
         this.eye.x = lerpExp(this.eye.x, this.eyeTarget.x, delta, eyeTau);
         this.eye.y = lerpExp(this.eye.y, this.eyeTarget.y, delta, eyeTau);
+        // 头捕 θ/d 档位平滑（0.06s）：滚轮跳档不硬切。
+        this.theta = lerpExp(this.theta, THETA_TIERS[this.thetaTier + 2], delta, THETA_DEPTH_TAU);
+        this.depth = lerpExp(this.depth, DEPTH_TIERS[this.depthTier + 2], delta, THETA_DEPTH_TAU);
         // 执行前回正：只把「拖蓝框」那份缓回 0，16 姿态底色不动。
         if (this.manualMs > 0) {
             const manualTau = Math.max(0.03, this.manualMs / 3000);
@@ -568,6 +627,9 @@ export class Tether {
             })(),
             out: this.compose(),
             pos: { ...this.basePos },
+            theta: this.theta,
+            depth: this.depth,
+            headRadius: this.greenRadius(),
             region: { ...this.region },
             ceilYaw: ceil.yaw,
             ceilPitch: ceil.pitch,
@@ -600,7 +662,6 @@ export class Tether {
         if (this.target.weight <= 0.001) {
             this.base.yaw = lerpExp(this.base.yaw, 0, dt, TETHER_LIMITS.captureAngleTau);
             this.base.pitch = lerpExp(this.base.pitch, 0, dt, TETHER_LIMITS.captureAngleTau);
-            this.base.roll = lerpExp(this.base.roll, 0, dt, TETHER_LIMITS.captureAngleTau);
             return;
         }
 
@@ -624,11 +685,9 @@ export class Tether {
         const soft = 1.4;
         const leanYaw = this.caps.mode === "position" ? 0 : Math.tanh(soft * u) * TETHER_LIMITS.yaw;
         const leanPitch = this.caps.mode === "position" ? 0 : -Math.tanh(soft * v) * TETHER_LIMITS.pitch;
-        const roll = Math.tanh(soft * u) * TETHER_LIMITS.roll;
 
         this.base.yaw = lerpExp(this.base.yaw, this.caps.angleX ? leanYaw : 0, dt, TETHER_LIMITS.captureAngleTau);
         this.base.pitch = lerpExp(this.base.pitch, this.caps.angleY ? leanPitch : 0, dt, TETHER_LIMITS.captureAngleTau);
-        this.base.roll = lerpExp(this.base.roll, this.caps.angleZ ? roll : 0, dt, TETHER_LIMITS.captureAngleTau);
     }
 
     private startLine(line: HeadLine, duration: number): void {
@@ -714,7 +773,8 @@ export class Tether {
         const ceil = this.angleCeilings();
         const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -ceil.yaw, ceil.yaw);
         const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -ceil.pitch, ceil.pitch);
-        const roll = clamp(this.base.roll + this.pose.roll + this.line.roll + this.manual.roll, -ceil.roll, ceil.roll);
+        // roll 由 θ 独占（头捕位置的倾身已移除）：theta + 姿态 + 头线 + 手动。
+        const roll = clamp(this.theta + this.pose.roll + this.line.roll + this.manual.roll, -ceil.roll, ceil.roll);
 
         // 眼线 = 头线子级偏移（头相对）。灰点位置就是眼睛偏移 e，单一真源在 this.eye。
         // 眼线锁线入侵公式：头线方向 h = (pose+line+manual)/天花板；眼可达 [max(-1,h-1), min(1,h+1)]。
@@ -744,6 +804,8 @@ export class Tether {
         if (this.caps.angleX) this.host.writeParam(TETHER_PARAMS.angleX, out.yaw);
         if (this.caps.angleY) this.host.writeParam(TETHER_PARAMS.angleY, out.pitch);
         if (this.caps.angleZ) this.host.writeParam(TETHER_PARAMS.angleZ, out.roll);
+        // 头捕前倾：LeanInput（大肥鱼 前倾=负值，故乘 LEAN_SIGN）。
+        if (this.caps.leanInput) this.host.writeParam(TETHER_PARAMS.leanInput, LEAN_SIGN * this.depth);
         if (this.caps.eyeBallX) this.host.writeParam(TETHER_PARAMS.eyeBallX, out.eyeX);
         if (this.caps.eyeBallY) this.host.writeParam(TETHER_PARAMS.eyeBallY, out.eyeY);
         if (this.host.setOffset) {
