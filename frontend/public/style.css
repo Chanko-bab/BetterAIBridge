@@ -1581,6 +1581,12 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
     touch-action: none;
 }
 .td-line:active { cursor: grabbing; }
+.td-eyelock {
+    z-index: 2;
+    background: rgba(239, 68, 68, .10);
+    border: 1px dashed rgba(239, 68, 68, .45);
+    pointer-events: none;
+}
 .td-head {
     z-index: 4;
     transform: translate(-50%, -50%);
@@ -1593,8 +1599,8 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
 .td-head:active { cursor: grabbing; }
 .td-eye {
     z-index: 5;
-    width: 13px;
-    height: 13px;
+    width: 24px;
+    height: 24px;
     transform: translate(-50%, -50%);
     border-radius: 50%;
     background: rgba(55, 65, 81, .92);
@@ -1603,8 +1609,8 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
     cursor: grab;
     touch-action: none;
 }
-/* 视觉仍是 13px，命中区扩到 26px，方便抓。 */
-.td-eye::after { content: ""; position: absolute; inset: -6.5px; border-radius: 50%; }
+/* 视觉 24px，命中区扩到 40px，方便抓。 */
+.td-eye::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
 .td-eye:active { cursor: grabbing; }
 .l2d-stage.is-live .l2d-preview { display: none; }
 .l2d-stage.is-loading .l2d-preview { opacity: .35; }

@@ -181,12 +181,13 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const debugLayer = document.createElement("div");
     debugLayer.className = "l2d-tether-debug";
     debugLayer.innerHTML =
-        '<div class="td-region"></div><div class="td-lock"></div><div class="td-line"></div><div class="td-head"></div><div class="td-eye"></div>';
+        '<div class="td-region"></div><div class="td-lock"></div><div class="td-line"></div><div class="td-eyelock"></div><div class="td-head"></div><div class="td-eye"></div>';
     const tdRegion = debugLayer.children[0] as HTMLElement;
     const tdLock = debugLayer.children[1] as HTMLElement;
     const tdLine = debugLayer.children[2] as HTMLElement;
-    const tdHead = debugLayer.children[3] as HTMLElement;
-    const tdEye = debugLayer.children[4] as HTMLElement;
+    const tdEyeLock = debugLayer.children[3] as HTMLElement;
+    const tdHead = debugLayer.children[4] as HTMLElement;
+    const tdEye = debugLayer.children[5] as HTMLElement;
     let tetherDebugOn = (() => {
         try {
             return localStorage.getItem("bab.tetherDebug") !== "0";
@@ -275,13 +276,13 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             tether.setHeadLine(nx * yawLimit, ny * pitchLimit, 0);
             return;
         }
-        // 眼线 = 世界视线：以红框中心为原点、红框为边界，映射到 -1..1（正=屏幕右/上）。
+        // 眼线 = 头线子级：以蓝框中心 lastBox 为原点，映射到 -1..1（正=右/上）。
         const dot = Math.max(12, Math.min(40, r.h * 0.1));
-        const rx = Math.max(1, r.w / 2 - dot / 2);
-        const ry = Math.max(1, r.h / 2 - dot / 2);
+        const rx = Math.max(1, box.w / 2 - dot / 2);
+        const ry = Math.max(1, box.h / 2 - dot / 2);
         tether.setGaze(
-            clampNum((p.x - r.x) / rx, -1, 1),
-            clampNum(-(p.y - r.y) / ry, -1, 1),
+            clampNum((p.x - lastBox.x) / rx, -1, 1),
+            clampNum(-(p.y - lastBox.y) / ry, -1, 1),
             60,
         );
     };
@@ -903,19 +904,32 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tdHead.style.width = `${box.h}px`;
         tdHead.style.height = `${box.h}px`;
 
-        // 灰点「眼线」：世界视线，画在红框坐标系里 = 头向 + 眼相对偏移。
-        // 直径随红框高变化（=红框高 × 0.1），「大小」一改就跟着缩放。
+        // 灰点「眼线」：头线子级，画在蓝框坐标里（蓝框中心=目视前方）。
+        // out.eyeX/eyeY 已是「头相对偏移」，直接归一化到蓝框半宽/半高。
         const dot = Math.max(12, Math.min(40, r.h * 0.1));
         tdEye.style.width = `${dot}px`;
         tdEye.style.height = `${dot}px`;
-        const hx = Math.max(-1, Math.min(1, d.out.yaw / yawLimit));
-        const hy = Math.max(-1, Math.min(1, d.out.pitch / pitchLimit));
-        const gx = Math.max(-1, Math.min(1, hx + d.out.eyeX / 0.95));
-        const gy = Math.max(-1, Math.min(1, hy + d.out.eyeY / 0.75));
-        const rxg = Math.max(1, r.w / 2 - dot / 2);
-        const ryg = Math.max(1, r.h / 2 - dot / 2);
-        tdEye.style.left = `${r.x + gx * rxg}px`;
-        tdEye.style.top = `${r.y - gy * ryg}px`;
+        const exN = Math.max(-1, Math.min(1, d.out.eyeX / 0.95));
+        const eyN = Math.max(-1, Math.min(1, d.out.eyeY / 0.75));
+        const rxg = Math.max(1, box.w / 2 - dot / 2);
+        const ryg = Math.max(1, box.h / 2 - dot / 2);
+        tdEye.style.left = `${bx + exN * rxg}px`;
+        tdEye.style.top = `${by - eyN * ryg}px`;
+
+        // 眼线锁线：入侵区域 = 蓝框内眼不可到达的那半边（随头线方向平移）。
+        // headNx>0 → 左半边入侵；headNx<0 → 右半边；=0 → 无。y 轴同理。
+        const hnx = Math.max(-1, Math.min(1, (d.manual.yaw + d.line.yaw + d.pose.yaw) / yawLimit));
+        const hny = Math.max(-1, Math.min(1, -(d.manual.pitch + d.line.pitch + d.pose.pitch) / pitchLimit));
+        let elx = 0, elw = 0, ely = 0, elh = 0;
+        if (hnx > 0.01) { elx = bx - box.w / 2; elw = (hnx - 1) * box.w / 2 + box.w / 2; }
+        else if (hnx < -0.01) { elx = bx + (hnx + 1) * box.w / 2; elw = box.w / 2 - (hnx + 1) * box.w / 2; }
+        if (hny > 0.01) { ely = by - box.h / 2; elh = (hny - 1) * box.h / 2 + box.h / 2; }
+        else if (hny < -0.01) { ely = by + (hny + 1) * box.h / 2; elh = box.h / 2 - (hny + 1) * box.h / 2; }
+        tdEyeLock.style.left = `${elx}px`;
+        tdEyeLock.style.top = `${ely}px`;
+        tdEyeLock.style.width = `${elw}px`;
+        tdEyeLock.style.height = `${elh}px`;
+        tdEyeLock.style.display = elw > 1 || elh > 1 ? "block" : "none";
 
         // 黄框「锁线」：只在动作期间露脸，尺寸按当次动作峰值收窄（幅度越大框越小）。
         // 锁线是「整个蓝框都落在里面」的区域：半宽 = 蓝框半宽 + 蓝框中心允许的行程。
