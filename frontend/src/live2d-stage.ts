@@ -190,6 +190,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         '<div class="td-head"></div><div class="td-step td-step-theta">θ</div>' +
         '<div class="td-step td-step-depth">d</div><div class="td-eye"></div>' +
         '<div class="td-hud"><div class="td-hud-head"><span class="td-hud-title">提线</span>' +
+        '<button type="button" class="td-hud-toggle td-hud-export">导出</button>' +
         '<button type="button" class="td-hud-toggle">收起</button></div>' +
         '<div class="td-hud-body"></div></div>' +
         // 身体层（L0 身线十字 + 抓柄 / L1 肩线 / L2 臂骨架）与引擎独占线抓柄（呼/眨）。
@@ -220,15 +221,40 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const tdL9Knob = debugLayer.children[17] as HTMLElement;
     const tdL10Knob = debugLayer.children[18] as HTMLElement;
     const tdHudBody = tdHud.querySelector(".td-hud-body") as HTMLElement;
-    const tdHudToggle = tdHud.querySelector(".td-hud-toggle") as HTMLButtonElement;
-    // HUD：12 根线逐行显示（值 + 来源驱动）；没接线的行显示灰态「无参数」。
-    const hudRows = new Map<string, { val: HTMLElement; src: HTMLElement }>();
+    const tdHudToggle = tdHud.querySelector(".td-hud-toggle:not(.td-hud-export)") as HTMLButtonElement;
+    const tdHudExport = tdHud.querySelector(".td-hud-export") as HTMLButtonElement;
+    // HUD：12 根线逐行显示（值 + 来源驱动）；没接线的行显示灰态「无参数」；行首眼睛单独显隐几何。
+    const lineVisible = new Map<LineId, boolean>();
+    const hudRows = new Map<string, { val: HTMLElement; src: HTMLElement; eye: HTMLButtonElement }>();
+    const applyLineVisible = () => {
+        const groups: Partial<Record<LineId, HTMLElement[]>> = {
+            L0: [tdL0Cross, tdL0Knob],
+            L1: [tdL1Seg, tdL1Arrow],
+            L2: [tdL2L as unknown as HTMLElement, tdL2R as unknown as HTMLElement],
+            L3: [tdHead],
+            L4: [tdLine],
+            L7: [tdEye],
+            L9: [tdL9Knob],
+            L10: [tdL10Knob],
+        };
+        for (const [id, els] of Object.entries(groups) as Array<[LineId, HTMLElement[]]>) {
+            const on = lineVisible.get(id) ?? true;
+            for (const el of els) el.style.display = on ? "" : "none";
+            const row = hudRows.get(id);
+            row?.eye.classList.toggle("off", !on);
+        }
+    };
     for (const id of LINE_ORDER) {
         const def = LINE_REGISTRY[id];
         const row = document.createElement("div");
         row.className = "td-hud-row";
         row.dataset.id = id;
         row.style.setProperty("--line-color", def.render.color);
+        const eye = document.createElement("button");
+        eye.type = "button";
+        eye.className = "td-hud-eye";
+        eye.title = "显示/隐藏该线几何";
+        eye.textContent = "●";
         const name = document.createElement("span");
         name.className = "td-hud-name";
         name.textContent = `${id} ${def.name}`;
@@ -236,10 +262,40 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         val.className = "td-hud-val";
         const src = document.createElement("span");
         src.className = "td-hud-src";
-        row.append(name, val, src);
+        eye.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            lineVisible.set(id, !(lineVisible.get(id) ?? true));
+            applyLineVisible();
+        });
+        row.append(eye, name, val, src);
         tdHudBody.appendChild(row);
-        hudRows.set(id, { val, src });
+        hudRows.set(id, { val, src, eye });
+        lineVisible.set(id, true);
     }
+    applyLineVisible();
+    // 导出当前 12 线值（录屏取证）：优先剪贴板，失败退回控制台。
+    tdHudExport.addEventListener("click", async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const lines = tether.debug().lines as ResolvedLine[];
+        const text = lines
+            .map((l) => {
+                const axes = Object.entries(l.axes)
+                    .map(([k, v]) => `${k} ${(v as number).toFixed(3)}`)
+                    .join(" ");
+                return `${l.id} ${LINE_REGISTRY[l.id].name} | ${axes} | ${l.source}`;
+            })
+            .join("\n");
+        try {
+            await navigator.clipboard.writeText(text);
+            tdHudExport.textContent = "已复制";
+        } catch {
+            console.log("[提线导出]\n" + text);
+            tdHudExport.textContent = "见控制台";
+        }
+        window.setTimeout(() => { tdHudExport.textContent = "导出"; }, 1200);
+    });
     // HUD 单独折叠（与 Ctrl+Shift+T 总开关相互独立）。
     let hudCollapsed = (() => {
         try {
