@@ -1697,6 +1697,23 @@ body[data-theme="dark"] .l2d-warn { background: #3a2e17; color: #f0c674; }
 .td-hud-val { color: #1e293b; white-space: nowrap; font-size: 10px; overflow: hidden; }
 .td-hud-val.none { color: #b6c2d2; }
 .td-hud-src { color: #2563eb; font-size: 9.5px; white-space: nowrap; }
+/* B5 隔离区：candidate 参数逐条预览 + 二值确认（对/反/无感）。 */
+.td-quarantine { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #e2e8f0; }
+.td-quarantine-title { font: 600 10px/1.4 "Microsoft YaHei", system-ui, sans-serif; color: #b45309; margin-bottom: 3px; }
+.td-quarantine-row { display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+.td-quarantine-name { flex: 1; color: #92400e; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-quarantine-btn {
+    padding: 1px 6px;
+    border: 1px solid #fdba74;
+    border-radius: 8px;
+    background: #fff7ed;
+    color: #c2410c;
+    font-size: 10px;
+    line-height: 1.5;
+    cursor: pointer;
+    pointer-events: auto;
+}
+.td-quarantine-btn:hover { background: #ffedd5; }
 /* 身体层：L0 身线十字+抓柄、L1 肩线、L2 臂骨架、L9/L10 引擎偏移抓柄（z 序 < 框 6 层）。 */
 .td-l0cross { z-index: 3; }
 .td-l0v, .td-l0h { position: absolute; }

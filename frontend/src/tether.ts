@@ -11,7 +11,7 @@
  */
 import { headState } from "./tether-presets";
 import { LINE_REGISTRY, resolveParam, type LineId, type ResolvedLine } from "./lines";
-import type { CapabilityTable } from "./capability";
+import { DEFAULT_COUPLING, DEFAULT_LIMITS, type Coupling, type Limits, type ParamTable } from "./capability";
 
 export type TetherLevel = "full" | "noRoll" | "eyesOnly" | "offsetOnly";
 
@@ -143,12 +143,8 @@ export const TETHER_POSITION = {
 /** 位移参数一般是 -1..1，写 0.85 就够到边，留一点余量防穿模。 */
 const POSITION_GAIN = 0.85;
 
+/** 时序/动画常量（非治理；治理数值全部来自 ParamTable.limits/coupling，见 capability.ts DEFAULT_LIMITS）。 */
 export const TETHER_LIMITS = {
-    yaw: 22,
-    pitch: 12,
-    roll: 16,
-    eyeX: 0.95,
-    eyeY: 0.75,
     /** 头捕位置跟手的时间常数（越小越快）；拖动时另走 captureImmediate。 */
     capturePosTau: 0.03,
     /** 头捕角度（倾身/滚转）的时间常数，略慢于位置，避免头抖。 */
@@ -278,7 +274,11 @@ export class Tether {
     private offsetWritten = new Map<string, number>();
 
     /** 能力自检结果（探测抓到的确切参数表）；null = 未探测，按注册表静态绑定。 */
-    private capability: CapabilityTable | null = null;
+    private capability: ParamTable | null = null;
+
+    /** 治理层限位 + 耦合边（B4：全部来自 ParamTable.limits/coupling，治理零硬编码数字）。 */
+    private limits: Limits = DEFAULT_LIMITS;
+    private coupling: Coupling[] = DEFAULT_COUPLING;
 
     private lastTick = 0;
     private dropDuringLine = false;
@@ -328,8 +328,10 @@ export class Tether {
      * 应用能力表（效果探测结果）。null = 清空，回到注册表静态绑定。
      * 表里 available:false 的线在 apply 里被彻底切断（不写任何参数）。
      */
-    setCapability(table: CapabilityTable | null): void {
+    setCapability(table: ParamTable | null): void {
         this.capability = table;
+        this.limits = table?.limits ?? DEFAULT_LIMITS;
+        this.coupling = table?.coupling ?? DEFAULT_COUPLING;
         // 绑定可能整体换名：清掉写入记忆，避免旧参数上的残留值/基线串到新绑定。
         this.lastWritten.clear();
         this.offsetWritten.clear();
@@ -337,7 +339,7 @@ export class Tether {
     }
 
     /** 当前能力表（调试/展示用）。 */
-    capabilityTable(): CapabilityTable | null {
+    capabilityTable(): ParamTable | null {
         return this.capability;
     }
 
@@ -528,9 +530,11 @@ export class Tether {
         this.eyeFrom = { ...this.eye };
         this.eyeT0 = now;
         this.eyeDurMs = ms;
+        const eyeGainX = LINE_REGISTRY.L7.axes.x.binding?.gain ?? 1;
+        const eyeGainY = LINE_REGISTRY.L7.axes.y.binding?.gain ?? 1;
         this.eyeTarget = {
-            x: clamp(spec.eyeX / TETHER_LIMITS.eyeX, -1, 1),
-            y: clamp(spec.eyeY / TETHER_LIMITS.eyeY, -1, 1),
+            x: clamp(spec.eyeX / eyeGainX, -1, 1),
+            y: clamp(spec.eyeY / eyeGainY, -1, 1),
         };
     }
 
@@ -578,7 +582,8 @@ export class Tether {
     /** 头线/头捕平级：角度天花板是固定自然极限，不随头捕位置收窄。
      *  动作撞红框由「锁线 + 执行前退回」解决，与头捕位置无关。 */
     angleCeilings(): { yaw: number; pitch: number; roll: number } {
-        return { yaw: TETHER_LIMITS.yaw, pitch: TETHER_LIMITS.pitch, roll: TETHER_LIMITS.roll };
+        const e = this.limits.headEllipsoid;
+        return { yaw: e[0], pitch: e[1], roll: e[2] };
     }
 
     /** 执行动作前的回正：manual 在 ms 内缓回 0（不占动作忙闸门，不碰姿态）。 */
@@ -629,9 +634,10 @@ export class Tether {
     /** 眼线锁线：给定头线方向 h（归一化 -1..1），返回眼偏移可达到范围（入侵公式，每轴）。 */
     /** 当前头线（pose+line+manual）归一化的头向，与蓝框投影同源。 */
     private headNormalized(): { x: number; y: number } {
+        const c = this.angleCeilings();
         return {
-            x: clamp((this.pose.yaw + this.line.yaw + this.manual.yaw) / TETHER_LIMITS.yaw, -1, 1),
-            y: clamp((this.pose.pitch + this.line.pitch + this.manual.pitch) / TETHER_LIMITS.pitch, -1, 1),
+            x: clamp((this.pose.yaw + this.line.yaw + this.manual.yaw) / c.yaw, -1, 1),
+            y: clamp((this.pose.pitch + this.line.pitch + this.manual.pitch) / c.pitch, -1, 1),
         };
     }
 
@@ -645,18 +651,31 @@ export class Tether {
         };
     }
 
+    /** 查耦合边强度：无该边 = 0（该耦合未启用）。治理耦合全部来自 ParamTable.coupling。 */
+    private couplingK(from: string, to: string, kind: "lockline" | "shrink"): number {
+        const e = this.coupling.find((c) => c.from === from && c.to === to && c.kind === kind);
+        return e ? e.k : 0;
+    }
+
     private eyeReach(headNx: number, headNy: number): { x: [number, number]; y: [number, number] } {
+        // 入侵公式（L4→L7 lockline）：视线可达 [h-1, h+1]；眯眼收窄（L10→L7 shrink）：半宽缩到 squintReach（提线治理 §2.8）。
+        const lock = this.couplingK("L4", "L7", "lockline") > 0;
+        const squint = this.eyeOpenOffset <= -0.15 && this.couplingK("L10", "L7", "shrink") > 0;
+        const half = squint ? this.limits.squintReach : 1;
+        const hx = lock ? headNx : 0;
+        const hy = lock ? headNy : 0;
         return {
-            x: [Math.max(-1, headNx - 1), Math.min(1, headNx + 1)],
-            y: [Math.max(-1, headNy - 1), Math.min(1, headNy + 1)],
+            x: [Math.max(-1, hx - half), Math.min(1, hx + half)],
+            y: [Math.max(-1, hy - half), Math.min(1, hy + half)],
         };
     }
 
     /** 眼线（灰点）：蓝框坐标 -1..1，蓝框中心 = 眼睛正中。直接写这份唯一真源。
      *  钳到当前头线的可达范围（入侵公式），ms<=0 时立即到位。 */
     setGaze(x: number, y: number, ms?: number): void {
-        const cx = clamp((this.pose.yaw + this.line.yaw + this.manual.yaw) / TETHER_LIMITS.yaw, -1, 1);
-        const cy = clamp((this.pose.pitch + this.line.pitch + this.manual.pitch) / TETHER_LIMITS.pitch, -1, 1);
+        const c = this.angleCeilings();
+        const cx = clamp((this.pose.yaw + this.line.yaw + this.manual.yaw) / c.yaw, -1, 1);
+        const cy = clamp((this.pose.pitch + this.line.pitch + this.manual.pitch) / c.pitch, -1, 1);
         const r = this.eyeReach(cx, cy);
         this.eyeFrom = { ...this.eye };
         this.eyeT0 = this.clock();
@@ -826,8 +845,9 @@ export class Tether {
         if (!Number.isFinite(this.basePos.y)) this.basePos.y = v * POSITION_GAIN;
 
         const soft = 1.4;
-        const leanYaw = this.caps.mode === "position" ? 0 : Math.tanh(soft * u) * TETHER_LIMITS.yaw;
-        const leanPitch = this.caps.mode === "position" ? 0 : -Math.tanh(soft * v) * TETHER_LIMITS.pitch;
+        const headEll = this.limits.headEllipsoid;
+        const leanYaw = this.caps.mode === "position" ? 0 : Math.tanh(soft * u) * headEll[0];
+        const leanPitch = this.caps.mode === "position" ? 0 : -Math.tanh(soft * v) * headEll[1];
 
         this.base.yaw = lerpExp(this.base.yaw, this.caps.angleX ? leanYaw : 0, dt, TETHER_LIMITS.captureAngleTau);
         this.base.pitch = lerpExp(this.base.pitch, this.caps.angleY ? leanPitch : 0, dt, TETHER_LIMITS.captureAngleTau);
@@ -910,15 +930,48 @@ export class Tether {
         return keys[keys.length - 1].v;
     }
 
+    /** B4 组合治理：合成结果先过「头部椭球 + 总俯仰」组合上限，再进入眼线锁线/蓝框投影。
+     *  数值全部来自 this.limits（ParamTable.limits），治理层零硬编码。 */
+    private govern(yaw: number, pitch: number, tilt: number): { yaw: number; pitch: number; tilt: number } {
+        const L = this.limits;
+        // 头部椭球：(yaw/a)² + (pitch/b)² + (roll/c)² ≤ 1，超出按比例缩量（三轴不同时满幅）。
+        const [a, b, c] = L.headEllipsoid;
+        const q = (yaw / a) ** 2 + (pitch / b) ** 2 + (tilt / c) ** 2;
+        let yy = yaw;
+        let pp = pitch;
+        let tt = tilt;
+        if (q > 1) {
+            const s = 1 / Math.sqrt(q);
+            yy = yaw * s;
+            pp = pitch * s;
+            tt = tilt * s;
+        }
+        // 总俯仰（L0→L4 shrink）：|ParamBodyAngleY(视觉°) + ParamAngleY(pitch)| ≤ totalPitch。
+        // ParamBodyAngleY = depth(档 ±2) × DEPTH_DEG_PER_TIER(4) × gain(3.75) = depth × 15（视觉 ±30°）。
+        if (this.couplingK("L0", "L4", "shrink") > 0) {
+            const bodyDeg = this.depth * DEPTH_DEG_PER_TIER * (LINE_REGISTRY.L0.axes.y.binding?.gain ?? 1);
+            const total = Math.abs(bodyDeg + pp);
+            if (total > L.totalPitch && total > 0) {
+                pp *= L.totalPitch / total;
+            }
+        }
+        return { yaw: yy, pitch: pp, tilt: tt };
+    }
+
     /** 解析：每帧把各通道合成为「提线值」（归一单位），应用层与调试层同源使用。 */
     private resolve(): ResolvedLine[] {
         // 无 eyeLead：头捕(基准)+姿态+头线+手动四层相加；眼线只在眼睛通道，不带动头。
         // 天花板统一走 angleCeilings()：钳制、蓝框投影、手动钳制三处同源。
         const ceil = this.angleCeilings();
-        const yaw = clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -ceil.yaw, ceil.yaw);
-        const pitch = clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -ceil.pitch, ceil.pitch);
-        // roll 由 θ 独占（头捕位置的倾身已移除）：theta + 姿态 + 头线 + 手动。
-        const tilt = clamp(this.theta + this.pose.roll + this.line.roll + this.manual.roll, -ceil.roll, ceil.roll);
+        // B4 组合治理：先过「头部椭球 + 总俯仰」，再进眼线锁线/投影。
+        const g = this.govern(
+            clamp(this.base.yaw + this.pose.yaw + this.line.yaw + this.manual.yaw, -ceil.yaw, ceil.yaw),
+            clamp(this.base.pitch + this.pose.pitch + this.line.pitch + this.manual.pitch, -ceil.pitch, ceil.pitch),
+            clamp(this.theta + this.pose.roll + this.line.roll + this.manual.roll, -ceil.roll, ceil.roll),
+        );
+        const yaw = g.yaw;
+        const pitch = g.pitch;
+        const tilt = g.tilt;
 
         // 眼线 = 头线子级偏移（头相对）。灰点位置就是眼睛偏移 e，单一真源在 this.eye。
         // 眼线锁线入侵公式：头线方向 h = (pose+line+manual)/天花板；眼可达 [max(-1,h-1), min(1,h+1)]。
@@ -928,12 +981,17 @@ export class Tether {
         const eyeNx = clamp(this.eye.x, reach.x[0], reach.x[1]);
         const eyeNy = clamp(this.eye.y, reach.y[0], reach.y[1]);
 
+        // 臂上摆上限（L1→L2 shrink）：耸肩越满，臂可上摆越小（提线治理 §2.5）。
+        const armUpCap = this.couplingK("L1", "L2", "shrink") > 0
+            ? Math.max(0, 1 - this.limits.armUpUnderShoulder * Math.abs(this.shoulder))
+            : 1;
+
         const ny = (v: number) => (Number.isFinite(v) ? v : 0);
         return [
             // 身体层：身线 x/z 手动、y 由 d（前倾档位）驱动；肩/臂暂无手动驱动（0 = 中性）。
             { id: "L0", axes: { x: ny(this.body.x), y: ny(this.depth), z: ny(this.body.z) }, source: "manual" },
             { id: "L1", axes: { y: ny(this.shoulder) }, source: "manual" },
-            { id: "L2", axes: { ...this.arm, la: ny(this.arm.la), ra: ny(this.arm.ra), lb: ny(this.arm.lb), rb: ny(this.arm.rb), hl: ny(this.arm.hl), hr: ny(this.arm.hr) }, source: "manual" },
+            { id: "L2", axes: { ...this.arm, la: clamp(ny(this.arm.la), 0, armUpCap), ra: clamp(ny(this.arm.ra), 0, armUpCap), lb: ny(this.arm.lb), rb: ny(this.arm.rb), hl: ny(this.arm.hl), hr: ny(this.arm.hr) }, source: "manual" },
             { id: "L3", axes: { x: ny(this.basePos.x), y: ny(this.basePos.y) }, source: "manual" },
             { id: "L4", axes: { yaw: ny(yaw), pitch: ny(pitch) }, source: "manual" },
             { id: "L5", axes: { tilt: ny(tilt) }, source: "manual" },
@@ -956,8 +1014,8 @@ export class Tether {
             pitch: l4.axes.pitch,
             roll: l5.axes.tilt,
             // 眼参数 = 视线(e) − 头向(h)：灰点在蓝框中心(e=0)时眼睛反向补偿头转角，视线始终正视前方。
-            eyeX: clamp(l7.axes.x, -1, 1) * TETHER_LIMITS.eyeX,
-            eyeY: clamp(l7.axes.y, -1, 1) * TETHER_LIMITS.eyeY,
+            eyeX: clamp(l7.axes.x, -1, 1) * (LINE_REGISTRY.L7.axes.x.binding?.gain ?? 1),
+            eyeY: clamp(l7.axes.y, -1, 1) * (LINE_REGISTRY.L7.axes.y.binding?.gain ?? 1),
         };
     }
 
@@ -980,7 +1038,9 @@ export class Tether {
                 if (ov) {
                     if (!this.host.hasParam(ov.param)) return;
                     const prev0 = this.lastWritten.get(ov.param) ?? 0;
-                    const next0 = (v as number) * ov.gain * ov.pol;
+                    // 写入契约 §7：raw = restOffset + v*gain*pol；v=0 时写 restOffset（出厂姿态），
+                    // 修复「探测/registry 写 0 把出厂姿态顶偏」的小幽灵/大肥鱼 bug。
+                    const next0 = (ov.restOffset ?? 0) + (v as number) * ov.gain * ov.pol;
                     if (Math.abs(next0) < 1e-6 && Math.abs(prev0) < 1e-6) return;
                     this.lastWritten.set(ov.param, next0);
                     this.host.writeParam(ov.param, next0);

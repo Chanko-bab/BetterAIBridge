@@ -3,7 +3,7 @@ import {Events, Window as WailsWindow} from "@wailsio/runtime";
 import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage} from "./live2d-stage";
 import type {Live2DStageHandle, StageAction, ExpressionSpec} from "./live2d-stage";
-import {capabilityRows, parseCapability} from "./capability";
+import {capabilityRows, parseParamTable} from "./capability";
 import {COMBOS, HEAD_LINES, EYE_LINES, POSE_COLUMNS, poseByPreset} from "./tether-presets";
 import {emotionToDirection, poseFromEmotion} from "./emotion-pose";
 import type {ActionSpec, Live2DModelInfo} from "../bindings/betteraibridge/models";
@@ -3938,6 +3938,10 @@ const renderChat = () => {
                         if (caption) caption.textContent = "站立 · 待机";
                     }
                 },
+                // B5：HUD 二值确认（对/反/无感）写回后落盘能力表，重跑不再问。
+                onCapabilityConfirm: (table) => {
+                    void AppService.WriteLive2DCapability(target, JSON.stringify(table)).catch(() => undefined);
+                },
             });
             if (token !== live2dPageToken) {
                 handle.dispose();
@@ -3952,12 +3956,12 @@ const renderChat = () => {
                     const hash = await AppService.Live2DModelHash(target).catch(() => "");
                     if (!hash) return;
                     const cachedText = await AppService.ReadLive2DCapability(target).catch(() => "");
-                    const cached = cachedText ? parseCapability(cachedText, hash) : null;
+                    const cached = cachedText ? parseParamTable(cachedText, hash) : null;
                     if (cached) {
                         handle.applyCapability(cached);
                         return;
                     }
-                    const table = await handle.probeCapability(hash);
+                    const table = await handle.probeParamTable(hash);
                     if (!table) return;
                     handle.applyCapability(table);
                     void AppService.WriteLive2DCapability(target, JSON.stringify(table)).catch(() => undefined);
@@ -4302,7 +4306,7 @@ const renderChat = () => {
                         btn.textContent = "检测中…";
                         try {
                             const hash = await AppService.Live2DModelHash(target).catch(() => "");
-                            const table = await handle.probeCapability(hash || "manual");
+                            const table = await handle.probeParamTable(hash || "manual");
                             if (table) {
                                 handle.applyCapability(table);
                                 void AppService.WriteLive2DCapability(target, JSON.stringify(table)).catch(() => undefined);

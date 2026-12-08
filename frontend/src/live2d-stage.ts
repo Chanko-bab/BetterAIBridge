@@ -13,52 +13,10 @@
  * - MEMORY_MB：Cubism 堆，大肥鱼的 moc3 就有 15.7 MiB，默认 16 MB 不够。
  */
 
-import { TETHER_LIMITS, Tether, type PoseSpec, type PoseState } from "./tether";
-import { LINE_ORDER, LINE_REGISTRY, LINE_ROI, PROBE_CANDIDATES, PROBE_PRIORITY, resolveParam, type LineId, type ResolvedLine } from "./lines";
+import { Tether, type PoseSpec, type PoseState } from "./tether";
+import { LINE_ORDER, LINE_REGISTRY, POL_SEMANTICS, PROBE_CANDIDATES, PROBE_PRIORITY, SEMANTIC_POS, resolveParam, type LineId, type ResolvedLine, type SemanticPos } from "./lines";
 import { headLineFor, pickWeighted, poseByPreset, uniformIn } from "./tether-presets";
-import { PROBE_MAGS, buildCapabilityTable, diffRatio, type CapabilityTable, type ProbeHit } from "./capability";
-
-interface ScreenShot {
-    px: Uint8Array;
-    w: number;
-    h: number;
-}
-
-/** 一帧灰度投影（列投影随 x、行投影随 y），用于估计整幅画面平移方向。 */
-const frameProfile = (shot: ScreenShot): { cols: Float32Array; rows: Float32Array } => {
-    const cols = new Float32Array(shot.w);
-    const rows = new Float32Array(shot.h);
-    for (let y = 0; y < shot.h; y += 1) {
-        let rowSum = 0;
-        for (let x = 0; x < shot.w; x += 1) {
-            const i = (y * shot.w + x) * 4;
-            const lum = shot.px[i] * 0.299 + shot.px[i + 1] * 0.587 + shot.px[i + 2] * 0.114;
-            cols[x] += lum;
-            rowSum += lum;
-        }
-        rows[y] = rowSum;
-    }
-    return { cols, rows };
-};
-
-/** 两条投影按 SAD 找最佳整像素平移量。 */
-const profileShift = (a: Float32Array, b: Float32Array, maxShift: number): number => {
-    let best = 0;
-    let bestCost = Infinity;
-    for (let s = -maxShift; s <= maxShift; s += 1) {
-        let cost = 0;
-        let n = 0;
-        for (let i = maxShift; i < a.length - maxShift; i += 1) {
-            cost += Math.abs(a[i] - b[i + s]);
-            n += 1;
-        }
-        if (n && cost / n < bestCost) {
-            bestCost = cost / n;
-            best = s;
-        }
-    }
-    return best;
-};
+import { buildParamTable, classifyAxis, directionSignal, polFromDirection, DEFAULT_LIMITS, DEFAULT_COUPLING, candidateBindings, confirmCandidate, type AxisBinding, type EvidenceDirection, type EvidenceParamDump, type EvidenceZeroDiff, type LineCapability, type ParamEvidence, type ParamTable, type QuarantineItem, type QuarantineVerdict } from "./capability";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
 
@@ -115,6 +73,8 @@ export interface Live2DStageOptions {
     slug?: string;
     expressions?: ExpressionSpec[];
     onStatus?: (status: Live2DStageStatus, detail?: string) => void;
+    /** 参数表被确认写回后回调（HUD 二值确认用），宿主据此落盘能力表。 */
+    onCapabilityConfirm?: (table: ParamTable) => void;
 }
 
 export interface Live2DStageHandle {
@@ -170,15 +130,21 @@ export interface Live2DStageHandle {
     currentPose(): PoseState | null;
     tetherDebug(): Record<string, unknown>;
     /** 应用能力表（探测结果）；null = 清空，回到注册表静态绑定。 */
-    applyCapability(table: CapabilityTable | null): void;
+    applyCapability(table: ParamTable | null): void;
     /** 当前能力表（未探测/未加载缓存时为 null）。 */
-    capabilityTable(): CapabilityTable | null;
-    /** 跑一次效果探测，返回能力表（失败返回 null）。modelHash 用于绑定缓存。 */
-    probeCapability(modelHash: string, opts?: { onProgress?: (msg: string) => void }): Promise<CapabilityTable | null>;
+    capabilityTable(): ParamTable | null;
+    /** 跑一次参数表落表（P0 语义 + P1 元信息 + P3 方向观测），返回 schema 2 表（失败返回 null）。modelHash 用于绑定缓存。 */
+    probeParamTable(modelHash: string, opts?: { onProgress?: (msg: string) => void }): Promise<ParamTable | null>;
+    /** 取证：产出阶段 A 证据包（D1 参数清单 / D2 方向比对 / D3 零位差分），D4 由 scripts/probe-evidence.ts 编排。 */
+    dumpParamEvidence(modelHash: string): Promise<ParamEvidence | null>;
     /** 最近一次探测失败的原因（空串 = 没失败），排查用。 */
     capabilityError(): string;
     /** 最近一次探测的逐轴诊断，排查用。 */
     capabilityDiagnostics(): string[];
+    /** 隔离区：所有待二值确认的 candidate 参数（含满幅可见位移 vis）。 */
+    quarantine(): QuarantineItem[];
+    /** 一次二值确认（对/反/无感）写回表；返回更新后的表（无此参数返回原表）。 */
+    confirmParam(lineId: LineId, axis: string, verdict: QuarantineVerdict): ParamTable | null;
     /** 只读的尺寸指标（调试用）：模型与画布的宽高、缩放、基准点。 */
     metrics(): Record<string, number>;
     tetherCaps(): { level: string; params: Record<string, boolean> };
@@ -331,6 +297,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         lineVisible.set(id, true);
     }
     applyLineVisible();
+    // B5 隔离区：candidate 参数逐条预览 + 二值确认（对/反/无感）。容器先建，
+    // 渲染函数在 capability 可用后（mount 后期）再绑定。
+    const quarantineBox = document.createElement("div");
+    quarantineBox.className = "td-quarantine";
+    tdHudBody.appendChild(quarantineBox);
+    let renderQuarantine: () => void = () => {
+        quarantineBox.style.display = "none";
+    };
     // 导出当前 12 线值（录屏取证）：优先剪贴板，失败退回控制台。
     tdHudExport.addEventListener("click", async (ev) => {
         ev.preventDefault();
@@ -468,8 +442,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         const p = stagePoint(ev);
         const r = tether.getRegion();
         const box = boxSide(r);
-        const yawLimit = Math.max(1, TETHER_LIMITS.yaw);
-        const pitchLimit = Math.max(1, TETHER_LIMITS.pitch);
+        const yawLimit = Math.max(1, DEFAULT_LIMITS.headEllipsoid[0]);
+        const pitchLimit = Math.max(1, DEFAULT_LIMITS.headEllipsoid[1]);
         const reachX = Math.max(1, r.w / 2 - box.w / 2);
         const reachY = Math.max(1, r.h / 2 - box.h / 2);
         if (dragKind === "head") {
@@ -1128,7 +1102,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     // 探测期间整套自写（提线/微动/位移）全部让路，只有探测自己的写入生效；
     // beforeModelUpdate 里的主循环看到 probing=true 直接返回。
     let probing = false;
-    let capability: CapabilityTable | null = null;
+    let capability: ParamTable | null = null;
     /** 最近一次探测失败的原因（空串 = 没失败）。 */
     let capabilityError = "";
     /** 最近一次探测的逐轴诊断（排查用，最多保留几十行）。 */
@@ -1141,18 +1115,25 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             // 单参数失败不影响探测其它参数。
         }
     };
-    const readParamLimit = (name: string): number => {
+    const readParamMeta = (name: string): { min: number; max: number; default: number; type: number } | null => {
         try {
             const raw = internal.coreModel as unknown as {
                 getParameterIndex(x: unknown): number;
-                getParameterMaximumValue(i: number): number;
                 getParameterMinimumValue(i: number): number;
+                getParameterMaximumValue(i: number): number;
+                getParameterDefaultValue(i: number): number;
+                getParameterType(i: number): number;
             };
             const idx = raw.getParameterIndex(internal.getIdSafe(name));
-            if (idx < 0) return 30;
-            return Math.max(Math.abs(raw.getParameterMaximumValue(idx)), Math.abs(raw.getParameterMinimumValue(idx)), 1);
+            if (idx < 0) return null;
+            return {
+                min: raw.getParameterMinimumValue(idx),
+                max: raw.getParameterMaximumValue(idx),
+                default: raw.getParameterDefaultValue(idx),
+                type: raw.getParameterType(idx),
+            };
         } catch {
-            return 30;
+            return null;
         }
     };
     /**
@@ -1181,23 +1162,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             return null;
         }
     };
-    /** 从整屏像素裁出逻辑坐标 ROI（纹理可能是 dpr 倍，按屏宽换算）。 */
-    const cropRoi = (shot: { px: Uint8Array; w: number; h: number }, rect: { x: number; y: number; w: number; h: number }): Uint8Array | null => {
-        const screenW = Math.max(1, app.renderer.screen.width);
-        const k = shot.w / screenW;
-        const tw = shot.w;
-        const th = shot.h;
-        const x0 = Math.max(0, Math.min(tw - 2, Math.round(rect.x * k)));
-        const y0 = Math.max(0, Math.min(th - 2, Math.round(rect.y * k)));
-        const w = Math.max(2, Math.min(Math.round(rect.w * k), tw - x0));
-        const h = Math.max(2, Math.min(Math.round(rect.h * k), th - y0));
-        const out = new Uint8Array(w * h * 4);
-        for (let row = 0; row < h; row += 1) {
-            const src = ((y0 + row) * tw + x0) * 4;
-            out.set(shot.px.subarray(src, src + w * 4), row * w * 4);
-        }
-        return out;
-    };
     /** 整屏差分（抽样 1/4 像素，便宜且对「整脸/整身动」敏感）。 */
     const diffRatioScreen = (a: { px: Uint8Array; w: number; h: number }, b: { px: Uint8Array; w: number; h: number }): number => {
         const n = Math.min(a.px.length, b.px.length);
@@ -1217,15 +1181,136 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         return total ? changed / total : 0;
     };
 
-    const applyCapability = (table: CapabilityTable | null) => {
-        capability = table;
-        tether.setCapability(table);
+    // ---- B3：噪声地板 ε + 回环（方案 §9 Task B3）----
+    // 阈值单位 = 逐像素最大通道差（0..255）。
+    const EPS_MAX = 16;      // ε 超此值 = 冻结不干净（呼吸/物理/动作仍在动）
+    const LOOP_EPS_MIN = 6;  // 回环阈值下限：ε≈0 时仍给浮点/物理残余留余量
+
+    /** 逐像素最大通道差取 p99（抽样 1/4 像素，与 diffRatioScreen 同采样）。 */
+    const pixelDiffP99 = (a: { px: Uint8Array; w: number; h: number }, b: { px: Uint8Array; w: number; h: number }): number => {
+        const n = Math.min(a.px.length, b.px.length);
+        const vals: number[] = [];
+        for (let i = 0; i + 12 < n; i += 16) {
+            let m = Math.abs(a.px[i] - b.px[i]);
+            m = Math.max(m, Math.abs(a.px[i + 1] - b.px[i + 1]));
+            m = Math.max(m, Math.abs(a.px[i + 2] - b.px[i + 2]));
+            m = Math.max(m, Math.abs(a.px[i + 3] - b.px[i + 3]));
+            vals.push(m);
+        }
+        if (!vals.length) return Infinity;
+        vals.sort((x, y) => x - y);
+        return vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.99))];
     };
 
-    /** 各线的命中阈值：默认 0.8%；眼线/手部像素变化天生小，单独放宽。 */
-    const PROBE_MIN_SCORE: Partial<Record<LineId, number>> = { L7: 0.0005, L2: 0.002 };
+    /** 噪声地板：同输入连渲两帧的 p99 差分。>0 说明冻结不干净（还有呼吸/物理/动作在动）。 */
+    const measureNoise = (): number => {
+        model.update(1000 / 60);
+        const a = captureScreen();
+        model.update(1000 / 60);
+        const b = captureScreen();
+        if (!a || !b) return Infinity;
+        return pixelDiffP99(a, b);
+    };
 
-    const probeCapability = async (modelHash: string, opts?: { onProgress?: (msg: string) => void }): Promise<CapabilityTable | null> => {
+    /** 冻结探测环境：停 ticker + 停动作 + 停物理（呼吸已在模型初始化时全局关：im.breath=null）。 */
+    const stopMotionAll = (): void => {
+        try {
+            (internal as unknown as { motionManager?: { stopAllMotions(): void } }).motionManager?.stopAllMotions?.();
+        } catch {
+            // 拿不到内部结构就跳过。
+        }
+    };
+
+    /** 满幅可见位移（像素）：写 min 抓一帧、写 max 抓一帧的 p99 差分；不可测返回 undefined。 */
+    const measureVis = (param: string, meta: { min: number; max: number; default: number }): number | undefined => {
+        setRawParam(param, meta.min);
+        model.update(1000 / 60);
+        const a = captureScreen();
+        setRawParam(param, meta.max);
+        model.update(1000 / 60);
+        const b = captureScreen();
+        setRawParam(param, meta.default);
+        model.update(1000 / 60);
+        if (!a || !b) return undefined;
+        return pixelDiffP99(a, b);
+    };
+
+    const applyCapability = (table: ParamTable | null) => {
+        capability = table;
+        tether.setCapability(table);
+        renderQuarantine();
+    };
+
+    /** 隔离区：所有待二值确认的 candidate 参数。 */
+    const quarantine = (): QuarantineItem[] => (capability ? candidateBindings(capability) : []);
+
+    /** 一次二值确认写回（对/反/无感）；更新内存表 + tether，并经 onCapabilityConfirm 通知宿主落盘。 */
+    const confirmParam = (lineId: LineId, axis: string, verdict: QuarantineVerdict): ParamTable | null => {
+        if (!capability) return null;
+        const next = confirmCandidate(capability, lineId, axis, verdict);
+        capability = next;
+        tether.setCapability(next);
+        options.onCapabilityConfirm?.(next);
+        renderQuarantine();
+        return next;
+    };
+
+    // 绑定隔离区渲染：能力表就绪后逐条显示 candidate（含 vis）+ 对/反/无感按钮。
+    renderQuarantine = () => {
+        const items = quarantine();
+        if (!items.length) {
+            quarantineBox.replaceChildren();
+            quarantineBox.style.display = "none";
+            return;
+        }
+        quarantineBox.style.display = "";
+        const title = document.createElement("div");
+        title.className = "td-quarantine-title";
+        title.textContent = `隔离区（${items.length}）`;
+        const list = document.createElement("div");
+        for (const item of items) {
+            const row = document.createElement("div");
+            row.className = "td-quarantine-row";
+            const name = document.createElement("span");
+            name.className = "td-quarantine-name";
+            name.textContent = `${item.lineId}.${item.axis} ${item.binding.param}${item.binding.vis === undefined ? "" : ` vis=${item.binding.vis.toFixed(2)}px`}`;
+            row.appendChild(name);
+            for (const v of ["对", "反", "无感"] as QuarantineVerdict[]) {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "td-quarantine-btn";
+                btn.textContent = v;
+                btn.addEventListener("click", (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    confirmParam(item.lineId, item.axis, v);
+                });
+                row.appendChild(btn);
+            }
+            list.appendChild(row);
+        }
+        quarantineBox.replaceChildren(title, list);
+    };
+    renderQuarantine();
+
+    /** 该线.轴的「语义正方向」锚点：候选里第一个带 SEMANTIC_POS 的标准参数（P3 方向观测用）。 */
+    const axisSemantic = (lineId: LineId, axis: string): { param: string; pos: SemanticPos } | null => {
+        const axes = PROBE_CANDIDATES[lineId];
+        if (!axes) return null;
+        for (const param of axes[axis] ?? []) {
+            const pos = SEMANTIC_POS[param];
+            if (pos) return { param, pos };
+        }
+        return null;
+    };
+
+    /**
+     * 参数表落表（方案 §6/§9 B1）：P0 语义 + P1 元信息 + P3 方向观测，产出 schema 2。
+     * 替代旧的像素扫描探测（probeCapability：按幅度判极性 + gain 重探，已废弃）。
+     * - 候选命中 POL_SEMANTICS 且 lineId/axis 一致 → 语义落表（gain 用 registry 值，pol 用惯例）。
+     * - 否则对候选里首个带 SEMANTIC_POS 的标准参数做方向观测（rest±1 全屏）→ probed。
+     */
+    const probeParamTable = async (modelHash: string, opts?: { onProgress?: (msg: string) => void }): Promise<ParamTable | null> => {
         if (disposed || probing) return capability;
         capabilityError = "";
         capabilityDiag = [];
@@ -1248,153 +1333,226 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         const wasPaused = paused;
         capabilityDiag.push(`params=${present.size}`);
         app.ticker.stop();
+        stopMotionAll();
         try {
             (internal as unknown as { physics?: unknown }).physics = undefined;
-            // ROI 用「画布可见区」的比例坐标：模型贴图按舞台铺满，比例与视觉位置一致。
-            const screenW = Math.max(1, app.renderer.screen.width);
-            const screenH = Math.max(1, app.renderer.screen.height);
-            const roiRect = (lineId: LineId) => {
-                const spec = LINE_ROI[lineId];
-                if (!spec) return null;
-                return {
-                    x: screenW * spec.x,
-                    y: screenH * spec.y,
-                    w: Math.max(8, screenW * spec.w),
-                    h: Math.max(8, screenH * spec.h),
-                };
-            };
-            const hits: ProbeHit[] = [];
+
+            // B3：噪声地板 ε + 回环门。冻结不干净或参数不可逆 → envUnstable 整批不落表。
+            const eps = measureNoise();
+            capabilityDiag.push(`ε=${Number.isFinite(eps) ? eps.toFixed(2) : "∞"}`);
+            if (!Number.isFinite(eps) || eps > EPS_MAX) {
+                capabilityError = `envUnstable：噪声地板 ε=${Number.isFinite(eps) ? eps.toFixed(2) : "∞"} 超 ${EPS_MAX}（冻结不干净，呼吸/物理/动作仍在动）`;
+                return null;
+            }
+            const loopMeta = new Map<string, { min: number; max: number; default: number }>();
+            for (const id of present) {
+                const m = readParamMeta(id);
+                if (m && m.max > m.min) loopMeta.set(id, { min: m.min, max: m.max, default: m.default });
+            }
+            const loopBase = captureScreen();
+            for (const [id, m] of loopMeta) setRawParam(id, m.max);
+            model.update(1000 / 60);
+            for (const [id, m] of loopMeta) setRawParam(id, m.min);
+            model.update(1000 / 60);
+            for (const [id, m] of loopMeta) setRawParam(id, m.default);
+            model.update(1000 / 60);
+            const loopEnd = captureScreen();
+            if (loopBase && loopEnd) {
+                const d = pixelDiffP99(loopBase, loopEnd);
+                const thr = Math.max(eps * 2, LOOP_EPS_MIN);
+                capabilityDiag.push(`回环 d=${d.toFixed(2)} thr=${thr.toFixed(2)} n=${loopMeta.size}`);
+                if (d > thr) {
+                    capabilityError = `envUnstable：回环差分 ${d.toFixed(2)} ≥ 阈值 ${thr.toFixed(2)}（参数不可逆/环境不稳定）`;
+                    return null;
+                }
+            }
+
+            const lines: Partial<Record<LineId, LineCapability>> = {};
             for (const lineId of PROBE_PRIORITY) {
                 const axes = PROBE_CANDIDATES[lineId];
-                if (!axes) continue;
-                for (const [axis, candidates] of Object.entries(axes)) {
-                    const def = LINE_REGISTRY[lineId];
+                const def = LINE_REGISTRY[lineId];
+                if (!axes || !def) continue;
+                const lineCap: LineCapability = { available: false, axes: {}, source: "none" };
+                for (const axis of Object.keys(axes)) {
                     const axisDef = def.axes[axis];
-                    if (!axisDef) continue;
-                    const half = Math.max(1, Math.abs(axisDef.max) || Math.abs(axisDef.min) || 1);
-                    const rect = roiRect(lineId);
-                    if (!rect) continue;
-                    for (const param of candidates) {
-                        if (!present.has(param)) continue;
-                        // 参数只算给它的「本族」轴：ParamAngleX 只服务 yaw，不抢 pitch。
-                        const ownAxis = Object.entries(axes).find(([, list]) => list.includes(param))?.[0];
-                        if (ownAxis !== axis) continue;
-                        const sat = readParamLimit(param);
-                        const maxMag = Math.min(PROBE_MAGS[PROBE_MAGS.length - 1], sat);
-                        // 基准帧：参数归零后的 ROI + 整屏。
-                        setRawParam(param, 0);
-                        model.update(1000 / 60);
-                        const baseShot = captureScreen();
-                        const base = baseShot ? cropRoi(baseShot, rect) : null;
-                        if (!baseShot || !base) {
-                            capabilityDiag.push(`${lineId}.${axis} ${param} capture:null rect=${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.w)}x${Math.round(rect.h)} screen=${Math.round(screenW)}x${Math.round(screenH)}`);
-                            continue;
+                    const candidates = axes[axis];
+                    if (!axisDef || !candidates?.length) continue;
+                    // P0 语义落表：候选命中 POL_SEMANTICS 且 lineId/axis 一致。
+                    const semanticParam = candidates.find((p) => {
+                        const sem = POL_SEMANTICS[p];
+                        return sem && sem.lineId === lineId && sem.axis === axis && present.has(p);
+                    });
+                    if (semanticParam) {
+                        const sem = POL_SEMANTICS[semanticParam];
+                        const meta = readParamMeta(semanticParam);
+                        const binding: AxisBinding = {
+                            param: semanticParam,
+                            gain: axisDef.binding?.gain ?? 1,
+                            pol: sem.pol,
+                            restOffset: meta?.default ?? 0,
+                            range: meta ? [meta.min, meta.max] : [axisDef.min, axisDef.max],
+                            status: "verified",
+                            consent: "semantic",
+                        };
+                        // B5：default 落在声明量程外 → candidate 进隔离区（不静默写坏），并测满幅 vis。
+                        if (meta && meta.max > meta.min && (meta.default < meta.min || meta.default > meta.max)) {
+                            binding.status = "candidate";
+                            binding.vis = measureVis(semanticParam, meta);
                         }
-                        let bestScore = 0;
-                        let bestMag = maxMag;
-                        let bestPol: 1 | -1 = 1;
-                        for (const mag of PROBE_MAGS) {
-                            if (mag > maxMag * 1.01) break;
-                            setRawParam(param, mag);
-                            model.update(1000 / 60);
-                            const plusShot = captureScreen();
-                            const plus = plusShot ? cropRoi(plusShot, rect) : null;
-                            const plusScore = plus && plusShot ? Math.max(diffRatio(base, plus), diffRatioScreen(baseShot, plusShot)) : 0;
-                            setRawParam(param, -mag);
-                            model.update(1000 / 60);
-                            const minusShot = captureScreen();
-                            const minus = minusShot ? cropRoi(minusShot, rect) : null;
-                            const minusScore = minus && minusShot ? Math.max(diffRatio(base, minus), diffRatioScreen(baseShot, minusShot)) : 0;
-                            const pol: 1 | -1 = plusScore >= minusScore ? 1 : -1;
-                            const score = Math.max(plusScore, minusScore);
-                            if (score > bestScore) {
-                                bestScore = score;
-                                bestMag = mag;
-                                bestPol = pol;
-                            }
-                            setRawParam(param, 0);
-                        }
-                        setRawParam(param, 0);
-                        // 方向：取「极性×幅值」那一帧与基准帧做整屏灰度投影，估平移方向，
-                        // 用来区分参数驱动的是横向（yaw）还是纵向（pitch）——模型参数名不可靠。
-                        setRawParam(param, bestMag * bestPol);
-                        model.update(1000 / 60);
-                        const dirShot = captureScreen();
-                        setRawParam(param, 0);
-                        let dx = 0;
-                        let dy = 0;
-                        if (dirShot) {
-                            const p0 = frameProfile(baseShot);
-                            const p1 = frameProfile(dirShot);
-                            dx = profileShift(p0.cols, p1.cols, 24);
-                            dy = profileShift(p0.rows, p1.rows, 24);
-                        }
-                        if (bestScore >= (PROBE_MIN_SCORE[lineId] ?? 0.008)) {
-                            hits.push({
-                                lineId,
-                                axis,
-                                param,
-                                mag: bestMag,
-                                gain: Math.max(0.05, Math.min(50, bestMag / half)),
-                                roiScore: bestScore,
-                                pol: bestPol,
-                                centroidDx: dx,
-                                centroidDy: dy,
-                            });
-                        }
-                        opts?.onProgress?.(`探测 ${lineId}.${axis} ← ${param}：${(bestScore * 100).toFixed(1)}%`);
-                        capabilityDiag.push(`${lineId}.${axis} ${param} sat=${sat.toFixed(1)} score=${bestScore.toFixed(4)} mag=${bestMag} pol=${bestPol} dx=${dx} dy=${dy}`);
+                        lineCap.axes[axis] = binding;
+                        lineCap.available = true;
+                        lineCap.source = "semantic";
+                        capabilityDiag.push(`${lineId}.${axis} semantic ← ${semanticParam} pol=${sem.pol} gain=${binding.gain} meta=[${meta ? `${meta.min},${meta.max},${meta.default},t${meta.type}` : "?"}]${binding.status === "candidate" ? ` vis=${binding.vis === undefined ? "?" : binding.vis.toFixed(2)}` : ""}`);
+                        continue;
                     }
+                    // P3 方向观测（别名/自定义参数兜底）：绑定候选里首个存在的参数，
+                    // 方向参考用候选里首个带 SEMANTIC_POS 的标准参数（该线语义正方向）。
+                    const anchor = axisSemantic(lineId, axis);
+                    const presentCandidate = candidates.find((p) => present.has(p));
+                    if (anchor && presentCandidate) {
+                        const meta = readParamMeta(presentCandidate);
+                        if (meta && meta.max > meta.min) {
+                            setRawParam(presentCandidate, meta.default - 1);
+                            model.update(1000 / 60);
+                            const shotA = captureScreen();
+                            setRawParam(presentCandidate, meta.default + 1);
+                            model.update(1000 / 60);
+                            const shotB = captureScreen();
+                            setRawParam(presentCandidate, meta.default);
+                            model.update(1000 / 60);
+                            if (shotA && shotB) {
+                                const sig = directionSignal(shotA, shotB, classifyAxis(lineId, axis));
+                                const pol = polFromDirection(sig, anchor.pos);
+                                const binding: AxisBinding = {
+                                    param: presentCandidate,
+                                    gain: axisDef.binding?.gain ?? 1,
+                                    pol,
+                                    restOffset: meta.default,
+                                    range: [meta.min, meta.max],
+                                    status: "verified",
+                                    consent: "probed",
+                                };
+                                // B5：default 落在声明量程外 → candidate 进隔离区，并测满幅 vis。
+                                if (meta.default < meta.min || meta.default > meta.max) {
+                                    binding.status = "candidate";
+                                    binding.vis = measureVis(presentCandidate, meta);
+                                }
+                                lineCap.axes[axis] = binding;
+                                lineCap.available = true;
+                                lineCap.source = "probed";
+                                capabilityDiag.push(`${lineId}.${axis} probed ← ${presentCandidate} pol=${pol} sig=[${sig.dx},${sig.dy},${sig.roll},${sig.morph}] meta=[${meta.min},${meta.max},${meta.default},t${meta.type}]${binding.status === "candidate" ? ` vis=${binding.vis === undefined ? "?" : binding.vis.toFixed(2)}` : ""}`);
+                                continue;
+                            }
+                        }
+                    }
+                    capabilityDiag.push(`${lineId}.${axis} 无命中 candidates=[${candidates.join(",")}]`);
                 }
+                if (lineCap.available) lines[lineId] = lineCap;
             }
-            // 去重：同一参数只保留分数最高的命中。
-            const byParam = new Map<string, ProbeHit>();
-            for (const h of hits) {
-                const cur = byParam.get(h.param);
-                if (!cur || h.roiScore > cur.roiScore) byParam.set(h.param, h);
+            opts?.onProgress?.(`落表完成：${Object.keys(lines).length}/${PROBE_PRIORITY.length} 线`);
+            return buildParamTable(modelHash, lines, DEFAULT_LIMITS, DEFAULT_COUPLING);
+        } catch (err) {
+            capabilityError = err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
+            return null;
+        } finally {
+            (internal as unknown as { physics?: unknown }).physics = prevPhysics;
+            probing = false;
+            if (!wasPaused) app.ticker.start();
+        }
+    };
+
+    /**
+     * 取证入口（阶段 A）：产出 D1 参数清单 / D2 方向比对 / D3 零位差分，
+     * 供 scripts/probe-evidence.ts 组装证据包（D4 幂等）。纯数据采集，不改探测主循环。
+     */
+    const dumpParamEvidence = async (modelHash: string): Promise<ParamEvidence | null> => {
+        if (disposed || probing) return null;
+        const present = new Set<string>();
+        try {
+            const count = internal.coreModel.getParameterCount();
+            for (let i = 0; i < count; i += 1) {
+                present.add(idHandleName(internal.coreModel.getParameterId(i)));
             }
-            const allHits = [...byParam.values()];
-            const chosen: ProbeHit[] = [];
-            const usedParams = new Set<string>();
-            // 头线最难：模型参数名不可靠（例如 乐魂 的 ParamAngleY2 可能驱动横向）。
-            // 规则：先认语义名/同族别名（ParamAngleX* / ParamAngleY*），再用实测平移方向兜底。
-            const CANONICAL_YAW = "ParamAngleX";
-            const CANONICAL_PITCH = "ParamAngleY";
-            const headHits = allHits.filter((h) => h.lineId === "L4").sort((a, b) => b.roiScore - a.roiScore);
-            const yawHit =
-                headHits.find((h) => h.param === CANONICAL_YAW) ??
-                headHits.find((h) => h.param.startsWith("ParamAngleX")) ??
-                headHits.find((h) => !h.param.startsWith("ParamAngleY") && Math.abs(h.centroidDx) > Math.abs(h.centroidDy));
-            if (yawHit) {
-                chosen.push({ ...yawHit, axis: "yaw" });
-                usedParams.add(yawHit.param);
+        } catch {
+            return null;
+        }
+        if (!present.size) return null;
+
+        const candidateSet = new Set<string>();
+        for (const axes of Object.values(PROBE_CANDIDATES)) {
+            for (const list of Object.values(axes)) {
+                for (const p of list) candidateSet.add(p);
             }
-            const pitchHit =
-                headHits.find((h) => !usedParams.has(h.param) && h.param === CANONICAL_PITCH) ??
-                headHits.find((h) => !usedParams.has(h.param) && h.param.startsWith("ParamAngleY")) ??
-                headHits.find((h) => !usedParams.has(h.param) && Math.abs(h.centroidDy) > Math.abs(h.centroidDx));
-            if (pitchHit) {
-                chosen.push({ ...pitchHit, axis: "pitch" });
-                usedParams.add(pitchHit.param);
+        }
+
+        probing = true;
+        const prevPhysics = (internal as unknown as { physics?: unknown }).physics;
+        const wasPaused = paused;
+        app.ticker.stop();
+        stopMotionAll();
+        try {
+            (internal as unknown as { physics?: unknown }).physics = undefined;
+
+            // D1 参数清单（不写参数）。
+            const d1: EvidenceParamDump[] = [];
+            const metaByName = new Map<string, { min: number; max: number; default: number; type: number }>();
+            for (const id of present) {
+                const meta = readParamMeta(id);
+                if (!meta) continue;
+                metaByName.set(id, meta);
+                d1.push({
+                    id,
+                    min: meta.min,
+                    max: meta.max,
+                    default: meta.default,
+                    type: meta.type,
+                    semantic: id in POL_SEMANTICS,
+                    candidate: candidateSet.has(id),
+                });
             }
-            // 其余线：同一「线.轴」取最高分；L4 的 yaw/pitch 已手工分好。
-            const axisBest = new Map<string, ProbeHit>();
-            for (const h of allHits) {
-                if (usedParams.has(h.param)) continue;
-                if (h.lineId === "L4" && (h.axis === "yaw" || h.axis === "pitch")) continue;
-                const key = `${h.lineId}.${h.axis}`;
-                const cur = axisBest.get(key);
-                if (!cur || h.roiScore > cur.roiScore) axisBest.set(key, h);
-            }
-            chosen.push(...axisBest.values());
-            const table = buildCapabilityTable(modelHash, chosen);
-            // 「无」：靠 PROBE_CANDIDATES 出现过、但一个轴都没命中的线，显式标记切断。
-            for (const lineId of PROBE_PRIORITY) {
-                if (!table.lines[lineId] && LINE_ROI[lineId]) {
-                    table.lines[lineId] = { available: false, axes: {}, source: "none" };
+
+            // D3 零位差分：F0 必须在任何写入前抓（刚加载 = 出厂姿态）。
+            const F0 = captureScreen();
+            for (const [id, meta] of metaByName) setRawParam(id, meta.default);
+            model.update(1000 / 60);
+            const F1 = captureScreen();
+            for (const [id] of metaByName) setRawParam(id, 0);
+            model.update(1000 / 60);
+            const F2 = captureScreen();
+            const d3: EvidenceZeroDiff = {
+                diffF0F1: F0 && F1 ? diffRatioScreen(F0, F1) : -1,
+                diffF0F2: F0 && F2 ? diffRatioScreen(F0, F2) : -1,
+            };
+
+            // D2 方向实测：每个命中 POL_SEMANTICS 的签名参数写 restOffset±1，跑方向观测器。
+            const d2: EvidenceDirection[] = [];
+            for (const [id, sem] of Object.entries(POL_SEMANTICS)) {
+                if (!present.has(id)) continue;
+                const meta = readParamMeta(id);
+                const semantic = SEMANTIC_POS[id];
+                if (!meta || !semantic) continue;
+                const cls = classifyAxis(sem.lineId, sem.axis);
+                const rest = meta.default;
+                setRawParam(id, rest - 1);
+                model.update(1000 / 60);
+                const B = captureScreen();
+                setRawParam(id, rest + 1);
+                model.update(1000 / 60);
+                const P = captureScreen();
+                setRawParam(id, rest);
+                if (!B || !P) {
+                    d2.push({ id, lineId: sem.lineId, axis: sem.axis, conventionPol: sem.pol, measuredPol: sem.pol, consistent: true, error: "capture:null" });
+                    continue;
                 }
+                const measuredPol = polFromDirection(directionSignal(B, P, cls), semantic);
+                d2.push({ id, lineId: sem.lineId, axis: sem.axis, conventionPol: sem.pol, measuredPol, consistent: measuredPol === sem.pol });
             }
-            return table;
+
+            // 复位：全写 default，保持 restOffset 假设的干净态。
+            for (const [id, meta] of metaByName) setRawParam(id, meta.default);
+            model.update(1000 / 60);
+
+            return { modelHash, generatedAt: new Date().toISOString(), d1, d2, d3 };
         } catch (err) {
             capabilityError = err instanceof Error ? `${err.message}\n${err.stack ?? ""}` : String(err);
             return null;
@@ -1520,8 +1678,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
         // 蓝框「头线」：头线 + 头捕平级，蓝框随角度合成移动；尺寸 = 红框一半（面积 1/4）。
         const box = boxSide(r);
-        const yawLimit = Math.max(1, TETHER_LIMITS.yaw);
-        const pitchLimit = Math.max(1, TETHER_LIMITS.pitch);
+        const yawLimit = Math.max(1, DEFAULT_LIMITS.headEllipsoid[0]);
+        const pitchLimit = Math.max(1, DEFAULT_LIMITS.headEllipsoid[1]);
         const reachX = Math.max(1, r.w / 2 - box.w / 2);
         const reachY = Math.max(1, r.h / 2 - box.h / 2);
         const nx = Math.max(-1, Math.min(1, (d.manual.yaw + d.line.yaw + d.pose.yaw) / yawLimit));
@@ -2107,20 +2265,29 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tetherDebug() {
             return tether.debug() as unknown as Record<string, unknown>;
         },
-        applyCapability(table: CapabilityTable | null) {
+        applyCapability(table: ParamTable | null) {
             applyCapability(table);
         },
-        capabilityTable(): CapabilityTable | null {
+        capabilityTable(): ParamTable | null {
             return capability;
         },
-        probeCapability(modelHash: string, opts?: { onProgress?: (msg: string) => void }) {
-            return probeCapability(modelHash, opts);
+        probeParamTable(modelHash: string, opts?: { onProgress?: (msg: string) => void }) {
+            return probeParamTable(modelHash, opts);
+        },
+        dumpParamEvidence(modelHash: string) {
+            return dumpParamEvidence(modelHash);
         },
         capabilityError(): string {
             return capabilityError;
         },
         capabilityDiagnostics(): string[] {
             return capabilityDiag.slice();
+        },
+        quarantine(): QuarantineItem[] {
+            return quarantine();
+        },
+        confirmParam(lineId: LineId, axis: string, verdict: QuarantineVerdict): ParamTable | null {
+            return confirmParam(lineId, axis, verdict);
         },
         metrics() {
             return {

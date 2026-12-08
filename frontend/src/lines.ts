@@ -305,6 +305,105 @@ export function resolveParam(binding: ParamBinding, has: (id: string) => boolean
     return null;
 }
 
+// ---- P0 语义表：标准 Cubism 参数名 → (线, 轴, 极性惯例) ----
+// 惯例值 = 待测假设（非结论）：取证工具 D2 对每模型实测方向并与此比对，
+// consent 记录 semantic(一致) / probed(不一致) / manual(人工)。
+// 见 提线探测自取-重设计方案.md §4。
+
+export interface SemanticBinding {
+    lineId: LineId;
+    axis: string;
+    /** 惯例极性：+1 原样，-1 取反。L0.y 因「d 正=前倾=参数负」为 -1，其余 +1。 */
+    pol: 1 | -1;
+}
+
+export const POL_SEMANTICS: Record<string, SemanticBinding> = {
+    ParamAngleX: { lineId: "L4", axis: "yaw", pol: 1 },
+    ParamAngleY: { lineId: "L4", axis: "pitch", pol: 1 },
+    ParamAngleZ: { lineId: "L5", axis: "tilt", pol: 1 },
+    ParamBodyAngleX: { lineId: "L0", axis: "x", pol: 1 },
+    ParamBodyAngleY: { lineId: "L0", axis: "y", pol: -1 },
+    ParamBodyAngleZ: { lineId: "L0", axis: "z", pol: 1 },
+    ParamShoulderY: { lineId: "L1", axis: "y", pol: 1 },
+    ParamArmLA: { lineId: "L2", axis: "la", pol: 1 },
+    ParamArmRA: { lineId: "L2", axis: "ra", pol: 1 },
+    ParamArmLB: { lineId: "L2", axis: "lb", pol: 1 },
+    ParamArmRB: { lineId: "L2", axis: "rb", pol: 1 },
+    ParamHandL: { lineId: "L2", axis: "hl", pol: 1 },
+    ParamHandR: { lineId: "L2", axis: "hr", pol: 1 },
+    ParamEyeBallX: { lineId: "L7", axis: "x", pol: 1 },
+    ParamEyeBallY: { lineId: "L7", axis: "y", pol: 1 },
+    ParamBrowLY: { lineId: "L8", axis: "browLY", pol: 1 },
+    ParamBrowRY: { lineId: "L8", axis: "browRY", pol: 1 },
+    ParamBrowLX: { lineId: "L8", axis: "browLX", pol: 1 },
+    ParamBrowRX: { lineId: "L8", axis: "browRX", pol: 1 },
+    ParamBrowLAngle: { lineId: "L8", axis: "browLAngle", pol: 1 },
+    ParamBrowRAngle: { lineId: "L8", axis: "browRAngle", pol: 1 },
+    ParamBrowLForm: { lineId: "L8", axis: "browLForm", pol: 1 },
+    ParamBrowRForm: { lineId: "L8", axis: "browRForm", pol: 1 },
+    ParamEyeLSmile: { lineId: "L8", axis: "eyeSmileL", pol: 1 },
+    ParamEyeRSmile: { lineId: "L8", axis: "eyeSmileR", pol: 1 },
+    ParamEyeBallForm: { lineId: "L8", axis: "eyeForm", pol: 1 },
+    ParamMouthForm: { lineId: "L8", axis: "mouthForm", pol: 1 },
+    ParamCheek: { lineId: "L8", axis: "cheek", pol: 1 },
+    ParamBreath: { lineId: "L9", axis: "offset", pol: 1 },
+    ParamEyeLOpen: { lineId: "L10", axis: "left", pol: 1 },
+    ParamEyeROpen: { lineId: "L10", axis: "right", pol: 1 },
+    ParamMouthOpenY: { lineId: "L11", axis: "open", pol: 1 },
+};
+
+// ---- P3 方向观测器：语义正方向约定 ----
+// 与 POL_SEMANTICS 对应：T 类用 dx/dy，R 类用 roll，M 类用 morph。
+// 帧约定 = directionSignal 的图像坐标：x 右+、y 下+（dy>0 表内容下移）。
+// 语义为「该线 pos 方向在灰阶投影上的位移方向」，是实测标定值，不是物理直觉（如「仰头」脸朝上但发冠下压 → 灰阶整体下移 → dy+1）。
+// 例外：ParamBreath 是膨胀非平移，观测器测不出方向（三模型实测方向不一致），D2 对其标记不可靠即可。
+// 见 提线探测自取-重设计方案.md §6。
+
+export interface SemanticPos {
+    dx?: 1 | -1;
+    dy?: 1 | -1;
+    roll?: 1 | -1;
+    morph?: 1 | -1;
+}
+
+export const SEMANTIC_POS: Record<string, SemanticPos> = {
+    // T 类（平移）。
+    ParamAngleX: { dx: 1 },
+    ParamAngleY: { dy: 1 },
+    ParamBodyAngleX: { dx: 1 },
+    ParamBodyAngleY: { dy: 1 },
+    ParamBodyAngleZ: { dx: 1 },
+    ParamShoulderY: { dy: 1 },
+    ParamArmLA: { dy: 1 },
+    ParamArmRA: { dy: 1 },
+    ParamArmLB: { dy: 1 },
+    ParamArmRB: { dy: 1 },
+    ParamHandL: { dy: 1 },
+    ParamHandR: { dy: 1 },
+    ParamEyeBallX: { dx: 1 },
+    ParamEyeBallY: { dy: 1 },
+    ParamBrowLY: { dy: 1 },
+    ParamBrowRY: { dy: 1 },
+    ParamBrowLX: { dx: 1 },
+    ParamBrowRX: { dx: -1 },
+    ParamBreath: { dy: 1 },
+    // R 类（旋转）。
+    ParamAngleZ: { roll: 1 },
+    // M 类（形变）。
+    ParamBrowLAngle: { morph: 1 },
+    ParamBrowRAngle: { morph: 1 },
+    ParamBrowLForm: { morph: 1 },
+    ParamBrowRForm: { morph: 1 },
+    ParamEyeLSmile: { morph: 1 },
+    ParamEyeRSmile: { morph: 1 },
+    ParamEyeBallForm: { morph: 1 },
+    ParamMouthForm: { morph: 1 },
+    ParamCheek: { morph: 1 },
+    ParamEyeLOpen: { morph: 1 },
+    ParamEyeROpen: { morph: 1 },
+    ParamMouthOpenY: { morph: 1 },
+};
+
 // ---- 能力自检：候选参数 + 区域 ROI（设计见 提线能力自检与参数抓取-方案.md） ----
 
 /** 每条线每轴的候选参数名（标准名在前，变体/别名在后）。 */
