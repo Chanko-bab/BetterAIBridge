@@ -46,7 +46,12 @@ export type {
     ModuleView,
     NannyFact,
     PackProgress,
+    ProbeBatchFile,
+    ProbeBatchInfo,
+    ProbeBatchReq,
+    ProbeCacheStat,
     RuntimeInfo,
     SmallBrainResult,
-    UpdateInfo
+    UpdateInfo,
+    WiringReply
 } from "./models.js";

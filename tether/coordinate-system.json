@@ -1,0 +1,526 @@
+{
+  "version": 1,
+  "unit": "du",
+  "origin": {
+    "x": 0,
+    "y": 0
+  },
+  "frames": {
+    "ActiveFrame": {
+      "id": "ActiveFrame",
+      "cn": "活线",
+      "center": {
+        "x": 0,
+        "y": 0
+      },
+      "size": {
+        "x": 120,
+        "y": 80
+      }
+    },
+    "AuxFrame": {
+      "id": "AuxFrame",
+      "cn": "辅线",
+      "center": {
+        "x": 0,
+        "y": -80
+      },
+      "size": {
+        "x": 120,
+        "y": 80
+      }
+    }
+  },
+  "lines": [
+    {
+      "id": "CaptureLine",
+      "cn": "捕线",
+      "shape": "circle",
+      "size": 20,
+      "container": "ActiveFrame",
+      "dofs": [
+        {
+          "key": "x",
+          "kind": "position",
+          "range": [
+            -40,
+            40
+          ],
+          "positive": "正=形象右移（屏幕左）",
+          "param": {
+            "target": "stage",
+            "std": "translation.x",
+            "pol": 1
+          }
+        },
+        {
+          "key": "y",
+          "kind": "position",
+          "range": [
+            -20,
+            20
+          ],
+          "positive": "正=形象上移（屏幕上）",
+          "param": {
+            "target": "stage",
+            "std": "translation.y",
+            "pol": 1
+          }
+        },
+        {
+          "key": "depth",
+          "kind": "size",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "正=前倾（朝屏幕外），负=后仰",
+          "param": {
+            "target": "param",
+            "std": "ParamBodyAngleY",
+            "pol": -1
+          }
+        },
+        {
+          "key": "tilt",
+          "kind": "angle",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "正=头向右肩侧倾（屏幕观感向左倾）",
+          "param": {
+            "target": "param",
+            "std": "ParamAngleZ",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "HeadLine",
+      "cn": "头线",
+      "shape": "rect",
+      "size": {
+        "x": 60,
+        "y": 40
+      },
+      "container": "ActiveFrame",
+      "dofs": [
+        {
+          "key": "x",
+          "kind": "position",
+          "range": [
+            -30,
+            30
+          ],
+          "positive": "正=脸朝屏幕右（智能体视角为左）",
+          "param": {
+            "target": "param",
+            "std": "ParamAngleX",
+            "pol": 1
+          }
+        },
+        {
+          "key": "y",
+          "kind": "position",
+          "range": [
+            -20,
+            20
+          ],
+          "positive": "正=仰头",
+          "param": {
+            "target": "param",
+            "std": "ParamAngleY",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "EyeLine",
+      "cn": "眼线",
+      "shape": "dot",
+      "size": 2,
+      "container": "HeadLine",
+      "dofs": [
+        {
+          "key": "x",
+          "kind": "position",
+          "range": [
+            -28,
+            28
+          ],
+          "positive": "正=看向形象右（屏幕左）",
+          "param": {
+            "target": "param",
+            "std": "ParamEyeBallX",
+            "pol": 1
+          }
+        },
+        {
+          "key": "y",
+          "kind": "position",
+          "range": [
+            -18,
+            18
+          ],
+          "positive": "正=看上",
+          "param": {
+            "target": "param",
+            "std": "ParamEyeBallY",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "ShoulderLine",
+      "cn": "肩线",
+      "shape": "bar",
+      "size": 20,
+      "container": "AuxFrame",
+      "dofs": [
+        {
+          "key": "y",
+          "kind": "slide",
+          "range": [
+            -40,
+            40
+          ],
+          "positive": "正=耸肩",
+          "param": {
+            "target": "param",
+            "std": "ParamShoulderY",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "ArmLine",
+      "cn": "臂线",
+      "shape": "arm-chain",
+      "size": 20,
+      "container": "AuxFrame",
+      "dofs": [
+        {
+          "key": "elbowL",
+          "kind": "angle",
+          "range": [
+            0,
+            1
+          ],
+          "positive": "模型标定",
+          "param": {
+            "target": "param",
+            "std": "ParamArmLA",
+            "pol": 1
+          }
+        },
+        {
+          "key": "wristL",
+          "kind": "angle",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "模型标定",
+          "param": {
+            "target": "param",
+            "std": "ParamArmLB",
+            "pol": 1
+          }
+        },
+        {
+          "key": "handL",
+          "kind": "position",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "模型标定",
+          "param": {
+            "target": "param",
+            "std": "ParamHandL",
+            "pol": 1
+          }
+        },
+        {
+          "key": "elbowR",
+          "kind": "angle",
+          "range": [
+            0,
+            1
+          ],
+          "positive": "模型标定",
+          "param": {
+            "target": "param",
+            "std": "ParamArmRA",
+            "pol": 1
+          }
+        },
+        {
+          "key": "wristR",
+          "kind": "angle",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "模型标定",
+          "param": {
+            "target": "param",
+            "std": "ParamArmRB",
+            "pol": 1
+          }
+        },
+        {
+          "key": "handR",
+          "kind": "position",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "模型标定",
+          "param": {
+            "target": "param",
+            "std": "ParamHandR",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "BodyLine",
+      "cn": "身线",
+      "shape": "rect",
+      "size": {
+        "x": 60,
+        "y": 40
+      },
+      "container": "AuxFrame",
+      "dofs": [
+        {
+          "key": "x",
+          "kind": "position",
+          "range": [
+            -30,
+            30
+          ],
+          "positive": "正=形象右倾（屏幕左）",
+          "param": {
+            "target": "param",
+            "std": "ParamBodyAngleX",
+            "pol": 1
+          }
+        },
+        {
+          "key": "y",
+          "kind": "position",
+          "range": [
+            -20,
+            20
+          ],
+          "positive": "正=形象向自身右扭转",
+          "param": {
+            "target": "param",
+            "std": "ParamBodyAngleZ",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "BreathLine",
+      "cn": "呼吸线",
+      "shape": "edge",
+      "size": 20,
+      "container": "AuxFrame",
+      "dofs": [
+        {
+          "key": "y",
+          "kind": "slide",
+          "range": [
+            -40,
+            40
+          ],
+          "positive": "正=吸气大，负=呼气小",
+          "param": {
+            "target": "param",
+            "std": "ParamBreath",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "LeftEyeLine",
+      "cn": "左眼线",
+      "shape": "edge",
+      "size": 10,
+      "container": "AuxFrame",
+      "dofs": [
+        {
+          "key": "y",
+          "kind": "slide",
+          "range": [
+            -40,
+            40
+          ],
+          "positive": "正=睁/瞪大，负=闭",
+          "param": {
+            "target": "param",
+            "std": "ParamEyeLOpen",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "RightEyeLine",
+      "cn": "右眼线",
+      "shape": "edge",
+      "size": 10,
+      "container": "AuxFrame",
+      "dofs": [
+        {
+          "key": "y",
+          "kind": "slide",
+          "range": [
+            -40,
+            40
+          ],
+          "positive": "正=睁/瞪大，负=闭",
+          "param": {
+            "target": "param",
+            "std": "ParamEyeROpen",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "MouthLine",
+      "cn": "嘴型线",
+      "shape": "dot",
+      "size": 20,
+      "container": "AuxFrame",
+      "dofs": [
+        {
+          "key": "open",
+          "kind": "slide",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "正=张到最大，负=闭合（中点=半张）",
+          "param": {
+            "target": "param",
+            "std": "ParamMouthOpenY",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "BrowLine",
+      "cn": "眉线",
+      "shape": "rect",
+      "size": {
+        "x": 40,
+        "y": 16
+      },
+      "container": "ActiveFrame",
+      "dofs": [
+        {
+          "key": "L",
+          "kind": "slide",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "正=抬左眉，负=压左眉",
+          "param": {
+            "target": "param",
+            "std": "ParamBrowLY",
+            "pol": 1
+          }
+        },
+        {
+          "key": "R",
+          "kind": "slide",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "正=抬右眉，负=压右眉",
+          "param": {
+            "target": "param",
+            "std": "ParamBrowRY",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "SmileEyeLine",
+      "cn": "笑眼线",
+      "shape": "dot",
+      "size": 16,
+      "container": "ActiveFrame",
+      "dofs": [
+        {
+          "key": "L",
+          "kind": "slide",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "正=左眼更弯（笑），负=更平",
+          "param": {
+            "target": "param",
+            "std": "ParamEyeLSmile",
+            "pol": 1
+          }
+        },
+        {
+          "key": "R",
+          "kind": "slide",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "正=右眼更弯（笑），负=更平",
+          "param": {
+            "target": "param",
+            "std": "ParamEyeRSmile",
+            "pol": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "MouthCornerLine",
+      "cn": "嘴角线",
+      "shape": "dot",
+      "size": 16,
+      "container": "AuxFrame",
+      "dofs": [
+        {
+          "key": "corner",
+          "kind": "slide",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "正=嘴角上扬，负=下撇",
+          "param": {
+            "target": "param",
+            "std": "ParamMouthForm",
+            "pol": 1
+          }
+        }
+      ]
+    }
+  ]
+}

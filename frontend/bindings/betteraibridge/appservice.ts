@@ -122,6 +122,13 @@ export function ClearModuleLog(id: string): $CancellablePromise<void> {
     return $Call.ByID(3504183887, id);
 }
 
+/**
+ * ClearProbeCache 清空整个探测缓存（编辑器里的「清理探测缓存」）。
+ */
+export function ClearProbeCache(): $CancellablePromise<$models.ProbeCacheStat> {
+    return $Call.ByID(224031179);
+}
+
 export function CloseCreateWindow(): $CancellablePromise<void> {
     return $Call.ByID(3680166814);
 }
@@ -554,6 +561,16 @@ export function PickArchive(): $CancellablePromise<$models.ArchiveInfo | null> {
 }
 
 /**
+ * serveLive2DFiles 只读地暴露 <root>/live2d/<slug>/model/** 给 WebView。
+ * 走 ServeFile 而不是 ReadFile：大模型有几十 MB，不能整个读进内存。
+ * PickLive2DBackground 让用户选一张背景图或一段 mp4，复制到 live2d/<slug>/bg/bg.<ext>，返回文件名。
+ * 背景按智能体存（不是按模型），换模型不丢。视频限 50 MB，只存文件、不转码。
+ */
+export function PickLive2DBackground(slug: string): $CancellablePromise<string> {
+    return $Call.ByID(591019971, slug);
+}
+
+/**
  * PickLive2DZip 只负责弹框选包，不安装。
  * 把「选择」和「解压」拆成两步，界面才能在两个阶段给不同文案；取消返回空路径。
  */
@@ -578,6 +595,10 @@ export function Ping(): $CancellablePromise<string> {
  */
 export function Presence(): $CancellablePromise<{ [_ in string]?: any } | null> {
     return $Call.ByID(1011482735);
+}
+
+export function ProbeCacheStat(): $CancellablePromise<$models.ProbeCacheStat> {
+    return $Call.ByID(2025445380);
 }
 
 export function QuitControl(): $CancellablePromise<void> {
@@ -643,6 +664,13 @@ export function ResetBackground(): $CancellablePromise<void> {
     return $Call.ByID(4188048021);
 }
 
+/**
+ * RunNannyWiring 对一个已落盘的探测包跑一轮视觉接线。
+ */
+export function RunNannyWiring(dir: string): $CancellablePromise<$models.WiringReply> {
+    return $Call.ByID(252795291, dir);
+}
+
 export function RuntimeInfo(): $CancellablePromise<$models.RuntimeInfo> {
     return $Call.ByID(1633320346);
 }
@@ -686,6 +714,14 @@ export function SaveLive2DView(slug: string, view: $models.Live2DView): $Cancell
  */
 export function SaveModuleSettings(id: string, values: { [_ in string]?: any } | null): $CancellablePromise<$models.ModuleSettingsView> {
     return $Call.ByID(3311553342, id, values);
+}
+
+/**
+ * SaveProbeBatch 落盘一次探测包：manifest.json / prompt.md / base.jpg / shots/*.jpg。
+ * 写完顺手做一次修剪（每模型 5 次、总量 200 MB）。
+ */
+export function SaveProbeBatch(req: $models.ProbeBatchReq): $CancellablePromise<$models.ProbeBatchInfo> {
+    return $Call.ByID(521439877, req);
 }
 
 /**

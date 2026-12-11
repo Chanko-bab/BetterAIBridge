@@ -33,6 +33,7 @@ type KernelConfig struct {
 	BaseURL    string `json:"base_url"`
 	Model      string `json:"model"`
 	SmallModel string `json:"small_model,omitempty"`
+	VisionModel string `json:"vision_model,omitempty"`
 	EntityName string `json:"entity_name"`
 }
 

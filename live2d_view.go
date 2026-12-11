@@ -19,6 +19,12 @@ type Live2DView struct {
 	AmpScale   float64 `json:"ampScale"`
 	// IdleMotion 是「微动」开关：呼吸式的位置漂移与随机眨眼、视线。
 	IdleMotion *bool `json:"idleMotion,omitempty"`
+	// 背景图层（按智能体存，与模型无关）：Bg 是 live2d/<slug>/bg/ 下的文件名。
+	Bg        string  `json:"bg,omitempty"`
+	BgType    string  `json:"bgType,omitempty"`    // image | video（缺省 image）
+	BgFit     string  `json:"bgFit,omitempty"`     // cover | contain
+	BgOpacity float64 `json:"bgOpacity,omitempty"` // 0..1
+	BgEnabled *bool   `json:"bgEnabled,omitempty"`
 }
 
 const live2DViewFile = "view.json"
@@ -41,6 +47,22 @@ func (v Live2DView) normalized() Live2DView {
 	if out.IdleMotion == nil {
 		on := true
 		out.IdleMotion = &on
+	}
+	// 背景：有图才谈贴合/不透明度；缺省 cover、不透明度 1。
+	if out.Bg != "" {
+		if out.BgType != "video" {
+			out.BgType = "image"
+		}
+		if out.BgFit != "contain" {
+			out.BgFit = "cover"
+		}
+		if out.BgOpacity <= 0 || out.BgOpacity > 1 {
+			out.BgOpacity = clampViewFloat(out.BgOpacity, 0.05, 1)
+		}
+		if out.BgEnabled == nil {
+			on := true
+			out.BgEnabled = &on
+		}
 	}
 	return out
 }

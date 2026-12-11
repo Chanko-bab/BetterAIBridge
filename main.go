@@ -290,6 +290,12 @@ func runSelector(st *Store) error {
 			SetTitle("选择 Live2D 模型压缩包").
 			PromptForSingleSelection()
 	}
+	svc.pickImage = func() (string, error) {
+		return app.Dialog.OpenFile().
+			AddFilter("背景图 / mp4", "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.mp4").
+			SetTitle("选择背景图或 mp4 视频").
+			PromptForSingleSelection()
+	}
 	svc.pickArchive = func() (string, error) {
 		return app.Dialog.OpenFile().
 			AddFilter("BAB 智能体存档", "*.babpak;*.zip").
@@ -465,6 +471,12 @@ func runAgent(st *Store, slug string) error {
 		return app.Dialog.OpenFile().
 			AddFilter("Live2D 模型包", "*.zip").
 			SetTitle("选择 Live2D 模型压缩包").
+			PromptForSingleSelection()
+	}
+	svc.pickImage = func() (string, error) {
+		return app.Dialog.OpenFile().
+			AddFilter("背景图 / mp4", "*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.mp4").
+			SetTitle("选择背景图或 mp4 视频").
 			PromptForSingleSelection()
 	}
 	svc.pickModule = func() (string, error) {

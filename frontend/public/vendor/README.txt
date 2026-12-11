@@ -3,7 +3,7 @@ live2dcubismcore.min.js
 
 来源：Live2D Cubism SDK for Web 的 Core/live2dcubismcore.min.js（带 Memory 适配层）
 获取方式：取自本机已有的 Python 版 BAB 产物
-        E:\MyPrograme\BetterAIBridge-Python版\BAB-build\vendor\live2dcubismcore.min.js
+        (来源：上一代 Python 版 BAB-build\vendor\live2dcubismcore.min.js，已归档到 归档\01-历史版本\)
         （2026-12-05 核对，与 jingyu-live2d-agent-main\web\vendor\ 下同名文件哈希一致）
 sha256：25AE938CB4FE282CE189B357BCC97E603D1E1F7EC78BF04150D401C23CDC792F
 大小：207,155 B

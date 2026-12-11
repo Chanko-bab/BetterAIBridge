@@ -424,6 +424,27 @@ export interface Live2DView {
      * IdleMotion 是「微动」开关：呼吸式的位置漂移与随机眨眼、视线。
      */
     "idleMotion"?: boolean | null;
+
+    /**
+     * 背景图层（按智能体存，与模型无关）：Bg 是 live2d/<slug>/bg/ 下的文件名。
+     */
+    "bg"?: string;
+
+    /**
+     * image | video（缺省 image）
+     */
+    "bgType"?: string;
+
+    /**
+     * cover | contain
+     */
+    "bgFit"?: string;
+
+    /**
+     * 0..1
+     */
+    "bgOpacity"?: number;
+    "bgEnabled"?: boolean | null;
 }
 
 /**
@@ -599,6 +620,45 @@ export interface PackProgress {
 }
 
 /**
+ * ProbeBatchFile 一张图：path 相对批次目录（如 "shots/05-pair.jpg"）。
+ */
+export interface ProbeBatchFile {
+    "path": string;
+    "dataURL": string;
+}
+
+export interface ProbeBatchInfo {
+    "dir": string;
+    "runAt": string;
+    "files": number;
+    "bytes": number;
+}
+
+/**
+ * ProbeBatchReq 一次「生成探测包」的提交。
+ */
+export interface ProbeBatchReq {
+    "modelHash": string;
+    "modelFile": string;
+    "slug": string;
+    "manifest": string;
+    "prompt": string;
+
+    /**
+     * 可选；空则用当前时间
+     */
+    "runAt": string;
+    "files": ProbeBatchFile[] | null;
+}
+
+export interface ProbeCacheStat {
+    "dir": string;
+    "bytes": number;
+    "runs": number;
+    "models": string[] | null;
+}
+
+/**
  * RuntimeInfo is the small amount of process state the control panel may show
  * without pretending that the kernel is already connected.
  */
@@ -646,6 +706,15 @@ export interface UpdateInfo {
     "assetSha256"?: string;
     "assetShaUrl"?: string;
     "checkedAt": string;
+}
+
+/**
+ * WiringReply 一次保姆接线的结果（Text 是合并后的 rows JSON）。
+ */
+export interface WiringReply {
+    "text": string;
+    "model": string;
+    "durationMs": number;
 }
 
 export interface emotionDebug {

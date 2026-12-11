@@ -8,7 +8,7 @@
  * 真正的探测（依赖 pixi 与模型内部结构）在 live2d-stage.ts 里实现。
  */
 
-import type { LineId } from "./lines";
+export type LineId = "L0" | "L1" | "L2" | "L3" | "L4" | "L5" | "L6" | "L7" | "L8" | "L9" | "L10" | "L11";
 
 // ---- P0/P3 语义：观测器类别（设计见 提线探测自取-重设计方案.md §6） ----
 

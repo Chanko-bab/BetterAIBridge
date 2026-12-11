@@ -3,7 +3,7 @@
 #define MyAppVersion "0.7.0"
 #endif
 #define MyAppExeName "BetterAIBridge.exe"
-#define MyShortcutName "BetterAIBridgeLauncher"
+#define MyShortcutName "BetterAIBridge"
 #define MyAppPublisher "Chanko"
 #define MyAppURL "https://github.com/Chanko-bab/BetterAIBridge"
 
@@ -114,7 +114,7 @@ begin
     Result := True;
 end;
 
-function LauncherConflictMessage: String;
+function ShortcutConflictMessage: String;
 var
   AppExe, Desk, Target: String;
 begin
@@ -170,7 +170,7 @@ end;
 // 返回非空字符串会中止安装并把这段文字显示给用户。
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  Result := LauncherConflictMessage;
+  Result := ShortcutConflictMessage;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

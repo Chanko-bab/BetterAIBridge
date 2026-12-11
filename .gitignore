@@ -9,4 +9,4 @@ betteraibridge.exe
 devdata*/
 frontend/.tmp-tether/
 
-.tmp-*\n
+.tmp-*/

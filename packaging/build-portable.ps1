@@ -8,7 +8,11 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
-    $goRoot = (Get-ChildItem -LiteralPath "E:\MyPrograme" -Directory -Filter "BetterAIbridge-GO*" | Select-Object -First 1).FullName + "\toolchain\go"
+    $wsRoot = Split-Path -Parent $root  # ...\BetterAIbridge-GO版
+    $goRoot = Join-Path $wsRoot "toolchain\go"
+    if (-not (Test-Path -LiteralPath (Join-Path $goRoot "bin\go.exe"))) {
+        throw "找不到便携 Go：$goRoot\bin\go.exe（从工作区根推导，不再写死盘符）"
+    }
     $goPath = Join-Path $env:USERPROFILE "go"
     $env:GOROOT = $goRoot
     $env:GOPATH = $goPath
