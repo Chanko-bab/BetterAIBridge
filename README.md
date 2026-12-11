@@ -2,6 +2,13 @@
 
 Windows 上的 AI 陪伴程序。这一版是 Go + Wails v3 的重写版：启动器 + 每个智能体一个独立进程 + 托盘常驻。
 
+## 代码从哪读起
+
+- 前端入口 `frontend/src/main.ts`（按 URL 决定选择器/面板/新建/详情/保姆），面板装配在 `frontend/src/panel/router.ts`；
+- 立绘舞台入口 `frontend/src/live2d-stage.ts`，概念模块都在 `frontend/src/live2d/`（一个文件一个概念）；
+- 完整地图：[docs/README.md](docs/README.md) → [docs/panel-frontend.md](docs/panel-frontend.md)；
+- 写代码前先读 [../文档/开发约定.md](../文档/开发约定.md)（文件大小闸门、docblock、分区规则）。
+
 ## 怎么用（便携版）
 
 1. 解压到一个空目录，双击 `BetterAIBridge.exe`。
