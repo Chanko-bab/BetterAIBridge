@@ -24,3 +24,10 @@ export function toast(message: string) {
     el.classList.add("show");
     window.setTimeout(() => el?.classList.remove("show"), 2600);
 }
+
+// 情绪的中文标签：设置页与保姆整理结果共用。
+export const EMOTION_LABELS: Record<string, string> = {
+    joy: "开心", love: "喜欢", pride: "自豪", anger: "生气",
+    anxiety: "焦虑", fear: "害怕", sadness: "难过", shame: "羞耻",
+    disgust: "厌恶", envy: "嫉妒", surprise: "惊讶", confusion: "困惑",
+};
