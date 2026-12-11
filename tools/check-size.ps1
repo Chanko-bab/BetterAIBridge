@@ -24,7 +24,9 @@ $failAt = 400
 # 每一条都要在 文档\开发约定.md §3 的清单里留痕；新增例外必须先写理由。
 $exceptions = @{
   'main.ts'                = '组装器：接线与壳，行数随功能增长，不承载业务概念'
-  'panel/chat.ts'          = '消息流/输入区/保姆栏三区，待拆'
+  'panel/chat/voice.ts'    = '语音进出：朗读开关 + 合成取音 + 录音转写 + PTT，单概念（音频 I/O）'
+  'panel/chat/conversation.ts' = '消息流与回合状态机，单概念'
+  'panel/chat/page.ts'      = '聊天页组装：骨架 + 接线，单页面'
   'panel/mods.ts'          = '列表+详情抽屉，待拆'
   'tether/probe.ts'        = '探测纯计算层，单概念（定帧快照与事实枚举共用参数表）'
   'tether/debugOverlay.ts' = '调试叠层，临时入口，单概念'

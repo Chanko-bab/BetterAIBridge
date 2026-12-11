@@ -20,7 +20,12 @@
 | `router.ts` | `PAGES`（页签顺序，Alt+1..7 绑定）、`PAGE_LEAVE`（离页收摊）、异常兜底 |
 | `types.ts` | `PageKey`、`AgentView`、`RuntimeInfo` 等共享类型 |
 | `core.ts` | `esc` / `toast` / `errText` / `fmtBytes` / `pageErrorCard` |
-| `chat.ts` | 聊天：历史、发送、朗读、保姆栏、主动消息轮询 |
+| `chat.ts` | 兼容入口（3 行再导出）；实现见 `chat/` 下七个小概念 |
+| `chat/page.ts` | 聊天页组装：骨架 DOM + 五处接线（消息流 / 语音 / 保姆栏 / 状态 / 输入区） |
+| `chat/conversation.ts` | 消息流与回合状态机：一次 SendChat 的段落地、发声、打断、历史加载 |
+| `chat/voice.ts` | 语音进出：朗读开关、合成取音、录音 → 转写、按住说话键 |
+| `chat/nanny.ts` / `chat/presence.ts` | 保姆栏（空栏即正常）/ 在线·忙碌 |
+| `chat/composer.ts` / `chat/proactive.ts` | 输入区（Enter / 打字中 / 工具键）/ 主动开口轮询（15s，切页停） |
 | `services.ts` | 服务：内核端口/状态、各服务开关 |
 | `mods.ts` | 模组：安装 .pbab、绑定/解绑、依赖检查、日志 |
 | `settings.ts` | 设置页外壳（1 行再导出）；实现见下两行 |

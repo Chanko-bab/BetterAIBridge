@@ -1,0 +1,95 @@
+// 聊天页组装：骨架 DOM + 五个概念的接线（消息流 / 语音 / 保姆栏 / 状态 / 输入区）。
+
+import type {PanelCtx} from "../shell";
+import type {AgentView} from "../types";
+import {esc} from "../core";
+import {createConversation} from "./conversation";
+import {createChatVoice} from "./voice";
+import {bindPresence} from "./presence";
+import {mountNanny} from "./nanny";
+import {bindComposer} from "./composer";
+import {startProactivePoll} from "./proactive";
+
+function chatPlaceholder(agent: AgentView | null): string {
+    // The program never decides what an agent is; the wizard's gender field is
+    // the only hint. Unknown falls back to TA instead of guessing 她.
+    const subject = agent?.gender === "女" ? "她"
+        : agent?.gender === "男" ? "他"
+            : agent?.gender === "无性别" ? "它"
+                : agent?.gender === "不设定" ? "祂"
+                    : "TA";
+    return `跟${subject}说点什么…（Enter 发送，Shift+Enter 换行）`;
+}
+
+export const renderChatPage = (ctx: PanelCtx): void => {
+    const {body, messages, proactiveQueue} = ctx;
+    const agent = ctx.agent;
+    body.innerHTML = `
+        <div class="chat-stage" id="chat-stage">
+            <section class="chat-column">
+                <div class="chat-column-head">
+                    <h1 class="panel-title">聊天</h1>
+                    <div class="chat-head-actions">
+                        <div class="presence-switch" aria-label="状态">
+                            <button class="presence-btn" data-presence="online">在线</button>
+                            <button class="presence-btn" data-presence="busy">忙碌</button>
+                            <label class="read-toggle" title="打开后她会把回复读出来"><input type="checkbox" id="read-toggle"/> 朗读</label>
+                            <span class="voice-wave" id="voice-wave" hidden></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="chat-card">
+                    <div class="chat-log" id="chat-log"></div>
+                    <div class="chat-composer">
+                        <div class="chat-actions">
+                            <button class="btn ghost" data-l4="图片">图片</button>
+                            <button class="btn ghost" id="chat-mic" title="按住说话（默认 Alt）">按住说话</button>
+                        </div>
+                        <textarea id="chat-input" rows="1" placeholder="${esc(chatPlaceholder(agent))}"></textarea>
+                        <button class="btn" id="chat-send">发送</button>
+                    </div>
+                </div>
+            </section>
+            <aside class="nanny-card" id="nanny-card">
+                <div class="nanny-head">
+                    <span class="nanny-title">保姆栏</span>
+                    <span class="nanny-head-actions">
+                        <button class="mini-btn" id="nanny-clear">清空</button>
+                        <button class="btn ghost nanny-open active" id="nanny-open" title="收起保姆栏">收起</button>
+                    </span>
+                </div>
+                <div class="nanny-log" id="nanny-log">
+                    <div class="nanny-empty">读取中…</div>
+                </div>
+            </aside>
+        </div>
+    `;
+
+    const stage = document.getElementById("chat-stage")!;
+    const nannyOpen = document.getElementById("nanny-open") as HTMLButtonElement;
+    const nannyLog = document.getElementById("nanny-log")!;
+    mountNanny(stage, nannyLog, nannyOpen);
+    bindPresence(Array.from(document.querySelectorAll<HTMLButtonElement>(".presence-btn")));
+
+    const log = document.getElementById("chat-log")!;
+    const input = document.getElementById("chat-input") as HTMLTextAreaElement;
+    const sendBtn = document.getElementById("chat-send") as HTMLButtonElement;
+
+    const voice = createChatVoice(() => document.getElementById("chat-input") as HTMLTextAreaElement | null);
+    voice.bindReadToggle(document.getElementById("read-toggle") as HTMLInputElement);
+    const micBtn = document.getElementById("chat-mic") as HTMLButtonElement | null;
+    if (micBtn) voice.bindMicButton(micBtn);
+    voice.bindPtt();
+
+    const conversation = createConversation({messages, logEl: log, input, queue: proactiveQueue}, voice);
+    conversation.loadHistory();
+
+    bindComposer(input, sendBtn, () => { void conversation.send(); });
+
+    startProactivePoll((items) => {
+        for (const m of items) {
+            messages.push({who: "agent", text: m.content});
+        }
+        conversation.paint();
+    });
+};
