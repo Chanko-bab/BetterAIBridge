@@ -152,6 +152,15 @@ export type ModuleFunctionRow = {
 
 export type ModuleFunctionsView = { enabled: boolean; instances: ModuleFunctionRow[] | null };
 
+/** P2「测试调用」的一步结果（health/detail/run）。 */
+export type ModuleCallResult = {
+    verb: string;
+    ok: boolean;
+    latencyMs: number;
+    result?: Record<string, unknown>;
+    error?: string;
+};
+
 export type ModuleCheckView = {
     id?: string;
     name?: string;

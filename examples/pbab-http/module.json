@@ -1,0 +1,19 @@
+{
+  "app": "0.7.0",
+  "id": "pbab-http-demo",
+  "name": "HTTP 参考实现",
+  "version": "0.1.0",
+  "description": "P2 传输层验收用的最小 PBAB：PowerShell TcpListener 起 /health 与四个动词，起来后向启动器注册一个功能实例。",
+  "author": {"name": "BetterAIbridge"},
+  "registration": "approval",
+  "entry": "run.cmd",
+  "functions": [
+    {
+      "key": "msg",
+      "name": "发消息",
+      "description": "往演示群发一条消息。",
+      "agentPrompt": "演示用：当用户说“发个消息”时用 msg。",
+      "capabilities": ["replyable"]
+    }
+  ]
+}

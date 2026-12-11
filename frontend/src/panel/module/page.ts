@@ -8,7 +8,7 @@ import {mountModuleLog} from "./log";
 import {mountModuleSettings} from "./settings";
 import {mountFunctionArea} from "./functions";
 import type {PanelCtx} from "../shell";
-import type {ModuleView} from "../types";
+import type {ModuleCallResult, ModuleView} from "../types";
 
 const modeText = (view: ModuleView): string => {
     const mode = (view.mode || "exclusive").toLowerCase();
@@ -41,7 +41,8 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
         <button class="btn ${m.enabled ? "ghost" : "primary"}" id="mod-enable">${m.enabled ? "停用" : "启用"}</button>
         ${m.running
             ? `<button class="btn ghost" id="mod-stop">停止进程</button>`
-            : `<button class="btn ghost" id="mod-start">启动进程</button>`}`;
+            : `<button class="btn ghost" id="mod-start">启动进程</button>`}
+        <button class="btn ghost" id="mod-test" title="按 P2 验收脚本调用 health / detail / run">测试调用</button>`;
     ctx.pageActions.querySelector<HTMLButtonElement>("#mod-enable")?.addEventListener("click", async (ev) => {
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;
@@ -82,6 +83,37 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
         }
     });
 
+    ctx.pageActions.querySelector<HTMLButtonElement>("#mod-test")?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        const box = ctx.body.querySelector<HTMLElement>("#mod-rpc");
+        if (box) box.innerHTML = `<div class="card mod-section"><p class="card-desc">正在调用 health / detail / run…</p></div>`;
+        try {
+            const results = await AppService.ModuleTest(m.id) as unknown as ModuleCallResult[];
+            if (box) {
+                box.innerHTML = `
+                    <div class="card mod-section">
+                        <h3 class="card-title">测试调用</h3>
+                        <p class="card-desc">P2 验收脚本：health → detail → run；失败项后面会写清原因。</p>
+                        ${results.map((r) => `
+                            <div class="rpc-line ${r.ok ? "ok" : "bad"}">
+                                <span class="rpc-verb">${esc(r.verb)}</span>
+                                <span class="rpc-state">${r.ok ? "ok" : "失败"}</span>
+                                <span class="rpc-ms">${r.latencyMs} ms</span>
+                            </div>
+                            ${r.ok
+                                ? (r.result && Object.keys(r.result).length ? `<pre class="rpc-body">${esc(JSON.stringify(r.result, null, 2))}</pre>` : "")
+                                : `<p class="rpc-err">${esc(r.error || "")}</p>`}`).join("")}
+                    </div>`;
+            }
+            window.dispatchEvent(new CustomEvent("bab:modules-changed"));
+        } catch (err) {
+            if (box) box.innerHTML = `<div class="card mod-section"><p class="rpc-err">${esc(String(err))}</p></div>`;
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
     const rows: Array<[string, string]> = [
         ["作者", m.author?.name || "未知"],
         ["版本", `v${m.version || "?"}`],
@@ -110,6 +142,7 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
                 ${rows.map(([k, v]) => `<div class="mod-info-row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}
             </dl>
         </div>
+        <div id="mod-rpc"></div>
         ${order.map((slot) => sections[slot]).join("")}`;
 
     await mountFunctionArea(ctx.body.querySelector<HTMLElement>("#mod-functions")!, m.id, m, reload);

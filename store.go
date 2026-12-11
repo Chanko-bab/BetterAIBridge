@@ -87,6 +87,10 @@ type runningRecord struct {
 type Store struct {
 	Root string
 	mu   sync.Mutex
+	// ports 记录本次运行里各模组实际使用的端口（manifest 没写 port 时由启动器分配）。
+	ports modulePorts
+	// gatewayURL 是启动器给模组回调自己的地址（如 http://127.0.0.1:52341）。
+	gatewayURL string
 }
 
 func dataRoot() string {

@@ -436,10 +436,21 @@ export function MemoryStats(): $CancellablePromise<{ [_ in string]?: any } | nul
 }
 
 /**
+ * ModuleCall 让面板手动跑一个动词（P2 验收用；P4/P5 会由链路内部调用）。
+ */
+export function ModuleCall(id: string, verb: string, payload: { [_ in string]?: any } | null): $CancellablePromise<$models.ModuleCallResult> {
+    return $Call.ByID(212995930, id, verb, payload);
+}
+
+/**
  * ModuleFunctions 返回模组页功能栏的数据（实例 + 权限 + 类型声明）。
  */
 export function ModuleFunctions(id: string): $CancellablePromise<$models.ModuleFunctionsView> {
     return $Call.ByID(2583728955, id);
+}
+
+export function ModuleGateway(): $CancellablePromise<$models.GatewayInfo> {
+    return $Call.ByID(3082250632);
 }
 
 /**
@@ -454,6 +465,13 @@ export function ModuleLog(id: string): $CancellablePromise<$models.ModuleLogView
  */
 export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSettingsView> {
     return $Call.ByID(2493773763, id);
+}
+
+/**
+ * ModuleTest 跑一遍 P2 验收脚本：health → detail → run（detail/run 失败不阻断，逐项回报）。
+ */
+export function ModuleTest(id: string): $CancellablePromise<$models.ModuleCallResult[] | null> {
+    return $Call.ByID(88721758, id);
 }
 
 /**

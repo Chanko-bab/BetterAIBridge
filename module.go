@@ -566,15 +566,28 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return ModuleView{}, fmt.Errorf("建模组数据目录失败：%w", err)
 	}
+	// P2：端口由清单声明；没写就由启动器分配并通过 BAB_MODULE_PORT 告知。
+	port := m.Port
+	if port == 0 {
+		if p, err := pickFreePort(); err == nil {
+			port = p
+		}
+	}
+	gwURL, _ := s.ensureGateway()
 	env := append(os.Environ(),
 		"BAB_DATA_ROOT="+s.Root,
 		"BAB_AGENT_ROOT="+s.AgentDir(slug),
 		"BAB_ENTITY="+filepath.Join(s.AgentDir(slug), "entity"),
 		"BAB_MODULE_ID="+m.ID,
 		"BAB_MODULE_DATA="+dataDir,
+		"BAB_MODULE_TOKEN="+ModuleToken(),
 	)
-	if m.Port > 0 {
-		env = append(env, fmt.Sprintf("BAB_MODULE_PORT=%d", m.Port))
+	if port > 0 {
+		env = append(env, fmt.Sprintf("BAB_MODULE_PORT=%d", port))
+		s.ports.set(m.ID, port)
+	}
+	if gwURL != "" {
+		env = append(env, "BAB_LAUNCHER_URL="+gwURL)
 	}
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
@@ -610,11 +623,13 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 func (s *Store) StopModule(id string) error {
 	pid, ok := s.moduleRunningPID(id)
 	if !ok {
+		s.ports.drop(id)
 		return nil
 	}
 	cmd := exec.Command("taskkill", "/PID", fmt.Sprint(pid), "/T", "/F")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	_ = cmd.Run()
 	_ = os.Remove(s.moduleRunningPath(id))
+	s.ports.drop(id)
 	return nil
 }

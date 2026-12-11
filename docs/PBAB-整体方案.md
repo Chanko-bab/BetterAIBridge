@@ -154,11 +154,11 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 **目标**：把“标准格式”变成可读写的磁盘结构。
 
-- [ ] `module.json` schema 扩展：`author`、`page`、`registration`、`functions[].agentPrompt/capabilities/aggregate`、`views`
-- [ ] `functions.json` 读写 + 迁移（无文件 = 空）
-- [ ] `bindings.json` 升级：`{agent, enabled, permissions}` + 旧格式迁移
-- [ ] 审批 API：`ApproveModuleFunction(moduleID, instance, approve, reason)`
-- [ ] Go 单测：清单解析、旧格式迁移、审批状态机
+- [x] `module.json` schema 扩展：`author`、`page`、`registration`、`functions[].agentPrompt/capabilities/aggregate`、`views`
+- [x] `functions.json` 读写 + 迁移（无文件 = 空）
+- [x] `bindings.json` 升级：`{agent, enabled, permissions}` + 旧格式迁移
+- [x] 审批 API：`ApproveModuleFunction(moduleID, instance, approve, reason)`
+- [x] Go 单测：清单解析、旧格式迁移、审批状态机
 
 **验收**：手写一份带 `author/page/functions/views` 的 module.json，启动器列表能读、非法字段能被拒。
 
@@ -166,10 +166,10 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 **目标**：功能实例能在 UI 上出现、被授权。
 
-- [ ] 注册/注销 API（`POST /v1/modules/functions`，先只做启动器内部调用路径 + demo 包）
-- [ ] 功能栏渲染：实例行、状态点（pending/active/rejected）、三权限开关、Popover
-- [ ] 审批提示：toast + 功能栏内“待审批”行
-- [ ] 启用单开关接入（enabled → 自动拉起进程的骨架）
+- [x] 注册/注销 API（`POST /v1/modules/functions`，先只做启动器内部调用路径 + demo 包）
+- [x] 功能栏渲染：实例行、状态点（pending/active/rejected）、三权限开关、Popover
+- [x] 审批提示：toast + 功能栏内“待审批”行
+- [x] 启用单开关接入（enabled → 自动拉起进程的骨架）
 
 **验收**：用 demo PBAB 注册两个实例，一个 auto、一个 approval；批准后功能栏与菜单同步。
 
@@ -177,10 +177,10 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 **目标**：启动器真的能调模组。
 
-- [ ] 启动时生成 token、下发 `BAB_MODULE_TOKEN`/`BAB_LAUNCHER_URL`
-- [ ] `GET /health` 握手（10s）+ 失败标记
-- [ ] RPC 客户端：四动词、超时、错误映射、`module_rpc.log`
-- [ ] demo PBAB 提供 HTTP 服务与四个动词样例
+- [x] 启动时生成 token、下发 `BAB_MODULE_TOKEN`/`BAB_LAUNCHER_URL`
+- [x] `GET /health` 握手（10s）+ 失败标记
+- [x] RPC 客户端：四动词、超时、错误映射、`module_rpc.log`
+- [x] demo PBAB 提供 HTTP 服务与四个动词样例
 
 **验收**：模组页点“测试调用”能拿到 demo 的 detail/run 返回；超时与 401 有明确提示。
 

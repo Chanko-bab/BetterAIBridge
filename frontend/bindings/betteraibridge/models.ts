@@ -349,6 +349,14 @@ export interface FunctionSpec {
 }
 
 /**
+ * GatewayInfo 给面板显示“回调地址 / 端口”，不暴露 token。
+ */
+export interface GatewayInfo {
+    "url": string;
+    "running": boolean;
+}
+
+/**
  * ImportReport 落到 entity/import-report.json，导入后可以回看做了什么。
  */
 export interface ImportReport {
@@ -484,6 +492,17 @@ export interface Live2DView {
 export interface ModuleAuthor {
     "name"?: string;
     "avatar"?: string;
+}
+
+/**
+ * ModuleCallResult 是“测试调用”的一步结果，前端直接摆表格。
+ */
+export interface ModuleCallResult {
+    "verb": string;
+    "ok": boolean;
+    "latencyMs": number;
+    "result"?: { [_ in string]?: any } | null;
+    "error"?: string;
 }
 
 /**

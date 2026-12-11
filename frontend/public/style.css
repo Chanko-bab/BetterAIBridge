@@ -245,6 +245,16 @@ button { cursor: pointer; }
 .mod-info-row:last-child { border-bottom: 0; }
 .mod-info-row dt { min-width: 120px; margin: 0; color: var(--muted); font-size: 12px; }
 .mod-info-row dd { margin: 0; color: var(--ink); font-size: 12px; word-break: break-all; }
+
+/* P2「测试调用」：一行一个动词，成功/失败分开上色，响应体折在 pre 里。 */
+.rpc-line { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-size: 12px; }
+.rpc-verb { min-width: 64px; font-weight: 600; }
+.rpc-state { font-size: 11px; padding: 1px 7px; border-radius: 999px; }
+.rpc-line.ok .rpc-state { color: #1b7f4b; background: #e8f6ee; }
+.rpc-line.bad .rpc-state { color: #b3261e; background: #fdecea; }
+.rpc-ms { color: var(--muted); font-variant-numeric: tabular-nums; }
+.rpc-body { margin: 4px 0 10px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; font-size: 11px; white-space: pre-wrap; word-break: break-all; color: var(--ink); }
+.rpc-err { margin: 2px 0 10px; color: #b3261e; font-size: 12px; }
 .nav-item {
     border: 0; background: transparent; text-align: left;
     padding: 10px 12px; border-radius: 10px; color: var(--ink); font-size: 13px; line-height: 1.4;

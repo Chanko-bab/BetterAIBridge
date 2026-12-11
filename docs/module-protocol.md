@@ -53,12 +53,22 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 | 功能表随列表返回 | 已实现（`ModuleView.functions`，绑定已重生成） |
 | 功能表 `functions` | 已实现（解析 + 校验；P1 起模组页第 2 栏按实例渲染，见 `docs/概念地图.md` §2.1.1） |
 | 实例注册 / 审批 / 注销 / 三权限 | 已实现（`module_functions.go`：`functions.json` 落盘、`bindings.json` v2、面板四个方法 + 两个注册方法） |
-| 注册入口（PBAB → 启动器 的 HTTP 调用） | **未接**：启动器侧实现已就位，但还没有 HTTP 监听/鉴权入口，也没有 PBAB 侧的调用端 |
-| `detail/run/append/execute` 的 RPC 调用 | **仅有声明与展示**：启动器还没真的发这四个动词；等第一批真实 PBAB 时再按需接（届时补请求/响应 schema 与超时） |
+| 注册入口（PBAB → 启动器 的 HTTP 调用） | 已实现（P2）：启动器在 loopback 起回调网关，`POST /v1/functions/register`、`POST /v1/functions/unregister`、`GET /health`；token 每次启动随机，走 `X-Bab-Token` 或 `Authorization: Bearer` |
+| `detail/run/append/execute` 的 RPC 调用 | 已实现（P2）：启动器 → 模组 `POST /v1/<verb>` + `GET /health`，5 秒超时、错误映射、`logs/module_rpc.log`；面板「测试调用」按 health→detail→run 跑一遍 |
 | 绑定三态 / 配置 / 日志 | 见 `module-binding.md`、`module-settings.md`、`module-log.md` |
 
 权限存储：`bindings.json` 的 `permissions[instanceID] = {context,memory,emotion}`；注销实例时权限一并删除。启用开关与“停用即停进程”也记在这份绑定态里。
 
+### 4.1 传输约定（P2）
+
+- **端口**：清单写了 `port` 就用清单；没写由启动器分配空闲端口，通过 `BAB_MODULE_PORT` 告知。端口只在本进程内存里记着（`store.ports`），重启后由模组重新绑定。
+- **环境变量**：`BAB_MODULE_PORT`、`BAB_MODULE_TOKEN`、`BAB_LAUNCHER_URL`、`BAB_MODULE_ID`、`BAB_MODULE_DATA`（原有的 `BAB_DATA_ROOT`/`BAB_AGENT_ROOT`/`BAB_ENTITY` 保留）。
+- **PBAB → 启动器**：`POST {BAB_LAUNCHER_URL}/v1/functions/register`（body `{kind,local,name}`，头 `X-Bab-Module: <id>`）；`unregister`（body `{id,reason}`）。token 不对 → 401，启动器不回显 token。
+- **启动器 → PBAB**：`GET /health`，`POST /v1/detail|run|append|execute`，body 为 JSON 对象，响应也必须是 JSON 对象；401 提示“token 不匹配”、404 提示“没实现该动词”、5 秒超时提示“没响应”。
+- **验收**：模组页「测试调用」对 `examples/pbab-http` 得到 health/detail/run 三行 ok；停掉模组后同按钮给出“没声明 port / 没有正在运行的端口”。
+
 ## 5. 测试
 
 `module_functions_test.go`：归一化（trim、endpoint 小写）、缺 name/重复 key/坏动词拒绝、旧包无 functions 照常读；以及实例注册→待审批→批准/拒绝（含拒绝冷却与 removed 恢复原 id）、三权限持久化与注销失效、`bindings.json` v1→v2 迁移、清单新字段（能力/registration/page/view 引用）校验。
+
+`module_rpc_test.go`：假模组（httptest）跑 health/detail/run；未运行时报端口缺失、端口没人监听时报“连不上”；回调网关的 401、注册进待审批、注销三例。
