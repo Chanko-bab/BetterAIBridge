@@ -1,76 +1,101 @@
-﻿# 文件大小闸：冻结现状、只减不增、新文件 ≤ 300 行
+﻿# 文件大小闸：概念优先（200 行警告 / 400 行失败）
 #
 # 用法：
-#   .\tools\check-size.ps1          # 超限 → 退出码 1（可用于 CI / 提交前）
+#   .\tools\check-size.ps1          # 超过硬阈值 → 退出码 1（可用于 CI / 提交前）
 #   .\tools\check-size.ps1 -Warn    # 只报告，不失败（build.ps1 用这个）
 #
 # 规则见 文档\开发约定.md §3：
-#   - 每个已存在的源文件在 $caps 里有一个上限，等于"冻结时的行数"；
-#   - 只允许变短，变长即失败；拆出新文件后把条目改小或删掉；
-#   - 不在 $caps 里的新文件，上限 $newFileCap 行。
+#   - 第一判据是概念：每个文件头 docblock 第一行要能一句话说清它是什么；
+#   - 软阈值 200：超过时先问"是不是装了两个概念"，不是则写一句为什么；
+#   - 硬阈值 400：超过必须拆，或在台账记例外；
+#   - 行数是结果，不是目标。
 param([switch]$Warn)
 $ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)   # ...\BetterAIbridge-GO版
 $App = Join-Path $Root "BetterAIBridge"
 $Front = Join-Path $App "frontend\src"
 
-# —— 冻结基线（2026-12-11，panel 拆分完成时）——
-# 键是相对 frontend\src 的路径（正斜杠），值是行数上限。
-$caps = @{
-  # 入口：组装器，允许大，但不允许再长
-  'main.ts'                    = 1033
-  # Live2D 舞台（待拆：probe/expression 可下沉）
-  'live2d-stage.ts'            = 1122
-  # 页面与引擎大件
-  'panel/settings.ts'          = 783
-  'panel/chat.ts'              = 555
-  'panel/mods.ts'              = 456
-  'panel/live2d.ts'            = 370
-  'panel/live2d/calib.ts'      = 309
-  'panel/appearance.ts'        = 216
-  'panel/shell.ts'             = 189
-  'panel/logs.ts'              = 173
-  'panel/live2d/wiring.ts'     = 154
-  'panel/live2d/mount/background.ts' = 152
-  'panel/live2d/mount/tether.ts'     = 126
-  'panel/live2d/mount/view.ts'       = 101
-  'panel/types.ts'             = 133
-  'panel/router.ts'            = 127
-  # 提线 / 能力层
-  'tether/probe.ts'            = 658
-  'capability.ts'              = 511
-  'tether/debugOverlay.ts'     = 468
-  'tether/wiring.ts'           = 332
-  'tether/coordinateSystem.ts' = 185
-  'tether/probeRunner.ts'      = 150
-  'tether/runtime.ts'          = 145
-  'stageAdapter.ts'            = 60
+$warnAt = 200
+$failAt = 400
+
+# 已登记例外：超过硬阈值但判定为"单个概念"或"正在拆"的文件。
+# 每一条都要在 文档\开发约定.md §3 的清单里留痕；新增例外必须先写理由。
+$exceptions = @{
+  'main.ts'                = '组装器：接线与壳，行数随功能增长，不承载业务概念'
+  'live2d-stage.ts'        = '拆分中：概念优先版计划执行期间'
+  'panel/settings.ts'      = '资料/模型/记忆/情绪/语音多区合一，待拆'
+  'panel/chat.ts'          = '消息流/输入区/保姆栏三区，待拆'
+  'panel/mods.ts'          = '列表+详情抽屉，待拆'
+  'tether/probe.ts'        = '探测纯计算层，单概念（定帧快照与事实枚举共用参数表）'
+  'capability.ts'          = '提线能力自检：数据模型 + 纯计算，单概念'
+  'tether/debugOverlay.ts' = '调试叠层，临时入口，单概念'
+  'panel/live2d.ts'        = '立绘页：舞台挂载 + 标定/接线抽屉接线，单页面概念，docblock 待补'
 }
-$newFileCap = 300
 
-function Get-Lines([string]$path) { return (Get-Content -LiteralPath $path | Measure-Object -Line).Lines }
+function Get-Lines([string]$path) { return [IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8).Length }
 
-$problems = New-Object System.Collections.Generic.List[string]
+# 取 docblock 第一句：从 /** 开始，第一条带文字的 * 行，截到第一个句号。
+function Get-Concept([string]$path) {
+  $lines = [IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8) | Select-Object -First 20
+  $inDoc = $false
+  foreach ($line in $lines) {
+    $t = $line.Trim()
+    if (-not $inDoc) {
+      if ($t -eq '') { continue }
+      if ($t.StartsWith('/**')) { $inDoc = $true; $t = $t.Substring(3).Trim() }
+      elseif ($t.StartsWith('//')) { $t = $t.Substring(2).Trim() }
+      else { break }
+      if ($t -eq '') { continue }
+    } else {
+      if ($t.StartsWith('*/')) { break }
+      if (-not $t.StartsWith('*')) { break }
+      $t = $t.Substring(1).Trim()
+      if ($t -eq '' -or $t.StartsWith('@')) { continue }
+    }
+    $m = [regex]::Match($t, '^(.{2,60}?)[。．.]')
+    if ($m.Success) { return $m.Groups[1].Value }
+    if ($t.Length -gt 2) { return $t }
+  }
+  return '(no docblock)'
+}
+
+$warns = New-Object System.Collections.Generic.List[string]
+$fails = New-Object System.Collections.Generic.List[string]
 $files = Get-ChildItem -LiteralPath $Front -Recurse -File -Filter *.ts |
   Where-Object { $_.FullName -notmatch '\\node_modules\\|\\docs\\legacy\\' }
 
 foreach ($f in $files) {
   $rel = $f.FullName.Substring($Front.Length + 1).Replace('\', '/')
   $n = Get-Lines $f.FullName
-  $cap = if ($caps.ContainsKey($rel)) { $caps[$rel] } else { $newFileCap }
-  if ($n -gt $cap) {
-    $problems.Add(("{0}  {1} 行 > 上限 {2}（超 {3}）" -f $rel, $n, $cap, ($n - $cap)))
+  $concept = Get-Concept $f.FullName
+  $isExcepted = $exceptions.ContainsKey($rel)
+  if ($n -gt $failAt) {
+    if ($isExcepted) {
+      $warns.Add(("{0}  {1} 行（已登记例外：{2}）" -f $rel, $n, $exceptions[$rel]))
+    } else {
+      $fails.Add(("{0}  {1} 行 > 硬阈值 {2}  「{3}」" -f $rel, $n, $failAt, $concept))
+    }
+  } elseif ($n -gt $warnAt -and -not $isExcepted) {
+    $warns.Add(("{0}  {1} 行 > 软阈值 {2}  「{3}」" -f $rel, $n, $warnAt, $concept))
   }
 }
 
-if ($problems.Count -eq 0) {
-  Write-Host ("check-size：{0} 个 TS 文件全部在上限内" -f $files.Count) -ForegroundColor Green
+Write-Host ("check-size：{0} 个 TS 文件（软阈值 {1} / 硬阈值 {2}）" -f $files.Count, $warnAt, $failAt)
+
+if ($warns.Count -gt 0) {
+  Write-Host "超过软阈值（先问：是不是装了两个概念？）："
+  $warns | ForEach-Object { Write-Host ("  - " + $_) }
+}
+
+if ($fails.Count -eq 0) {
+  if ($warns.Count -eq 0) { Write-Host "check-size：全部在软阈值内" }
   exit 0
 }
 
-Write-Host "check-size：以下文件超出冻结上限（只许变短，新增请拆文件）：" -ForegroundColor Yellow
-$problems | ForEach-Object { Write-Host ("  - " + $_) -ForegroundColor Yellow }
+Write-Host "超过硬阈值（必须拆，或先在台账登记例外）："
+$fails | ForEach-Object { Write-Host ("  - " + $_) }
 if ($Warn) { exit 0 }
-Write-Host "规则见 文档\开发约定.md §3" -ForegroundColor Yellow
+Write-Host "规则见 文档\开发约定.md §3"
 exit 1
