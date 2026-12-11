@@ -1,5 +1,5 @@
 import {AppService} from "../../bindings/betteraibridge";
-import {toast} from "./core";
+import {toast, pageErrorCard} from "./core";
 import {buildShell} from "./shell";
 import {renderChatPage, stopProactiveLoop} from "./chat";
 import {renderServicesPage} from "./services";
@@ -33,7 +33,7 @@ export type AgentMountInput = {
 
 // 每个页签自己负责"离开时"要收的摊子：聊天停轮询、日志停轮询、
 // 立绘卸舞台。集中登记，切页时只跑上一个页签的 leave。
-const PAGE_LEAVE: Partial<Record<PageKey, () => void>> = {
+export const PAGE_LEAVE: Partial<Record<PageKey, () => void>> = {
     chat: stopProactiveLoop,
     live2d: parkLive2D,
     logs: stopLogsPoll,
@@ -63,27 +63,43 @@ export function mountAgentPanel(input: AgentMountInput): void {
         document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((btn) => {
             btn.classList.toggle("active", btn.dataset.page === key);
         });
+        // 单页异常不升级成白屏：同步抛出和异步 reject 都落到兜底卡片。
+        const fail = (err: unknown) => {
+            body.innerHTML = pageErrorCard(label, err);
+            body.querySelector<HTMLButtonElement>("[data-page-retry]")
+                ?.addEventListener("click", () => renderPage(key));
+        };
+        const run = (fn: () => void | Promise<void>) => {
+            try {
+                const ret = fn();
+                if (ret && typeof (ret as Promise<void>).catch === "function") {
+                    void (ret as Promise<void>).catch(fail);
+                }
+            } catch (err) {
+                fail(err);
+            }
+        };
         if (key === "chat") {
             desc.textContent = `和「${ctx.name}」的窗口`;
-            renderChat();
+            run(renderChat);
         } else if (key === "services") {
             desc.textContent = "这个智能体的内核、耳目和语音";
-            renderServices();
+            run(renderServices);
         } else if (key === "mods") {
             desc.textContent = "";
-            void renderMods();
+            run(renderMods);
         } else if (key === "settings") {
             desc.textContent = "";
-            renderSettings();
+            run(renderSettings);
         } else if (key === "live2d") {
             desc.textContent = "给这个智能体一个能动的身体";
-            void renderLive2DPage(ctx);
+            run(() => renderLive2DPage(ctx));
         } else if (key === "appearance") {
             desc.textContent = "这个控制面板的外观";
-            void renderAppearance();
+            run(renderAppearance);
         } else {
             desc.textContent = "这个智能体的控制面板日志";
-            void renderLogs();
+            run(renderLogs);
         }
         body.classList.remove("page-in");
         void body.offsetWidth;

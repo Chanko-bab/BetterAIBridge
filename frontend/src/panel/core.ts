@@ -40,6 +40,17 @@ export function fmtBytes(n: number): string {
     return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
+// 页面渲染失败时的兜底卡片：别让一个页签的异常把整个面板变成白屏。
+// 正文只放人话 + 一个「重试」按钮（data-page-retry 由路由接管）。
+export function pageErrorCard(label: string, err: unknown): string {
+    return `<section class="card empty-state page-error" role="alert">
+        <h2 class="card-title">「${esc(label)}」没能打开</h2>
+        <p class="page-error-text">${esc(errText(err) || "未知错误")}</p>
+        <p class="page-error-hint">这一页的异常不会影响其他页签；数据都在磁盘上，重试即可。</p>
+        <button class="btn" data-page-retry>重试</button>
+    </section>`;
+}
+
 // 可选调用：读不到就返回 null，不抛给界面。
 export async function settle(p: Promise<unknown>): Promise<any> {
     try {
