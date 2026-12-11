@@ -1,5 +1,5 @@
 import {AppService} from "../bindings/betteraibridge";
-import {Call, Events, Window as WailsWindow} from "@wailsio/runtime";
+import {Call, Events} from "@wailsio/runtime";
 import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage} from "./live2d-stage";
 import type {Live2DStageHandle, StageAction, ExpressionSpec} from "./live2d-stage";
@@ -15,9 +15,11 @@ import type {ActionSpec, Live2DModelInfo} from "../bindings/betteraibridge/model
 
 import type {
     AgentView, ArchiveInfo, ImportResult, ArchiveProgress, PackRow, NannyFact, CustomStyleProfile,
-    RuntimeInfo, ModuleView, ModuleCheckView, ChatMessage, HistoryTurn, ChatReply, LLMConfig,
+    RuntimeInfo, ModuleView, ModuleCheckView, HistoryTurn, ChatReply, LLMConfig,
 } from "./panel/types";
 import {esc, errText, toast} from "./panel/core";
+import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "./panel/chrome";
+import {buildShell} from "./panel/shell";
 
 
 const app = document.getElementById("app")!;
@@ -201,48 +203,6 @@ function showArchiveProgress(title: string): {done: (ok: boolean) => void} {
             if (ok) toast(`${title}完成`);
         },
     };
-}
-
-function avatarLetter(name: string): string {
-    const trimmed = name.trim();
-    return trimmed ? Array.from(trimmed)[0].toUpperCase() : "?";
-}
-
-function avatarMarkup(a: Pick<AgentView, "name" | "avatarData">, className: string): string {
-    if (a.avatarData) {
-        return `<div class="${className} has-image"><img src="${a.avatarData}" alt=""/></div>`;
-    }
-    return `<div class="${className}">${esc(avatarLetter(a.name))}</div>`;
-}
-
-function titlebarMarkup(title: string, subtitle = "", leftHtml = ""): string {
-    return `
-        <div class="winbar" style="--wails-draggable: drag">
-            <div class="winbar-left">${leftHtml}</div>
-            <div class="winbar-center">
-                <span class="winbar-title">${esc(title)}</span>
-                ${subtitle ? `<span class="winbar-sub">${esc(subtitle)}</span>` : ""}
-            </div>
-            <div class="winbar-actions" style="--wails-draggable: no-drag">
-                <button class="winbtn" data-win="min" title="最小化">–</button>
-                <button class="winbtn close" data-win="close" title="关闭">×</button>
-            </div>
-        </div>
-    `;
-}
-
-function bindWindowButtons(): void {
-    document.querySelectorAll<HTMLElement>("[data-win]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-            const action = btn.dataset.win;
-            try {
-                if (action === "min") void WailsWindow.Minimise();
-                if (action === "close") void WailsWindow.Close();
-            } catch {
-                // Browser preview without the Wails bridge: keep the layout usable.
-            }
-        });
-    });
 }
 
 async function boot() {
@@ -1148,122 +1108,12 @@ let hubPollTimer: number | undefined;
     } catch {
         // L2 works without the runtime block.
     }
-    let backdropGhost: HTMLDivElement | null = null;
-    const ghostBackdrop = () => {
-        if (backdropGhost) return backdropGhost;
-        backdropGhost = document.createElement("div");
-        backdropGhost.className = "bg-ghost";
-        document.body.appendChild(backdropGhost);
-        return backdropGhost;
-    };
-    const applyTheme = (theme: string) => {
-        const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-        document.body.dataset.theme = dark ? "dark" : "light";
-        localStorage.setItem("bab.theme", theme);
-    };
-    const applyFont = (font: string, size: number) => {
-        const root = document.documentElement;
-        if (font) {
-            root.style.setProperty("--font-ui", `"${font}", "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif`);
-        } else {
-            root.style.removeProperty("--font-ui");
-        }
-        // 尺寸由 CSS 的 calc(100vw / zoom) 跟着变，这里只改缩放值，
-        // 不在 resize 里逐帧写 px（那会让每帧多一次全量布局）。
-        root.style.setProperty("--ui-zoom", String((size || 100) / 100));
-    };
-    const applyBackdrop = async () => {
-        const root = document.documentElement;
-        let opacity = 1;
-        let url = "";
-        let font = "";
-        let fontSize = 100;
-        try {
-            const app = await AppService.Appearance() as unknown as { opacity: number; hasImage: boolean; version: string; font: string; fontSize: number };
-            opacity = Number(app.opacity) || 1;
-            font = app.font || "";
-            fontSize = Number(app.fontSize) || 100;
-            if (app.hasImage && runtime?.kernelPort) {
-                const version = encodeURIComponent(app.version || String(Date.now()));
-                url = `http://127.0.0.1:${runtime.kernelPort}/background?v=${version}`;
-            }
-        } catch {
-            url = "";
-        }
-        applyFont(font, fontSize);
-        // Preload first: swapping an image URL that is not cached flashes white.
-        if (url) {
-            await new Promise<void>((resolve) => {
-                const img = new Image();
-                img.onload = () => resolve();
-                img.onerror = () => resolve();
-                img.src = url;
-            });
-        }
-        const next = url ? `url("${url}")` : `url("./bab-bg.jpg")`;
-        const current = root.style.getPropertyValue("--bg-image").trim();
-        const currentOpacity = Number(root.style.getPropertyValue("--bg-opacity") || 1) || 1;
-        if (current && current !== next) {
-            const ghost = ghostBackdrop();
-            ghost.style.transition = "none";
-            ghost.style.backgroundImage = current;
-            ghost.style.opacity = String(currentOpacity);
-            void ghost.offsetWidth;
-            ghost.style.transition = "";
-            ghost.style.opacity = "0";
-        }
-        root.style.setProperty("--bg-image", next);
-        root.style.setProperty("--bg-opacity", "0");
-        void document.body.offsetWidth;
-        requestAnimationFrame(() => {
-            root.style.setProperty("--bg-opacity", String(opacity));
-        });
-    };
-    void applyBackdrop();
-    let name = agent?.name || initialName || initialSlug || "智能体";
-    const slug = agent?.slug || initialSlug;
-    const messages: ChatMessage[] = [];
-    // 她自己开口的句子先排队，等上一段说完再开口，避免抢话。
-    const proactiveQueue: { content: string; segments?: string[] }[] = [];
-
-    app.innerHTML = `
-        <div class="panel-shell">
-            ${titlebarMarkup("", "", '<span class="winbar-brand">BetterAIBridge</span>')}
-            <div class="panel-body">
-                <aside class="panel-side">
-                    <div class="panel-agent">
-                        ${avatarMarkup({name, avatarData: agent?.avatarData}, "panel-avatar")}
-                        <div class="panel-name" id="side-name">${esc(name)}</div>
-                    </div>
-                    <nav class="panel-nav" id="panel-nav">
-                        ${PAGES.slice(0, 5).map(([key, label], i) => `<button class="nav-item${i === 0 ? " active" : ""}" data-page="${key}">${label}</button>`).join("")}
-                    </nav>
-                    <div class="panel-nav-bottom">
-                        ${PAGES.slice(5).map(([key, label]) => `<button class="nav-item" data-page="${key}">${label}</button>`).join("")}
-                        <button class="nav-item side-quit" id="side-quit">退出控制面板</button>
-                    </div>
-                </aside>
-                <main class="panel-main">
-                    <div class="panel-head" id="panel-head">
-                        <div>
-                            <h1 class="panel-title" id="page-title">聊天</h1>
-                            <p class="panel-desc" id="page-desc">和「${esc(name)}」的窗口</p>
-                        </div>
-                        <div class="panel-head-actions" id="page-actions"></div>
-                    </div>
-                    <div id="page-body"></div>
-                </main>
-            </div>
-        </div>
-    `;
-    bindWindowButtons();
-
-    const title = document.getElementById("page-title")!;
-    const desc = document.getElementById("page-desc")!;
-    const body = document.getElementById("page-body")!;
-    const panelHead = document.getElementById("panel-head")!;
-    const pageActions = document.getElementById("page-actions")!;
-    const panelMain = document.querySelector<HTMLElement>(".panel-main")!;
+    // T2：外壳与共享对象集中到 panel/shell.ts，这里只留过渡别名。
+    // 页面代码仍读这些本地名，T3–T7 每搬一块删一块，搬完删光。
+    const ctx = buildShell({app, agent, runtime, initialName, initialSlug, pages: PAGES});
+    const {name, slug, messages, proactiveQueue} = ctx;
+    const {title, desc, body, panelHead, pageActions, panelMain} = ctx;
+    const {applyTheme, applyFont, applyBackdrop} = ctx;
 
     function keyCombo(e: KeyboardEvent): string {
     const parts: string[] = [];
@@ -2591,6 +2441,7 @@ const renderChat = () => {
                 try {
                     const updated = await AppService.SetAvatar(slug, String(reader.result || "")) as unknown as AgentView;
                     agent = updated;
+        ctx.agent = updated;
                     const oldAvatar = document.querySelector(".panel-avatar");
                     if (oldAvatar) oldAvatar.outerHTML = avatarMarkup(updated, "panel-avatar");
                     renderSettings();
@@ -5198,19 +5049,7 @@ const renderChat = () => {
             renderPage(page[0]);
         }
     });
-    const savedTheme = localStorage.getItem("bab.theme");
-    applyTheme(savedTheme || "light");
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-        if ((localStorage.getItem("bab.theme") || "light") === "system") applyTheme("system");
-    });
-    // 拖窗口改大小时先关掉所有过渡/动画，松手 180ms 后再恢复，
-    // 否则每帧都在跑动画和整窗重绘，缩放过程会很卡。
-    let resizeTimer = 0;
-    window.addEventListener("resize", () => {
-        document.body.classList.add("is-resizing");
-        window.clearTimeout(resizeTimer);
-        resizeTimer = window.setTimeout(() => document.body.classList.remove("is-resizing"), 180);
-    });
+
     const reopen = sessionStorage.getItem("bab.reopenLive2d") === "1";
     if (reopen) sessionStorage.removeItem("bab.reopenLive2d");
     renderPage(reopen ? "live2d" : initialPage);

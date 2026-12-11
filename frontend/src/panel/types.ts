@@ -138,3 +138,5 @@ export type ChatMessage = { who: "agent" | "user"; text: string; pending?: boole
 export type HistoryTurn = { role: string; content: string; at: string };
 export type ChatReply = { text: string; mode: string; messageId?: string; segments?: string[] };
 export type LLMConfig = { baseUrl: string; model: string; hasKey: boolean; keyHint: string };
+
+export type PageKey = "chat" | "services" | "mods" | "settings" | "live2d" | "appearance" | "logs";
