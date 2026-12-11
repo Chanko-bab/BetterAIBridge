@@ -2,18 +2,11 @@ import {AppService} from "../bindings/betteraibridge";
 
 import type {
     AgentView, ArchiveInfo, ImportResult, ArchiveProgress, PackRow, NannyFact, CustomStyleProfile,
-    RuntimeInfo,
+    RuntimeInfo, PageKey,
 } from "./panel/types";
 import {esc, errText, toast, EMOTION_LABELS} from "./panel/core";
 import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "./panel/chrome";
-import {buildShell} from "./panel/shell";
-import {renderChatPage, stopProactiveLoop} from "./panel/chat";
-import {renderModsPage} from "./panel/mods";
-import {renderSettingsPage} from "./panel/settings";
-import {renderAppearancePage} from "./panel/appearance";
-import {renderLogsPage, stopLogsPoll} from "./panel/logs";
-import {parkLive2D, renderLive2DPage} from "./panel/live2d";
-import {renderServicesPage} from "./panel/services";
+import {mountAgentPanel} from "./panel/router";
 
 
 const app = document.getElementById("app")!;
@@ -28,8 +21,8 @@ const mode: "selector" | "agent" | "create" | "detail" | "downloads" | "nanny" =
                         : "selector";
 const initialSlug = params.get("slug") || "";
 const initialName = params.get("name") || "";
-const initialPage = ["chat", "services", "mods", "settings", "appearance", "logs"].includes(params.get("page") || "")
-    ? (params.get("page") as string)
+const initialPage: PageKey = ["chat", "services", "mods", "settings", "appearance", "logs"].includes(params.get("page") || "")
+    ? (params.get("page") as PageKey)
     : "chat";
 
 
@@ -1059,17 +1052,6 @@ async function renderDetail() {
 
 
 
-const PAGES = [
-    ["chat", "聊天"],
-    ["services", "服务"],
-    ["mods", "模组"],
-    ["settings", "设置"],
-    ["live2d", "立绘"],
-    ["appearance", "外观"],
-    ["logs", "日志"],
-] as const;
-
-
 async function renderAgent() {
     let agent: AgentView | null = null;
     let runtime: RuntimeInfo | null = null;
@@ -1083,90 +1065,7 @@ async function renderAgent() {
     } catch {
         // L2 works without the runtime block.
     }
-    // T2：外壳与共享对象集中到 panel/shell.ts，这里只留过渡别名。
-    // 页面代码仍读这些本地名，T3–T7 每搬一块删一块，搬完删光。
-    const ctx = buildShell({app, agent, runtime, initialName, initialSlug, pages: PAGES});
-    const {title, desc, body, panelHead, pageActions, panelMain} = ctx;
-
-const renderChat = () => renderChatPage(ctx);
-    const renderServices = () => renderServicesPage(ctx);
-    const renderMods = () => renderModsPage(ctx);
-    const renderSettings = () => renderSettingsPage(ctx);
-
-    const renderAppearance = () => renderAppearancePage(ctx);
-
-    const renderLogs = () => renderLogsPage(ctx);
-
-
-    // ---------- 立绘（Live2D）----------
-    // ---------- 立绘（Live2D）：状态与交互整段搬进 panel/live2d.ts ----------
-
-    const renderPage = (key: string) => {
-        const label = PAGES.find(([k]) => k === key)?.[1] || "聊天";
-        title.textContent = label;
-        parkLive2D();
-        panelMain.scrollTop = 0;
-        panelHead.style.display = key === "chat" ? "none" : "";
-        pageActions.innerHTML = "";
-        stopProactiveLoop();
-        stopLogsPoll();
-        panelMain.classList.toggle("chat-mode", key === "chat");
-        document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((btn) => {
-            btn.classList.toggle("active", btn.dataset.page === key);
-        });
-        if (key === "chat") {
-            desc.textContent = `和「${name}」的窗口`;
-            renderChat();
-        } else if (key === "services") {
-            desc.textContent = "这个智能体的内核、耳目和语音";
-            renderServices();
-        } else if (key === "mods") {
-            desc.textContent = "";
-            void renderMods();
-        } else if (key === "settings") {
-            desc.textContent = "";
-            renderSettings();
-        } else if (key === "live2d") {
-            desc.textContent = "给这个智能体一个能动的身体";
-            void renderLive2DPage(ctx);
-        } else if (key === "appearance") {
-            desc.textContent = "这个控制面板的外观";
-            void renderAppearance();
-        } else {
-            desc.textContent = "这个智能体的控制面板日志";
-            void renderLogs();
-        }
-        body.classList.remove("page-in");
-        void body.offsetWidth;
-        body.classList.add("page-in");
-    };
-
-    document.getElementById("side-quit")!.addEventListener("click", async () => {
-        if (!window.confirm(`退出「${name}」的控制面板？\n数据会保留，下次还能从启动器打开。`)) return;
-        try {
-            await AppService.QuitControl();
-        } catch (err) {
-            toast(String(err));
-        }
-    });
-    document.querySelectorAll<HTMLButtonElement>(".nav-item[data-page]").forEach((btn) => {
-        btn.addEventListener("click", () => renderPage(btn.dataset.page || "chat"));
-    });
-    window.addEventListener("keydown", (event) => {
-        if (!event.altKey || !/^[1-7]$/.test(event.key)) return;
-        const page = PAGES[Number(event.key) - 1];
-        if (page) {
-            event.preventDefault();
-            renderPage(page[0]);
-        }
-    });
-
-    const reopen = sessionStorage.getItem("bab.reopenLive2d") === "1";
-    if (reopen) sessionStorage.removeItem("bab.reopenLive2d");
-    renderPage(reopen ? "live2d" : initialPage);
+    mountAgentPanel({app, agent, runtime, initialName, initialSlug, initialPage});
 }
 
 void boot();
-
-
-
