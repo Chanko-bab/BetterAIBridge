@@ -1,16 +1,9 @@
 /**
- * Live2D 舞台
+ * Live2D 舞台（外壳）：对外入口与装配。
  *
- * 只做一件事：把一个已安装的模型渲染成 canvas，并负责它的尺寸、暂停与释放
- * 不认智能体、不认页面、不AppService，立绘页怎么摆由 main.ts 决定
- *
- * 尺寸由挂载的宿主元素驱动（ResizeObserver），而不Pixi resizeTo
- * 控制面板切页时宿主会被整块替换，canvas 需要能从一个宿主搬到另一个宿主
- *
- * 常量说明
- * - FIT_RATIO：模型缩到舞台的 94%，留一点呼吸空间
- * - MAX_DPRK 屏上不再3，避免把 4096 贴图又放大一遍
- * - MEMORY_MB：Cubism 堆，大肥鱼的 moc3 就有 15.7 MiB，默16 MB 不够
+ * 拆分后这里只剩"接线"：boot 建渲染器、session 做引擎矫正、
+ * 其余概念（motion / expression / voice / micro / space / tether / probe / frame）见 `live2d/`。
+ * 不认智能体、不认页面、不认 AppService，立绘页怎么摆由调用方决定。
  */
 
 import { CoordRuntime } from "./tether/runtime";
@@ -19,376 +12,38 @@ import { mapHeadCapture, mapGaze, type RegionSpec } from "./tether/inputMap";
 import { mountDebugOverlay } from "./tether/debugOverlay";
 import type { ParamInfo, Shot } from "./tether/probe";
 import type { DofCalib } from "./tether/coordinateSystem";
+import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/boot";
+import { idHandleName, openSession } from "./live2d/session";
+import type {
+    ExpressionBlend,
+    ExpressionParam,
+    ExpressionSpec,
+    Live2DStageHandle,
+    Live2DStageOptions,
+    StageAction,
+    ViewSettings,
+} from "./live2d/types";
 
-export type Live2DStageStatus = "loading" | "ready" | "error";
+export { isLive2DSupported, prefetchLive2D };
+export type {
+    ExpressionBlend,
+    ExpressionParam,
+    ExpressionSpec,
+    Live2DStageHandle,
+    Live2DStageOptions,
+    Live2DStageStatus,
+    StageAction,
+    ViewSettings,
+} from "./live2d/types";
 
-/** 一次可执行的动作：Go actions.json 描述，前端只负责播*/
-export interface StageAction {
-    id: string;
-    kind: "motion" | "expression";
-    group?: string;
-    index?: number;
-    name?: string;
-    preset?: string;
-    ms?: number;
-    /** 模型自带动作结束后，Idle 前停留的毫秒数*/
-    park?: number;
-}
-
-export type ExpressionBlend = "Add" | "Multiply" | "Overwrite";
-
-export interface ExpressionParam {
-    id: string;
-    value: number;
-    /** "Add" | "Multiply" | "Overwrite"；绑定层是字符串，这里放宽类型*/
-    blend?: string;
-}
-
-export interface ViewSettings {
-    scale: number;
-    offsetX: number;
-    offsetY: number;
-    exprWeight: number;
-    ampScale: number;
-    /** 微动：随机眨眼、视线、位置漂移（呼吸不做）*/
-    idleMotion: boolean;
-}
-
-export interface ExpressionSpec {
-    id: string;
-    label: string;
-    file?: string;
-    params?: ExpressionParam[] | null;
-    weight?: number;
-    /** 隐藏水印这类工具表情：不进语义栏，挂载时自动应用*/
-    utility?: boolean;
-    /** 来源级别：vts / cdi / exp / model3 / standard / builtin */
-    level?: string;
-    /** 来源证据（热键名、文件名或参数名*/
-    evidence?: string;
-}
-
-export interface Live2DStageOptions {
-    host: HTMLElement;
-    modelURL: string;
-    /** 智能slug：能力表缓存的读写键（可选，缺省则不读写缓存）*/
-    slug?: string;
-    expressions?: ExpressionSpec[];
-    onStatus?: (status: Live2DStageStatus, detail?: string) => void;
-}
-
-export interface Live2DStageHandle {
-    readonly canvas: HTMLCanvasElement;
-    readonly isReady: boolean;
-    attach(host: HTMLElement): void;
-    detach(): void;
-    resize(): void;
-    setPaused(paused: boolean): void;
-    /**
-     * 把正在播放的语音 analyser 交给模型：引擎自己每帧读音量写嘴型参数
-     * playing=false 时闭嘴（引擎下一帧把值写0）
-     */
-    setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean): void;
-    applyView(view: ViewSettings): void;
-    /** 播一个动作，播完（或stopAction 打断）后 resolve*/
-    playAction(action: StageAction, ms?: number): Promise<boolean>;
-    /** 打断正在播的动作与程序化轨迹*/
-    stopAction(): void;
-    /** 切换表情（互斥、带缓动）。weight=0 等同于清除*/
-    setExpression(id: string, weight?: number, ms?: number): void;
-    /** 当前生效的表id，没有则为空串*/
-    readonly activeExpression: string;
-    /** 模型可用的表情清单（utility）*/
-    expressions(): ExpressionSpec[];
-    debugExpr(): { id: string; target: number; current: number; ops: number; loading: boolean }[];
-    /** 当前嘴型参数值，0，给验收脚本用*/
-    debugMouth(): number;
-    debugMouthRaw(): { rms: number; db: number; target: number; level: number };
-    debugParams(): string[];
-    /** 读任一参数当前值，排查表情用*/
-    debugParam(id: string): number;
-    /** 调试用：直接写一个参数并回读（验证写入通道）*/
-    debugWriteParam(id: string, value: number): number;
-    /** 模型能力探测：哪些参数真实存在、有哪些表情*/
-    capabilities(): { params: Record<string, boolean>; expressions: Array<{ id: string; level: string }> };
-    /** 微动状态，给验收用*/
-    debugIdle(): { blinks: number; busy: boolean; gazeX: number; gazeY: number; driftX: number; posX: number; posY: number; baseX: number; baseY: number };
-    /** 头捕：视线目标（像素，舞台坐标系），inputMap 映射到捕线。weight 暂忽略*/
-    setHeadCapture(x: number, y: number, weight?: number): void;
-    /** 旧名，等价于 setHeadCapture*/
-    setLookTarget(x: number, y: number, weight?: number): void;
-    /** 眼线：注视点（像素，舞台坐标系），经 inputMap 映射到眼线。ms 暂忽略*/
-    setGaze(x: number, y: number, ms?: number): void;
-    /** 提线层（眉线/笑眼嘴角线等）直写：不走屏幕手势，只写几何值*/
-    setTetherDof(lineId: string, dofKey: string, value: number): void;
-    /** 几何拖动回调：画布上拖了某行，把新值回传给 UI*/
-    onTetherDof(cb: (lineId: string, dofKey: string, value: number) => void): void;
-    /** 调试/验收：当前几何值快照（"LineId.dofKey" → 值）*/
-    debugTetherState(): Record<string, number>;
-    /** 参数调试改成 Popover：由调用方给容器，自己不再挂到画布上*/
-    mountDebugOverlay(host: HTMLElement): void;
-    setDebugVisible(visible: boolean): void;
-    /** 只读的尺寸指标（调试用）：模型与画布的宽高、缩放、基准点*/
-    metrics(): Record<string, number>;
-    /**
-     * 提线探测的渲染侧能力（预提取 / 深提取用）
-     * 只给事实：参数量定义点、渲染一帧、活动区；判定与建表tether/probe.ts
-     */
-    probe: {
-      /** 接管一帧：ticker、挂beforeModelUpdate 末尾，保证探测写值不被微物理覆盖*/
-      begin(): void;
-      /** 还原（清写值、摘监听、恢ticker）*/
-      end(): void;
-      /** 参数 min/max/default 直读核心层；不存在返null*/
-      info(id: string): ParamInfo | null;
-      /** 模型全部参数 id*/
-      ids(): string[];
-      /** 渲染一帧（只写给定参数，其余复位到定义点）并返回像素*/
-      shot(writes: Record<string, number>): Shot;
-      /** 头捕活动区（像素）*/
-      headRegion(): { x: number; y: number; w: number; h: number };
-      /** 深提取分析区：头bbox（shot 坐标，给 probe.ts signalOf 用）*/
-      headBand(): { x0: number; y0: number; x1: number; y1: number };
-    };
-    /**
-     * 对接：热替换标定表（lineId.dofKey {e,f,g,pol}）
-     * 传空对象 = 退回旧增益/偏移模式；注入后 tick 走分段仿射
-     */
-    setCalib(calib: Record<string, DofCalib>): void;
-    /** 当前是否已对接标定表*/
-    readonly calibrated: boolean;
-    dispose(): void;
-}
-
-const CORE_TIMEOUT_MS = 3000;
+// 模型缩到舞台的 94%，留一点呼吸空间（任务 4 会随 space 层迁走）
 const FIT_RATIO = 0.94;
-const MAX_DPR = 2;
-const MEMORY_MB = 128;
-// 嘴型：默1.5 增益会把普通说话推到满张，降到 1.2；权重提0.85 更跟手
 
-let pluginRegistered = false;
-
-async function waitForCore(): Promise<void> {
-    const started = Date.now();
-    while (Date.now() - started < CORE_TIMEOUT_MS) {
-        const core = (window as unknown as { Live2DCubismCore?: unknown }).Live2DCubismCore;
-        if (core) return;
-        await new Promise((resolve) => setTimeout(resolve, 80));
-    }
-    throw new Error("Live2D 运行时没有就绪");
-}
-
-/** 只做一次预检：没WebGL2 就别去加载那 800 KB 的渲染包*/
-export function isLive2DSupported(): boolean {
-    try {
-        return !!document.createElement("canvas").getContext("webgl2");
-    } catch {
-        return false;
-    }
-}
-
-/** 空闲/悬停预取：立绘页第一次进入时省掉 1.2 MB 引擎的下载与解析等待。 */
-export const prefetchLive2D = (): void => {
-    void import("pixi.js").catch(() => undefined);
-    void import("untitled-pixi-live2d-engine/cubism").catch(() => undefined);
-};
 export async function mountLive2DStage(options: Live2DStageOptions): Promise<Live2DStageHandle> {
     options.onStatus?.("loading");
+    const {app, canvas, model, engine} = await bootRenderer(options.host, options.modelURL);
+    const {internal, mouth, paramIds, paramMask, verifiedParamIndex} = openSession(model);
 
-    if (!isLive2DSupported()) {
-        throw new Error("这台机器WebView2 不支WebGL2");
-    }
-    await waitForCore();
-
-    const [PIXI, engine] = await Promise.all([
-        import("pixi.js"),
-        import("untitled-pixi-live2d-engine/cubism"),
-    ]);
-
-    // 渲染管线只能注册一次，重复 add 会把同一套管线叠两遍
-    if (!pluginRegistered) {
-        PIXI.extensions.add(engine.Live2DPlugin);
-        pluginRegistered = true;
-    }
-    engine.configureCubismSDK({ memorySizeMB: MEMORY_MB });
-
-    const canvas = document.createElement("canvas");
-    canvas.className = "l2d-canvas";
-
-    const app = new PIXI.Application();
-    await app.init({
-        canvas,
-        width: Math.max(1, options.host.clientWidth),
-        height: Math.max(1, options.host.clientHeight),
-        autoDensity: true,
-        resolution: Math.min(window.devicePixelRatio || 1, MAX_DPR),
-        backgroundAlpha: 0,
-        antialias: true,
-        preference: "webgl",
-        autoStart: false,
-    });
-
-    const model = await engine.Live2DModel.from(options.modelURL, {
-        textureOptions: { lod: "single-auto" },
-        anchorMode: "drawable",
-        autoInteract: false,
-        // 眨眼由微动层自己驱动：引擎的间隔既不可控，也没法在动表情占用眼睛时让位
-        eyeBlink: false,
-        motionPreload: engine.MotionPreloadStrategy.IDLE,
-    });
-
-    model.anchor.set(0.5, 1);
-    app.stage.addChild(model);
-
-    // 模型自带 Idle 动作组：部分模型（Hiyori Idle 9 条）在加载后、以及每次动作结束后都会
-    // 引擎自动续播，表现为「常态复播某个动作」，还会和提线抢手参数。默认整组禁—
-    // 自动动作只是调试功能、不是常驻行为：仅当显式localStorage bab.l2dAutoMotion 1 才放行
-    const allowAutoMotion = (() => {
-        try {
-            return window.localStorage.getItem("bab.l2dAutoMotion") === "1";
-        } catch {
-            return false;
-        }
-    })();
-    if (!allowAutoMotion) {
-        try {
-            type MotionManagerLike = {
-                groups?: { idle?: string };
-                startRandomMotion?: (group: string | undefined, priority?: number) => boolean;
-                stopAllMotions?: () => void;
-            };
-            const mm = (model.internalModel as unknown as { motionManager?: MotionManagerLike }).motionManager;
-            if (mm) {
-                mm.groups = mm.groups ?? {};
-                mm.groups.idle = undefined;
-                const origStart = mm.startRandomMotion?.bind(mm);
-                if (origStart) {
-                    mm.startRandomMotion = (group, priority) =>
-                        group === undefined || group === "Idle" ? false : origStart(group, priority);
-                }
-                mm.stopAllMotions?.();
-            }
-        } catch {
-            // 拿不到内部结构就跳过，不影响正常使用
-        }
-    }
-
-    // 引擎呼吸（CubismBreath）：每帧ParamAngleX/Y/Z、ParamBodyAngleX、ParamBreath 做加法，
-    // 峰15°/8°/10°/4°/0.5°——直接开着就是持续的点摆身（实测静2.5s 变化 56%），
-    // 所以默认关掉：参数本身不封死，提线（L4/L9 等）照常直接写这Param*，自编行为走提线
-    try {
-        const im = model.internalModel as unknown as {
-            breath?: unknown;
-            options?: { breathDepth?: number };
-        };
-        if (im.options) im.options.breathDepth = 0;
-        im.breath = null;
-    } catch {
-        // 拿不到内部结构就跳过
-    }
-
-    // 嘴型：引擎自带的 lip sync addParameterValueById（累加），实测一帧就顶到 1 并卡住，
-    // 所以关掉它，改beforeModelUpdate 里「绝对赋值」。这个事件正好在 model.update() 之前
-    // 参数能参与本帧变形；随后 loadParameters() 会还原基准，不会跨帧累积
-    type MouthWiring = {
-        ids: string[];
-        set: (value: number) => void;
-        read: () => number;
-    };
-    const internal = model.internalModel as unknown as {
-        lipSync: boolean;
-        getIdSafe(id: string): unknown;
-        motionManager: { lipSyncIds: string[] };
-        on(event: string, fn: () => void): void;
-        off(event: string, fn: () => void): void;
-        /** 推进一帧（dt 毫秒、now 毫秒）；探测时手动调用，配合 ticker 停摆*/
-        update(dt: number, now: number): void;
-        idManager: { getId(id: string): unknown };
-        coreModel: {
-            getParameterIndex(id: unknown): number;
-            getParameterValueById(id: unknown): number;
-            setParameterValueById(id: unknown, value: number, weight?: number): void;
-            getParameterCount(): number;
-            getParameterId(index: number): unknown;
-        };
-    };
-
-    /** CubismId 句柄转参数名：本引擎 getName CubismId 上（返回 csmString.s），不在 idManager 上*/
-    const idHandleName = (h: unknown): string => {
-        const handle = h as { getString?: () => unknown };
-        const v = typeof handle?.getString === "function" ? handle.getString() : h;
-        if (typeof v === "string") return v;
-        const s = (v as { s?: unknown } | null)?.s;
-        if (typeof s === "string") return s;
-        return String(v);
-    };
-
-    const mouth = ((): MouthWiring | null => {
-        if (!internal?.coreModel || !internal.motionManager) return null;
-        const wanted = internal.motionManager.lipSyncIds?.length
-            ? internal.motionManager.lipSyncIds
-            : ["ParamMouthOpenY"];
-        const ids = wanted.filter((id) => {
-            try {
-                return internal.coreModel.getParameterIndex(internal.getIdSafe(id)) >= 0;
-            } catch {
-                return false;
-            }
-        });
-        if (!ids.length) return null;
-        internal.motionManager.lipSyncIds = ids;
-        // 关掉引擎的累加式嘴型，避免和下面的绝对赋值打架
-        internal.lipSync = false;
-        return {
-            ids,
-            set: (value: number) => {
-                for (const id of ids) {
-                    try {
-                        internal.coreModel.setParameterValueById(internal.getIdSafe(id), value);
-                    } catch {
-                        // 单个参数失败不影响其它参数
-                    }
-                }
-            },
-            read: () => {
-                try {
-                    return internal.coreModel.getParameterValueById(internal.getIdSafe(ids[0]));
-                } catch {
-                    return 0;
-                }
-            },
-        };
-    })();
-
-    const paramIds = {
-        // Cubism 标准参数名字符串，不getIdSafe 的句柄对象：
-        // 句柄 String() 出来全是同一串，会让 nod/shake 的轴判断串味（nod 被当yaw）
-        angleX: "ParamAngleX",
-        angleY: "ParamAngleY",
-        angleZ: "ParamAngleZ",
-        bodyZ: "ParamBodyAngleZ",
-        eyeX: "ParamEyeBallX",
-        eyeY: "ParamEyeBallY",
-        eyeL: "ParamEyeLOpen",
-        eyeR: "ParamEyeROpen",
-    };
-    // 本帧已被动作/表情占用的参数下标；微动层看到就不再写
-    const paramMask = new Set<number>();
-    // 引擎对未id getParameterIndex 会返0，必须回id 校验才算真的存在
-    const verifiedParamIndex = (id: string): number => {
-        try {
-            const safe = internal.getIdSafe(id);
-            const core = internal.coreModel as unknown as {
-                getParameterIndex(id: unknown): number;
-                getParameterId(index: number): unknown;
-            };
-            const idx = core.getParameterIndex(safe);
-            if (idx < 0) return -1;
-            return String(core.getParameterId(idx)) === String(safe) ? idx : -1;
-        } catch {
-            return -1;
-        }
-    };
     // 每次 playAction 递增；被 stopAction 打断时旧调用返回 false
     let actionSeq = 0;
     // 正在播的动作/表情数量，微动据此让位
