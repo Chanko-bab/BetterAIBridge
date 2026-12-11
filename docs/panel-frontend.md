@@ -27,7 +27,10 @@
 | `chat/nanny.ts` / `chat/presence.ts` | 保姆栏（空栏即正常）/ 在线·忙碌 |
 | `chat/composer.ts` / `chat/proactive.ts` | 输入区（Enter / 打字中 / 工具键）/ 主动开口轮询（15s，切页停） |
 | `services.ts` | 服务：内核端口/状态、各服务开关 |
-| `mods.ts` | 模组：安装 .pbab、绑定/解绑、依赖检查、日志 |
+| `mods.ts` | 兼容入口（1 行再导出）；实现见 `mods/` |
+| `mods/page.ts` | 列表页：安装 .pbab、启动/停止、绑定/解绑、卸载、刷新，绑定走事件委托 |
+| `mods/sheet.ts` | 明细弹窗基座：遮罩、淡入淡出、点遮罩关闭（三处共用） |
+| `mods/settings.ts` / `mods/log.ts` / `mods/install.ts` | 设置（schema 表单）/ 日志（只读 stdout）/ 安装检查（先扫后装） |
 | `settings.ts` | 设置页外壳（1 行再导出）；实现见下两行 |
 | `settings/page.ts` | 组装：页头动作 + 八个区 + 接线 |
 | `settings/*.ts` | 分概念：`profile`（头像/资料）、`model`（LLM）、`voice`+`voice-edge`+`voice-tools`（语音）、`memory`（记忆）、`bridge`（桥权限）、`emotion`（情绪底色）、`detail`+`detail-debug`（查看详情与情绪调试）、`context`（SettingsCtx） |
