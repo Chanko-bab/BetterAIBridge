@@ -24,13 +24,10 @@ $failAt = 400
 # 每一条都要在 文档\开发约定.md §3 的清单里留痕；新增例外必须先写理由。
 $exceptions = @{
   'main.ts'                = '组装器：接线与壳，行数随功能增长，不承载业务概念'
-  'panel/chat/voice.ts'    = '语音进出（244）：朗读开关 + 合成取音 + 录音转写 + PTT，单概念（音频 I/O）'
-  'panel/chat/conversation.ts' = '消息流与回合状态机（209），单概念'
-  'panel/chat/page.ts'      = '聊天页组装：骨架 + 接线，单页面'
-  'panel/mods.ts'          = '列表+详情抽屉，待拆'
-  'tether/probe.ts'        = '探测纯计算层，单概念（定帧快照与事实枚举共用参数表）'
+  'panel/chat/voice.ts'    = '语音进出：朗读开关 + 合成取音 + 录音转写 + PTT，单概念（音频 I/O）'
   'tether/debugOverlay.ts' = '调试叠层，临时入口，单概念'
-  'panel/live2d.ts'        = '立绘页编排：挂载/轮询/导入导出/入口接线，单页面概念；拆分目标见 P1'
+  'panel/live2d.ts'        = '立绘页编排：挂载/轮询/导入导出/入口接线，单页面概念'
+  'selector/create.ts'     = '选择器创建表单：人设/外观/模型/语音四段在同一张表单内联动，一个表单 = 一个概念'
 }
 
 function Get-Lines([string]$path) { return [IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8).Length }

@@ -1,0 +1,19 @@
+import type {PageKey} from "../panel/types";
+
+/** 选择器/面板共用的一次性启动参数（URL query 解析）。 */
+export const RACES = ["正常人类", "亚兽人", "兽人", "精灵", "妖族", "机器人", "魔族", "其他"];
+
+export const params = new URLSearchParams(location.search);
+export const rawMode = params.get("mode");
+export const mode: "selector" | "agent" | "create" | "detail" | "downloads" | "nanny" =
+    rawMode === "agent" ? "agent"
+        : rawMode === "create" ? "create"
+            : rawMode === "detail" ? "detail"
+                : rawMode === "downloads" ? "downloads"
+                    : rawMode === "nanny" ? "nanny"
+                        : "selector";
+export const initialSlug = params.get("slug") || "";
+export const initialName = params.get("name") || "";
+export const initialPage: PageKey = ["chat", "services", "mods", "settings", "live2d", "appearance", "logs"].includes(params.get("page") || "")
+    ? (params.get("page") as PageKey)
+    : "chat";

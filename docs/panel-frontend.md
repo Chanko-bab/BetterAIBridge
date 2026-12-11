@@ -1,4 +1,4 @@
-﻿# 控制面板前端结构（frontend/src）
+# 控制面板前端结构（frontend/src）
 
 一份"找代码"用的地图：改了哪个页面、加页签、动立绘，先看这里。
 
@@ -7,7 +7,7 @@
 - `frontend/index.html` + `src/main.ts`：单入口，按 URL 决定模式。
 - 模式：`selector`（选择器）、`agent`（控制面板）、`create`（新建）、`detail`（详情）、
   `downloads`（下载）、`nanny`（保姆栏）。
-- `initialPage` 白名单在 `src/main.ts`：`chat/services/mods/settings/live2d/appearance/logs`；
+- `initialPage` 白名单在 `src/selector/context.ts`（`main.ts` 启动分发用）：`chat/services/mods/settings/live2d/appearance/logs`；
   `?page=` 不合法时落回聊天。
 
 ## 面板：一个壳 + 七个页
@@ -39,7 +39,7 @@
 | `panel/live2d.ts` | 立绘页编排：挂舞台、动作轮询、导入/替换/移除、标定接线入口 |
 | `panel/live2d-page/storage.ts` | 标定持久化（localStorage 键、按模型哈希存表） |
 | `panel/live2d-page/calib.ts` | 自动探测的入口与编排（预提取草稿 → 深提取进度 → 结果页） |
-| `panel/live2d-page/calib-saved.ts` | 已存标定的回显（清除 / 改一行 / 重新标定）※ 当前 UI 无入口，见台账 P2 |
+| `panel/live2d-page/calib-saved.ts` | 已存标定的回显（清除 / 改一行 / 重新标定）；入口＝立绘页「查看标定」 |
 | `panel/live2d-page/calib-result.ts` | 深提取结果页（判定、标定表、待确认行、复制） |
 | `panel/live2d-page/calib-ai.ts` | AI 补全（保姆）：生成探测包 → 看图 → 合并回表 |
 | `panel/live2d-page/calib-table.ts` | 标定表 HTML 片段（已存与结果共用） |
@@ -51,6 +51,20 @@
 | `panel/action-scheduler.ts` | 立绘页动作队列（顺序执行、可打断） |
 
 注意：`panel/live2d-page/` 是**页面侧**（弹窗与侧栏），`src/live2d/` 是**舞台侧**（概念模块）。两者同名只是历史，改页面 UI 看前者，改渲染/几何看后者。
+
+## 选择器：启动器四页（src/selector/）
+
+选择器不是面板的一部分：它是独立窗口，模式 `selector/create/detail/downloads` 由 `src/main.ts` 分发。
+
+| 文件 | 职责 |
+|---|---|
+| `selector/context.ts` | URL query 解析（`mode`/`slug`/`name`/`page`）与共享常量（`RACES`） |
+| `selector/cards.ts` | 卡片网格（1.4s 轮询刷新）、打开/右键菜单（详情/存档/删除）、卸载整个 BAB |
+| `selector/create.ts` | 创建表单：第 1 步大脑、第 2 步人设、第 3 步外观、第 4 步语音；身份字段随种族变化 |
+| `selector/detail.ts` | 只读详情窗（状态/性格/关系/创建日期/数据目录） |
+| `selector/archive.ts` | 存档导出（问是否带 Key）/导入/打包进度轮询 |
+
+`src/main.ts` 只保留 `boot()` 分发、保姆栏、下载器、面板窗口四件事（189 行）。
 
 ## 舞台：一个装配 + 概念模块（src/live2d/）
 
