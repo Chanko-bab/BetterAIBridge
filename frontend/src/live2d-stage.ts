@@ -6,10 +6,7 @@
  * 不认智能体、不认页面、不认 AppService，立绘页怎么摆由调用方决定。
  */
 
-import { CoordRuntime } from "./tether/runtime";
-import { makeStageAdapter } from "./tether/stageAdapter";
-import { mapHeadCapture, mapGaze, type RegionSpec } from "./tether/inputMap";
-import { mountDebugOverlay } from "./tether/debugOverlay";
+import { mapHeadCapture, mapGaze } from "./tether/inputMap";
 import type { ParamInfo, Shot } from "./tether/probe";
 import type { DofCalib } from "./tether/coordinateSystem";
 import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/boot";
@@ -17,6 +14,8 @@ import { idHandleName, openSession } from "./live2d/session";
 import { createExpression } from "./live2d/expression";
 import { createMicro } from "./live2d/micro";
 import { createMotion } from "./live2d/motion";
+import { createSpace } from "./live2d/space";
+import { createTether } from "./live2d/tether";
 import { createVoice } from "./live2d/voice";
 import type {
     Live2DStageHandle,
@@ -36,9 +35,6 @@ export type {
     StageAction,
     ViewSettings,
 } from "./live2d/types";
-
-// 模型缩到舞台的 94%，留一点呼吸空间（任务 4 会随 space 层迁走）
-const FIT_RATIO = 0.94;
 
 export async function mountLive2DStage(options: Live2DStageOptions): Promise<Live2DStageHandle> {
     options.onStatus?.("loading");
@@ -105,43 +101,20 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         busy: () => motion.isBusy(),
     });
 
-    // ---- 提线：头/ 眼线 ----
-    // 活动区按模型上半身算：三个头宽、头顶到胸口，换模型/改大小都跟着走
-    const headRegion = () => {
-        // 活动= 头部范围，比例对齐手绘图：高 = 绘制× 0.28、宽 = × 1.25，上沿贴住头顶
-        // 用「实际绘制高」（模型× 当前缩放），「大小」滑杆一动，红框和模型一起等比缩放
-        // Pixi model.height 读取时已经乘过缩放，就是屏幕上的绘制高；再乘 scale 会重复缩
-        // （之前的 bug：大模型被算120px，线框变得很小且不跟着「大小」走）
-        const drawnH = Math.max(120, model.height || app.screen.height);
-        const h = Math.max(90, Math.min(drawnH * 0.28, app.screen.height * 0.72));
-        const top = (baseY || app.screen.height) - drawnH;
-        return {
-            x: baseX || app.screen.width / 2,
-            y: top + h / 2,
-            w: h * 1.5,
-            h,
-        };
-    };
-    const runtime = new CoordRuntime(makeStageAdapter({
-        hasParam: (id) => exprParamIndex(id) >= 0,
-        writeParam: (id, v) => writeIdx(exprParamIndex(id), v),
-        // 模型没有接骨架的位置参数时，用整体位移兜底（与调试台同一套）
-        // 屏幕 y 向下、du y 向上 translate.y 取反026-12-08 修「上拖往下」倒反
-      setOffset: (x, y) => { tetherOffsetX = (x - 0.5) * 2; tetherOffsetY = (0.5 - y) * 2; },
-    }));
-    const regionSpec = (): RegionSpec => {
-        const r = headRegion();
-        return { cx: r.x, cy: r.y, halfW: r.w / 2, halfH: r.h / 2 };
-    };
-    // 调试叠层：拖动每条线，直接驱runtime（姿行为/表情留待后期）
-    // onDof 回调：右侧「参数调试」Drawer 要跟着滑条走（几何拖了，滑条也得动）。
-    let dofListener: ((lineId: string, dofKey: string, value: number) => void) | null = null;
-    const overlay = mountDebugOverlay({
-        runtime,
-        activeRegion: regionSpec,
+    // ---- 空间与提线 ----
+    // 空间：缩放 / 摆位 / 头部活动区；提线：24 行几何动 + 调试叠层。
+    // 两者互相调用，用 setOffset / setRefresh 两个晚绑定函数破解，模块之间没有 import 循环。
+    const space = createSpace({app, canvas, model, view: () => view});
+    const tether = createTether({
+        internal,
+        paramIndex: (id) => exprParamIndex(id),
+        writeParam: (id, value) => writeIdx(exprParamIndex(id), value),
         canvas,
-        onDof: (lineId, dofKey, value) => dofListener?.(lineId, dofKey, value),
+        debugHost: options.host,
+        regionSpec: () => space.regionSpec(),
+        setOffset: (x, y) => space.setOffset(x, y),
     });
+    space.setRefresh(() => tether.refresh());
     // 几何框架挂在舞台层（画布上方），默认隐藏；首次点亮时才 attach，避免在模型加载完成前刷新框架。
 
     const setRawParam = (name: string, value: number) => {
@@ -245,9 +218,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         // 静止锁：先清掩码，运行时把全部参数重写一遍，覆盖微动分支的写入
         paramMask.clear();
         // 头捕 / 眼线交给运行时：放在微动分支外，关掉「微动」后拖动依然生效
-        runtime.tick();
-        // 位置：漂移 + 提线头捕位移，每帧绝对写一次
-        placeModel();
+        tether.tick();
+        // 位置：基座 + 提线头捕位移，每帧绝对写一次
+        space.placeModel();
         // 掩码每帧清空：下一帧由各层重新声明自己占用的参数
         paramMask.clear();
     });
@@ -263,66 +236,19 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         };
     };
 
-    // 模型自身宽高（scale=1 时）；固定宽度模式只按宽度重算缩放
-    const baseWidth = Math.max(1, model.width);
-
-    let baseX = 0;
-    let baseY = 0;
-    let tetherOffsetX = 0;
-    let tetherOffsetY = 0;
-    const fit = () => {
-        const width = app.screen.width;
-        if (!width) return;
-        // 固定宽度：只按宽度铺满，高度随模型走（纵向滚动）.0 = 铺满不裁切
-        const byWidth = (width / baseWidth) * FIT_RATIO;
-        const base = Math.max(0.05, byWidth);
-        model.scale.set(base * view.scale);
-        baseX = width / 2 + view.offsetX;
-        // baseY applySize 里按「绘制高 + offsetY」定，模型底部贴画布底
-    };
-
-    // 位置合成：滑杆基+ 漂移（仅微动开 动作位移 + 头捕位移（2% / ±6% 高）
-    // 自微动位置漂移已停（限制留待「动态拟真」）：位置只由提线驱动
-    const placeModel = () => {
-        // 位移幅度跟活动区走：拖到红框边缘 = 头走到红框边缘（随立绘大小同步放缩小）
-        const region = headRegion();
-        const ox = tetherOffsetX * (region.w / 2);
-        const oy = tetherOffsetY * (region.h / 2);
-        model.position.set(baseX + ox, baseY + oy);
-    };
-
     // 初始按暂停算：attach() 里的 setPaused(false) 负责真正启动 ticker
     let paused = true;
     let disposed = false;
     let host: HTMLElement | null = null;
 
-    const applySize = () => {
+    // 外壳只负责「拿宿主宽度 + 守卫」，尺寸计算全在 space
+    const resizeNow = () => {
         if (disposed || !host) return;
-        // 画布= 舞台宽；画布= 模型绘制高（Pixi model.height 已乘缩放），
-        // 模型多高画布多高 页面竖向滚动。「大小」只作为模型缩放倍率fit() 里应用
-        const width = Math.max(160, Math.round(host.clientWidth));
-        fit();
-        let drawnH = Math.max(240, Math.round(model.height));
-        // 极端素材兜底：有的包基准尺寸极大（实测一width.2e4 的模型，按宽拟合后画布高
-        // 19 万像素），画布本身能画，但像素提取要 1.8 GB，深提取直接 RangeError
-        // 超过上限就按高度反推缩放（宽度方向相应变窄，居中），保证画布高可控
-        const MAX_DRAWN_H = 6000;
-        if (drawnH > MAX_DRAWN_H) {
-            const k = MAX_DRAWN_H / drawnH;
-            model.scale.set(model.scale.x * k);
-            baseX = width / 2 + view.offsetX;
-            drawnH = Math.max(240, Math.round(model.height));
-        }
-        baseY = drawnH + view.offsetY;
-        model.position.set(baseX, baseY);
-        app.renderer.resize(width, drawnH);
-        canvas.style.width = `${width}px`;
-        canvas.style.height = `${drawnH}px`;
-        overlay.refresh();
+        space.applySize(host.clientWidth);
     };
 
-    const observer = new ResizeObserver(() => applySize());
-    const onWindowResize = () => applySize();
+    const observer = new ResizeObserver(() => resizeNow());
+    const onWindowResize = () => resizeNow();
     window.addEventListener("resize", onWindowResize);
 
     const handle: Live2DStageHandle = {
@@ -330,38 +256,26 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         get isReady() {
             return !disposed;
         },
-        /** 提线层直写入口：托条拖一= 一setDof + tick（与调试浮层同路径）*/
+        /** 提线层直写入口：托条拖一 = setDof + tick（与调试浮层同路径）*/
         setTetherDof(lineId: string, dofKey: string, value: number) {
             if (disposed) return;
-            runtime.setDof(lineId as never, dofKey, value);
-            runtime.tick();
+            tether.setDof(lineId, dofKey, value);
         },
         /** 几何拖动回调注册：画布上拖了某行，把新值回传给 UI（Drawer 滑条）*/
         onTetherDof(cb: (lineId: string, dofKey: string, value: number) => void) {
-            dofListener = cb;
+            tether.onDof(cb);
         },
         /** 调试/验收：当前 24 行几何值的扁平快照（"LineId.dofKey" → 值）*/
         debugTetherState() {
-            const out: Record<string, number> = {};
-            const st = runtime.state();
-            for (const lineId of Object.keys(st)) {
-                const row = st[lineId as keyof typeof st] as Record<string, number> | undefined;
-                if (!row) continue;
-                for (const k of Object.keys(row)) out[`${lineId}.${k}`] = row[k];
-            }
-            return out;
+            return tether.debugState();
         },
         mountDebugOverlay(popHost: HTMLElement) {
             if (disposed) return;
-            overlay.attach(popHost);
-            // 默认隐藏：几何框架只在「参数调试」弹出时显示，隐藏时 display:none 不可选中/拖动。
-            overlay.setVisible(false);
+            tether.mountOverlay(popHost);
         },
         setDebugVisible(visible: boolean) {
             if (disposed) return;
-            if (visible) overlay.attach(options.host);
-            overlay.setVisible(visible);
-            if (visible) overlay.refresh();
+            tether.setVisible(visible);
         },
         attach(target: HTMLElement) {
             if (disposed) return;
@@ -370,7 +284,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             observer.disconnect();
             observer.observe(target);
             handle.setPaused(false);
-            applySize();
+            resizeNow();
             // Popover Ը㲻ٹһ main.ts İťҵ
         },
         detach() {
@@ -379,10 +293,10 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             observer.disconnect();
             host = null;
             canvas.remove();
-            overlay.setVisible(false);
+            tether.setVisible(false);
         },
         resize() {
-            applySize();
+            resizeNow();
         },
         setPaused(value: boolean) {
             if (disposed || paused === value) return;
@@ -402,7 +316,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 ampScale: Math.max(0.2, Math.min(2, next.ampScale || 1)),
                 idleMotion: next.idleMotion !== false,
             };
-            applySize();
+            resizeNow();
         },
         async playAction(action: StageAction, ms?: number) {
             if (disposed) return false;
@@ -484,32 +398,23 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 busy: motion.isBusy(),
                 posX: model.position.x,
                 posY: model.position.y,
-                baseX,
-                baseY,
+                baseX: space.baseX(),
+                baseY: space.baseY(),
             };
         },
         setHeadCapture(x: number, y: number, weight = 1) {
-            runtime.setMany(mapHeadCapture(x, y, regionSpec()));
-            runtime.tick();
+            tether.runtime.setMany(mapHeadCapture(x, y, space.regionSpec()));
+            tether.tick();
         },
         setLookTarget(x: number, y: number, weight = 1) {
             this.setHeadCapture(x, y, weight);
         },
         setGaze(x: number, y: number, ms = 80) {
-            runtime.setMany(mapGaze(x, y, regionSpec()));
-            runtime.tick();
+            tether.runtime.setMany(mapGaze(x, y, space.regionSpec()));
+            tether.tick();
         },
         metrics() {
-            return {
-                w: model.width,
-                h: model.height,
-                sx: model.scale.x,
-                sy: model.scale.y,
-                cw: app.screen.width,
-                ch: app.screen.height,
-                baseX,
-                baseY,
-            };
+            return space.metrics();
         },
         probe: {
             begin() {
@@ -540,19 +445,19 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             info: (id: string) => probeParamInfo(id),
             ids: () => probeParamIds(),
             shot: (writes: Record<string, number>) => probeShot(writes),
-            headRegion: () => headRegion(),
+            headRegion: () => space.headRegion(),
             // 深提取的像素分析区域（shot 坐标 = canvas 坐标）：头部 bbox，头/歪头行只在这个区域里测，
             // 免得背景和身体把局部位移稀释掉
             headBand: () => {
-                const r = headRegion();
+                const r = space.headRegion();
                 return { x0: r.x - r.w / 2, y0: r.y - r.h / 2, x1: r.x + r.w / 2, y1: r.y + r.h / 2 };
             },
         },
         setCalib(calib: Record<string, DofCalib>) {
-            runtime.setCalib(calib);
+            tether.setCalib(calib);
         },
         get calibrated() {
-            return runtime.calibrated;
+            return tether.calibrated;
         },
         dispose() {
             if (disposed) return;
@@ -573,7 +478,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 // 同上
             }
             canvas.remove();
-            overlay.dispose();
+            tether.dispose();
         },
     };
 
