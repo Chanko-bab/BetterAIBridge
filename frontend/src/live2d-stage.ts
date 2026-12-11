@@ -14,6 +14,9 @@ import type { ParamInfo, Shot } from "./tether/probe";
 import type { DofCalib } from "./tether/coordinateSystem";
 import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/boot";
 import { idHandleName, openSession } from "./live2d/session";
+import { createMicro } from "./live2d/micro";
+import { createMotion } from "./live2d/motion";
+import { createVoice } from "./live2d/voice";
 import type {
     ExpressionBlend,
     ExpressionParam,
@@ -43,45 +46,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     options.onStatus?.("loading");
     const {app, canvas, model, engine} = await bootRenderer(options.host, options.modelURL);
     const {internal, mouth, paramIds, paramMask, verifiedParamIndex} = openSession(model);
-
-    // 每次 playAction 递增；被 stopAction 打断时旧调用返回 false
-    let actionSeq = 0;
-    // 正在播的动作/表情数量，微动据此让位
-    let actionPlaying = 0;
-
-    let voiceAnalyser: AnalyserNode | null = null;
-    let voicePlaying = false;
-    let mouthLevel = 0;
-    // 静音计时：连120 ms 没有音量就直接闭嘴，不等缓动衰减
-    let silentSince = 0;
-    let lastDebug = { rms: 0, db: -120, target: 0, level: 0 };
-    let mouthSamples: Float32Array<ArrayBuffer> | null = null;
-
-    /** analyser 的时RMS：语音大0.02.15，乘 8 后落0.16*/
-    const readVoiceLevel = (): number => {
-        if (!voicePlaying || !voiceAnalyser) return 0;
-        try {
-            if (!mouthSamples || mouthSamples.length !== voiceAnalyser.fftSize) {
-                mouthSamples = new Float32Array(voiceAnalyser.fftSize);
-            }
-            voiceAnalyser.getFloatTimeDomainData(mouthSamples);
-            let sum = 0;
-            for (let i = 0; i < mouthSamples.length; i += 1) sum += mouthSamples[i] * mouthSamples[i];
-            const rms = Math.sqrt(sum / mouthSamples.length);
-            if (rms < 1e-5) {
-                lastDebug = { rms, db: -120, target: 0, level: mouthLevel };
-                return 0;
-            }
-            // 人声RMS 跨度很大，直接线性放大会一直顶1；改dBFS 映射
-            // -46 dB 以下闭嘴466 dB 线性张开，再往上封顶
-            const db = 20 * Math.log10(rms);
-            const target = Math.min(1, Math.max(0, (db + 46) / 40));
-            lastDebug = { rms, db, target, level: mouthLevel };
-            return target;
-        } catch {
-            return 0;
-        }
-    };
 
     // ---- 表情层：语义 id exp3 参数 / 标准参数，互斥、带缓动----
     const exprSpecs = options.expressions ?? [];
@@ -172,46 +136,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         }
     });
 
-    if (mouth) {
-        internal.on("beforeModelUpdate", () => {
-            const target = readVoiceLevel();
-            // 起口快、收口也快：0.32 150 ms 归零，避免停顿处半张嘴
-            mouthLevel += (target - mouthLevel) * (target > mouthLevel ? 0.6 : 0.32);
-            if (target > 0.01) silentSince = 0;
-            else if (!silentSince) silentSince = performance.now();
-            if (target === 0 && silentSince && performance.now() - silentSince >= 120) mouthLevel = 0;
-            if (mouthLevel < 0.004) mouthLevel = 0;
-            mouth.set(mouthLevel);
-        });
-    }
+    if (mouth) internal.on("beforeModelUpdate", () => voice.tick());
 
     let view: ViewSettings = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1, idleMotion: true };
-
-    // ---- 微动层：眨眼、视线、位置漂移（呼吸不做，位置漂移可在「显示」里关） ----
-    const rand = (a: number, b: number) => a + Math.random() * (b - a);
     const eyeL = exprParamIndex(paramIds.eyeL);
     const eyeR = exprParamIndex(paramIds.eyeR);
-    const micro = {
-        blinks: 0,
-        blinkAt: 0,
-        blinkStart: -1,
-        blinkDur: 0,
-        blinkNext: 0,
-        gazeAt: 0,
-        gazeStart: 0,
-        gazeFromX: 0,
-        gazeFromY: 0,
-        gazeToX: 0,
-        gazeToY: 0,
-        driftAt: 0,
-        driftStart: 0,
-        driftDur: 0,
-        driftX: 0,
-        driftY: 0,
-    };
-    // 调试期关闭自动眨眼：避免微动层每帧写 ParamEyeLOpen/ROpen 覆盖眼线/眨眼线
-    const AUTO_BLINK = false;
-    const motionBusy = (): boolean => actionPlaying > 0;
     const writeIdx = (idx: number, value: number) => {
         if (idx < 0 || paramMask.has(idx)) return;
         try {
@@ -221,6 +150,18 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             // 写不进去就算了，不能影响整帧
         }
     };
+
+    // ---- 表现层：动作 / 语音 / 微动 ----
+    const motion = createMotion({model, engine});
+    const voice = createVoice(mouth);
+    const micro = createMicro({
+        now: () => performance.now(),
+        screen: () => ({width: app.screen.width, height: app.screen.height}),
+        write: (idx, value) => writeIdx(idx, value),
+        eyeL,
+        eyeR,
+        busy: () => motion.isBusy(),
+    });
 
     // ---- 提线：头/ 眼线 ----
     // 活动区按模型上半身算：三个头宽、头顶到胸口，换模型/改大小都跟着走
@@ -355,53 +296,15 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
 
     internal.on("beforeModelUpdate", () => {
-        // 探测期整帧必须只probeShot 的写值决定：微动（眨漂移performance.now + 随机数）
-        // 运行时接线、摆位一旦参与，同一组参数两次渲染就不同（实5%，足以把方向量成噪声）
+        // 探测期整帧必须只由 probeShot 的写值决定：微动（眨眼/漂移用 performance.now + 随机数）、
+        // 运行时接线、摆位一旦参与，同一组参数两次渲染就不同（实测 5%，足以把方向量成噪声）
         if (probeOn) return;
-        const now = performance.now();
-        if (view.idleMotion) {
-            const busy = motionBusy();
-
-            // 眨眼.5.5 秒一次，15% 概率连眨；闭60 ms、张开 80 ms
-            if (AUTO_BLINK && !busy && now >= micro.blinkAt) {
-                micro.blinks += 1;
-                micro.blinkStart = now;
-                micro.blinkDur = 140;
-                micro.blinkNext = now + rand(2500, 6500);
-                if (Math.random() < 0.15) micro.blinkNext = now + micro.blinkDur + rand(180, 260);
-                micro.blinkAt = micro.blinkNext;
-            }
-            if (micro.blinkStart >= 0) {
-                const t = (now - micro.blinkStart) / micro.blinkDur;
-                if (t >= 1) {
-                    micro.blinkStart = -1;
-                    if (eyeL >= 0) writeIdx(eyeL, 1);
-                    if (eyeR >= 0) writeIdx(eyeR, 1);
-                } else {
-                    // 60/140 时间闭合，其余张开
-                    const close = t < 0.43 ? t / 0.43 : 1 - (t - 0.43) / 0.57;
-                    const v = Math.max(0, 1 - close);
-                    if (eyeL >= 0) writeIdx(eyeL, v);
-                    if (eyeR >= 0) writeIdx(eyeR, v);
-                }
-            }
-
-            // 位置漂移00 秒一次，4 秒正弦往返，幅度 ±1.5% / ±1% 高
-            if (now >= micro.driftAt) {
-                micro.driftAt = now + rand(10000, 20000);
-                micro.driftStart = now;
-                micro.driftDur = 4000;
-                micro.driftX = rand(-0.02, 0.02) * app.screen.width;
-                micro.driftY = rand(-0.012, 0.012) * app.screen.height;
-            }
-        } else if (micro.blinkStart >= 0) {
-            micro.blinkStart = -1;
-        }
+        micro.tick(view.idleMotion);
         // 静止锁：先清掩码，运行时把全部参数重写一遍，覆盖微动分支的写入
         paramMask.clear();
         // 头捕 / 眼线交给运行时：放在微动分支外，关掉「微动」后拖动依然生效
         runtime.tick();
-        // 位置：漂+ 提线头捕位移，每帧绝对写一次
+        // 位置：漂移 + 提线头捕位移，每帧绝对写一次
         placeModel();
         // 掩码每帧清空：下一帧由各层重新声明自己占用的参数
         paramMask.clear();
@@ -562,51 +465,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         async playAction(action: StageAction, ms?: number) {
             if (disposed) return false;
             handle.stopAction();
-            const seq = actionSeq;
             if (action.kind === "motion") {
-                const group = action.group || "";
-                if (!group) return false;
-                let played = false;
-                try {
-                    played = await model.motion(group, action.index ?? 0, engine.MotionPriority.FORCE);
-                } catch {
-                    return false;
-                }
-                if (!played) return false;
-                // model.motion() 在动作开始时 resolve，不会在结束时通知
-                // 时长Motion 对象自己getDuration()（秒），循环动作返回 -1 时退actions.json 的快照
-                let duration = Math.max(300, action.ms || ms || 2500);
-                try {
-                    const mm = (internal as unknown as {
-                        motionManager?: { motionGroups?: Record<string, Array<{ getDuration?: () => number }>> };
-                    }).motionManager;
-                    const list = mm?.motionGroups?.[group];
-                    const motion = list?.[action.index ?? 0];
-                    const seconds = motion?.getDuration?.();
-                    if (typeof seconds === "number" && seconds > 0.2) duration = Math.round(seconds * 1000);
-                } catch {
-                    // 拿不到就用快照值
-                }
-                actionPlaying += 1;
-                try {
-                    await new Promise((resolve) => setTimeout(resolve, duration));
-                    // 动作文件自带 Loop:true（Hiyori TapBody 就是），引擎会一直转
-                    // exec 类动作按「一次性」处理，到点主动停掉，交Idle
-                    if (actionSeq === seq) {
-                        try {
-                            (internal as unknown as { motionManager?: { stopAllMotions(): void } })
-                                .motionManager?.stopAllMotions();
-                        } catch {
-                            // 停不掉就让它转完这一轮
-                        }
-                    }
-                } finally {
-                    actionPlaying = Math.max(0, actionPlaying - 1);
-                }
-                if (action.park && action.park > 0) {
-                    await new Promise((resolve) => setTimeout(resolve, action.park));
-                }
-                return actionSeq === seq;
+                if (!action.group) return false;
+                return motion.play(action, ms);
             }
             if (action.kind === "expression") {
                 // 表情是状态，立刻返回，不占忙
@@ -627,12 +488,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         stopAction() {
             if (disposed) return;
-            actionSeq += 1;
-            try {
-                (model.internalModel as unknown as { motionManager?: { stopAllMotions(): void } }).motionManager?.stopAllMotions();
-            } catch {
-                // 停不下来也不该影响页面
-            }
+            motion.stop();
         },
         setExpression(id: string, weight = 1, ms = 260) {
             if (disposed) return;
@@ -673,17 +529,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean) {
             if (disposed) return;
-            voiceAnalyser = analyser;
-            voicePlaying = playing && !!analyser;
-            if (!voicePlaying) mouthLevel = 0;
+            voice.setAnalyser(analyser, playing);
         },
         debugMouth() {
             if (disposed || !mouth) return 0;
-            const param = Math.max(0, Math.min(1, mouth.read()));
-            return Math.max(param, mouthLevel);
+            return voice.level();
         },
         debugMouthRaw() {
-            return lastDebug;
+            return voice.raw();
         },
         debugParam(id: string) {
             return exprReadParam(exprParamIndex(id));
@@ -709,11 +562,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         capabilities,
         debugIdle() {
             return {
-                blinks: micro.blinks,
-                busy: motionBusy(),
-                gazeX: micro.gazeToX,
-                gazeY: micro.gazeToY,
-                driftX: micro.driftX,
+                ...micro.debug(),
+                busy: motion.isBusy(),
                 posX: model.position.x,
                 posY: model.position.y,
                 baseX,
@@ -757,9 +607,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                     if (info) setRawParam(id, info.def);
                 }
                 // 收尾未完成的眨眼：微动被 probeOn 挡掉后，残值会一直留在眼开合参数上
-                micro.blinkStart = -1;
-                if (eyeL >= 0) writeIdx(eyeL, 1);
-                if (eyeR >= 0) writeIdx(eyeR, 1);
+                micro.reset();
                 // ticker：帧只由 probeShot 手动推进，避免两次取帧之间被 ticker 插入
                 app.ticker.stop();
                 internal.on("beforeModelUpdate", probeHandler);
@@ -794,9 +642,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             disposed = true;
             observer.disconnect();
             host = null;
-            voiceAnalyser = null;
-            voicePlaying = false;
-            mouthLevel = 0;
+            voice.setAnalyser(null, false);
             try {
                 app.ticker.stop();
                 model.destroy();
