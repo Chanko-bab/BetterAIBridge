@@ -13,147 +13,12 @@ import type {DofCalib} from "./tether/coordinateSystem";
 
 import type {ActionSpec, Live2DModelInfo} from "../bindings/betteraibridge/models";
 
-type AgentView = {
-    slug: string;
-    name: string;
-    avatar?: string;
-    avatarData?: string;
-    personality?: string;
-    style?: string;
-    relation?: string;
-    gender?: string;
-    race?: string;
-    identity?: string;
-    age?: string;
-    height?: string;
-    weight?: string;
-    isNew: boolean;
-    lastUsed?: string;
-    running: boolean;
-    dataRoot?: string;
-};
+import type {
+    AgentView, ArchiveInfo, ImportResult, ArchiveProgress, PackRow, NannyFact, CustomStyleProfile,
+    RuntimeInfo, ModuleView, ModuleCheckView, ChatMessage, HistoryTurn, ChatReply, LLMConfig,
+} from "./panel/types";
+import {esc, errText, toast} from "./panel/core";
 
-type ArchiveChatStat = {lines: number; first_at?: string; last_at?: string};
-type ArchiveMemoryStat = {lines: number; days: number; digests: number};
-type ArchiveInfo = {
-    path: string;
-    format: string;
-    name: string;
-    appVersion?: string;
-    created?: string;
-    files: number;
-    bytes: number;
-    unpacked: number;
-    hasKey: boolean;
-    hasAvatar?: boolean;
-    legacy: boolean;
-    chat?: ArchiveChatStat;
-    memory?: ArchiveMemoryStat;
-    warning?: string;
-};
-type ImportReport = {
-    at: string;
-    format: string;
-    name: string;
-    slug: string;
-    legacy: boolean;
-    persona: boolean;
-    chatLines: number;
-    chatSession?: string;
-    memoryLines: number;
-    memoryDays: number;
-    digests: number;
-    missing?: string[];
-    doors?: Record<string, number>;
-    skipped?: Record<string, number>;
-    warnings?: string[];
-};
-type ImportResult = {agent: AgentView; report: ImportReport};
-type ArchiveProgress = {phase: string; done: number; total: number; files: number; note?: string};
-type PackProgressView = {id: string; phase: string; done: number; total: number; speed: number; err: string};
-type PackRow = {
-    id: string; kind: string; name: string; version: string; page: string; note: string;
-    bytes: number; unpackedBytes?: number; homepage?: string; license?: string;
-    installed: boolean; status: string; label: string; unpinned?: boolean; progress?: PackProgressView;
-};
-
-// 保姆栏的一行事实：由 Go 侧根据启动器状态生成，前端只负责摆出来。
-type NannyFact = {id: string; level: "ok" | "warn" | "bad"; title: string; note?: string};
-
-type CustomStyleProfile = {
-    version: number;
-    source?: string;
-    generatedAt?: string;
-    model?: string;
-    summary?: string;
-    logic?: string;
-    rationale?: string;
-    seeds: Record<string, number>;
-    reasonHome: number;
-    delta: Record<string, number>;
-    half_life: Record<string, number>;
-};
-
-const EMOTION_LABELS: Record<string, string> = {
-    joy: "开心", love: "喜欢", pride: "自豪", anger: "生气",
-    anxiety: "焦虑", fear: "害怕", sadness: "难过", shame: "羞耻",
-    disgust: "厌恶", envy: "嫉妒", surprise: "惊讶", confusion: "困惑",
-};
-
-type RuntimeInfo = {
-    pid: number;
-    mode: string;
-    dataRoot: string;
-    agentRoot?: string;
-    version: string;
-    goVersion: string;
-    kernelPort?: number;
-    kernelState?: string;
-    kernelModel?: string;
-    kernelHasKey?: boolean;
-};
-
-
-type ModuleView = {
-    id: string;
-    name: string;
-    version: string;
-    description?: string;
-    kind?: string;
-    entry?: string;
-    port?: number;
-    bindingMode?: string;
-    mode: string;
-    dir: string;
-    boundTo?: string;
-    boundName?: string;
-    boundToMe?: boolean;
-    app?: string;
-    appRequired?: string;
-    appOk?: boolean;
-    running: boolean;
-    pid?: number;
-};
-
-type ModuleCheckView = {
-    id?: string;
-    name?: string;
-    version?: string;
-    mode?: string;
-    ok: boolean;
-    issues?: Array<{ module?: string; field?: string; message: string }>;
-    warnings?: string[];
-    requirements?: Array<{
-        kind: string;
-        name: string;
-        need?: string;
-        have?: string;
-        ok: boolean;
-        blocking: boolean;
-        message?: string;
-        hint?: string;
-    }>;
-};
 
 const app = document.getElementById("app")!;
 const params = new URLSearchParams(location.search);
@@ -171,11 +36,6 @@ const initialPage = ["chat", "services", "mods", "settings", "appearance", "logs
     ? (params.get("page") as string)
     : "chat";
 
-function esc(value: string): string {
-    return value.replace(/[&<>"']/g, (ch) => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    }[ch] as string));
-}
 
 function chatPlaceholder(agent: AgentView | null): string {
     // The program never decides what an agent is; the wizard's gender field is
@@ -188,24 +48,6 @@ function chatPlaceholder(agent: AgentView | null): string {
     return `跟${subject}说点什么…（Enter 发送，Shift+Enter 换行）`;
 }
 
-function toast(message: string) {
-    let el = document.querySelector<HTMLDivElement>(".toast");
-    if (!el) {
-        el = document.createElement("div");
-        el.className = "toast";
-        document.body.appendChild(el);
-    }
-    el.textContent = errText(message);
-    el.classList.add("show");
-    window.setTimeout(() => el?.classList.remove("show"), 2600);
-}
-
-// Wails 把后端错误包成 RuntimeError: …；界面上只留人话。
-function errText(value: unknown): string {
-    return String(value)
-        .replace(/^RuntimeError:\s*/i, "")
-        .replace(/^Error:\s*/i, "");
-}
 
 function archiveSize(n: number): string {
     if (!Number.isFinite(n) || n <= 0) return "0 B";
@@ -1273,6 +1115,13 @@ async function renderDetail() {
 }
 
 
+
+const EMOTION_LABELS: Record<string, string> = {
+    joy: "开心", love: "喜欢", pride: "自豪", anger: "生气",
+    anxiety: "焦虑", fear: "害怕", sadness: "难过", shame: "羞耻",
+    disgust: "厌恶", envy: "嫉妒", surprise: "惊讶", confusion: "困惑",
+};
+
 const PAGES = [
     ["chat", "聊天"],
     ["services", "服务"],
@@ -1283,10 +1132,6 @@ const PAGES = [
     ["logs", "日志"],
 ] as const;
 
-type ChatMessage = { who: "agent" | "user"; text: string; pending?: boolean; fresh?: boolean };
-type HistoryTurn = { role: string; content: string; at: string };
-type ChatReply = { text: string; mode: string; messageId?: string; segments?: string[] };
-type LLMConfig = { baseUrl: string; model: string; hasKey: boolean; keyHint: string };
 
 async function renderAgent() {
     let agent: AgentView | null = null;
