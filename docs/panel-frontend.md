@@ -28,9 +28,12 @@
 | `chat/composer.ts` / `chat/proactive.ts` | 输入区（Enter / 打字中 / 工具键）/ 主动开口轮询（15s 进队列，回合结束后落下，不朗读） |
 | `services.ts` | 服务：内核端口/状态、各服务开关 |
 | `mods.ts` | 兼容入口（1 行再导出）；实现见 `mods/` |
-| `mods/page.ts` | 列表页：安装 .pbab、启动/停止、绑定/解绑、卸载、刷新，绑定走事件委托 |
-| `mods/sheet.ts` | 明细弹窗基座：遮罩、淡入淡出、点遮罩关闭（三处共用） |
-| `mods/settings.ts` / `mods/log.ts` / `mods/install.ts` | 设置（schema 表单）/ 日志（只读 stdout）/ 安装检查（先扫后装） |
+| `mods/page.ts` | PBAB 页：只管装卸与绑定（安装 .pbab、绑定/解绑、卸载、刷新、列表） |
+| `mods/sheet.ts` | 明细弹窗基座：遮罩、淡入淡出、点遮罩关闭（安装弹窗用） |
+| `mods/install.ts` | 安装检查（先扫依赖与冲突，后装） |
+| `module/page.ts` | 模组页（动态页）：信息区 + 启动/停止 + 配置区 + 日志区 + 功能区占位 |
+| `module/settings.ts` | 模组配置：`settings.schema.json` → 表单 → 保存进该模组 `config.json` |
+| `module/log.ts` | 模组日志区：只读 stdout/stderr（刷新/清空/打开目录） |
 | `settings.ts` | 设置页外壳（1 行再导出）；实现见下两行 |
 | `settings/page.ts` | 组装：页头动作 + 八个区 + 接线 |
 | `settings/*.ts` | 分概念：`profile`（头像/资料）、`model`（LLM）、`voice`+`voice-edge`+`voice-tools`（语音）、`memory`（记忆）、`bridge`（桥权限）、`emotion`（情绪底色）、`detail`+`detail-debug`（查看详情与情绪调试）、`context`（SettingsCtx） |

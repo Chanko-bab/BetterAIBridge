@@ -144,3 +144,7 @@ export type ChatReply = { text: string; mode: string; messageId?: string; segmen
 export type LLMConfig = { baseUrl: string; model: string; hasKey: boolean; keyHint: string };
 
 export type PageKey = "chat" | "services" | "mods" | "settings" | "live2d" | "appearance" | "logs";
+
+// 页面目标：固定页，或某个已绑定 PBAB 的模组页（动态页，标题=模组名）。
+export type ModuleTarget = { module: string };
+export type NavTarget = PageKey | ModuleTarget;

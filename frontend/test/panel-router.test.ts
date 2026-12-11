@@ -1,16 +1,16 @@
 import {describe, expect, it} from "vitest";
-import {PAGES, PAGE_LEAVE} from "../src/panel/router";
+import {PAGES, PAGE_LEAVE, fixedPageOf, isModuleTarget} from "../src/panel/router";
 import {esc, pageErrorCard} from "../src/panel/core";
 import type {PageKey} from "../src/panel/types";
 
 // Alt+1..7 与页签顺序绑定，顺序错了会静默切错页，这里钉死。
 describe("PAGES 顺序与快捷键", () => {
-    it("Alt+1..7 依次对应 聊天/服务/模组/设置/立绘/外观/日志", () => {
+    it("Alt+1..7 依次对应 聊天/服务/PBAB/设置/立绘/外观/日志", () => {
         expect(PAGES.map(([key]) => key)).toEqual([
             "chat", "services", "mods", "settings", "live2d", "appearance", "logs",
         ]);
         expect(PAGES.map(([, label]) => label)).toEqual([
-            "聊天", "服务", "模组", "设置", "立绘", "外观", "日志",
+            "聊天", "服务", "PBAB", "设置", "立绘", "外观", "日志",
         ]);
     });
 
@@ -25,6 +25,20 @@ describe("PAGES 顺序与快捷键", () => {
         expect(new Set(keys)).toEqual(new Set<PageKey>(["chat", "live2d", "logs"]));
         keys.forEach((key) => expect(valid.has(key)).toBe(true));
         keys.forEach((key) => expect(typeof PAGE_LEAVE[key]).toBe("function"));
+    });
+});
+
+describe("路由目标", () => {
+    it("固定页与模组页可区分", () => {
+        expect(isModuleTarget("mods")).toBe(false);
+        expect(isModuleTarget({module: "demo"})).toBe(true);
+        expect(fixedPageOf("settings")).toBe("settings");
+        expect(fixedPageOf({module: "demo"})).toBe(null);
+    });
+
+    it("模组页不是合法固定页签（不能混进 PAGES）", () => {
+        const keys = PAGES.map(([key]) => key) as string[];
+        expect(keys.includes("module")).toBe(false);
     });
 });
 

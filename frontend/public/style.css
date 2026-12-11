@@ -226,39 +226,25 @@ button { cursor: pointer; }
     0% { box-shadow: 0 0 0 2px var(--blue-soft); }
     100% { box-shadow: none; }
 }
-/* PBAB 页：三栏收敛 —— 工具条 / 左列表 / 右详情，功能表在详情里做二级菜单。 */
+/* PBAB 页：只管装、卸、绑定；模组内容在它自己的页里。 */
 .pab-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
 .pab-hint { color: var(--muted); font-size: 12px; margin-left: auto; }
-.pab-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 18px; align-items: start; }
-.pab-rail { display: flex; flex-direction: column; gap: 4px; }
-.pab-rail-title { font-size: 11px; color: var(--muted); padding: 0 10px 6px; letter-spacing: .04em; }
-.pab-rail-empty { font-size: 12px; color: var(--muted); padding: 6px 10px; }
-.pab-item {
-    text-align: left; border: 1px solid transparent; background: transparent; border-radius: 10px;
-    padding: 9px 10px; display: flex; flex-direction: column; gap: 3px; cursor: pointer;
-}
-.pab-item:hover { background: #edf2fa; }
-.pab-item.is-active { background: var(--blue-soft); border-color: rgba(59, 130, 246, .25); }
-.pab-item-name { font-size: 13px; font-weight: 600; color: var(--ink); }
-.pab-item-meta { font-size: 11px; color: var(--muted); }
-.pab-detail { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.pab-detail-empty { color: var(--muted); font-size: 13px; padding: 24px 4px; }
-.pab-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
-.pab-title { margin: 0; font-size: 20px; }
-.pab-sub { color: var(--muted); font-size: 12px; margin-top: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.pab-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.pab-desc { margin: 0; color: #4b5b6b; font-size: 13px; line-height: 1.6; }
-.pab-fn { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.pab-fn-item { border: 0; background: transparent; color: var(--muted); font-size: 13px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
-.pab-fn-item:hover { background: #edf2fa; }
-.pab-fn-item.is-active { background: var(--blue-soft); color: var(--blue); font-weight: 650; }
-.pab-fn-none { color: var(--muted); font-size: 12px; }
-.pab-fn-desc { margin: 6px 0 10px; color: #4b5b6b; font-size: 13px; line-height: 1.6; }
-.pab-fn-meta { font-size: 11px; color: var(--muted); }
-.pab-meta-card { display: flex; flex-direction: column; gap: 6px; }
-.pab-meta-row { display: flex; gap: 10px; font-size: 12px; color: var(--muted); }
-.pab-meta-row span:first-child { min-width: 110px; color: var(--ink); }
-.pab-meta-row code { font-size: 11px; word-break: break-all; }
+.pab-list { display: flex; flex-direction: column; padding: 4px 8px; }
+.pab-row { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+.pab-row:last-child { border-bottom: 0; }
+.pab-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.pab-row-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.pab-row-meta { font-size: 11px; color: var(--muted); }
+.pab-row-actions { display: flex; gap: 6px; }
+/* 模组页：信息 / 配置 / 日志三个区。 */
+.mod-section { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.mod-desc { margin: 0; color: #4b5b6b; font-size: 13px; line-height: 1.6; }
+.mod-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.mod-info { margin: 0; display: flex; flex-direction: column; }
+.mod-info-row { display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.mod-info-row:last-child { border-bottom: 0; }
+.mod-info-row dt { min-width: 120px; margin: 0; color: var(--muted); font-size: 12px; }
+.mod-info-row dd { margin: 0; color: var(--ink); font-size: 12px; word-break: break-all; }
 .nav-item {
     border: 0; background: transparent; text-align: left;
     padding: 10px 12px; border-radius: 10px; color: var(--ink); font-size: 13px; line-height: 1.4;

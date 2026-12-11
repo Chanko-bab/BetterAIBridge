@@ -6,7 +6,7 @@ import {AppService} from "../../bindings/betteraibridge";
 import type {Live2DStageHandle} from "../live2d-stage";
 import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "./chrome";
 import {esc} from "./core";
-import type {AgentView, ChatMessage, PageKey, RuntimeInfo} from "./types";
+import type {AgentView, ChatMessage, NavTarget, PageKey, RuntimeInfo} from "./types";
 
 // 控制面板外壳：标题栏、侧栏、主区域骨架 + 主题/字号/背景。
 // 页面代码通过 PanelCtx 读这些共享对象，页面之间不再穿过 main.ts 的闭包。
@@ -31,7 +31,7 @@ export type PanelCtx = {
     applyFont: (font: string, size: number) => void;
     applyBackdrop: () => Promise<void>;
     parkLive2D: () => void;
-    navigate: (page: PageKey) => void;
+    navigate: (target: NavTarget) => void;
 };
 
 export type ShellInput = {
@@ -203,8 +203,8 @@ export function buildShell(input: ShellInput): PanelCtx {
         navigate: () => {},
     };
 
-    // 中菜单栏：只列已绑定的 PBAB；点名字跳到 PBAB 页并定位到那张卡。
-    // 安装/绑定/解绑后由 mods 页派发 bab:modules-changed 触发刷新。
+    // 中菜单栏：只列已绑定的 PBAB；每一项是该模组自己的页入口（不是回到 PBAB 页）。
+    // 安装/绑定/解绑后由 PBAB 页派发 bab:modules-changed 触发刷新。
     const moduleNav = document.getElementById("module-nav")!;
     const moduleEmpty = document.getElementById("module-empty")!;
     // 状态点：运行中且 10 分钟内有事件 = 亮；不确定的一律暗点，别把菜单栏做成第二个日志页。
@@ -224,17 +224,7 @@ export function buildShell(input: ShellInput): PanelCtx {
                 <span class="menu-dot${isLit(m) ? " on" : ""}"></span>${esc(m.name || m.id)}</button>`).join("");
             moduleEmpty.hidden = mine.length > 0;
             moduleNav.querySelectorAll<HTMLButtonElement>("[data-module]").forEach((btn) => {
-                btn.addEventListener("click", () => {
-                    ctx.navigate("mods");
-                    const id = btn.dataset.module || "";
-                    window.setTimeout(() => {
-                        const card = document.querySelector<HTMLElement>(`[data-module-id="${CSS.escape(id)}"]`);
-                        if (!card) return;
-                        card.scrollIntoView({block: "start", behavior: "smooth"});
-                        card.classList.add("menu-flash");
-                        window.setTimeout(() => card.classList.remove("menu-flash"), 1200);
-                    }, 120);
-                });
+                btn.addEventListener("click", () => ctx.navigate({module: btn.dataset.module || ""}));
             });
         } catch {
             moduleEmpty.hidden = false;

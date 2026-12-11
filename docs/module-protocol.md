@@ -51,7 +51,7 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 |---|---|
 | 清单解析与校验 | 已实现（`module.go:readManifest`） |
 | 功能表随列表返回 | 已实现（`ModuleView.functions`，绑定已重生成） |
-| PBAB 页功能二级菜单 | 已实现（`panel/mods/page.ts`：有 functions 出二级菜单，没有则显示“概览”） |
+| 功能表 `functions` | 已实现（解析 + 校验；模组页留有“功能区（待设计）”占位，暂不渲染菜单） |
 | `detail/run/append/execute` 的 RPC 调用 | **仅有声明与展示**：启动器还没真的发这四个动词；等第一批真实 PBAB 时再按需接（届时补请求/响应 schema 与超时） |
 | 绑定三态 / 配置 / 日志 | 见 `module-binding.md`、`module-settings.md`、`module-log.md` |
 
