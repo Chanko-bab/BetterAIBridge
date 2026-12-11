@@ -1,6 +1,8 @@
-﻿#define MyAppName "BetterAIBridge"
+#define MyAppName "BetterAIBridge"
+; 版本唯一来源是仓库根 VERSION，由 build-installer.ps1 用 /DMyAppVersion 传入。
+; 这里不再写默认值，避免出现第二个版本号。
 #ifndef MyAppVersion
-#define MyAppVersion "0.7.0"
+  #pragma error "MyAppVersion 未定义：请用 packaging\build-installer.ps1 编译（版本取自 VERSION）"
 #endif
 #define MyAppExeName "BetterAIBridge.exe"
 #define MyShortcutName "BetterAIBridge"
@@ -22,6 +24,9 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=BetterAIBridge-Setup-{#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}
+VersionInfoProductVersion={#MyAppVersion}
+VersionInfoDescription={#MyAppName} 安装程序
 SetupIconFile=..\build\windows\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
