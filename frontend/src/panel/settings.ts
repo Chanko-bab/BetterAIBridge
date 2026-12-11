@@ -1,5 +1,5 @@
 import {AppService} from "../../bindings/betteraibridge";
-import {EMOTION_LABELS, errText, esc, toast} from "./core";
+import {EMOTION_LABELS, drawEmotionChart, errText, esc, fmtBytes, settle, toast} from "./core";
 import {avatarMarkup} from "./chrome";
 import {keyCombo} from "./keys";
 import {playVoiceBase64} from "./voice";
@@ -587,20 +587,6 @@ export const renderSettingsPage = (ctx: PanelCtx): void => {
         void loadStyleProfile();
 };
 
-    const fmtBytes = (n: number) => {
-        if (!n) return "0 B";
-        if (n < 1024) return `${n} B`;
-        if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-        return `${(n / 1024 / 1024).toFixed(1)} MB`;
-    };
-    const settle = async (p: Promise<unknown>): Promise<any> => {
-        try {
-            return await p;
-        } catch {
-            return null;
-        }
-    };
-
     // The details sheet is the "看现在" surface: it reads state and never
     // writes it. Nothing shown here is ever fed back into a prompt.
     type EmotionDebugView = {
@@ -621,54 +607,6 @@ export const renderSettingsPage = (ctx: PanelCtx): void => {
         };
     };
 
-    const drawEmotionChart = (cv: HTMLCanvasElement, samples: Array<{ values: Record<string, number> }>): void => {
-        const ctx = cv.getContext("2d");
-        if (!ctx) return;
-        const W = cv.width;
-        const H = cv.height;
-        const pad = 8;
-        ctx.clearRect(0, 0, W, H);
-        const lo = 4000;
-        const hi = 10000;
-        const y = (v: number): number => H - pad - ((v - lo) / (hi - lo)) * (H - pad * 2);
-        ctx.font = "10px sans-serif";
-        ctx.strokeStyle = "rgba(120,140,170,.45)";
-        ctx.fillStyle = "rgba(90,110,140,.85)";
-        ctx.setLineDash([3, 3]);
-        ([
-            [7000, "7000 我有点"],
-            [7500, "7500 我非常"],
-            [8500, "8500 我极度"],
-        ] as Array<[number, string]>).forEach(([v, label]) => {
-            const yy = y(v);
-            ctx.beginPath();
-            ctx.moveTo(0, yy);
-            ctx.lineTo(W, yy);
-            ctx.stroke();
-            ctx.fillText(label, 4, yy - 2);
-        });
-        ctx.setLineDash([]);
-        if (samples.length < 2) {
-            ctx.fillStyle = "rgba(90,110,140,.9)";
-            ctx.fillText("历史还不够（每 60 秒一个点）", 8, H / 2);
-            return;
-        }
-        const colors: Record<string, string> = { anger: "#d9534f", joy: "#2e9e5b", sadness: "#4a7bd0", love: "#b0559e" };
-        const x = (i: number): number => (i / (samples.length - 1)) * W;
-        Object.entries(colors).forEach(([key, color]) => {
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            samples.forEach((s, i) => {
-                const v = Number(s.values?.[key] ?? 5000);
-                const px = x(i);
-                const py = y(v);
-                if (i === 0) ctx.moveTo(px, py);
-                else ctx.lineTo(px, py);
-            });
-            ctx.stroke();
-        });
-    };
 
     const loadEmotionDebug = async (): Promise<void> => {
         const host = document.getElementById("debug-body");

@@ -1,18 +1,15 @@
-import {Call} from "@wailsio/runtime";
 import {AppService} from "../../bindings/betteraibridge";
 import {ActionScheduler, type SchedulerAction} from "../action-scheduler";
-import {mountLive2DStage} from "../live2d-stage";
-import type {Live2DStageHandle, StageAction, ExpressionSpec} from "../live2d-stage";
+import {mountLive2DStage, type Live2DStageHandle, type StageAction, type ExpressionSpec} from "../live2d-stage";
 import {runPreExtract, runDeepExtract} from "../tether/probeRunner";
-import {checkCalib, finalize, parseProbeTable, summarize, toCalib, toMarkdown} from "../tether/probe";
-import type {ProbeTable} from "../tether/probe";
-import {buildPrompt, capturePairs, mergeWiringRows, parseWiringResult} from "../tether/wiring";
-import type {WiringManifest} from "../tether/wiring";
+import {toCalib} from "../tether/probe";
 import {cs} from "../tether/coordinateSystem";
-import type {DofCalib} from "../tether/coordinateSystem";
 import type {ActionSpec, Live2DModelInfo} from "../../bindings/betteraibridge/models";
 import {esc, toast} from "./core";
 import type {PanelCtx} from "./shell";
+import {calibKey, clearCalib, loadCalib, loadSavedTable, live2dModelName} from "./live2d/storage";
+import {openCalibModal} from "./live2d/calib";
+import {openWiringModal} from "./live2d/wiring";
 
 // 立绘页：模型挂载、标定表、动作/表情/背景/几何绑定与空闲自动动作。
 // 状态与关系统一收在一个实例里，模块只暴露 render / park 两个口子。
@@ -59,7 +56,6 @@ export function createLive2DPage(ctx: PanelCtx) {
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     };
 
-    const live2dModelName = (info: Live2DModelInfo) => (info.model3 || "").split("/").pop() || "";
 
     const live2dRows = (info: Live2DModelInfo): [string, string][] => [
         ["模型", live2dModelName(info)],
@@ -217,367 +213,6 @@ export function createLive2DPage(ctx: PanelCtx) {
     };
 
 
-    // ---- 提线标定：预提取 → Modal → 深提取 → 对接 → 验证 ----
-    // 标定表按「模型」存（model3 相对路径为键）：换智能体复用同模型，换模型自动失效。
-    const calibKey = (info: Live2DModelInfo) => `bab.l2dCalib.${info.model3}`;
-
-    const loadCalib = (info: Live2DModelInfo): Record<string, DofCalib> => {
-        try {
-            const table = parseProbeTable(localStorage.getItem(calibKey(info)) || "");
-            return table ? toCalib(table) : {};
-        } catch {
-            return {};
-        }
-    };
-
-    /** 已存标定原始表（用于「标定」面板回显）；没有则 null。 */
-    const loadSavedTable = (info: Live2DModelInfo): ProbeTable | null => {
-        try {
-            return parseProbeTable(localStorage.getItem(calibKey(info)) || "");
-        } catch {
-            return null;
-        }
-    };
-
-    /** 手动清掉该模型的持久化标定（模型移除/替换、或用户在面板里点「清除标定」）。 */
-    const clearCalib = (info: Live2DModelInfo): void => {
-        try {
-            localStorage.removeItem(calibKey(info));
-        } catch {
-            // 清不掉也不影响本次运行，重载后再试。
-        }
-        live2dStage?.setCalib({});
-    };
-
-    const copyText = async (text: string): Promise<boolean> => {
-        try {
-            await navigator.clipboard.writeText(text);
-            return true;
-        } catch {
-            // 不支持剪贴板 API 时退回 textarea 选择。
-            try {
-                const box = document.createElement("textarea");
-                box.value = text;
-                box.style.position = "fixed";
-                box.style.opacity = "0";
-                document.body.appendChild(box);
-                box.select();
-                const ok = document.execCommand("copy");
-                box.remove();
-                return ok;
-            } catch {
-                return false;
-            }
-        }
-    };
-
-    /** 标定/接线都只允许一个模态：先关掉旧的，避免叠两层（脚本连点、用户手快都会叠）。 */
-    const closeCalibModals = (): void => {
-        document.querySelectorAll<HTMLElement>(".modal-backdrop").forEach((el) => {
-            if (el.querySelector(".calib-modal")) el.remove();
-        });
-    };
-    /** 标定面板：预提取（秒级）→ 深提取（逐条）→ 对接 → 验证。withAI 时结果页带「AI 补全」段。 */
-    const openCalib = (info: Live2DModelInfo, opts: { fresh?: boolean; withAI?: boolean } = {}): void => {
-        closeCalibModals();
-        const stage = live2dStage;
-        if (!stage || !stage.isReady) {
-            toast("先等立绘加载完再标定");
-            return;
-        }
-        const device = stage.probe;
-        const meta = { slug: live2dModelName(info), modelHash: info.model3 };
-        let table: ProbeTable;
-        try {
-            table = runPreExtract(device, meta);
-        } catch (err) {
-            toast(`预提取失败：${String(err)}`);
-            return;
-        }
-        const okRows = table.rows.filter((r) => r.status === "ok" || r.status === "alias");
-        const missRows = table.rows.filter((r) => r.status === "missing");
-        const backdrop = document.createElement("div");
-        backdrop.className = "modal-backdrop";
-        backdrop.innerHTML = `
-            <div class="modal calib-modal">
-                <h3>导入 · 参数对接</h3>
-                <p>已从「${esc(meta.slug)}」读出 ${okRows.length}/${table.summary.total} 个自由度。</p>
-                <div class="calib-draft">
-                    <div><b>已识别</b><span>${okRows.map((r) => `${esc(r.cn)}<em>${esc(r.actual)}</em>`).join("")}</span></div>
-                    ${missRows.length
-                        ? `<div class="is-miss"><b>缺失</b><span>${missRows.map((r) => esc(r.cn)).join("、")}（${missRows.length} 个）</span></div>`
-                        : ""}
-                </div>
-                <p class="calib-hint">逐条手动对齐请用立绘面板里的「接线」（可随时打开、改一行、自动保存）。</p>
-                <div class="calib-progress" hidden></div>
-                <div class="modal-actions">
-                    <button class="btn" data-calib-cancel>取消</button>
-                    <button class="btn primary" data-calib-start>开始对接</button>
-                </div>
-            </div>`;
-        document.body.appendChild(backdrop);
-        /** 「生成探测包」落盘目录与 manifest（AI 回合要读它）。 */
-        let packedDir = "";
-        let packedManifest: WiringManifest | null = null;
-        const close = () => backdrop.remove();
-        const prog = backdrop.querySelector<HTMLElement>(".calib-progress")!;
-        const startBtn = backdrop.querySelector<HTMLButtonElement>("[data-calib-start]")!;
-        const cancelBtn = backdrop.querySelector<HTMLButtonElement>("[data-calib-cancel]")!;
-        cancelBtn.addEventListener("click", close);
-        backdrop.addEventListener("click", (ev) => {
-            if (ev.target === backdrop) close();
-        });
-
-        const rowsHtml = (rows: ProbeTable["rows"]) => rows
-            .map((r) => {
-                const pol = r.pol > 0 ? "+1" : "−1";
-                const src = r.polSource === "measured" ? "实测" : r.polSource === "semantic" ? "约定" : r.polSource === "manual" ? "人工" : r.polSource === "ai" ? "AI" : "设计";
-                const vis = r.vis < 0 ? "—" : `${(r.vis * 100).toFixed(1)}%`;
-                return `<tr class="${r.status === "missing" ? "is-miss" : ""}">
-                    <td>${esc(r.cn)}</td><td>${esc(r.actual || "—")}</td>
-                    <td>${r.e} / ${r.f} / ${r.g}</td><td>${pol} <i>${src}</i></td><td>${vis}</td>
-                </tr>`;
-            })
-            .join("");
-
-        const tableHtmlOf = (rows: ProbeTable["rows"]) => `
-            <div class="calib-table-wrap">
-                <table class="calib-table">
-                    <thead><tr><th>线·DOF</th><th>绑定参数</th><th>e / f / g</th><th>负号 · 来源</th><th>满幅可见</th></tr></thead>
-                    <tbody>${rowsHtml(rows)}</tbody>
-                </table>
-            </div>`;
-
-        // 已有持久化标定：先回显（作为基线），可「重新标定」或「清除标定」。
-        const saved = opts.fresh ? null : loadSavedTable(info);
-        if (saved) {
-            const checks = checkCalib(saved);
-            const verified = checks.filter((c) => c.ok).length;
-            const when = saved.generatedAt ? new Date(saved.generatedAt).toLocaleString() : "—";
-            backdrop.innerHTML = `
-                <div class="modal calib-modal is-result">
-                    <h3>已存标定</h3>
-                    <p>${esc(summarize(saved))} · 存于 ${esc(when)}</p>
-                    <div class="calib-facts">
-                        <span>几何→参数三档验证 ${verified}/${checks.length}</span>
-                        <span>换模型自动失效 · 可手动清除</span>
-                    </div>
-                    ${tableHtmlOf(saved.rows)}
-                    <div class="modal-actions">
-                        <button class="btn danger" data-calib-clear>清除标定</button>
-                        <button class="btn" data-calib-wiring>改一行</button>
-                        <button class="btn" data-calib-redo>重新标定</button>
-                        <button class="btn primary" data-calib-done>完成</button>
-                    </div>
-                </div>`;
-            backdrop.querySelector("[data-calib-done]")?.addEventListener("click", close);
-            backdrop.querySelector("[data-calib-wiring]")?.addEventListener("click", () => {
-                backdrop.remove();
-                openWiring(info);
-            });
-            backdrop.querySelector("[data-calib-redo]")?.addEventListener("click", () => {
-                backdrop.remove();
-                openCalib(info, { fresh: true, withAI: true });
-            });
-            backdrop.querySelector("[data-calib-clear]")?.addEventListener("click", () => {
-                // 不做二次确认：确认条会挂在侧栏、被 Modal 挡住看不见；标定可随时重测。
-                clearCalib(info);
-                toast("标定已清除");
-                backdrop.remove();
-            });
-            (window as unknown as { __babCalib?: ProbeTable }).__babCalib = saved;
-            return;
-        }
-
-        const showResult = (deep: ProbeTable, checks: ReturnType<typeof checkCalib>) => {
-            const verified = checks.filter((c) => c.ok).length;
-            const absent = deep.rows.filter((r) => r.status === "missing").length;
-            const weak = deep.rows.filter(
-                (r) => r.status !== "missing" && r.status !== "stage" && (r.polSource === "semantic" || r.vis < 0.02),
-            );
-            const pass = verified === checks.length && absent === 0;
-            const verdict = pass ? "已对接并验证通过" : `部分完成：${verified}/${checks.length} 行通过，缺失 ${absent} 行`;
-            const tableHtml = rowsHtml(deep.rows);
-            const weakHtml = weak.length
-                ? `<details class="calib-weak"><summary>待人工确认 ${weak.length} 行</summary><span>${weak.map((r) => esc(r.cn)).join("、")}</span></details>`
-                : "";
-            const aiHtml = opts.withAI
-                ? `<div class="calib-ai">
-                        <div class="calib-ai-head">AI 补全（保姆）</div>
-                        <p class="calib-ai-note">先生成探测包（左右极值对照图），再让视觉模型逐行看图判定；建议逐行列出，采纳结果会覆盖同源行。</p>
-                        <div class="calib-facts"><span data-ai-status>尚未生成探测包</span></div>
-                        <div class="calib-ai-actions">
-                            <button class="btn" data-ai-pack>生成探测包</button>
-                            <button class="btn" data-ai-run>AI 补全（保姆）</button>
-                            <button class="btn" data-ai-clear>清理探测缓存</button>
-                        </div>
-                    </div>`
-                : "";
-            backdrop.innerHTML = `
-                <div class="modal calib-modal is-result">
-                    <h3>${pass ? "对接完成" : "对接结果"}</h3>
-                    <p>${esc(verdict)}</p>
-                    <div class="calib-facts">
-                        <span>${esc(summarize(deep))}</span>
-                        <span>几何→参数三档验证 ${verified}/${checks.length}</span>
-                    </div>
-                    ${weakHtml}
-                    <div class="calib-table-wrap">
-                        <table class="calib-table">
-                            <thead><tr><th>线·DOF</th><th>绑定参数</th><th>e / f / g</th><th>负号 · 来源</th><th>满幅可见</th></tr></thead>
-                            <tbody>${tableHtml}</tbody>
-                        </table>
-                    </div>
-                    ${aiHtml}
-                    <div class="modal-actions">
-                        <button class="btn" data-calib-copy>复制标定表</button>
-                        <button class="btn primary" data-calib-done>完成</button>
-                    </div>
-                </div>`;
-            backdrop.querySelector("[data-calib-done]")?.addEventListener("click", close);
-            backdrop.querySelector("[data-calib-copy]")?.addEventListener("click", async () => {
-                const md = `${toMarkdown(deep)}\n\n验证：${checks
-                    .map((c) => `${c.key} ${c.ok ? "ok" : `FAIL ${c.detail}`}`)
-                    .join("\n")}`;
-                const ok = await copyText(md);
-                toast(ok ? "标定表已复制（Markdown）" : "复制失败，可在控制台 __babCalib 取");
-            });
-            (window as unknown as { __babCalib?: ProbeTable }).__babCalib = deep;
-            if (!opts.withAI) return;
-
-            const aiStatus = (text: string) => {
-                const span = backdrop.querySelector("[data-ai-status]");
-                if (span) span.textContent = text;
-            };
-            backdrop.querySelector("[data-ai-pack]")?.addEventListener("click", async (ev) => {
-                const btn = ev.currentTarget as HTMLButtonElement;
-                if (btn.disabled) return;
-                btn.disabled = true;
-                try {
-                    aiStatus("拍图…");
-                    const packed = await capturePairs(device, deep, {
-                        slug: meta.slug,
-                        modelFile: info.model3,
-                        visionModel: "",
-                    }, (done, total) => aiStatus(`拍图 ${done}/${total}`));
-                    const files = [
-                        {path: "base.jpg", dataURL: packed.baseDataURL},
-                        ...packed.pairs.map((p) => ({path: p.path, dataURL: p.dataURL})),
-                    ];
-                    aiStatus("写盘…");
-                    const savedPack = (await Call.ByName("main.AppService.SaveProbeBatch", {
-                        modelHash: packed.manifest.modelHash,
-                        modelFile: info.model3,
-                        slug: meta.slug,
-                        manifest: JSON.stringify(packed.manifest, null, 2),
-                        prompt: buildPrompt(),
-                        runAt: "",
-                        files,
-                    })) as { dir: string; files: number; bytes: number };
-                    const stat = (await Call.ByName("main.AppService.ProbeCacheStat")) as { bytes: number; runs: number };
-                    packedDir = savedPack.dir;
-                    packedManifest = packed.manifest;
-                    aiStatus(`已生成 ${savedPack.files} 张 · 缓存 ${stat.runs} 次 / ${(stat.bytes / 1048576).toFixed(1)} MB`);
-                    toast(`探测包已生成（${savedPack.files} 张）`);
-                } catch (err) {
-                    aiStatus("生成失败");
-                    toast(`生成探测包失败：${String(err)}`);
-                } finally {
-                    btn.disabled = false;
-                }
-            });
-            backdrop.querySelector("[data-ai-run]")?.addEventListener("click", async (ev) => {
-                const btn = ev.currentTarget as HTMLButtonElement;
-                if (btn.disabled) return;
-                if (!packedDir || !packedManifest) {
-                    toast("先生成一次探测包，再让保姆看图");
-                    return;
-                }
-                btn.disabled = true;
-                try {
-                    aiStatus("保姆看图…");
-                    const reply = (await Call.ByName("main.AppService.RunNannyWiring", packedDir)) as {
-                        text: string; model: string; durationMs: number;
-                    };
-                    const parsed = parseWiringResult(reply.text, packedManifest);
-                    if (parsed.rows.length === 0) {
-                        aiStatus("保姆没给出可用的行（raw 见 result.json）");
-                        return;
-                    }
-                    const merged = mergeWiringRows(deep.rows, parsed.rows);
-                    const next = finalize({
-                        ...deep,
-                        mode: "ai",
-                        generatedAt: new Date().toISOString(),
-                        rows: merged,
-                    });
-                    stage.setCalib(toCalib(next));
-                    try {
-                        localStorage.setItem(calibKey(info), JSON.stringify(next));
-                    } catch {
-                        // 存不下只影响下次启动。
-                    }
-                    const adopted = merged.filter((r) => r.note.startsWith("AI") && !r.note.includes("未采纳") && !r.note.includes("保留实测")).length;
-                    const flagged = merged.filter((r) => r.note.includes("未采纳") || r.note.includes("保留实测")).length;
-                    toast(`AI 建议 ${parsed.rows.length} 行（采纳 ${adopted} 行，只留提示 ${flagged} 行）`);
-                    showResult(next, checkCalib(next));
-                    const again = backdrop.querySelector("[data-ai-status]");
-                    if (again) again.textContent = `AI 建议 ${parsed.rows.length} 行 · 采纳 ${adopted} 行 · 只留提示 ${flagged} 行`;
-                } catch (err) {
-                    aiStatus("AI 失败");
-                    toast(`AI 补全失败：${String(err)}`);
-                } finally {
-                    btn.disabled = false;
-                }
-            });
-            backdrop.querySelector("[data-ai-clear]")?.addEventListener("click", async (ev) => {
-                const btn = ev.currentTarget as HTMLButtonElement;
-                if (btn.disabled) return;
-                btn.disabled = true;
-                try {
-                    const before = (await Call.ByName("main.AppService.ProbeCacheStat")) as { bytes: number; runs: number };
-                    await Call.ByName("main.AppService.ClearProbeCache");
-                    const freed = Math.max(0, before.bytes) / 1048576;
-                    aiStatus(`已清理 ${before.runs} 次 · 释放 ${freed.toFixed(1)} MB`);
-                    toast(`已清理探测缓存：释放 ${freed.toFixed(1)} MB`);
-                } catch (err) {
-                    toast(`清理失败：${String(err)}`);
-                } finally {
-                    btn.disabled = false;
-                }
-            });
-        };
-
-        startBtn.addEventListener("click", async () => {
-            startBtn.disabled = true;
-            cancelBtn.disabled = true;
-            prog.hidden = false;
-            prog.innerHTML = `<div class="calib-progress-head">深提取中…</div>`;
-            try {
-                const deep = await runDeepExtract(device, table, (p) => {
-                    prog.innerHTML = `
-                        <div class="calib-progress-head">深提取中 · 第 ${p.index + 1}/${p.total} 条</div>
-                        <div class="calib-progress-row">${esc(p.cn)}</div>
-                        <div class="calib-progress-sub">写极值 → 取方向信号 → 像素差验证</div>`;
-                });
-                prog.innerHTML = `<div class="calib-progress-head">对接中…</div>`;
-                const calib = toCalib(deep);
-                stage.setCalib(calib);
-                prog.innerHTML = `<div class="calib-progress-head">验证中…</div>`;
-                const checks = checkCalib(deep);
-                try {
-                    localStorage.setItem(calibKey(info), JSON.stringify(deep));
-                } catch {
-                    // 存不下不影响本次对接，只是下次要重测。
-                }
-                showResult(deep, checks);
-            } catch (err) {
-                prog.innerHTML = `<div class="calib-err">深提取失败：${esc(String(err))}</div>`;
-                startBtn.disabled = false;
-                cancelBtn.disabled = false;
-            }
-        });
-    };
 
     /**
      * 导入即自动接线（通用对照，纯几何、不调 AI）：
@@ -610,156 +245,13 @@ export function createLive2DPage(ctx: PanelCtx) {
         }
     };
 
-    /**
-     * 接线（常驻入口）：随时打开，回显上次应用的表，逐行改「参数 / 负号」，应用即存、下次打开还是这份。
-     * 与「标定」不同：这里不跑像素深提取，只把人的判断写进去；未接线行按缺失处理。
-     */
-    const openWiring = (info: Live2DModelInfo): void => {
-        closeCalibModals();
-        const stage = live2dStage;
-        if (!stage || !stage.isReady) {
-            toast("先等立绘加载完再接线");
-            return;
-        }
-        const device = stage.probe;
-        const meta = { slug: live2dModelName(info), modelHash: info.model3 };
-        const savedTable = loadSavedTable(info);
-        let seed: ProbeTable;
-        if (savedTable) {
-            seed = savedTable;
-        } else {
-            try {
-                seed = runPreExtract(device, meta);
-            } catch (err) {
-                toast(`预提取失败：${String(err)}`);
-                return;
-            }
-        }
-        const allIds = device.ids().slice().sort();
-        const infoOf = (id: string) => {
-            if (!id) return null;
-            try {
-                return device.info(id);
-            } catch {
-                return null;
-            }
-        };
-        const options = (sel: string) => {
-            const set = new Set<string>(allIds);
-            if (sel) set.add(sel);
-            return `<option value="">（不接线）</option>` +
-                Array.from(set).sort().map((id) =>
-                    `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(id)}</option>`).join("");
-        };
-        const model = seed.rows.map((r) => ({
-            ...r,
-            pick: r.status === "stage" ? "" : r.actual || "",
-            dirty: false,
-        }));
-        /** 上一次「生成探测包」落盘的目录（AI 回合要读它）+ 当时的 manifest。 */
-        const backdrop = document.createElement("div");
-        backdrop.className = "modal-backdrop";
-        const close = () => backdrop.remove();
-        const when = savedTable?.generatedAt ? new Date(savedTable.generatedAt).toLocaleString() : "";
-        const seedNote = savedTable ? `上次应用：${esc(when)}` : "尚无标定，下面是预提取建议（未实测）";
 
-        const draw = () => {
-            const editable = model.filter((r) => r.status !== "stage");
-            const wired = editable.filter((r) => r.pick && infoOf(r.pick)).length;
-            const body = model.map((r, i) => {
-                if (r.status === "stage") {
-                    return `<tr><td>${esc(r.cn)}</td><td><i>舞台位移（不接参数）</i></td><td><i>—</i></td><td>—</td><td>—</td></tr>`;
-                }
-                const ok = !!r.pick && !!infoOf(r.pick);
-                const state = !r.pick
-                    ? `<i class="is-warn">未接线</i>`
-                    : ok ? `<i>已接线</i>` : `<i class="is-warn">参数不存在</i>`;
-                return `<tr class="${r.pick && !ok ? "is-miss" : ""}">
-                    <td>${esc(r.cn)}</td>
-                    <td><select class="calib-sel" data-pick="${i}">${options(r.pick)}</select></td>
-                    <td><select class="calib-sel" data-dir="${i}">
-                        <option value="1"${r.pol > 0 ? " selected" : ""}>不加负号</option>
-                        <option value="-1"${r.pol < 0 ? " selected" : ""}>加上负号</option>
-                    </select></td>
-                    <td>${state}</td>
-                    <td>${r.vis < 0 ? "—" : `${(r.vis * 100).toFixed(1)}%`}</td>
-                </tr>`;
-            }).join("");
-            backdrop.innerHTML = `
-                <div class="modal calib-modal is-result">
-                    <h3>接线</h3>
-                    <p>每行选「它实际驱动哪个参数」和「要不要加负号」。水平方向已按「屏幕 ↔ 智能体」换算，不必手动反。</p>
-                    <div class="calib-facts">
-                        <span>${seedNote}</span>
-                        <span>模型参数 ${allIds.length} 个 · 已接线 ${wired}/${editable.length}</span>
-                    </div>
-                    <div class="calib-table-wrap">
-                        <table class="calib-table">
-                            <thead><tr><th>线·DOF</th><th>实际参数</th><th>负号</th><th>状态</th><th>满幅可见</th></tr></thead>
-                            <tbody>${body}</tbody>
-                        </table>
-                    </div>
-                    <div class="modal-actions">
-                        <button class="btn" data-wire-cancel>取消</button>
-                        <button class="btn primary" data-wire-apply>写入并生效</button>
-                    </div>
-                </div>`;
-            backdrop.querySelectorAll<HTMLSelectElement>("select[data-pick]").forEach((sel) => {
-                sel.addEventListener("change", () => {
-                    model[Number(sel.dataset.pick)].pick = sel.value;
-                    draw();
-                });
-            });
-            backdrop.querySelectorAll<HTMLSelectElement>("select[data-dir]").forEach((sel) => {
-                sel.addEventListener("change", () => {
-                    const row = model[Number(sel.dataset.dir)];
-                    row.pol = sel.value === "-1" ? -1 : 1;
-                    row.dirty = row.pol !== seed.rows[Number(sel.dataset.dir)].pol;
-                });
-            });
-            backdrop.querySelector("[data-wire-cancel]")?.addEventListener("click", close);
-            backdrop.querySelector("[data-wire-apply]")?.addEventListener("click", () => {
-                let wiredCount = 0;
-                let bad = 0;
-                const rows = model.map((r) => {
-                    if (r.status === "stage") return { ...r };
-                    const inf = infoOf(r.pick);
-                    if (!r.pick) return { ...r, actual: "", status: "missing" as const };
-                    if (!inf) {
-                        bad += 1;
-                        return { ...r, actual: "", status: "missing" as const };
-                    }
-                    wiredCount += 1;
-                    return {
-                        ...r,
-                        actual: r.pick,
-                        e: inf.min,
-                        f: inf.def,
-                        g: inf.max,
-                        status: "ok" as const,
-                        polSource: (r.dirty ? "manual" : r.polSource) as ProbeTable["rows"][number]["polSource"],
-                    };
-                });
-                const next = finalize({
-                    ...seed,
-                    mode: "manual",
-                    generatedAt: new Date().toISOString(),
-                    rows,
-                });
-                try {
-                    localStorage.setItem(calibKey(info), JSON.stringify(next));
-                } catch {
-                    // 存不下不影响本次生效，只是下次要重接。
-                }
-                stage.setCalib(toCalib(next));
-                (window as unknown as { __babCalib?: ProbeTable }).__babCalib = next;
-                toast(bad ? `已保存：${wiredCount} 行生效，${bad} 行参数不存在已按缺失处理` : `已保存：${wiredCount} 行生效`);
-                close();
-            });
-        };
-        document.body.appendChild(backdrop);
-        draw();
-    };
+    const openCalib = (info: Live2DModelInfo, opts: {fresh?: boolean; withAI?: boolean} = {}): void =>
+        openCalibModal(info, opts, {stage: () => live2dStage, openWiring: (i) => openWiring(i), openCalib: (i, o) => openCalib(i, o)});
+
+    const openWiring = (info: Live2DModelInfo): void =>
+        openWiringModal(info, {stage: () => live2dStage});
+
 
     const mountActionChips = async (target: string, side: HTMLElement, token: number) => {
         const box = document.createElement("div");
@@ -1503,7 +995,7 @@ export function createLive2DPage(ctx: PanelCtx) {
             const ok = await askLive2D(`替换「${live2dModelName(info)}」？旧模型文件会被删掉。`, "替换");
             if (!ok) return;
             // 换模型 = 换表：旧模型的标定持久化一起清掉，避免新模型顶着旧表跑。
-            clearCalib(info);
+            clearCalib(info, live2dStage);
             const picked = await AppService.PickLive2DZip(target).catch((err) => { toast(String(err)); return ""; });
             if (!picked) return;
             toast("正在解压…");
@@ -1522,7 +1014,7 @@ export function createLive2DPage(ctx: PanelCtx) {
             try {
                 await AppService.RemoveLive2D(target);
                 // 模型没了，它的标定持久化也不该留着（同名模型再导入会被旧表顶掉）。
-                clearCalib(info);
+                clearCalib(info, live2dStage);
                 toast("已移除立绘");
                 if (live2dPageToken === token) void renderLive2DPage();
             } catch (err) {
