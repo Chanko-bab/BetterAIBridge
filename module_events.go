@@ -188,5 +188,8 @@ func (s *Store) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 	var out map[string]any
 	_ = json.Unmarshal(body, &out)
 	s.logModuleEvent(moduleID, "OK", fmt.Sprintf("%s %s id=%v", inst.Kind, req.Instance, out["id"]))
+	// P4：进聚合窗口，等窗口静默或凑批后请内核回一句并回传模组。
+	hubID, _ := out["id"].(string)
+	s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance)
 	writeJSON(w, http.StatusOK, out)
 }

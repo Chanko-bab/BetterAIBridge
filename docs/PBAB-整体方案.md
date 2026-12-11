@@ -199,10 +199,10 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 **目标**：功能层回复。
 
-- [ ] 聚合器（5s/20 条/urgent）
-- [ ] 回复请求 → 内核 `/chat`（prompt 注入功能说明 + 提示词）
-- [ ] 回复写 hub：`object=agent`、`references` 本批
-- [ ] 阶段二：回复回传模组（`append` 或 `run`）
+- [x] 聚合器（5s/20 条/urgent）
+- [x] 回复请求 → 内核 `/v1/modules/reply`（prompt 注入功能说明 + 提示词）
+- [x] 回复写 hub：`actor=智能体`、`references` 本批
+- [x] 阶段二：回复回传模组（`run`）
 
 **验收**：两条同实例事件 5s 内到达，只产生一条回复，且 `references` 含两条 eventId。
 

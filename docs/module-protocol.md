@@ -56,7 +56,7 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 | 注册入口（PBAB → 启动器 的 HTTP 调用） | 已实现（P2）：启动器在 loopback 起回调网关，`POST /v1/functions/register`、`POST /v1/functions/unregister`、`GET /health`；token 每次启动随机，走 `X-Bab-Token` 或 `Authorization: Bearer` |
 | `detail/run/append/execute` 的 RPC 调用 | 已实现（P2）：启动器 → 模组 `POST /v1/<verb>` + `GET /health`，5 秒超时、错误映射、`logs/module_rpc.log`；面板「测试调用」按 health→detail→run 跑一遍 |
 | 事件上行（模组 → 启动器 → 内核 hub） | 已实现（P3）：`POST /v1/modules/event`（网关鉴权 + 实例/启用/「进入上下文」权限校验）→ 内核 `POST /v1/modules/event` 写 hub；拒绝写 `logs/module_rpc.log` 的 `event REJECT` 行 |
-| 聚合与回复（P4） | TODO：没有 |
+| 聚合与回复（P4） | 已实现（P4）：启动器按 `模组+实例` 聚合（`aggregate.windowMs`/`maxBatch`，急件 `importance>=3` 立刻 flush），调内核 `/v1/modules/reply` 拿一句回复并写 hub（`actor=智能体`、`references=本批 eventId`），再把回复回传模组 `run` |
 | 绑定三态 / 配置 / 日志 | 见 `module-binding.md`、`module-settings.md`、`module-log.md` |
 
 权限存储：`bindings.json` 的 `permissions[instanceID] = {context,memory,emotion}`；注销实例时权限一并删除。启用开关与“停用即停进程”也记在这份绑定态里。
@@ -79,6 +79,15 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 - **可见性**：只允许 `agent`/`debug`，其余按 400 拒。
 - **权限消费**：`context` 已消费；`memory`/`emotion` 已存储但**未消费**（记忆写入仍由 `MemoryWorthy` 判定，情绪/重要度只做提示）。
 - **验收**：`pbab-http-demo` 启用后推 3 条（用户/智能体/第三方+hint），hub 得到 3 行，`project="HTTP 参考实现"`、`function="msg"`、`source="pbab:pbab-http-demo"`；关掉「进入上下文」后同样推送被拒，`logs/module_rpc.log` 出现 `REJECT … 实例没开「进入上下文」权限` 且 hub 不增行。
+
+### 4.3 聚合与回复（P4）
+
+- **触发**：只有 `actor=用户/第三方` 且 `intent≠hint` 的事件进聚合；`actor=智能体`（模组转述智能体自己的话）与 `hint` 只落 hub，不引发回复，避免自说自话。
+- **窗口**：按 `模组 + 实例` 分组；`aggregate.windowMs`（默认 5000ms）内静默即 flush，`aggregate.maxBatch`（默认 20）即凑批 flush，`importance >= 3` 即急件 flush。
+- **回话**：启动器 `POST {KernelURL}/v1/modules/reply`，带 `project/function/instance/description/prompt/events[]`；内核把 `description`、`agentPrompt`、本批事件拼进系统提示，复用最近的聊天上下文调一次模型，写下一行 hub（`actor=智能体`、`intent=reply`、`references=本批 eventId`、`source="pbab:<id>"`），返回 `{ok,reply,id}`。
+- **回传**：启动器把 `{instance,reply,references}` 交给模组 `run`；失败只记 `回传模组失败`，不撤 hub 里已写下的回复。
+- **日志**：`OK reply <instance> id=<hubId> refs=<n>`、`REJECT 回复失败：…`、`REJECT 回传模组失败：…`。
+- **验收**：同一实例两条事件在 5 秒内到达，只产生一条回复且 `references` 含两条 eventId；单测 `module_aggregate_test.go`（窗口内 2 条 → 1 次内核调用、1 次 run 回传；agent/hint 不入窗）。
 
 ## 5. 测试
 

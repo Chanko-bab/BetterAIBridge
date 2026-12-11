@@ -303,6 +303,7 @@ func (k *Kernel) Start() error {
 	mux.HandleFunc("/background", k.handleBackground)
 	// P3：模组事件（由启动器回调网关校验后转发；内核只负责写 hub）。
 	mux.HandleFunc("/v1/modules/event", k.handleModuleEvent)
+	mux.HandleFunc("/v1/modules/reply", k.handleModuleReply)
 	k.server = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		_ = k.server.Serve(ln)
@@ -1293,6 +1294,128 @@ func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
+
+// moduleReplyEvent 是启动器聚合后送进来的一条事件（P4）。
+type moduleReplyEvent struct {
+	ID    string `json:"id"`
+	Actor string `json:"actor"`
+	Text  string `json:"text"`
+}
+
+// moduleReplyBody 是 /v1/modules/reply 的请求：一批事件 + 功能说明/提示词。
+type moduleReplyBody struct {
+	Project     string             `json:"project"`
+	Function    string             `json:"function"`
+	Instance    string             `json:"instance"`
+	Description string             `json:"description,omitempty"`
+	Prompt      string             `json:"prompt,omitempty"`
+	Source      string             `json:"source,omitempty"`
+	Events      []moduleReplyEvent `json:"events"`
+}
+
+// moduleReplySystem 把「这是哪个功能、它怎么用、这一批有什么」拼进系统提示。
+// 纯函数，方便单测；不改 k.system 本身。
+func moduleReplySystem(base, project, function, instance, description, prompt string, events []moduleReplyEvent) string {
+	var b strings.Builder
+	b.WriteString(base)
+	b.WriteString("\n\n# 你在一个外部功能里回话\n")
+	fmt.Fprintf(&b, "你正在「%s」的「%s」里说话。\n", project, function)
+	if description != "" {
+		b.WriteString("这个功能是：" + description + "\n")
+	}
+	if prompt != "" {
+		b.WriteString("功能给你定的说法：" + prompt + "\n")
+	}
+	if instance != "" {
+		b.WriteString("当前会话：" + instance + "\n")
+	}
+	b.WriteString("\n这一批新事件（按时间顺序）：\n")
+	for i, e := range events {
+		fmt.Fprintf(&b, "%d. [%s] %s\n", i+1, e.Actor, e.Text)
+	}
+	b.WriteString("\n要求：只回一句，把这一批当成一件事来答；不要复述事件编号或时间戳；" +
+		"不要解释你在做什么；不要输出角色名或方括号标签。\n")
+	return b.String()
+}
+
+// handleModuleReply：一批事件 → 一句回复，并把回复写成一条 hub 行（引用本批事件）。
+func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只接受 POST"})
+		return
+	}
+	var body moduleReplyBody
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式不对"})
+		return
+	}
+	if len(body.Events) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "这一批没有事件"})
+		return
+	}
+	project := strings.TrimSpace(body.Project)
+	if project == "" {
+		project = "PBAB"
+	}
+	function := strings.TrimSpace(body.Function)
+	if function == "" {
+		function = "event"
+	}
+
+	k.mu.Lock()
+	cfg := k.config
+	system := k.system
+	history := append([]ChatMessage(nil), k.history...)
+	k.mu.Unlock()
+	if len(history) > 12 {
+		history = history[len(history)-12:]
+	}
+	system = moduleReplySystem(system, project, function, body.Instance, body.Description, body.Prompt, body.Events)
+
+	refs := make([]string, 0, len(body.Events))
+	var user strings.Builder
+	for i, e := range body.Events {
+		refs = append(refs, e.ID)
+		fmt.Fprintf(&user, "%d. [%s] %s\n", i+1, e.Actor, e.Text)
+	}
+	history = append(history, ChatMessage{
+		Role:    "user",
+		Content: fmt.Sprintf("「%s」来了 %d 条新事件：\n%s请回应。", function, len(body.Events), user.String()),
+		At:      time.Now().Format(time.RFC3339),
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	reply, err := callChatCompletion(ctx, cfg, system, history)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	reply = strings.TrimSpace(strings.Trim(reply, "「」\"'"))
+	if reply == "" {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "模型没给回复"})
+		return
+	}
+	id, hubOK, _ := k.recordRef(HubEvent{
+		At:         time.Now().Format("2006-01-02 15:04"),
+		Project:    project,
+		Function:   function,
+		Actor:      ActorAgent,
+		Text:       reply,
+		Intent:     "reply",
+		References: refs,
+		Knowledge:  KnowledgeObserved,
+		Importance: 1,
+		Visibility: VisibilityAgent,
+		Source:     "pbab:" + strings.TrimSpace(body.Source),
+	})
+	if !hubOK {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "写信息统筹失败"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": reply, "id": id})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

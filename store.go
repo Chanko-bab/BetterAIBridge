@@ -91,6 +91,8 @@ type Store struct {
 	ports modulePorts
 	// gatewayURL 是启动器给模组回调自己的地址（如 http://127.0.0.1:52341）。
 	gatewayURL string
+	// agg 是 P4 的回复聚合窗口（按 模组+实例 分组）。
+	agg map[aggKey]*aggBatch
 	// kernelURL 是当前面板内核的地址（如 http://127.0.0.1:52342），P3 事件转发用。
 	kernelURL string
 }
