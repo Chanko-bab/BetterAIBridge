@@ -24,16 +24,6 @@ export function createLive2DPage(ctx: PanelCtx) {
     let live2dPageToken = 0;
     let live2dVoiceAnalyser: AnalyserNode | null = null;
     let live2dVoicePlaying = false;
-    // actions.txt 的动作语义/概率配置 + 空闲自动动作计时器。
-    let live2dActionCfg: {
-        gapMin: number;
-        gapMax: number;
-        normalProb: number;
-        autoPlay: boolean;
-        items: { id: string; name: string; desc: string; prob: number }[];
-    } | null = null;
-    let live2dIdleTimer: number | null = null;
-    let live2dIdleSpecs: ActionSpec[] = [];
     const live2dSlug = () => new URLSearchParams(location.search).get("slug") || "";
 
     const live2dBytes = (n: number) => {
@@ -113,9 +103,6 @@ export function createLive2DPage(ctx: PanelCtx) {
     };
 
     const parkLive2D = () => {
-        // 空闲自动动作的计时器也必须停：它每 tick 都会续期，
-        // 只靠 stage/stage 判空是停不下来的。
-        stopIdleRunner();
         stopActionPoll();
         live2dScheduler?.reset();
         live2dStage?.detach();
@@ -135,12 +122,6 @@ export function createLive2DPage(ctx: PanelCtx) {
         ms: action.ms,
         source,
     });
-
-    const runAction = async (action: ActionSpec) => {
-        if (!live2dScheduler) return;
-        const mapped = toSchedulerAction(action, "user");
-        await live2dScheduler.run(mapped).catch((err) => toast(String(err)));
-    };
 
     const attachLive2D = async (stage: HTMLElement, target: string, info: Live2DModelInfo, token: number) => {
         const caption = stage.querySelector<HTMLElement>(".l2d-stage-cap");
@@ -253,98 +234,6 @@ export function createLive2DPage(ctx: PanelCtx) {
         openWiringModal(info, {stage: () => live2dStage});
 
 
-    const mountActionChips = async (target: string, side: HTMLElement, token: number) => {
-        const box = document.createElement("div");
-        box.className = "l2d-motion-box";
-        box.innerHTML = `<div class="l2d-motion-head">动作</div><div class="l2d-chips"></div>`;
-        side.insertBefore(box, side.querySelector(".l2d-actions"));
-        const chips = box.querySelector<HTMLElement>(".l2d-chips")!;
-        box.dataset.chips = "1";
-        (box as unknown as { setChipsBusy?: (busy: boolean) => void }).setChipsBusy = (busy: boolean) => {
-            // 忙时只做视觉提示，不禁用按钮：禁用会把单击吞掉，看起来像「要点两次」。
-            chips.classList.toggle("is-busy", busy);
-        };
-        let actions: ActionSpec[] = [];
-        try {
-            actions = await AppService.Live2DActions(target) as unknown as ActionSpec[];
-        } catch {
-            actions = [];
-        }
-        // 姿态（kind=pose）不进动作条：动作条只放一次性动作；
-        // 16 个姿态由下方「姿态」网格手动点选（保持型状态，模型也可用 <<act:pose_xx_xx>> 驱动）。
-        actions = actions.filter((a) => a.kind !== "pose");
-        if (token !== live2dPageToken || !side.contains(box)) return;
-        const badge = (a: ActionSpec) => (a.kind === "motion" ? "motion" : a.kind === "expression" ? "expr" : "proc");
-        chips.innerHTML = actions.map((a, i) => `
-            <button class="l2d-chip${i === 0 ? " is-current" : ""}" data-act="${esc(a.id)}" title="${esc(a.label)}">
-                <span class="l2d-chip-label">${esc(a.label)}</span>
-                <i class="l2d-chip-badge">${badge(a)}</i>
-            </button>`).join("");
-        // 事件委托：chips 容器只绑一次，内部按钮重建也不会丢监听（之前每次刷新
-        // 都重建按钮，第一次点击常打在旧 DOM 上，于是「要点两次」）。
-        chips.addEventListener("click", (ev) => {
-            const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-act]");
-            if (!btn || !chips.contains(btn)) return;
-            const hit = actions.find((a) => a.id === btn.dataset.act);
-            if (hit) void runAction(hit);
-        });
-    };
-
-    const mountExpressionChips = async (target: string, side: HTMLElement, token: number) => {
-        // 先占位再取数据：三个块靠插入顺序排版，异步会让「表情」掉到「显示」后面。
-        const box = document.createElement("div");
-        box.className = "l2d-motion-box l2d-expr-box";
-        box.innerHTML = `<div class="l2d-motion-head">表情</div><div class="l2d-chips"></div>`;
-        side.insertBefore(box, side.querySelector(".l2d-actions"));
-        let list: ExpressionSpec[] = [];
-        try {
-            list = await AppService.Live2DExpressions(target) as unknown as ExpressionSpec[];
-        } catch {
-            list = [];
-        }
-        if (token !== live2dPageToken || !side.isConnected || !box.isConnected) return;
-        const usable = list.filter((e) => !e.utility);
-        if (!usable.length) {
-            box.remove();
-            return;
-        }
-        const chips = box.querySelector<HTMLElement>(".l2d-chips")!;
-        const levelBadge = (e: ExpressionSpec) => {
-            switch ((e.level || "").toLowerCase()) {
-                case "vts": return "vts";
-                case "cdi": return "cdi";
-                case "model3": return "m3";
-                case "standard": return "std";
-                case "builtin": return "base";
-                default: return "exp";
-            }
-        };
-        chips.innerHTML = usable.map((e) => `
-            <button class="l2d-chip is-expr" data-expr="${esc(e.id)}" title="${esc(e.evidence || e.label)}">
-                <span class="l2d-chip-label">${esc(e.label)}</span>
-                <i class="l2d-chip-badge">${levelBadge(e)}</i>
-            </button>`).join("");
-        const refresh = () => {
-            const active = live2dStage?.activeExpression || "";
-            chips.querySelectorAll<HTMLButtonElement>("[data-expr]").forEach((btn) => {
-                btn.classList.toggle("is-active", btn.dataset.expr === active);
-            });
-        };
-        chips.querySelectorAll<HTMLButtonElement>("[data-expr]").forEach((btn) => {
-            btn.addEventListener("click", () => {
-                const id = btn.dataset.expr || "";
-                const stage = live2dStage;
-                if (!stage) return;
-                if (stage.activeExpression === id) {
-                    stage.setExpression(id, 0, 220);
-                } else {
-                    stage.setExpression(id, 1, 260);
-                }
-                window.setTimeout(refresh, 120);
-            });
-        });
-        window.setTimeout(refresh, 400);
-    };
 
     /**
      * 背景图层（2026-12-10）：按智能体存，渲染在皮套之下。
@@ -690,10 +579,6 @@ export function createLive2DPage(ctx: PanelCtx) {
             save();
             return n;
         };
-        // 旧设计的下线函数保留（便于回滚），不再挂载。
-        void mountActionChips;
-        void mountExpressionChips;
-        void mountProbabilityBox;
         box.querySelectorAll<HTMLInputElement>("[data-view]").forEach((input) => {
             const key = input.dataset.view as NumKey;
             input.addEventListener("input", () => {
@@ -718,155 +603,13 @@ export function createLive2DPage(ctx: PanelCtx) {
         });
     };
 
-    // 概率性：读 actions.txt（间隔 + 普通动作概率 + 每动作概率），改完即存。
-    const mountProbabilityBox = (side: HTMLElement, target: string, token: number) => {
-        const box = document.createElement("div");
-        box.className = "l2d-motion-box l2d-prob-box";
-        box.innerHTML = `<div class="l2d-motion-head">概率性</div><div class="l2d-prob-body">正在读 actions.txt…</div>`;
-        side.insertBefore(box, side.querySelector(".l2d-actions"));
-        const body = box.querySelector<HTMLElement>(".l2d-prob-body")!;
-        let cfg: NonNullable<typeof live2dActionCfg> | null = null;
-        const save = () => {
-            if (!cfg) return;
-            void AppService.SaveLive2DActionConfig(target, cfg as never).catch(() => undefined);
-        };
-        const row = (label: string, min: number, max: number, value: number, unit: string, on: (v: number) => void) => {
-            const wrap = document.createElement("div");
-            wrap.className = "l2d-view-row";
-            wrap.innerHTML = `<span class="l2d-view-name">${esc(label)}</span><span class="l2d-view-edge">${min}${unit}</span><input class="l2d-view-range" type="range" min="${min}" max="${max}" step="1" value="${value}"><span class="l2d-view-edge">${max}${unit}</span><input class="l2d-view-num" type="number" min="${min}" max="${max}" value="${value}"><button class="l2d-view-ok" type="button">确定</button>`;
-            const range = wrap.querySelector<HTMLInputElement>("input[type=range]")!;
-            const num = wrap.querySelector<HTMLInputElement>(".l2d-view-num")!;
-            const commit = (raw: number, fromInput: boolean) => {
-                const n = Math.max(min, Math.min(max, Math.round(fromInput ? raw : Number(range.value))));
-                range.value = String(n);
-                num.value = String(n);
-                on(n);
-                save();
-            };
-            range.addEventListener("input", () => commit(Number(range.value), false));
-            wrap.querySelector(".l2d-view-ok")!.addEventListener("click", () => commit(Number(num.value), true));
-            num.addEventListener("keydown", (ev) => {
-                if (ev.key === "Enter") commit(Number(num.value), true);
-            });
-            return wrap;
-        };
-        void Promise.all([
-            AppService.Live2DActionConfig(target) as unknown as Promise<NonNullable<typeof live2dActionCfg>>,
-            AppService.Live2DActions(target) as unknown as Promise<ActionSpec[]>,
-        ])
-            .then(([raw, specs]) => {
-                if (token !== live2dPageToken) return;
-                cfg = raw;
-                live2dActionCfg = cfg;
-                live2dIdleSpecs = specs || [];
-                body.innerHTML = "";
-                body.append(
-                    row("间隔最小", 1, 60, Math.round(cfg.gapMin), "s", (v) => {
-                        if (cfg) cfg.gapMin = v;
-                        restartIdleRunner(target, token);
-                    }),
-                    row("间隔最大", 1, 60, Math.round(cfg.gapMax), "s", (v) => {
-                        if (cfg) cfg.gapMax = v;
-                        restartIdleRunner(target, token);
-                    }),
-                    row("普通动作", 0, 100, cfg.normalProb, "%", (v) => {
-                        if (cfg) cfg.normalProb = v;
-                    }),
-                );
-                const autoToggle = document.createElement("label");
-                autoToggle.className = "l2d-view-toggle";
-                autoToggle.innerHTML = `<input type="checkbox" data-auto-play ${cfg.autoPlay ? "checked" : ""}><span>自动动作（模型选动作 + 空闲随机动作）</span>`;
-                autoToggle.querySelector<HTMLInputElement>("input")!.addEventListener("change", (ev) => {
-                    if (!cfg) return;
-                    cfg.autoPlay = (ev.target as HTMLInputElement).checked;
-                    save();
-                    restartIdleRunner(target, token);
-                });
-                body.append(autoToggle);
-
-                const list = document.createElement("div");
-                list.className = "l2d-prob-list";
-                for (const item of cfg.items) {
-                    if (item.id.startsWith("pose_") || !item.name) continue;
-                    const line = document.createElement("div");
-                    line.className = "l2d-prob-line";
-                    line.title = item.desc || item.id;
-                    line.innerHTML = `<span class="l2d-prob-name">${esc(item.name)}</span><input class="l2d-view-range" type="range" min="0" max="100" step="1" value="${item.prob}"><span class="l2d-view-num-text">${item.prob}%</span>`;
-                    const r = line.querySelector<HTMLInputElement>("input")!;
-                    const text = line.querySelector<HTMLElement>(".l2d-view-num-text")!;
-                    r.addEventListener("input", () => {
-                        item.prob = Number(r.value);
-                        text.textContent = `${item.prob}%`;
-                        save();
-                    });
-                    list.append(line);
-                }
-                const hint = document.createElement("div");
-                hint.className = "l2d-prob-hint";
-                hint.textContent = "语义与概率可直接改 actions.txt（数据根/live2d/<slug>/actions.txt）";
-                body.append(list, hint);
-                restartIdleRunner(target, token);
-            })
-            .catch(() => {
-                if (token !== live2dPageToken) return;
-                body.textContent = "读不到 actions.txt。";
-            });
-    };
-
-    const stopIdleRunner = () => {
-        if (live2dIdleTimer !== null) window.clearTimeout(live2dIdleTimer);
-        live2dIdleTimer = null;
-    };
-
-    // 空闲自动动作：每隔 gapMin~gapMax 秒掷一次，按每动作概率加权挑一个执行。
-    const restartIdleRunner = (target: string, token: number) => {
-        stopIdleRunner();
-        const tick = () => {
-            if (token !== live2dPageToken) return;
-            if (live2dActionCfg?.autoPlay === false) return;
-            const cfg = live2dActionCfg;
-            const gap = cfg
-                ? Math.max(2, cfg.gapMin + Math.random() * Math.max(0, cfg.gapMax - cfg.gapMin))
-                : 12;
-            live2dIdleTimer = window.setTimeout(() => {
-                runIdleAction(target, token);
-                tick();
-            }, gap * 1000);
-        };
-        tick();
-    };
-
-    const runIdleAction = (target: string, token: number) => {
-        if (token !== live2dPageToken || !live2dStage || !live2dScheduler) return;
-        if (document.visibilityState !== "visible") return;
-        const cfg = live2dActionCfg;
-        if (!cfg || cfg.autoPlay === false) return;
-        const items = live2dIdleSpecs
-            .filter((a) => a.class === "exec" && a.kind !== "pose")
-            .map((a) => ({ action: a, prob: cfg.items.find((i) => i.id === a.id)?.prob ?? 0 }))
-            .filter((x) => x.prob > 0);
-        if (!items.length) return;
-        const total = items.reduce((sum, x) => sum + x.prob, 0);
-        let roll = Math.random() * total;
-        for (const item of items) {
-            roll -= item.prob;
-            if (roll > 0) continue;
-            void live2dScheduler.run(toSchedulerAction(item.action, "model")).catch(() => undefined);
-            return;
-        }
-    };
-
     const startActionPoll = (target: string, token: number) => {
         stopActionPoll();
         live2dActionPoll = window.setInterval(() => {
             if (token !== live2dPageToken || !live2dScheduler) return;
-            if (live2dActionCfg?.autoPlay === false) return;
             void AppService.TakePendingActions(target)
                 .then((list) => {
-                    const normalProb = live2dActionCfg ? live2dActionCfg.normalProb : 100;
                     for (const spec of (list || []) as unknown as ActionSpec[]) {
-                        // 普通动作概率：模型挑的动作也按这个概率决定播不播。
-                        if (normalProb < 100 && Math.random() * 100 >= normalProb) continue;
                         void live2dScheduler?.run(toSchedulerAction(spec, "model")).catch(() => undefined);
                     }
                 })
