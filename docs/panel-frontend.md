@@ -30,9 +30,18 @@
 | `live2d/storage.ts` | 标定持久化（localStorage 键、按模型哈希存表） |
 | `live2d/calib.ts` | 自动探测弹窗（预提取 + 深度提取 + AI 建议） |
 | `live2d/wiring.ts` | 手动接线弹窗（线 → 参数映射表） |
+| `live2d/expression.ts` | 表达式层：语义表情 id、标准参数、权重缓动 |
+| `live2d/motion.ts` / `voice.ts` / `micro.ts` | 动作播放 / 语音电平 / 微动（眨眼、漂移） |
+| `live2d/space.ts` | 舞台空间：缩放、摆位、头部活动区、尺寸变化 |
+| `live2d/tether.ts` | 提线运行时外壳：24 行几何、校准、调试叠层 |
+| `live2d/probe.ts` | 探测渲染侧：定帧、写值快照、取像素 |
+| `live2d/frame.ts` | 帧管线：每帧调用顺序与探测期整帧让出 |
+| `live2d/shell.ts` | 宿主壳：生命周期、暂停、ResizeObserver |
 | `live2d/mount/background.ts` | 背景侧栏（图/视频、显隐、不透明度、适配） |
 | `live2d/mount/tether.ts` | 提线侧栏（24 行滑条 + 参数调试抽屉 + 双向同步） |
 | `live2d/mount/view.ts` | 显示侧栏（大小/左右/上下/表情强度/动作幅度） |
+| `live2d-stage.ts` | 立绘舞台：装配各概念 + 对外 handle（不再承载领域逻辑） |
+| `live2d/types.ts` / `boot.ts` / `session.ts` | 舞台契约 / 渲染器与嘴型探测 / 会话与模型参数 |
 
 ## 约定
 

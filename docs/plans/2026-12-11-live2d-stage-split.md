@@ -167,3 +167,16 @@
 - 每个任务一次提交，任一任务失败 `git reset --hard HEAD` 即可退回上一可运行点。
 - 最常见失败是"闭包引用漏改"：tsc 会直接报未定义标识符，按报错逐个改；不要用 `any` 掩盖。
 - 若某任务后实机立绘页空白，先查 `beforeModelUpdate` 是否被注册两次（旧段未删净）。
+
+## 任务 6：帧与外壳（任务 0-6 收口）
+
+| 新文件 | 职责 |
+|---|---|
+| `live2d/frame.ts` | 每帧调用顺序（表情 → 嘴型 → 整帧），探测期整帧让出；不持数据 |
+| `live2d/shell.ts` | 宿主壳：attach/detach、暂停翻转、ResizeObserver、disposed |
+
+**接口**：`createFrame({onUpdate, probing, tickExpression, tickVoice, tickMicro, clearMask, tickTether, placeModel}) → {stop}`；`createShell({canvas, onResize, onPause, onDetach}) → {attach, detach, resize, setPaused, paused, isDisposed, host, dispose}`。
+
+**验收**：`live2d-stage.ts` 不再持有 `paused/disposed/host/observer/resizeNow`，也不再直接注册任何 `beforeModelUpdate`；帧顺序只有 frame.ts 一处。tsc 0、vitest 31/31、check-size 0、build 0；实机：模型加载、微动眨眼、参数调试叠层、聊天↔立绘切换重挂、窗口 1700×980 重排。
+
+**实测行数**：`live2d-stage.ts` 412 → 387（frame 70、shell 84）。目标 200 未达成：剩下的是 handle 表面（约 150 行公开 API）与装配本身；再压只能把 handle 搬走，属于为行数而搬，不做。

@@ -13,7 +13,9 @@ import { idHandleName, openSession } from "./live2d/session";
 import { createExpression } from "./live2d/expression";
 import { createMicro } from "./live2d/micro";
 import { createMotion } from "./live2d/motion";
+import { createFrame } from "./live2d/frame";
 import { createProbe } from "./live2d/probe";
+import { createShell } from "./live2d/shell";
 import { createSpace } from "./live2d/space";
 import { createTether } from "./live2d/tether";
 import { createVoice } from "./live2d/voice";
@@ -73,9 +75,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         mask: (idx) => paramMask.add(idx),
         weight: () => view.exprWeight,
     });
-    internal.on("beforeModelUpdate", () => expression.tick());
-
-    if (mouth) internal.on("beforeModelUpdate", () => voice.tick());
 
     const eyeL = exprParamIndex(paramIds.eyeL);
     const eyeR = exprParamIndex(paramIds.eyeR);
@@ -125,6 +124,17 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         }
     };
 
+    // ---- 宿主壳：生命周期与尺寸变化（挂在哪个宿主、暂停与否）----
+    const shell = createShell({
+        canvas,
+        onResize: (width) => space.applySize(width),
+        onPause: (value) => {
+            if (value) app.ticker.stop();
+            else app.ticker.start();
+        },
+        onDetach: () => tether.setVisible(false),
+    });
+
     // ---- 提线探测：渲染侧（判定与建表在 tether/probe.ts，纯函数）----
     const probe = createProbe({
         internal,
@@ -134,24 +144,21 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         setRawParam: (id, value) => setRawParam(id, value),
         stopTicker: () => app.ticker.stop(),
         startTicker: () => {
-            if (!paused) app.ticker.start();
+            if (!shell.paused()) app.ticker.start();
         },
         resetMicro: () => micro.reset(),
     });
 
-    internal.on("beforeModelUpdate", () => {
-        // 探测期整帧必须只由 probeShot 的写值决定：微动（眨眼/漂移用 performance.now + 随机数）、
-        // 运行时接线、摆位一旦参与，同一组参数两次渲染就不同（实测 5%，足以把方向量成噪声）
-        if (probe.on()) return;
-        micro.tick(view.idleMotion);
-        // 静止锁：先清掩码，运行时把全部参数重写一遍，覆盖微动分支的写入
-        paramMask.clear();
-        // 头捕 / 眼线交给运行时：放在微动分支外，关掉「微动」后拖动依然生效
-        tether.tick();
-        // 位置：基座 + 提线头捕位移，每帧绝对写一次
-        space.placeModel();
-        // 掩码每帧清空：下一帧由各层重新声明自己占用的参数
-        paramMask.clear();
+    // ---- 帧管线：注册顺序即调用顺序（表情 → 嘴型 → 整帧），探测期整帧让出 ----
+    const frame = createFrame({
+        onUpdate: (callback) => internal.on("beforeModelUpdate", callback),
+        probing: () => probe.on(),
+        tickExpression: () => expression.tick(),
+        tickVoice: mouth ? () => voice.tick() : null,
+        tickMicro: () => micro.tick(view.idleMotion),
+        clearMask: () => paramMask.clear(),
+        tickTether: () => tether.tick(),
+        placeModel: () => space.placeModel(),
     });
 
     const capabilities = () => {
@@ -165,29 +172,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         };
     };
 
-    // 初始按暂停算：attach() 里的 setPaused(false) 负责真正启动 ticker
-    let paused = true;
-    let disposed = false;
-    let host: HTMLElement | null = null;
-
-    // 外壳只负责「拿宿主宽度 + 守卫」，尺寸计算全在 space
-    const resizeNow = () => {
-        if (disposed || !host) return;
-        space.applySize(host.clientWidth);
-    };
-
-    const observer = new ResizeObserver(() => resizeNow());
-    const onWindowResize = () => resizeNow();
-    window.addEventListener("resize", onWindowResize);
-
     const handle: Live2DStageHandle = {
         canvas,
         get isReady() {
-            return !disposed;
+            return !shell.isDisposed();
         },
         /** 提线层直写入口：托条拖一 = setDof + tick（与调试浮层同路径）*/
         setTetherDof(lineId: string, dofKey: string, value: number) {
-            if (disposed) return;
+            if (shell.isDisposed()) return;
             tether.setDof(lineId, dofKey, value);
         },
         /** 几何拖动回调注册：画布上拖了某行，把新值回传给 UI（Drawer 滑条）*/
@@ -199,39 +191,24 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             return tether.debugState();
         },
         mountDebugOverlay(popHost: HTMLElement) {
-            if (disposed) return;
+            if (shell.isDisposed()) return;
             tether.mountOverlay(popHost);
         },
         setDebugVisible(visible: boolean) {
-            if (disposed) return;
+            if (shell.isDisposed()) return;
             tether.setVisible(visible);
         },
         attach(target: HTMLElement) {
-            if (disposed) return;
-            host = target;
-            if (canvas.parentElement !== target) target.appendChild(canvas);
-            observer.disconnect();
-            observer.observe(target);
-            handle.setPaused(false);
-            resizeNow();
-            // Popover Ը㲻ٹһ main.ts İťҵ
+            shell.attach(target);
         },
         detach() {
-            if (disposed) return;
-            handle.setPaused(true);
-            observer.disconnect();
-            host = null;
-            canvas.remove();
-            tether.setVisible(false);
+            shell.detach();
         },
         resize() {
-            resizeNow();
+            shell.resize();
         },
         setPaused(value: boolean) {
-            if (disposed || paused === value) return;
-            paused = value;
-            if (value) app.ticker.stop();
-            else app.ticker.start();
+            shell.setPaused(value);
         },
         applyView(next: ViewSettings) {
             const ns = Math.max(0.2, Math.min(1.6, next.scale || 1));
@@ -245,10 +222,10 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 ampScale: Math.max(0.2, Math.min(2, next.ampScale || 1)),
                 idleMotion: next.idleMotion !== false,
             };
-            resizeNow();
+            shell.resize();
         },
         async playAction(action: StageAction, ms?: number) {
-            if (disposed) return false;
+            if (shell.isDisposed()) return false;
             handle.stopAction();
             if (action.kind === "motion") {
                 if (!action.group) return false;
@@ -272,11 +249,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             return false;
         },
         stopAction() {
-            if (disposed) return;
+            if (shell.isDisposed()) return;
             motion.stop();
         },
         setExpression(id: string, weight = 1, ms = 260) {
-            if (disposed) return;
+            if (shell.isDisposed()) return;
             expression.set(id, weight, ms);
         },
         get activeExpression() {
@@ -289,11 +266,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             return expression.debug();
         },
         setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean) {
-            if (disposed) return;
+            if (shell.isDisposed()) return;
             voice.setAnalyser(analyser, playing);
         },
         debugMouth() {
-            if (disposed || !mouth) return 0;
+            if (shell.isDisposed() || !mouth) return 0;
             return voice.level();
         },
         debugMouthRaw() {
@@ -308,7 +285,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             return exprReadParam(exprParamIndex(id));
         },
         debugParams() {
-            if (disposed) return [];
+            if (shell.isDisposed()) return [];
             const out: string[] = [];
             try {
                 const count = internal.coreModel.getParameterCount();
@@ -347,7 +324,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         probe: {
             begin() {
-                if (disposed) return;
+                if (shell.isDisposed()) return;
                 probe.begin();
             },
             end() {
@@ -371,11 +348,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             return tether.calibrated;
         },
         dispose() {
-            if (disposed) return;
-            window.removeEventListener("resize", onWindowResize);
-            disposed = true;
-            observer.disconnect();
-            host = null;
+            if (shell.isDisposed()) return;
+            frame.stop();
+            shell.dispose();
             voice.setAnalyser(null, false);
             try {
                 app.ticker.stop();
