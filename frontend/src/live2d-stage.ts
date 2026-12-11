@@ -7,13 +7,13 @@
  */
 
 import { mapHeadCapture, mapGaze } from "./tether/inputMap";
-import type { ParamInfo, Shot } from "./tether/probe";
 import type { DofCalib } from "./tether/coordinateSystem";
 import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/boot";
 import { idHandleName, openSession } from "./live2d/session";
 import { createExpression } from "./live2d/expression";
 import { createMicro } from "./live2d/micro";
 import { createMotion } from "./live2d/motion";
+import { createProbe } from "./live2d/probe";
 import { createSpace } from "./live2d/space";
 import { createTether } from "./live2d/tether";
 import { createVoice } from "./live2d/voice";
@@ -125,95 +125,24 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         }
     };
 
-    // ---- 提线探测：预提取 / 深提取的「渲染侧----
-    // 只提供事实：参数量程/定义点、渲染一帧、活动区；判定与建表全在 tether/probe.ts（纯函数）
-    const probeDefaults = new Map<string, number>();
-    let probeWrites: Record<string, number> = {};
-    let probeOn = false;
-    // 定帧时间戳：固定值即可，只用于喂引擎（此处不推进时间）
-    const PROBE_CLOCK = 1000;
-    // 探测期最后一层写参：注册在微运行时之后（注册顺序即调用顺序），保证写值一定参与本帧变形
-    const probeHandler = () => {
-        for (const id of Object.keys(probeWrites)) setRawParam(id, probeWrites[id]);
-    };
-    const probeReset = () => {
-        // 把「本次探测会话里写过的全部参数」复位到定义点（不删表：表跨帧累积，
-        // 保证这一批没写的参数不会停在上一次的值）
-        for (const [id, value] of probeDefaults) setRawParam(id, value);
-        probeWrites = {};
-    };
-    /** 参数元信息：min/max/default 直读核心层，不猜*/
-    const probeParamInfo = (id: string): ParamInfo | null => {
-        const idx = exprParamIndex(id);
-        if (idx < 0) return null;
-        try {
-            const core = internal.coreModel as unknown as {
-                getParameterMinimumValue(i: number): number;
-                getParameterMaximumValue(i: number): number;
-                getParameterDefaultValue(i: number): number;
-            };
-            return {
-                id,
-                min: core.getParameterMinimumValue(idx),
-                max: core.getParameterMaximumValue(idx),
-                def: core.getParameterDefaultValue(idx),
-            };
-        } catch {
-            return null;
-        }
-    };
-    /** 枚举模型全部参数 id（按核心层下标顺序）*/
-    const probeParamIds = (): string[] => {
-        const ids: string[] = [];
-        try {
-            const core = internal.coreModel as unknown as {
-                getParameterCount(): number;
-                getParameterId(index: number): unknown;
-            };
-            const count = core.getParameterCount();
-            for (let i = 0; i < count; i += 1) ids.push(idHandleName(core.getParameterId(i)));
-        } catch {
-            // 枚举失败就当没有
-        }
-        return ids;
-    };
-    /**
-     * 渲染一帧并取像素。writes 之外的探测参数先复位到定义点
-     * 保证每帧基准一致（loadParameters 会把上一帧的写值当基准带下来，必须自己清）
-     */
-    const probeShot = (writes: Record<string, number>): Shot => {
-        // 先把「本次探测会话里写过的所有参数」复位到定义点，再写本帧的值：
-        // 只复位上一批的话，本批没写的参数会残留（实测眼y 被眼x 污染）
-        probeReset();
-        for (const id of Object.keys(writes)) {
-            if (!probeDefaults.has(id)) probeDefaults.set(id, probeParamInfo(id)?.def ?? 0);
-        }
-        probeWrites = { ...writes };
-        for (const id of Object.keys(probeWrites)) setRawParam(id, probeWrites[id]);
-        // 定帧：dt 0、时间戳固定 —只按「当前参数」算一次变形，不推进物动作/淡入淡出
-        // 用真实时间或 16.666 会让同一组写值的两帧肉眼可见地不同（头发惯性、动作淡出）
-        // 方向判定就会被当噪声（实测同参数两帧差异 5%）。（2026-12-09 修）
-        internal.update(0, PROBE_CLOCK);
-        app.renderer.render(app.stage);
-        // 像素提取Float32（每像素 16 字节），画布过大会把内存吃穿，宁可明确报错也别抛 RangeError
-        const area = app.screen.width * app.screen.height;
-        if (area > 8_000_000) {
-            throw new Error(`画布过大{app.screen.width}×${app.screen.height}），无法做像素比对`);
-        }
-        const out = app.renderer.extract.pixels({ target: app.stage });
-        const buf = out.pixels;
-        return {
-            px: new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)),
-            w: out.width,
-            h: out.height,
-        };
-    };
-
+    // ---- 提线探测：渲染侧（判定与建表在 tether/probe.ts，纯函数）----
+    const probe = createProbe({
+        internal,
+        app,
+        paramIndex: (id) => exprParamIndex(id),
+        idName: (handle) => idHandleName(handle as never),
+        setRawParam: (id, value) => setRawParam(id, value),
+        stopTicker: () => app.ticker.stop(),
+        startTicker: () => {
+            if (!paused) app.ticker.start();
+        },
+        resetMicro: () => micro.reset(),
+    });
 
     internal.on("beforeModelUpdate", () => {
         // 探测期整帧必须只由 probeShot 的写值决定：微动（眨眼/漂移用 performance.now + 随机数）、
         // 运行时接线、摆位一旦参与，同一组参数两次渲染就不同（实测 5%，足以把方向量成噪声）
-        if (probeOn) return;
+        if (probe.on()) return;
         micro.tick(view.idleMotion);
         // 静止锁：先清掩码，运行时把全部参数重写一遍，覆盖微动分支的写入
         paramMask.clear();
@@ -418,33 +347,15 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         probe: {
             begin() {
-                if (disposed || probeOn) return;
-                probeOn = true;
-                // 新会话：清空复位表（参数 id 定义点）
-                probeDefaults.clear();
-                probeWrites = {};
-                // 把「全部参数」拉回定义点：begin 之前微动/运行拖拽已经写过一批值，
-                // 不清的话这些残值会一直带进每一帧（实测能让手臂的方向判定翻转）
-                for (const id of probeParamIds()) {
-                    const info = probeParamInfo(id);
-                    if (info) setRawParam(id, info.def);
-                }
-                // 收尾未完成的眨眼：微动被 probeOn 挡掉后，残值会一直留在眼开合参数上
-                micro.reset();
-                // ticker：帧只由 probeShot 手动推进，避免两次取帧之间被 ticker 插入
-                app.ticker.stop();
-                internal.on("beforeModelUpdate", probeHandler);
+                if (disposed) return;
+                probe.begin();
             },
             end() {
-                if (!probeOn) return;
-                probeOn = false;
-                internal.off("beforeModelUpdate", probeHandler);
-                probeReset();
-                if (!paused) app.ticker.start();
+                probe.end();
             },
-            info: (id: string) => probeParamInfo(id),
-            ids: () => probeParamIds(),
-            shot: (writes: Record<string, number>) => probeShot(writes),
+            info: (id: string) => probe.info(id),
+            ids: () => probe.ids(),
+            shot: (writes: Record<string, number>) => probe.shot(writes),
             headRegion: () => space.headRegion(),
             // 深提取的像素分析区域（shot 坐标 = canvas 坐标）：头部 bbox，头/歪头行只在这个区域里测，
             // 免得背景和身体把局部位移稀释掉
