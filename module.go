@@ -33,6 +33,18 @@ type ModuleManifest struct {
 	BindingMode string          `json:"bindingMode,omitempty"` // compatibility with early drafts
 	Requires    *ModuleRequires `json:"requires,omitempty"`
 	Bridge      *BridgeBlock    `json:"bridge,omitempty"`
+	// Functions 是模组对外声明的“功能表”：一个功能一行，菜单二级项与运行入口都按它生成。
+	// 老包没有这个字段时按“只有概览”处理，不算错。
+	Functions []ModuleFunction `json:"functions,omitempty"`
+}
+
+// ModuleFunction 声明一个可被启动器调用的功能。endpoint 是相对模组 HTTP 根路径的
+// 固定动词之一：detail（读详情）/ run（跑一次）/ append（追加事件）/ execute（执行指令）。
+type ModuleFunction struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Endpoint    string `json:"endpoint,omitempty"`
 }
 
 func (m ModuleManifest) Mode() string {
@@ -59,6 +71,9 @@ type ModuleView struct {
 	PID         int    `json:"pid,omitempty"`
 	AppRequired string `json:"appRequired,omitempty"`
 	AppOK       bool   `json:"appOk"`
+	// LastEventAt 是该模组最近一条信息统筹事件的时间（RFC3339），没有就是空。
+	// 菜单栏用它决定状态点亮不亮：运行中且 10 分钟内有事件才算“亮”。
+	LastEventAt string `json:"lastEventAt,omitempty"`
 }
 
 type moduleRunning struct {
@@ -92,6 +107,26 @@ func readManifest(dir string) (ModuleManifest, error) {
 	}
 	if strings.ContainsAny(m.ID, `/\`) || strings.HasPrefix(m.ID, ".") {
 		return ModuleManifest{}, errors.New("module id 不合法")
+	}
+	// 功能表：key 必填且唯一，endpoint 只认四个固定动词（空 = 只展示，不调用）。
+	seen := map[string]bool{}
+	for i := range m.Functions {
+		f := &m.Functions[i]
+		f.Key = strings.TrimSpace(f.Key)
+		f.Name = strings.TrimSpace(f.Name)
+		f.Endpoint = strings.ToLower(strings.TrimSpace(f.Endpoint))
+		if f.Key == "" || f.Name == "" {
+			return ModuleManifest{}, errors.New("functions 里有条目缺 key 或 name")
+		}
+		if seen[f.Key] {
+			return ModuleManifest{}, fmt.Errorf("functions 里 key 重复：%s", f.Key)
+		}
+		seen[f.Key] = true
+		switch f.Endpoint {
+		case "", "detail", "run", "append", "execute":
+		default:
+			return ModuleManifest{}, fmt.Errorf("function %s 的 endpoint 不认识：%s", f.Key, f.Endpoint)
+		}
 	}
 	return m, nil
 }

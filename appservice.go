@@ -779,6 +779,22 @@ func (s *AppService) ListModules() ([]ModuleView, error) {
 			mods[i].BoundName = bound
 		}
 	}
+	// 最近一条事件时间：菜单栏状态点用（运行中 + 10 分钟内有过事件 = 亮）。
+	if s.kernel != nil && s.kernel.hub != nil {
+		seen := map[string]bool{}
+		for _, e := range s.kernel.hub.Recent(300) {
+			if e.Project == "" || seen[e.Project] {
+				continue
+			}
+			for i := range mods {
+				if mods[i].ID == e.Project {
+					mods[i].LastEventAt = e.At
+					break
+				}
+			}
+			seen[e.Project] = true
+		}
+	}
 	return mods, nil
 }
 

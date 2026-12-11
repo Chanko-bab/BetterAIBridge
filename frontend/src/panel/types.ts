@@ -113,6 +113,10 @@ export type ModuleView = {
     appOk?: boolean;
     running: boolean;
     pid?: number;
+    // functions 是 PBAB 声明的功能表（新协议）；旧包没有就是“只有概览”。
+    functions?: { key: string; name: string; description?: string; endpoint?: string }[];
+    // 最近一条信息统筹事件的时间（RFC3339），菜单栏状态点用。
+    lastEventAt?: string;
 };
 
 export type ModuleCheckView = {

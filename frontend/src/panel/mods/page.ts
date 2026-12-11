@@ -1,17 +1,38 @@
-// 模组列表页：安装 / 设置 / 日志三条明细路径都在这里入口。
-// 明细弹窗各自独立（settings/log/install），刷新整页通过 reload 回调，不共享模块级状态。
+// PBAB 页（原“模组页”）：三栏收敛 —— 页头（工具）、左侧 PBAB 列表、右侧详情。
+// 详情里再分“功能二级菜单 + 功能说明 + 配置动作”，让“入口在菜单栏、详情在页面内”这两层
+// 不混在一起。代码 key 仍是 mods（页面 key 与展示名是两件事）。
 
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, toast} from "../core";
+import {showModuleInstall} from "./install";
+import {showModuleLog} from "./log";
+import {showModuleSettings} from "./settings";
 import type {PanelCtx} from "../shell";
 import type {ModuleCheckView, ModuleView} from "../types";
-import {showModuleSettings} from "./settings";
-import {showModuleLog} from "./log";
-import {showModuleInstall} from "./install";
+
+let lastCtx: PanelCtx | null = null;
+// 选中的 PBAB（跨重绘保留，切页回来仍是同一个）。
+let selected = "";
+
+const modeText = (view: ModuleView): string => {
+    const mode = (view.mode || "exclusive").toLowerCase();
+    if (mode === "shared") return "全绑定（共享）";
+    if (mode === "service") return "服务（无绑定）";
+    return mode === "exclusive" ? "独占绑定" : mode;
+};
+
+const stateChip = (view: ModuleView): string => {
+    if (view.running) return `<span class="badge green">运行中</span>`;
+    if (!view.appOk) return `<span class="badge muted">版本不匹配</span>`;
+    return `<span class="badge muted">未运行</span>`;
+};
 
 export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
-    const {body, slug} = ctx;
-    const reload = () => renderModsPage(ctx);
+    lastCtx = ctx;
+    const {body} = ctx;
+    ctx.title.textContent = "PBAB";
+    ctx.desc.textContent = "装卸与配置；一个 PBAB 一行，详情在右边。";
+
     let modules: ModuleView[] = [];
     let loadError = "";
     try {
@@ -19,80 +40,35 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
     } catch (err) {
         loadError = String(err);
     }
+    if (selected && !modules.some((m) => m.id === selected)) selected = "";
+    if (!selected && modules.length) selected = modules[0].id;
+
+    const rail = (): string => modules.map((m) => {
+        const mine = !!m.boundToMe;
+        const taken = !!m.boundTo && !mine;
+        return `<button class="pab-item${m.id === selected ? " is-active" : ""}" data-select="${esc(m.id)}">
+            <span class="pab-item-name">${esc(m.name || m.id)}</span>
+            <span class="pab-item-meta">${esc(modeText(m))}${mine ? " · 已绑定" : taken ? " · 已被他处绑定" : ""}</span>
+        </button>`;
+    }).join("");
+
     body.innerHTML = `
-        <div class="card mod-bar">
-            <h2 class="card-title">已安装模组</h2>
-            <div class="mod-actions">
-                <button class="btn" id="install-module">安装 .pbab</button>
-                <button class="btn ghost" id="refresh-modules">刷新</button>
-                <button class="btn ghost" id="open-agent-dir">打开目录</button>
-            </div>
+        <div class="pab-toolbar">
+            <button class="btn" id="install-module">安装 .pbab</button>
+            <button class="btn ghost" id="refresh-modules">刷新</button>
+            <button class="btn ghost" id="open-agent-dir">打开目录</button>
+            <span class="pab-hint">${modules.length ? `共 ${modules.length} 个 PBAB` : ""}</span>
         </div>
         ${loadError ? `<div class="card empty-state">读取失败：${esc(loadError)}</div>` : ""}
-        ${!modules.length && !loadError ? `<div class="card empty-state">还没有安装模组。点「安装 .pbab」选一个离线包，支持导入 / 卸载 / 绑定。</div>` : ""}
-        <div class="module-list">
-            ${modules.map((m) => {
-                const mode = (m.mode || "exclusive").toLowerCase();
-                const isExclusive = mode === "exclusive";
-                const mine = !!m.boundToMe;
-                const takenByOther = isExclusive && !!m.boundTo && !mine;
-                const appMismatch = m.appOk === false;
-                const locked = takenByOther || appMismatch;
-                let stateChip = "";
-                let bindBtn = "";
-                if (isExclusive) {
-                    if (mine) {
-                        stateChip = `<span class="badge green">已绑定</span>`;
-                        bindBtn = `<button class="btn ghost" data-unbind="${esc(m.id)}">解绑</button>`;
-                    } else if (takenByOther) {
-                        stateChip = `<span class="badge muted">已绑定「${esc(m.boundName || m.boundTo || "")}」</span>`;
-                    } else {
-                        stateChip = `<span class="badge muted">未绑定</span>`;
-                        bindBtn = `<button class="btn ghost" data-bind="${esc(m.id)}">绑定</button>`;
-                    }
-                } else if (mode === "shared") {
-                    stateChip = `<span class="badge">全绑定（共享）</span>`;
-                } else if (mode === "service") {
-                    stateChip = `<span class="badge">无绑定（服务）</span>`;
-                } else {
-                    stateChip = `<span class="badge">${esc(mode)}</span>`;
-                }
-                return `
-                    <div class="card module-card${locked ? " locked" : ""}">
-                        <div class="module-main">
-                            <div class="module-line">
-                                <b>${esc(m.name || m.id)}</b>
-                                <span class="badge">${esc(mode)}</span>
-                                ${stateChip}
-                                ${appMismatch ? `<span class="badge muted">版本不匹配（需 ${esc(m.appRequired || "?")}）</span>` : ""}
-                                ${m.running ? `<span class="badge green">运行中 · ${m.pid ?? ""}</span>` : `<span class="badge muted">未运行</span>`}
-                            </div>
-                            <div class="module-meta">v${esc(m.version || "?")} · ${esc(m.id)}${m.app ? ` · 对应启动器 ${esc(m.app)}` : ""}${m.description ? ` · ${esc(m.description)}` : ""}</div>
-                            <div class="module-meta">${m.port ? `端口 ${m.port}` : "未设端口"}${appMismatch ? " · 与当前启动器版本不同步，不能启动" : ""}</div>
-                        </div>
-                        <div class="module-actions">
-                            ${bindBtn}
-                            ${m.running
-                                ? `<button class="btn ghost" data-stop="${esc(m.id)}">停止</button>`
-                                : `<button class="btn" data-start="${esc(m.id)}" ${locked ? "disabled" : ""}>启动</button>`}
-                            <button class="btn ghost" data-logs="${esc(m.id)}">日志</button>
-                            <button class="btn ghost" data-settings="${esc(m.id)}">设置</button>
-                            <button class="btn ghost danger-text" data-remove="${esc(m.id)}" title="停止并卸载，配置会备份">卸载</button>
-                        </div>
-                    </div>
-                `;
-            }).join("")}
-        </div>
-    `;
-    document.getElementById("open-agent-dir")!.addEventListener("click", async () => {
-        try {
-            await AppService.OpenModulesDir(slug);
-        } catch (err) {
-            toast(String(err));
-        }
-    });
-    document.getElementById("refresh-modules")!.addEventListener("click", () => void reload());
-    document.getElementById("install-module")!.addEventListener("click", async () => {
+        <div class="pab-body">
+            <aside class="pab-rail">
+                <div class="pab-rail-title">已安装 PBAB</div>
+                ${modules.length ? rail() : `<div class="pab-rail-empty">暂无 PBAB</div>`}
+            </aside>
+            <section class="pab-detail" id="pab-detail"></section>
+        </div>`;
+
+    document.getElementById("install-module")?.addEventListener("click", async () => {
         try {
             const path = await AppService.PickModuleFile();
             if (!path) return;
@@ -102,88 +78,159 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
             toast(String(err));
         }
     });
-    document.querySelectorAll<HTMLButtonElement>("[data-start]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-            btn.disabled = true;
-            try {
-                await AppService.StartModule(btn.dataset.start || "");
-                toast("模组已启动");
-                await reload();
-            } catch (err) {
-                btn.disabled = false;
-                toast(String(err));
-            }
-        });
+    document.getElementById("refresh-modules")?.addEventListener("click", () => void reload());
+    document.getElementById("open-agent-dir")?.addEventListener("click", async () => {
+        try {
+            await AppService.OpenModulesDir(ctx.slug);
+        } catch (err) {
+            toast(String(err));
+        }
     });
-    document.querySelectorAll<HTMLButtonElement>("[data-stop]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-            btn.disabled = true;
-            try {
-                await AppService.StopModule(btn.dataset.stop || "");
-                toast("模组已停止");
-                await reload();
-            } catch (err) {
-                btn.disabled = false;
-                toast(String(err));
-            }
-        });
-    });
-    // 绑定/解绑走事件委托：列表每次重绘都会换掉按钮节点，逐按钮监听容易
-    // 出现「点了没反应 / 要连点两次」。委托挂在容器上，重绘后依然有效。
-    if (!body.dataset.bindDelegated) {
-        body.dataset.bindDelegated = "1";
-        body.addEventListener("click", async (ev) => {
-            const target = ev.target as HTMLElement | null;
-            const bindBtn = target?.closest<HTMLButtonElement>("[data-bind]");
-            const unbindBtn = target?.closest<HTMLButtonElement>("[data-unbind]");
-            const btn = bindBtn || unbindBtn;
-            if (!btn || btn.disabled) return;
-            btn.disabled = true;
-            try {
-                if (bindBtn) {
-                    await AppService.BindModule(bindBtn.dataset.bind || "");
-                    toast("已绑定给当前智能体");
-                } else if (unbindBtn) {
-                    await AppService.UnbindModule(unbindBtn.dataset.unbind || "");
-                    toast("已解绑");
-                }
-                await reload();
-            } catch (err) {
-                btn.disabled = false;
-                toast(String(err));
-                // 失败多半是状态过期（别处已绑走/引用不一致），刷新让按钮回到真实状态。
-                await reload();
-            }
-        });
-    }
-    document.querySelectorAll<HTMLButtonElement>("[data-logs]").forEach((btn) => {
+    body.querySelectorAll<HTMLButtonElement>("[data-select]").forEach((btn) => {
         btn.addEventListener("click", () => {
-            const id = btn.dataset.logs || "";
-            const name = modules.find((m) => m.id === id)?.name || id;
-            void showModuleLog(id, name);
+            selected = btn.dataset.select || "";
+            body.querySelectorAll<HTMLButtonElement>("[data-select]").forEach((b) => {
+                b.classList.toggle("is-active", b.dataset.select === selected);
+            });
+            paintDetail();
         });
     });
-    document.querySelectorAll<HTMLButtonElement>("[data-settings]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-            const id = btn.dataset.settings || "";
-            const name = modules.find((m) => m.id === id)?.name || id;
-            void showModuleSettings(id, name, reload);
+
+    // 详情：功能二级菜单（manifest.functions）+ 说明 + 动作。没有功能表的包给“概览”。
+    const detail = document.getElementById("pab-detail")!;
+    let activeFn = "";
+    const paintDetail = (): void => {
+        const m = modules.find((x) => x.id === selected);
+        if (!m) {
+            detail.innerHTML = `<div class="pab-detail-empty">从左边选一个 PBAB，看它的功能、配置和日志。</div>`;
+            return;
+        }
+        const fns = m.functions || [];
+        if (activeFn && !fns.some((f) => f.key === activeFn)) activeFn = "";
+        if (!activeFn && fns.length) activeFn = fns[0].key;
+        const fn = fns.find((f) => f.key === activeFn) || null;
+        const mine = !!m.boundToMe && (m.mode || "").toLowerCase() !== "shared";
+        const shared = (m.mode || "").toLowerCase() === "shared";
+        const locked = !!m.boundTo && !mine && !shared;
+
+        detail.innerHTML = `
+            <div class="pab-head">
+                <div>
+                    <h2 class="pab-title">${esc(m.name || m.id)}</h2>
+                    <div class="pab-sub">${esc(m.id)} · v${esc(m.version || "?")} · ${esc(modeText(m))}
+                        ${stateChip(m)}${m.boundName && !mine ? ` · 已绑定「${esc(m.boundName)}」` : ""}</div>
+                </div>
+                <div class="pab-actions">
+                    ${m.running ? `<button class="btn ghost" data-stop="${esc(m.id)}">停止</button>`
+                        : `<button class="btn" data-start="${esc(m.id)}">启动</button>`}
+                    <button class="btn ghost" data-logs="${esc(m.id)}">日志</button>
+                    ${shared ? "" : mine
+                        ? `<button class="btn ghost" data-unbind="${esc(m.id)}">解绑</button>`
+                        : locked ? "" : `<button class="btn ghost" data-bind="${esc(m.id)}">绑定给当前智能体</button>`}
+                    <button class="btn ghost" data-settings="${esc(m.id)}">配置</button>
+                    <button class="btn danger" data-remove="${esc(m.id)}">卸载</button>
+                </div>
+            </div>
+            ${m.description ? `<p class="pab-desc">${esc(m.description)}</p>` : ""}
+            <div class="pab-fn">
+                ${fns.length ? fns.map((f) => `<button class="pab-fn-item${f.key === activeFn ? " is-active" : ""}" data-fn="${esc(f.key)}">${esc(f.name)}</button>`).join("")
+                    : `<span class="pab-fn-none">这个 PBAB 没有声明功能表（旧包）：只做装卸与配置。</span>`}
+            </div>
+            ${fn ? `<div class="card pab-fn-card">
+                <h3 class="card-title">${esc(fn.name)}</h3>
+                <p class="pab-fn-desc">${esc(fn.description || "模组没有写这一项的说明。")}</p>
+                <div class="pab-fn-meta">入口动词：${esc(fn.endpoint || "仅展示")} · key：${esc(fn.key)}</div>
+            </div>` : (fns.length ? "" : `<div class="card pab-fn-card"><h3 class="card-title">概览</h3>
+                <p class="pab-fn-desc">这个 PBAB 只有装卸与配置，没有可单独展开的功能。</p></div>`)}
+            <div class="card pab-meta-card">
+                <h3 class="card-title">运行与数据</h3>
+                <div class="pab-meta-row"><span>安装目录</span><code>${esc(m.dir || "")}</code></div>
+                <div class="pab-meta-row"><span>绑定方式</span><span>${esc(modeText(m))}</span></div>
+                ${m.appRequired ? `<div class="pab-meta-row"><span>要求启动器版本</span><span>${esc(m.appRequired)}${m.appOk ? "" : "（不匹配）"}</span></div>` : ""}
+            </div>`;
+
+        detail.querySelectorAll<HTMLButtonElement>("[data-fn]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                activeFn = btn.dataset.fn || "";
+                paintDetail();
+            });
         });
-    });
-    document.querySelectorAll<HTMLButtonElement>("[data-remove]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-            const id = btn.dataset.remove || "";
-            const name = modules.find((m) => m.id === id)?.name || id;
-            if (!window.confirm(`卸载「${name}」？\n模组目录会被删除，config.json 等配置会备份到 data/module_backups/。`)) return;
+        bindActions(detail, m);
+    };
+
+    const bindActions = (root: HTMLElement, m: ModuleView): void => {
+        root.querySelector<HTMLButtonElement>("[data-start]")?.addEventListener("click", async (ev) => {
+            const btn = ev.currentTarget as HTMLButtonElement;
             btn.disabled = true;
             try {
-                const res = await AppService.UninstallModule(id) as unknown as { backup?: string };
+                await AppService.StartModule(m.id);
+                toast("PBAB 已启动");
+                await reload();
+            } catch (err) {
+                btn.disabled = false;
+                toast(String(err));
+            }
+        });
+        root.querySelector<HTMLButtonElement>("[data-stop]")?.addEventListener("click", async (ev) => {
+            const btn = ev.currentTarget as HTMLButtonElement;
+            btn.disabled = true;
+            try {
+                await AppService.StopModule(m.id);
+                toast("PBAB 已停止");
+                await reload();
+            } catch (err) {
+                btn.disabled = false;
+                toast(String(err));
+            }
+        });
+        root.querySelector<HTMLButtonElement>("[data-logs]")?.addEventListener("click", () => void showModuleLog(m.id, m.name || m.id));
+        root.querySelector<HTMLButtonElement>("[data-settings]")?.addEventListener("click", () => void showModuleSettings(m.id, m.name || m.id, reload));
+        root.querySelector<HTMLButtonElement>("[data-bind]")?.addEventListener("click", async (ev) => {
+            const btn = ev.currentTarget as HTMLButtonElement;
+            btn.disabled = true;
+            try {
+                await AppService.BindModule(m.id);
+                toast("已绑定给当前智能体");
+                await reload();
+            } catch (err) {
+                btn.disabled = false;
+                toast(String(err));
+            }
+        });
+        root.querySelector<HTMLButtonElement>("[data-unbind]")?.addEventListener("click", async (ev) => {
+            const btn = ev.currentTarget as HTMLButtonElement;
+            btn.disabled = true;
+            try {
+                await AppService.UnbindModule(m.id);
+                toast("已解绑");
+                await reload();
+            } catch (err) {
+                btn.disabled = false;
+                toast(String(err));
+            }
+        });
+        root.querySelector<HTMLButtonElement>("[data-remove]")?.addEventListener("click", async (ev) => {
+            const btn = ev.currentTarget as HTMLButtonElement;
+            if (!window.confirm(`卸载「${m.name || m.id}」？\n模组目录会被删除，config.json 等配置会备份到 data/module_backups/。`)) return;
+            btn.disabled = true;
+            try {
+                const res = await AppService.UninstallModule(m.id) as unknown as { backup?: string };
                 toast(res.backup ? `已卸载，配置备份在 ${res.backup}` : "已卸载");
+                selected = "";
                 await reload();
             } catch (err) {
                 btn.disabled = false;
                 toast(String(err));
             }
         });
-    });
+    };
+
+    const reload = async (): Promise<void> => {
+        if (!lastCtx) return;
+        await renderModsPage(lastCtx);
+    };
+
+    paintDetail();
+    // 中菜单栏跟着列表刷新：绑定态变了，菜单里的入口要跟着变。
+    window.dispatchEvent(new CustomEvent("bab:modules-changed"));
 };

@@ -124,15 +124,22 @@ export function buildShell(input: ShellInput): PanelCtx {
         <div class="panel-shell">
             ${titlebarMarkup("", "", '<span class="winbar-brand">BetterAIBridge</span>')}
             <div class="panel-body">
-                <aside class="panel-side">
-                    <div class="panel-agent">
-                        ${avatarMarkup({name, avatarData: agent?.avatarData}, "panel-avatar")}
-                        <div class="panel-name" id="side-name">${esc(name)}</div>
+                <aside class="panel-side menu-bar">
+                    <div class="menu-upper">
+                        <div class="panel-agent">
+                            ${avatarMarkup({name, avatarData: agent?.avatarData}, "panel-avatar")}
+                            <div class="panel-name" id="side-name">${esc(name)}</div>
+                        </div>
+                        <nav class="panel-nav" id="panel-nav">
+                            ${pages.slice(0, 5).map(([key, label], i) => `<button class="nav-item${i === 0 ? " active" : ""}" data-page="${key}">${label}</button>`).join("")}
+                        </nav>
                     </div>
-                    <nav class="panel-nav" id="panel-nav">
-                        ${pages.slice(0, 5).map(([key, label], i) => `<button class="nav-item${i === 0 ? " active" : ""}" data-page="${key}">${label}</button>`).join("")}
-                    </nav>
-                    <div class="panel-nav-bottom">
+                    <div class="menu-middle">
+                        <div class="menu-label">PBAB</div>
+                        <nav class="panel-nav" id="module-nav"></nav>
+                        <div class="menu-empty" id="module-empty" hidden>暂无 PBAB</div>
+                    </div>
+                    <div class="menu-lower">
                         ${pages.slice(5).map(([key, label]) => `<button class="nav-item" data-page="${key}">${label}</button>`).join("")}
                         <button class="nav-item side-quit" id="side-quit">退出控制面板</button>
                     </div>
@@ -191,6 +198,46 @@ export function buildShell(input: ShellInput): PanelCtx {
         parkLive2D: () => {},
         navigate: () => {},
     };
+
+    // 中菜单栏：只列已绑定的 PBAB；点名字跳到 PBAB 页并定位到那张卡。
+    // 安装/绑定/解绑后由 mods 页派发 bab:modules-changed 触发刷新。
+    const moduleNav = document.getElementById("module-nav")!;
+    const moduleEmpty = document.getElementById("module-empty")!;
+    // 状态点：运行中且 10 分钟内有事件 = 亮；不确定的一律暗点，别把菜单栏做成第二个日志页。
+    const isLit = (m: { running?: boolean; lastEventAt?: string }): boolean => {
+        if (!m.running || !m.lastEventAt) return false;
+        const at = Date.parse(m.lastEventAt);
+        return Number.isFinite(at) && Date.now() - at < 10 * 60 * 1000;
+    };
+    const fillModuleMenu = async (): Promise<void> => {
+        try {
+            const mods = await AppService.ListModules() as unknown as {
+                id: string; name?: string; mode?: string; boundToMe?: boolean;
+                running?: boolean; lastEventAt?: string;
+            }[];
+            const mine = mods.filter((m) => m.boundToMe || (m.mode || "").toLowerCase() === "shared");
+            moduleNav.innerHTML = mine.map((m) => `<button class="nav-item" data-module="${esc(m.id)}">
+                <span class="menu-dot${isLit(m) ? " on" : ""}"></span>${esc(m.name || m.id)}</button>`).join("");
+            moduleEmpty.hidden = mine.length > 0;
+            moduleNav.querySelectorAll<HTMLButtonElement>("[data-module]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    ctx.navigate("mods");
+                    const id = btn.dataset.module || "";
+                    window.setTimeout(() => {
+                        const card = document.querySelector<HTMLElement>(`[data-module-id="${CSS.escape(id)}"]`);
+                        if (!card) return;
+                        card.scrollIntoView({block: "start", behavior: "smooth"});
+                        card.classList.add("menu-flash");
+                        window.setTimeout(() => card.classList.remove("menu-flash"), 1200);
+                    }, 120);
+                });
+            });
+        } catch {
+            moduleEmpty.hidden = false;
+        }
+    };
+    void fillModuleMenu();
+    window.addEventListener("bab:modules-changed", () => void fillModuleMenu());
 
     const savedTheme = localStorage.getItem("bab.theme");
     applyTheme(savedTheme || "light");

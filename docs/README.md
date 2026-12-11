@@ -16,7 +16,7 @@
 
 - 面板页面：`appearance.md`、`settings.md`、`tray.md`
 - 保姆栏：`nanny-bar.md`、`nanny-window.md`
-- 模组：`packs.md`、`module-binding.md`、`module-log.md`、`module-requires.md`、`module-settings.md`
+- 模组（PBAB）：`module-protocol.md`（清单与功能表契约）、`packs.md`、`module-binding.md`、`module-log.md`、`module-requires.md`、`module-settings.md`
 - 新建与占位：`placeholder-design.md`、`create-placeholders.md`
 - 主动消息与打断：`proactive.md`、`interrupt.md`
 

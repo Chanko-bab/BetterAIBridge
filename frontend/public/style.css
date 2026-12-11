@@ -1,4 +1,4 @@
-﻿:root {
+:root {
     --font-ui: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
     --ui-zoom: 1;
     --bg: #f2f5fa;
@@ -201,6 +201,64 @@ button { cursor: pointer; }
 .panel-name { font-weight: 700; }
 .panel-sub { color: var(--muted); font-size: 11px; margin-top: 4px; }
 .panel-nav { display: flex; flex-direction: column; gap: 4px; }
+/* 菜单栏三段：上（头像/名字/五页入口）、中（PBAB 入口）、下（外观/日志/退出）。
+   三段之间用一条细线分区，段内不再画卡片边框——菜单不是内容页。 */
+.menu-bar { gap: 0; }
+.menu-upper { display: flex; flex-direction: column; gap: 18px; }
+.menu-middle {
+    margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 6px;
+    min-height: 0; overflow-y: auto;
+}
+.menu-label { font-size: 11px; color: var(--muted); letter-spacing: .04em; padding: 0 12px; }
+.menu-empty { font-size: 12px; color: var(--muted); padding: 2px 12px 0; }
+.menu-dot {
+    display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--line); margin-right: 8px; vertical-align: middle;
+}
+.menu-dot.on { background: var(--green); box-shadow: 0 0 0 3px rgba(34, 197, 94, .15); }
+.menu-lower {
+    margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 4px;
+}
+.menu-flash { animation: menu-flash 1.2s ease; }
+@keyframes menu-flash {
+    0% { box-shadow: 0 0 0 2px var(--blue-soft); }
+    100% { box-shadow: none; }
+}
+/* PBAB 页：三栏收敛 —— 工具条 / 左列表 / 右详情，功能表在详情里做二级菜单。 */
+.pab-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.pab-hint { color: var(--muted); font-size: 12px; margin-left: auto; }
+.pab-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 18px; align-items: start; }
+.pab-rail { display: flex; flex-direction: column; gap: 4px; }
+.pab-rail-title { font-size: 11px; color: var(--muted); padding: 0 10px 6px; letter-spacing: .04em; }
+.pab-rail-empty { font-size: 12px; color: var(--muted); padding: 6px 10px; }
+.pab-item {
+    text-align: left; border: 1px solid transparent; background: transparent; border-radius: 10px;
+    padding: 9px 10px; display: flex; flex-direction: column; gap: 3px; cursor: pointer;
+}
+.pab-item:hover { background: #edf2fa; }
+.pab-item.is-active { background: var(--blue-soft); border-color: rgba(59, 130, 246, .25); }
+.pab-item-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.pab-item-meta { font-size: 11px; color: var(--muted); }
+.pab-detail { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.pab-detail-empty { color: var(--muted); font-size: 13px; padding: 24px 4px; }
+.pab-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.pab-title { margin: 0; font-size: 20px; }
+.pab-sub { color: var(--muted); font-size: 12px; margin-top: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pab-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pab-desc { margin: 0; color: #4b5b6b; font-size: 13px; line-height: 1.6; }
+.pab-fn { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pab-fn-item { border: 0; background: transparent; color: var(--muted); font-size: 13px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.pab-fn-item:hover { background: #edf2fa; }
+.pab-fn-item.is-active { background: var(--blue-soft); color: var(--blue); font-weight: 650; }
+.pab-fn-none { color: var(--muted); font-size: 12px; }
+.pab-fn-desc { margin: 6px 0 10px; color: #4b5b6b; font-size: 13px; line-height: 1.6; }
+.pab-fn-meta { font-size: 11px; color: var(--muted); }
+.pab-meta-card { display: flex; flex-direction: column; gap: 6px; }
+.pab-meta-row { display: flex; gap: 10px; font-size: 12px; color: var(--muted); }
+.pab-meta-row span:first-child { min-width: 110px; color: var(--ink); }
+.pab-meta-row code { font-size: 11px; word-break: break-all; }
 .nav-item {
     border: 0; background: transparent; text-align: left;
     padding: 10px 12px; border-radius: 10px; color: var(--ink); font-size: 13px; line-height: 1.4;

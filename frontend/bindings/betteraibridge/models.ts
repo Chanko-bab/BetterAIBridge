@@ -479,6 +479,17 @@ export interface ModuleField {
 }
 
 /**
+ * ModuleFunction 声明一个可被启动器调用的功能。endpoint 是相对模组 HTTP 根路径的
+ * 固定动词之一：detail（读详情）/ run（跑一次）/ append（追加事件）/ execute（执行指令）。
+ */
+export interface ModuleFunction {
+    "key": string;
+    "name": string;
+    "description"?: string;
+    "endpoint"?: string;
+}
+
+/**
  * ModuleLogView is what the launcher shows for a module's own output. It is a
  * read-only window: the launcher never parses these lines, it only displays
  * them so a module that refuses to start can explain itself.
@@ -579,6 +590,12 @@ export interface ModuleView {
     "bindingMode"?: string;
     "requires"?: ModuleRequires | null;
     "bridge"?: BridgeBlock | null;
+
+    /**
+     * Functions 是模组对外声明的“功能表”：一个功能一行，菜单二级项与运行入口都按它生成。
+     * 老包没有这个字段时按“只有概览”处理，不算错。
+     */
+    "functions"?: ModuleFunction[] | null;
     "mode": string;
     "dir": string;
     "boundTo"?: string;
@@ -588,6 +605,12 @@ export interface ModuleView {
     "pid"?: number;
     "appRequired"?: string;
     "appOk": boolean;
+
+    /**
+     * LastEventAt 是该模组最近一条信息统筹事件的时间（RFC3339），没有就是空。
+     * 菜单栏用它决定状态点亮不亮：运行中且 10 分钟内有事件才算“亮”。
+     */
+    "lastEventAt"?: string;
 }
 
 /**

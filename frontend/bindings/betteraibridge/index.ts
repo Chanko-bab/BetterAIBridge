@@ -37,6 +37,7 @@ export type {
     Live2DView,
     ModuleCheck,
     ModuleField,
+    ModuleFunction,
     ModuleLogView,
     ModuleOption,
     ModuleRequirement,
