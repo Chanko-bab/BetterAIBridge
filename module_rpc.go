@@ -252,6 +252,10 @@ func (s *AppService) ModuleCall(id, verb string, payload map[string]any) (Module
 		res.Error = err.Error()
 	} else {
 		res.Result = out
+		// P5：run 的响应里可能带注册建议（动作发现了新会话）。
+		if verb == "run" && out != nil {
+			s.store.applyRegisterSuggestions(id, out)
+		}
 	}
 	return res, nil
 }

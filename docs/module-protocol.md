@@ -57,6 +57,7 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 | `detail/run/append/execute` 的 RPC 调用 | 已实现（P2）：启动器 → 模组 `POST /v1/<verb>` + `GET /health`，5 秒超时、错误映射、`logs/module_rpc.log`；面板「测试调用」按 health→detail→run 跑一遍 |
 | 事件上行（模组 → 启动器 → 内核 hub） | 已实现（P3）：`POST /v1/modules/event`（网关鉴权 + 实例/启用/「进入上下文」权限校验）→ 内核 `POST /v1/modules/event` 写 hub；拒绝写 `logs/module_rpc.log` 的 `event REJECT` 行 |
 | 聚合与回复（P4） | 已实现（P4）：启动器按 `模组+实例` 聚合（`aggregate.windowMs`/`maxBatch`，急件 `importance>=3` 立刻 flush），调内核 `/v1/modules/reply` 拿一句回复并写 hub（`actor=智能体`、`references=本批 eventId`），再把回复回传模组 `run` |
+| 动作注册建议（P5） | 已实现（P5）：`run` 响应里的 `register:[{kind,local,name}]` 由启动器按清单 `registration` 落成实例（approval→待审批、auto→生效），幂等；智能体主动发起 `run` 的工具链路 TODO：没有 |
 | 绑定三态 / 配置 / 日志 | 见 `module-binding.md`、`module-settings.md`、`module-log.md` |
 
 权限存储：`bindings.json` 的 `permissions[instanceID] = {context,memory,emotion}`；注销实例时权限一并删除。启用开关与“停用即停进程”也记在这份绑定态里。

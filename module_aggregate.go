@@ -146,8 +146,11 @@ func (s *Store) replyToBatch(b *aggBatch, events []aggEvent) {
 		"reply":      reply,
 		"references": ids,
 	}
-	if _, err := newModuleRPC(s, b.key.Module).call("run", payload); err != nil {
+	if out, err := newModuleRPC(s, b.key.Module).call("run", payload); err != nil {
 		s.logModuleEvent(b.key.Module, "REJECT", "回传模组失败："+err.Error())
+	} else {
+		// P5：回复动作也可能带回注册建议。
+		s.applyRegisterSuggestions(b.key.Module, out)
 	}
 }
 

@@ -1,4 +1,4 @@
-﻿# P2 参考实现：最小 PBAB HTTP 服务（PowerShell，TcpListener，不需要管理员/URL ACL）。
+# P2 参考实现：最小 PBAB HTTP 服务（PowerShell，TcpListener，不需要管理员/URL ACL）。
 # 启动器会通过环境变量给出：
 #   BAB_MODULE_PORT    监听端口
 #   BAB_MODULE_TOKEN   回调/调用共用的临时 token
@@ -109,7 +109,12 @@ try {
                     Write-Response $stream 200 '{"rows":[{"group":"演示群 demo-1","members":12,"last":"刚刚"}]}'
                 }
                 "^POST /v1/run$" {
-                    Write-Response $stream 200 '{"ok":true,"sent":1,"to":"演示群 demo-1"}'
+                    # 动作用法：body 里 {"action":"join"} → 返回一个注册建议（P5 闭环演示）。
+                    if ($text.Contains('"action":"join"')) {
+                        Write-Response $stream 200 '{"ok":true,"register":[{"kind":"msg","local":"12345","name":"家人群"}]}'
+                    } else {
+                        Write-Response $stream 200 '{"ok":true,"sent":1,"to":"演示群 demo-1"}'
+                    }
                 }
                 "^POST /v1/append$" { Write-Response $stream 200 '{"ok":true}' }
                 "^POST /v1/execute$" { Write-Response $stream 200 '{"ok":true}' }
