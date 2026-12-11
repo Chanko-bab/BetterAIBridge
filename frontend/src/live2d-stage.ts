@@ -14,13 +14,11 @@ import type { ParamInfo, Shot } from "./tether/probe";
 import type { DofCalib } from "./tether/coordinateSystem";
 import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/boot";
 import { idHandleName, openSession } from "./live2d/session";
+import { createExpression } from "./live2d/expression";
 import { createMicro } from "./live2d/micro";
 import { createMotion } from "./live2d/motion";
 import { createVoice } from "./live2d/voice";
 import type {
-    ExpressionBlend,
-    ExpressionParam,
-    ExpressionSpec,
     Live2DStageHandle,
     Live2DStageOptions,
     StageAction,
@@ -47,10 +45,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     const {app, canvas, model, engine} = await bootRenderer(options.host, options.modelURL);
     const {internal, mouth, paramIds, paramMask, verifiedParamIndex} = openSession(model);
 
-    // ---- 表情层：语义 id exp3 参数 / 标准参数，互斥、带缓动----
+    // ---- 表情层：语义 id / 标准参数，互斥、带缓动（逻辑在 live2d/expression.ts） ----
     const exprSpecs = options.expressions ?? [];
-    type ExprState = { ops: ExpressionParam[] | null; target: number; current: number; ms: number; loading: boolean };
-    const exprState = new Map<string, ExprState>();
     const modelBase = options.modelURL.slice(0, options.modelURL.lastIndexOf("/") + 1);
 
     const exprParamIndex = (id: string): number => verifiedParamIndex(id);
@@ -71,74 +67,20 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         }
     };
 
-    const loadExpressionOps = async (id: string, spec: ExpressionSpec) => {
-        const st = exprState.get(id);
-        if (!st || !spec.file || st.loading) return;
-        st.loading = true;
-        try {
-            const res = await fetch(modelBase + spec.file);
-            if (!res.ok) throw new Error("HTTP " + res.status);
-            const raw = (await res.json()) as { Parameters?: Array<{ Id?: string; Value?: number; Blend?: string }> };
-            const ops: ExpressionParam[] = [];
-            for (const item of raw.Parameters ?? []) {
-                if (!item.Id || typeof item.Value !== "number") continue;
-                const blend = item.Blend === "Multiply" || item.Blend === "Overwrite" ? item.Blend : "Add";
-                ops.push({ id: item.Id, value: item.Value, blend: blend as ExpressionBlend });
-            }
-            st.ops = ops;
-        } catch (err) {
-            // 表情文件坏了不该影响模型：留空并记一笔
-            st.ops = [];
-            console.warn("live2d: 表情读取失败", spec.id, err);
-        } finally {
-            st.loading = false;
-        }
-    };
-
-    let lastExprAt = performance.now();
-    internal.on("beforeModelUpdate", () => {
-        if (exprState.size === 0) return;
-        const now = performance.now();
-        const dt = Math.min(0.1, (now - lastExprAt) / 1000);
-        lastExprAt = now;
-        type Acc = { add: number; mul: number; over: number | null };
-        const acc = new Map<number, Acc>();
-        for (const st of exprState.values()) {
-            if (Math.abs(st.target - st.current) < 0.002) {
-                st.current = st.target;
-                if (st.current === 0) continue;
-            } else {
-                const tau = Math.max(0.05, st.ms / 3000);
-                st.current += (st.target - st.current) * (1 - Math.exp(-dt / tau));
-            }
-            if (!st.ops) continue;
-            for (const op of st.ops) {
-                const idx = exprParamIndex(op.id);
-                if (idx < 0) continue;
-                const slot = acc.get(idx) ?? { add: 0, mul: 1, over: null };
-                if (op.blend === "Multiply") {
-                    slot.mul *= 1 + (op.value - 1) * st.current;
-                } else if (op.blend === "Overwrite") {
-                    const prev = slot.over ?? 0;
-                    slot.over = prev * (1 - st.current) + op.value * st.current;
-                } else {
-                    slot.add += op.value * st.current;
-                }
-                acc.set(idx, slot);
-            }
-        }
-        for (const [idx, slot] of acc) {
-            let value = exprReadParam(idx);
-            if (slot.over !== null) value = slot.over;
-            value = (value + slot.add) * slot.mul;
-            exprWriteParam(idx, value);
-            paramMask.add(idx);
-        }
+    let view: ViewSettings = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1, idleMotion: true };
+    const expression = createExpression({
+        specs: exprSpecs,
+        base: modelBase,
+        paramIndex: exprParamIndex,
+        read: exprReadParam,
+        write: exprWriteParam,
+        mask: (idx) => paramMask.add(idx),
+        weight: () => view.exprWeight,
     });
+    internal.on("beforeModelUpdate", () => expression.tick());
 
     if (mouth) internal.on("beforeModelUpdate", () => voice.tick());
 
-    let view: ViewSettings = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1, idleMotion: true };
     const eyeL = exprParamIndex(paramIds.eyeL);
     const eyeR = exprParamIndex(paramIds.eyeR);
     const writeIdx = (idx: number, value: number) => {
@@ -492,40 +434,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         setExpression(id: string, weight = 1, ms = 260) {
             if (disposed) return;
-            const spec = exprSpecs.find((x) => x.id === id);
-            for (const [key, other] of exprState) {
-                if (key === id) continue;
-                // 工具表情（隐藏水印）不参与互斥，必须一直保持
-                if (exprSpecs.find((x) => x.id === key)?.utility) continue;
-                other.target = 0;
-            }
-            let st = exprState.get(id);
-            if (!st) {
-                st = { ops: spec?.params ?? null, target: 0, current: 0, ms, loading: false };
-                exprState.set(id, st);
-            }
-            st.ms = Math.max(60, ms);
-            st.target = spec?.utility ? 1 : spec ? Math.max(0, Math.min(1, weight * (spec.weight ?? 1) * view.exprWeight)) : 0;
-            if (spec?.file && st.ops === null) void loadExpressionOps(id, spec);
+            expression.set(id, weight, ms);
         },
         get activeExpression() {
-            let best = "";
-            let top = 0.02;
-            for (const [id, st] of exprState) {
-                // 工具表情（隐藏水印）常驻，不作为“当前表情”
-                if (exprSpecs.find((x) => x.id === id)?.utility) continue;
-                if (st.target > top) {
-                    top = st.target;
-                    best = id;
-                }
-            }
-            return best;
+            return expression.active();
         },
         expressions() {
-            return exprSpecs.slice();
+            return expression.list();
         },
         debugExpr() {
-            return [...exprState].map(([id, st]) => ({ id, target: st.target, current: st.current, ops: st.ops ? st.ops.length : -1, loading: st.loading }));
+            return expression.debug();
         },
         setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean) {
             if (disposed) return;
