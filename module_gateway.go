@@ -64,7 +64,8 @@ func (s *Store) ensureGateway() (string, error) {
 		}
 		writeJSON(w, http.StatusOK, inst)
 	})
-	mux.HandleFunc("/v1/functions/unregister", func(w http.ResponseWriter, r *http.Request) {		if !s.gatewayAuth(w, r) {
+	mux.HandleFunc("/v1/functions/unregister", func(w http.ResponseWriter, r *http.Request) {
+		if !s.gatewayAuth(w, r) {
 			return
 		}
 		var req struct {

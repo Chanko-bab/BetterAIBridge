@@ -29,12 +29,12 @@ const (
 // KernelConfig is deliberately the same shape as the old Python BAB
 // llm.json so an existing agent directory keeps working.
 type KernelConfig struct {
-	APIKey     string `json:"api_key"`
-	BaseURL    string `json:"base_url"`
-	Model      string `json:"model"`
-	SmallModel string `json:"small_model,omitempty"`
+	APIKey      string `json:"api_key"`
+	BaseURL     string `json:"base_url"`
+	Model       string `json:"model"`
+	SmallModel  string `json:"small_model,omitempty"`
 	VisionModel string `json:"vision_model,omitempty"`
-	EntityName string `json:"entity_name"`
+	EntityName  string `json:"entity_name"`
 }
 
 // KernelStatus is shown in the control panel and is safe to expose to the
@@ -719,7 +719,7 @@ func (k *Kernel) NoteSceneChange(from, to string) {
 	k.record(HubEvent{
 		At: time.Now().Format("2006-01-02 15:04"), Project: ProjectBAB,
 		Function: FuncSystem, Actor: ActorUser,
-		Text: "场景：" + from + " → " + to,
+		Text:   "场景：" + from + " → " + to,
 		Intent: "hint", Knowledge: KnowledgeObserved, Importance: 2,
 		Visibility: VisibilityAgent, Memory: MemorySkip,
 		Source: "launcher",
