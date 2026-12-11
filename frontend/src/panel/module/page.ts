@@ -6,6 +6,7 @@ import {AppService} from "../../../bindings/betteraibridge";
 import {esc, toast} from "../core";
 import {mountModuleLog} from "./log";
 import {mountModuleSettings} from "./settings";
+import {mountFunctionArea} from "./functions";
 import type {PanelCtx} from "../shell";
 import type {ModuleView} from "../types";
 
@@ -35,9 +36,25 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
     ctx.desc.textContent = `v${m.version || "?"} · ${modeText(m)} · ${m.running ? "运行中" : "未运行"}`;
 
     const reload = (): Promise<void> => renderModulePage(ctx, moduleId);
-    ctx.pageActions.innerHTML = m.running
-        ? `<button class="btn ghost" id="mod-stop">停止</button>`
-        : `<button class="btn" id="mod-start">启动</button>`;
+    // 右上角单开关：启用 = 参与体系（未运行会顺手拉起）；停止只留给调试。
+    ctx.pageActions.innerHTML = `
+        <button class="btn ${m.enabled ? "ghost" : "primary"}" id="mod-enable">${m.enabled ? "停用" : "启用"}</button>
+        ${m.running
+            ? `<button class="btn ghost" id="mod-stop">停止进程</button>`
+            : `<button class="btn ghost" id="mod-start">启动进程</button>`}`;
+    ctx.pageActions.querySelector<HTMLButtonElement>("#mod-enable")?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        try {
+            await AppService.SetModuleEnabled(m.id, !m.enabled);
+            toast(!m.enabled ? "已启用" : "已停用");
+            window.dispatchEvent(new CustomEvent("bab:modules-changed"));
+            await reload();
+        } catch (err) {
+            btn.disabled = false;
+            toast(String(err));
+        }
+    });
     ctx.pageActions.querySelector<HTMLButtonElement>("#mod-start")?.addEventListener("click", async (ev) => {
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;
@@ -66,13 +83,24 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
     });
 
     const rows: Array<[string, string]> = [
+        ["作者", m.author?.name || "未知"],
         ["版本", `v${m.version || "?"}`],
         ["绑定方式", modeText(m)],
+        ["注册策略", m.registration === "auto" ? "自动生效" : "等用户批准"],
         ["安装目录", m.dir || ""],
     ];
     if (m.appRequired) rows.push(["要求启动器版本", `${m.appRequired}${m.appOk ? "" : "（不匹配）"}`]);
     if (m.port) rows.push(["端口", String(m.port)]);
     if (m.running && m.pid) rows.push(["进程", `PID ${m.pid}`]);
+
+    // 栏型顺序交给作者；没写就按默认顺序。空 section 由挂载函数自己渲染“空态”。
+    const slots = (m.page || []).filter((p) => ["functions", "config", "log"].includes(p.slot));
+    const order = slots.length ? slots.map((p) => p.slot) : ["functions", "config", "log"];
+    const sections: Record<string, string> = {
+        functions: `<section id="mod-functions"></section>`,
+        config: `<section id="mod-config"></section>`,
+        log: `<section id="mod-log"></section>`,
+    };
 
     ctx.body.innerHTML = `
         <div class="card mod-section">
@@ -82,13 +110,9 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
                 ${rows.map(([k, v]) => `<div class="mod-info-row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}
             </dl>
         </div>
-        <section id="mod-config"></section>
-        <section id="mod-log"></section>
-        <div class="card mod-section">
-            <h3 class="card-title">功能</h3>
-            <p class="mod-note">这个 PBAB 声明了 ${(m.functions || []).length} 个功能。功能区的界面待定，先不在这里展开。</p>
-        </div>`;
+        ${order.map((slot) => sections[slot]).join("")}`;
 
+    await mountFunctionArea(ctx.body.querySelector<HTMLElement>("#mod-functions")!, m.id, m, reload);
     await mountModuleSettings(ctx.body.querySelector<HTMLElement>("#mod-config")!, m.id, reload);
     await mountModuleLog(ctx.body.querySelector<HTMLElement>("#mod-log")!, m.id);
 };

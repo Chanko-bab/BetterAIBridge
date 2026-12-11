@@ -33,6 +33,14 @@ type ModuleManifest struct {
 	BindingMode string          `json:"bindingMode,omitempty"` // compatibility with early drafts
 	Requires    *ModuleRequires `json:"requires,omitempty"`
 	Bridge      *BridgeBlock    `json:"bridge,omitempty"`
+	// Author 是第 1 栏的信息来源；缺省由前端显示「未知」。
+	Author ModuleAuthor `json:"author,omitempty"`
+	// Registration 决定实例注册要不要审批：auto / approval（缺省 approval）。
+	Registration string `json:"registration,omitempty"`
+	// Page 是模组页除第 1 栏外的栏型与顺序；空 = 默认 [functions, config, log]。
+	Page []PageSlot `json:"page,omitempty"`
+	// Views 是作者申请的自定义展示栏；只有出现在 Page 里才渲染。
+	Views []ModuleViewSlot `json:"views,omitempty"`
 	// Functions 是模组对外声明的“功能表”：一个功能一行，菜单二级项与运行入口都按它生成。
 	// 老包没有这个字段时按“只有概览”处理，不算错。
 	Functions []ModuleFunction `json:"functions,omitempty"`
@@ -45,6 +53,37 @@ type ModuleFunction struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Endpoint    string `json:"endpoint,omitempty"`
+	// AgentPrompt 是给智能体的提示词；用户向说明仍是 Description，二者分开。
+	AgentPrompt string `json:"agentPrompt,omitempty"`
+	// Capabilities 声明这个类型能做什么：callable / replyable / hint_only。
+	Capabilities []string `json:"capabilities,omitempty"`
+	// Aggregate 是该类型默认的聚合参数（实例可覆盖）。
+	Aggregate *AggregatePolicy `json:"aggregate,omitempty"`
+}
+
+// AggregatePolicy 是聚合窗口的默认值：静默窗口 + 单批上限。
+type AggregatePolicy struct {
+	WindowMs int `json:"windowMs,omitempty"`
+	MaxBatch int `json:"maxBatch,omitempty"`
+}
+
+// ModuleAuthor 是清单里的作者信息；头像用包内相对路径。
+type ModuleAuthor struct {
+	Name   string `json:"name,omitempty"`
+	Avatar string `json:"avatar,omitempty"`
+}
+
+// PageSlot 决定模组页除第 1 栏之外的栏型与顺序；顺序由作者定。
+type PageSlot struct {
+	Slot string `json:"slot"`
+	Key  string `json:"key,omitempty"`
+}
+
+// ModuleViewSlot 是作者申请的自定义展示栏。
+type ModuleViewSlot struct {
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	Kind  string `json:"kind,omitempty"`
 }
 
 func (m ModuleManifest) Mode() string {
@@ -67,6 +106,7 @@ type ModuleView struct {
 	BoundTo     string `json:"boundTo,omitempty"`
 	BoundName   string `json:"boundName,omitempty"`
 	BoundToMe   bool   `json:"boundToMe,omitempty"`
+	Enabled     bool   `json:"enabled,omitempty"`
 	Running     bool   `json:"running"`
 	PID         int    `json:"pid,omitempty"`
 	AppRequired string `json:"appRequired,omitempty"`
@@ -127,25 +167,94 @@ func readManifest(dir string) (ModuleManifest, error) {
 		default:
 			return ModuleManifest{}, fmt.Errorf("function %s 的 endpoint 不认识：%s", f.Key, f.Endpoint)
 		}
+		if len(f.Capabilities) == 0 {
+			f.Capabilities = []string{"replyable"}
+		}
+		for j, c := range f.Capabilities {
+			c = strings.ToLower(strings.TrimSpace(c))
+			switch c {
+			case "callable", "replyable", "hint_only":
+				f.Capabilities[j] = c
+			default:
+				return ModuleManifest{}, fmt.Errorf("function %s 的 capability 不认识：%s", f.Key, c)
+			}
+		}
+		if f.Aggregate != nil && (f.Aggregate.WindowMs < 0 || f.Aggregate.MaxBatch < 0) {
+			return ModuleManifest{}, fmt.Errorf("function %s 的 aggregate 不能为负", f.Key)
+		}
+	}
+	// 注册策略：缺省 approval（最小权限）。
+	m.Registration = strings.ToLower(strings.TrimSpace(m.Registration))
+	switch m.Registration {
+	case "":
+		m.Registration = "approval"
+	case "auto", "approval":
+	default:
+		return ModuleManifest{}, fmt.Errorf("registration 只认 auto/approval：%s", m.Registration)
+	}
+	// 栏位与视图：只认四种栏型；view 必须能在 views 里找到 key。
+	viewKeys := map[string]bool{}
+	for _, v := range m.Views {
+		v.Key = strings.TrimSpace(v.Key)
+		if v.Key == "" {
+			return ModuleManifest{}, errors.New("views 里有条目缺 key")
+		}
+		switch strings.ToLower(strings.TrimSpace(v.Kind)) {
+		case "", "text", "list", "table", "link":
+		default:
+			return ModuleManifest{}, fmt.Errorf("view %s 的 kind 不认识：%s", v.Key, v.Kind)
+		}
+		viewKeys[v.Key] = true
+	}
+	for _, p := range m.Page {
+		slot := strings.ToLower(strings.TrimSpace(p.Slot))
+		switch slot {
+		case "functions", "config", "log":
+			if strings.TrimSpace(p.Key) != "" {
+				return ModuleManifest{}, fmt.Errorf("栏位 %s 不接受 key", slot)
+			}
+		case "view":
+			key := strings.TrimSpace(p.Key)
+			if key == "" || !viewKeys[key] {
+				return ModuleManifest{}, fmt.Errorf("page 里的 view 栏引用未知 key：%q", p.Key)
+			}
+		default:
+			return ModuleManifest{}, fmt.Errorf("page 里的栏型不认识：%s", slot)
+		}
 	}
 	return m, nil
 }
 
-func (s *Store) loadBindings() map[string]string {
-	out := map[string]string{}
+// loadBindings 读绑定表。v1 是 {id: slug}，v2 是 {id: {agent,enabled,permissions}}；
+// 旧格式按 {agent: slug} 迁移，不重写磁盘（下次保存时自然升级）。
+func (s *Store) loadBindings() map[string]ModuleBinding {
+	out := map[string]ModuleBinding{}
 	b, err := os.ReadFile(s.bindingsPath())
 	if err != nil {
 		return out
 	}
 	// 用户可能用记事本/编辑器改过这个文件，UTF-8 BOM 会让 json 直接失败。
 	b = bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
-	if err := json.Unmarshal(bytes.TrimSpace(b), &out); err != nil {
-		return map[string]string{}
+	raw := map[string]json.RawMessage{}
+	if json.Unmarshal(bytes.TrimSpace(b), &raw) != nil {
+		return out
+	}
+	for id, v := range raw {
+		var legacy string
+		if json.Unmarshal(v, &legacy) == nil {
+			out[id] = ModuleBinding{Agent: strings.TrimSpace(legacy)}
+			continue
+		}
+		var mb ModuleBinding
+		if json.Unmarshal(v, &mb) == nil {
+			mb.Agent = strings.TrimSpace(mb.Agent)
+			out[id] = mb
+		}
 	}
 	return out
 }
 
-func (s *Store) saveBindings(bindings map[string]string) error {
+func (s *Store) saveBindings(bindings map[string]ModuleBinding) error {
 	b, err := json.MarshalIndent(bindings, "", "  ")
 	if err != nil {
 		return err
@@ -173,7 +282,7 @@ func (s *Store) ListModules() ([]ModuleView, error) {
 		if err != nil {
 			continue
 		}
-		view := ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: dir, BoundTo: bindings[m.ID]}
+		view := ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: dir, BoundTo: bindings[m.ID].Agent, Enabled: bindings[m.ID].Enabled}
 		view.AppRequired = strings.TrimSpace(m.App)
 		view.AppOK = view.AppRequired == appVersion
 		if pid, ok := s.moduleRunningPID(m.ID); ok {
@@ -220,20 +329,27 @@ func (s *Store) BindModule(id, slug string) error {
 		return errors.New("智能体为空")
 	}
 	bindings := s.loadBindings()
-	if old, ok := bindings[id]; ok && old != "" && old != slug && m.Mode() == "exclusive" {
-		return fmt.Errorf("「%s」已绑定到 %s", m.Name, old)
+	b := bindings[id]
+	if b.Agent != "" && b.Agent != slug && m.Mode() == "exclusive" {
+		return fmt.Errorf("「%s」已绑定到 %s", m.Name, b.Agent)
 	}
 	if m.Mode() == "exclusive" {
-		bindings[id] = slug
+		b.Agent = slug
 	} else {
-		delete(bindings, id)
+		// 共享/服务模组不做独占绑定；启用与权限仍按模块粒度记在这一份状态里。
+		b.Agent = ""
 	}
+	bindings[id] = b
 	return s.saveBindings(bindings)
 }
 
 func (s *Store) UnbindModule(id string) error {
 	bindings := s.loadBindings()
-	delete(bindings, id)
+	b := bindings[id]
+	b.Agent = ""
+	b.Enabled = false
+	b.Permissions = nil
+	bindings[id] = b
 	return s.saveBindings(bindings)
 }
 
@@ -299,7 +415,7 @@ func (s *Store) InstallModule(source string, force bool) (ModuleView, error) {
 			return ModuleView{}, err
 		}
 	}
-	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: target, BoundTo: s.loadBindings()[m.ID]}, nil
+	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: target, BoundTo: s.loadBindings()[m.ID].Agent, Enabled: s.loadBindings()[m.ID].Enabled}, nil
 }
 
 func findManifest(root string) (string, error) {
@@ -423,7 +539,7 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		return ModuleView{}, err
 	}
 	if pid, ok := s.moduleRunningPID(m.ID); ok {
-		return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id], Running: true, PID: pid}, nil
+		return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id].Agent, Enabled: s.loadBindings()[id].Enabled, Running: true, PID: pid}, nil
 	}
 	if check := checkModuleDir(s.ModuleDir(m.ID)); !check.OK {
 		return ModuleView{}, fmt.Errorf("模组不能启动：%s", check.summary())
@@ -488,7 +604,7 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		return ModuleView{}, err
 	}
 	_ = cmd.Process.Release()
-	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id], Running: true, PID: rec.PID}, nil
+	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id].Agent, Enabled: s.loadBindings()[id].Enabled, Running: true, PID: rec.PID}, nil
 }
 
 func (s *Store) StopModule(id string) error {

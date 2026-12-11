@@ -61,6 +61,13 @@ export function AppearanceGallery(): $CancellablePromise<$models.AppearanceImage
 }
 
 /**
+ * ApproveModuleFunction 批准/拒绝一个待审批实例。
+ */
+export function ApproveModuleFunction(id: string, instance: string, approve: boolean, reason: string): $CancellablePromise<void> {
+    return $Call.ByID(1924923807, id, instance, approve, reason);
+}
+
+/**
  * ArchiveProgress 返回当前导出/导入进度，前端轮询用。
  */
 export function ArchiveProgress(): $CancellablePromise<$models.ArchiveProgress> {
@@ -429,6 +436,13 @@ export function MemoryStats(): $CancellablePromise<{ [_ in string]?: any } | nul
 }
 
 /**
+ * ModuleFunctions 返回模组页功能栏的数据（实例 + 权限 + 类型声明）。
+ */
+export function ModuleFunctions(id: string): $CancellablePromise<$models.ModuleFunctionsView> {
+    return $Call.ByID(2583728955, id);
+}
+
+/**
  * ModuleLog reads the tail of the module's own stdout/stderr.
  */
 export function ModuleLog(id: string): $CancellablePromise<$models.ModuleLogView> {
@@ -636,6 +650,13 @@ export function RegenerateCustomStyle(slug: string): $CancellablePromise<$models
 }
 
 /**
+ * RegisterModuleFunction 注册实例（当前由面板/测试调用；后续 HTTP 入口复用同一实现）。
+ */
+export function RegisterModuleFunction(id: string, kind: string, local: string, name: string): $CancellablePromise<$models.FunctionInstance> {
+    return $Call.ByID(2793934719, id, kind, local, name);
+}
+
+/**
  * ReloadKernel re-reads llm.json and persona.md so edits made outside the panel
  * take effect without restarting the agent process.
  */
@@ -777,6 +798,20 @@ export function SetChatActivity(kind: string, active: boolean): $CancellableProm
 }
 
 /**
+ * SetModuleEnabled 是第 1 栏的启用开关。
+ */
+export function SetModuleEnabled(id: string, on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1197917347, id, on);
+}
+
+/**
+ * SetModuleFunctionPermission 切一个功能实例的权力开关。
+ */
+export function SetModuleFunctionPermission(id: string, instance: string, perm: string, on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1303506573, id, instance, perm, on);
+}
+
+/**
  * SetPresence is called by the panel buttons.
  */
 export function SetPresence(state: string): $CancellablePromise<void> {
@@ -883,6 +918,13 @@ export function Uninstall(): $CancellablePromise<void> {
  */
 export function UninstallModule(id: string): $CancellablePromise<$models.ModuleUninstallResult> {
     return $Call.ByID(3456833364, id);
+}
+
+/**
+ * UnregisterModuleFunction 让实例失活。
+ */
+export function UnregisterModuleFunction(id: string, instance: string, reason: string): $CancellablePromise<void> {
+    return $Call.ByID(1254442724, id, instance, reason);
 }
 
 /**

@@ -67,6 +67,14 @@ export interface AgentView {
 }
 
 /**
+ * AggregatePolicy 是聚合窗口的默认值：静默窗口 + 单批上限。
+ */
+export interface AggregatePolicy {
+    "windowMs"?: number;
+    "maxBatch"?: number;
+}
+
+/**
  * Appearance is the per-agent backdrop + typography setting.
  */
 export interface Appearance {
@@ -302,6 +310,29 @@ export interface ExpressionSpec {
 }
 
 /**
+ * FunctionInstance 是一个已注册（或待审批）的功能实例。
+ */
+export interface FunctionInstance {
+    "id": string;
+    "kind": string;
+    "local": string;
+    "name": string;
+    "status": string;
+    "registeredAt"?: string;
+    "updatedAt"?: string;
+    "reason"?: string;
+}
+
+/**
+ * FunctionPermission 是三个权力开关，默认全关。
+ */
+export interface FunctionPermission {
+    "context": boolean;
+    "memory": boolean;
+    "emotion": boolean;
+}
+
+/**
  * FunctionSpec is the launcher-internal equivalent of a module function
  * registration. It says what a [功能] can do, which intent its events default
  * to, and how they touch memory.
@@ -448,6 +479,14 @@ export interface Live2DView {
 }
 
 /**
+ * ModuleAuthor 是清单里的作者信息；头像用包内相对路径。
+ */
+export interface ModuleAuthor {
+    "name"?: string;
+    "avatar"?: string;
+}
+
+/**
  * ModuleCheck is the result of scanning a module directory before installing it.
  */
 export interface ModuleCheck {
@@ -487,6 +526,42 @@ export interface ModuleFunction {
     "name": string;
     "description"?: string;
     "endpoint"?: string;
+
+    /**
+     * AgentPrompt 是给智能体的提示词；用户向说明仍是 Description，二者分开。
+     */
+    "agentPrompt"?: string;
+
+    /**
+     * Capabilities 声明这个类型能做什么：callable / replyable / hint_only。
+     */
+    "capabilities"?: string[] | null;
+
+    /**
+     * Aggregate 是该类型默认的聚合参数（实例可覆盖）。
+     */
+    "aggregate"?: AggregatePolicy | null;
+}
+
+/**
+ * ModuleFunctionView 是给前端的实例行：实例 + 当前权限 + 类型声明（名称/说明/提示词/能力）。
+ */
+export interface ModuleFunctionView {
+    "id": string;
+    "kind": string;
+    "local": string;
+    "name": string;
+    "status": string;
+    "registeredAt"?: string;
+    "updatedAt"?: string;
+    "reason"?: string;
+    "permissions": FunctionPermission;
+    "declared": ModuleFunction;
+}
+
+export interface ModuleFunctionsView {
+    "enabled": boolean;
+    "instances": ModuleFunctionView[] | null;
 }
 
 /**
@@ -592,6 +667,26 @@ export interface ModuleView {
     "bridge"?: BridgeBlock | null;
 
     /**
+     * Author 是第 1 栏的信息来源；缺省由前端显示「未知」。
+     */
+    "author"?: ModuleAuthor;
+
+    /**
+     * Registration 决定实例注册要不要审批：auto / approval（缺省 approval）。
+     */
+    "registration"?: string;
+
+    /**
+     * Page 是模组页除第 1 栏外的栏型与顺序；空 = 默认 [functions, config, log]。
+     */
+    "page"?: PageSlot[] | null;
+
+    /**
+     * Views 是作者申请的自定义展示栏；只有出现在 Page 里才渲染。
+     */
+    "views"?: ModuleViewSlot[] | null;
+
+    /**
      * Functions 是模组对外声明的“功能表”：一个功能一行，菜单二级项与运行入口都按它生成。
      * 老包没有这个字段时按“只有概览”处理，不算错。
      */
@@ -601,6 +696,7 @@ export interface ModuleView {
     "boundTo"?: string;
     "boundName"?: string;
     "boundToMe"?: boolean;
+    "enabled"?: boolean;
     "running": boolean;
     "pid"?: number;
     "appRequired"?: string;
@@ -611,6 +707,15 @@ export interface ModuleView {
      * 菜单栏用它决定状态点亮不亮：运行中且 10 分钟内有事件才算“亮”。
      */
     "lastEventAt"?: string;
+}
+
+/**
+ * ModuleViewSlot 是作者申请的自定义展示栏。
+ */
+export interface ModuleViewSlot {
+    "key": string;
+    "title": string;
+    "kind"?: string;
 }
 
 /**
@@ -640,6 +745,14 @@ export interface PackProgress {
     "total": number;
     "speed": number;
     "err": string;
+}
+
+/**
+ * PageSlot 决定模组页除第 1 栏之外的栏型与顺序；顺序由作者定。
+ */
+export interface PageSlot {
+    "slot": string;
+    "key"?: string;
 }
 
 /**

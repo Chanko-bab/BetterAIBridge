@@ -118,7 +118,7 @@ func TestUninstallRemovesDirAndBacksUpConfig(t *testing.T) {
 		"config.json": `{"token":"abc"}`,
 		"data/x.txt":  "keep me out of the backup",
 	})
-	if err := st.saveBindings(map[string]string{"hello": "xiaolan"}); err != nil {
+	if err := st.saveBindings(map[string]ModuleBinding{"hello": {Agent: "xiaolan"}}); err != nil {
 		t.Fatal(err)
 	}
 

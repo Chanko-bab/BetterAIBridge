@@ -226,7 +226,7 @@ func TestBindingsTolerateBOM(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(data, "bindings.json"), body, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := st.loadBindings()["demo"]; got != "a1" {
+	if got := st.loadBindings()["demo"].Agent; got != "a1" {
 		t.Fatalf("bindings with BOM lost: %q", got)
 	}
 }

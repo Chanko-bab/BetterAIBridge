@@ -49,12 +49,16 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 | 部分 | 状态 |
 |---|---|
-| 清单解析与校验 | 已实现（`module.go:readManifest`） |
+| 清单解析与校验 | 已实现（`module.go:readManifest`；含 author / registration / page / views / capabilities / aggregate） |
 | 功能表随列表返回 | 已实现（`ModuleView.functions`，绑定已重生成） |
-| 功能表 `functions` | 已实现（解析 + 校验；模组页留有“功能区（待设计）”占位，暂不渲染菜单） |
+| 功能表 `functions` | 已实现（解析 + 校验；P1 起模组页第 2 栏按实例渲染，见 `docs/概念地图.md` §2.1.1） |
+| 实例注册 / 审批 / 注销 / 三权限 | 已实现（`module_functions.go`：`functions.json` 落盘、`bindings.json` v2、面板四个方法 + 两个注册方法） |
+| 注册入口（PBAB → 启动器 的 HTTP 调用） | **未接**：启动器侧实现已就位，但还没有 HTTP 监听/鉴权入口，也没有 PBAB 侧的调用端 |
 | `detail/run/append/execute` 的 RPC 调用 | **仅有声明与展示**：启动器还没真的发这四个动词；等第一批真实 PBAB 时再按需接（届时补请求/响应 schema 与超时） |
 | 绑定三态 / 配置 / 日志 | 见 `module-binding.md`、`module-settings.md`、`module-log.md` |
 
+权限存储：`bindings.json` 的 `permissions[instanceID] = {context,memory,emotion}`；注销实例时权限一并删除。启用开关与“停用即停进程”也记在这份绑定态里。
+
 ## 5. 测试
 
-`module_functions_test.go`：归一化（trim、endpoint 小写）、缺 name/重复 key/坏动词拒绝、旧包无 functions 照常读。
+`module_functions_test.go`：归一化（trim、endpoint 小写）、缺 name/重复 key/坏动词拒绝、旧包无 functions 照常读；以及实例注册→待审批→批准/拒绝（含拒绝冷却与 removed 恢复原 id）、三权限持久化与注销失效、`bindings.json` v1→v2 迁移、清单新字段（能力/registration/page/view 引用）校验。

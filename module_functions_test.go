@@ -3,65 +3,212 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func writeManifest(t *testing.T, body string) string {
+func writeFunctionModule(t *testing.T, root, id, registration string) string {
 	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(body), 0o644); err != nil {
+	dir := filepath.Join(root, id)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reg := ""
+	if registration != "" {
+		reg = `"registration": "` + registration + `",`
+	}
+	manifest := `{
+  "app": "0.7.0", "id": "` + id + `", "name": "演示 PBAB", "version": "0.2.0",
+  "description": "演示功能层",
+  "author": {"name": "开发者"},
+  ` + reg + `
+  "functions": [
+    {"key": "msg", "name": "发消息", "description": "往会话里发一条", "agentPrompt": "用户说发消息时用这个功能",
+     "capabilities": ["replyable"], "aggregate": {"windowMs": 5000, "maxBatch": 20}},
+    {"key": "notice", "name": "通知", "capabilities": ["hint_only"]}
+  ],
+  "views": [{"key": "stats", "title": "统计", "kind": "table"}],
+  "page": [{"slot": "functions"}, {"slot": "view", "key": "stats"}, {"slot": "config"}, {"slot": "log"}]
+}`
+	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return dir
 }
 
-func TestModuleFunctionsParse(t *testing.T) {
-	dir := writeManifest(t, `{
-		"id": "qq-bridge",
-		"name": "QQ 桥",
-		"version": "1.0.0",
-		"functions": [
-			{"key": " send ", "name": " 发消息 ", "endpoint": "RUN"},
-			{"key": "detail", "name": "看详情", "endpoint": ""}
-		]
-	}`)
-	m, err := readManifest(dir)
-	if err != nil {
+func installFunctionModule(t *testing.T, st *Store, registration string) {
+	t.Helper()
+	src := t.TempDir()
+	dir := writeFunctionModule(t, src, "fpm", registration)
+	if _, err := st.InstallModule(dir, false); err != nil {
 		t.Fatal(err)
-	}
-	if len(m.Functions) != 2 {
-		t.Fatalf("functions=%d", len(m.Functions))
-	}
-	if m.Functions[0].Key != "send" || m.Functions[0].Name != "发消息" || m.Functions[0].Endpoint != "run" {
-		t.Fatalf("归一化不对：%+v", m.Functions[0])
-	}
-	if m.Functions[1].Endpoint != "" {
-		t.Fatalf("空 endpoint 应保持空：%+v", m.Functions[1])
 	}
 }
 
-func TestModuleFunctionsRejectsBadEntries(t *testing.T) {
-	cases := map[string]string{
-		"缺 name":  `{"id":"a","name":"A","functions":[{"key":"k"}]}`,
-		"key 重复": `{"id":"a","name":"A","functions":[{"key":"k","name":"1"},{"key":"k","name":"2"}]}`,
-		"坏动词":    `{"id":"a","name":"A","functions":[{"key":"k","name":"1","endpoint":"delete"}]}`,
+func TestFunctionRegisterApproveFlow(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
 	}
-	for label, body := range cases {
-		dir := writeManifest(t, body)
-		if _, err := readManifest(dir); err == nil {
-			t.Fatalf("%s 应报错", label)
+	installFunctionModule(t, st, "approval")
+
+	it, err := st.RegisterFunction("fpm", "msg", "12345", "群 12345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.Status != FunctionPending || it.ID != "msg:12345" {
+		t.Fatalf("unexpected instance: %+v", it)
+	}
+	// 幂等：同一实例再注册不再产生第二条。
+	if again, err := st.RegisterFunction("fpm", "msg", "12345", ""); err != nil || again.ID != it.ID {
+		t.Fatalf("idempotent register failed: %v %+v", err, again)
+	}
+	if err := st.ApproveFunction("fpm", it.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	view, err := st.ModuleFunctionsViewFor("fpm", "agent-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Instances) != 1 || view.Instances[0].Status != FunctionActive {
+		t.Fatalf("approve did not activate: %+v", view)
+	}
+	if view.Instances[0].Declared.AgentPrompt == "" {
+		t.Fatal("declared agent prompt missing in view")
+	}
+	if err := st.ApproveFunction("fpm", it.ID, true, ""); err == nil {
+		t.Fatal("approving an active instance should fail")
+	}
+}
+
+func TestFunctionRejectCooldownAndRevive(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	installFunctionModule(t, st, "approval")
+	it, err := st.RegisterFunction("fpm", "notice", "qq-group", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ApproveFunction("fpm", it.ID, false, "不需要"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RegisterFunction("fpm", "notice", "qq-group", ""); err == nil {
+		t.Fatal("re-register within cooldown should fail")
+	}
+	// 手动把 UpdatedAt 拨回冷却期外，模拟“十分钟后再试”。
+	list, err := st.loadFunctionInstances("fpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list[0].UpdatedAt = "2020-01-01T00:00:00Z"
+	if err := st.saveFunctionInstances("fpm", list); err != nil {
+		t.Fatal(err)
+	}
+	again, err := st.RegisterFunction("fpm", "notice", "qq-group", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Status != FunctionPending {
+		t.Fatalf("retry should go back to pending: %+v", again)
+	}
+	// 注销后同 local 再注册应恢复原实例 id。
+	if err := st.UnregisterFunction("fpm", it.ID, "关掉"); err != nil {
+		t.Fatal(err)
+	}
+	revived, err := st.RegisterFunction("fpm", "notice", "qq-group", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revived.ID != it.ID || revived.RegisteredAt != it.RegisteredAt {
+		t.Fatalf("revive should keep identity: %+v vs %+v", revived, it)
+	}
+}
+
+func TestFunctionPermissionsPersist(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	installFunctionModule(t, st, "auto")
+	it, err := st.RegisterFunction("fpm", "msg", "dm", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.Status != FunctionActive {
+		t.Fatalf("auto registration should be active: %+v", it)
+	}
+	for _, perm := range []string{"context", "memory", "emotion"} {
+		if err := st.SetFunctionPermission("fpm", it.ID, perm, true); err != nil {
+			t.Fatal(err)
 		}
 	}
-}
-
-// 老包没有 functions 字段：照常读，功能表为空。
-func TestModuleFunctionsOptional(t *testing.T) {
-	dir := writeManifest(t, `{"id":"old","name":"旧包","version":"0.1.0"}`)
-	m, err := readManifest(dir)
+	if err := st.SetFunctionPermission("fpm", it.ID, "memory", false); err != nil {
+		t.Fatal(err)
+	}
+	view, err := st.ModuleFunctionsViewFor("fpm", "agent-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Functions) != 0 {
-		t.Fatalf("旧包不该有功能表：%+v", m.Functions)
+	p := view.Instances[0].Permissions
+	if !p.Context || p.Memory || !p.Emotion {
+		t.Fatalf("permissions not persisted: %+v", p)
+	}
+	if err := st.UnregisterFunction("fpm", it.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	view, _ = st.ModuleFunctionsViewFor("fpm", "agent-1")
+	if view.Instances[0].Permissions != (FunctionPermission{}) {
+		t.Fatalf("permissions should be cleared on unregister: %+v", view.Instances[0].Permissions)
+	}
+}
+
+func TestBindingsMigrateV1ToV2(t *testing.T) {
+	data := t.TempDir()
+	st, err := openStore(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.saveBindings(map[string]ModuleBinding{"old": {Agent: "a1", Enabled: true, Permissions: map[string]FunctionPermission{"msg:1": {Context: true}}}}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(data, "bindings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"agent": "a1"`) || !strings.Contains(string(raw), `"context": true`) {
+		t.Fatalf("v2 shape not written: %s", raw)
+	}
+	// 反写回 v1（只存 slug），读取时应迁移成 agent 字段。
+	if err := os.WriteFile(filepath.Join(data, "bindings.json"), []byte(`{"old":"a2"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.loadBindings()["old"].Agent; got != "a2" {
+		t.Fatalf("v1 migration lost agent: %q", got)
+	}
+}
+
+func TestManifestValidationRejectsBadCapabilityAndView(t *testing.T) {
+	dir := t.TempDir()
+	write := func(body string) error {
+		p := filepath.Join(dir, "module.json")
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := readManifest(dir)
+		return err
+	}
+	bad := `{"id":"x","name":"x","version":"1","functions":[{"key":"a","name":"a","capabilities":["write_memory"]}]}`
+	if err := write(bad); err == nil || !strings.Contains(err.Error(), "capability") {
+		t.Fatalf("bad capability accepted: %v", err)
+	}
+	badView := `{"id":"x","name":"x","version":"1","page":[{"slot":"view","key":"nope"}]}`
+	if err := write(badView); err == nil || !strings.Contains(err.Error(), "未知 key") {
+		t.Fatalf("dangling view accepted: %v", err)
+	}
+	ok := `{"id":"x","name":"x","version":"1","registration":"auto","views":[{"key":"s","title":"统计"}],"page":[{"slot":"view","key":"s"}]}`
+	if err := write(ok); err != nil {
+		t.Fatalf("valid manifest rejected: %v", err)
 	}
 }

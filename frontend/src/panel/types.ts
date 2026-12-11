@@ -108,16 +108,49 @@ export type ModuleView = {
     boundTo?: string;
     boundName?: string;
     boundToMe?: boolean;
+    enabled?: boolean;
     app?: string;
     appRequired?: string;
     appOk?: boolean;
     running: boolean;
     pid?: number;
+    // author / registration / page / views 是 P0 起支持的新字段。
+    author?: { name?: string; avatar?: string };
+    registration?: "auto" | "approval";
+    page?: { slot: string; key?: string }[];
+    views?: { key: string; title: string; kind?: string }[];
     // functions 是 PBAB 声明的功能表（新协议）；旧包没有就是“只有概览”。
-    functions?: { key: string; name: string; description?: string; endpoint?: string }[];
+    functions?: ModuleFunctionDecl[];
     // 最近一条信息统筹事件的时间（RFC3339），菜单栏状态点用。
     lastEventAt?: string;
 };
+
+export type ModuleFunctionDecl = {
+    key: string;
+    name: string;
+    description?: string;
+    endpoint?: string;
+    agentPrompt?: string;
+    capabilities?: string[];
+    aggregate?: { windowMs?: number; maxBatch?: number };
+};
+
+export type FunctionPermission = { context: boolean; memory: boolean; emotion: boolean };
+
+export type ModuleFunctionRow = {
+    id: string;
+    kind: string;
+    local: string;
+    name: string;
+    status: "pending" | "active" | "rejected" | "removed" | string;
+    registeredAt?: string;
+    updatedAt?: string;
+    reason?: string;
+    permissions: FunctionPermission;
+    declared: ModuleFunctionDecl;
+};
+
+export type ModuleFunctionsView = { enabled: boolean; instances: ModuleFunctionRow[] | null };
 
 export type ModuleCheckView = {
     id?: string;
