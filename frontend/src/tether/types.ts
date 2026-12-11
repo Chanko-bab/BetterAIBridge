@@ -13,4 +13,4 @@ export type {
   DofTarget,
   ParamRef,
   LineShape,
-} from "../tether-base";
+} from "./base";

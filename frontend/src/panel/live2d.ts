@@ -1,17 +1,26 @@
+/**
+ * 立绘页：模型挂载、标定表、动作/表情/背景/几何绑定与空闲自动动作。
+ *
+ * 边界：只管这一页的编排与生命周期（park 收摊），不碰渲染细节（全在 live2d/）、
+ * 不碰标定算法（在 tether/）与弹窗实现（在 live2d-page/）。
+ * 410 行是"一页"的体量：挂载 + 轮询 + 导入导出 + 五个入口的接线，暂按单页面概念登记例外；
+ * 真要压，就按"挂载 / 动作 / 模型管理"三块拆（见 P1 计划）。
+ */
+
 import {AppService} from "../../bindings/betteraibridge";
-import {ActionScheduler, type SchedulerAction} from "../action-scheduler";
+import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage, type Live2DStageHandle, type StageAction, type ExpressionSpec} from "../live2d-stage";
 import {runPreExtract, runDeepExtract} from "../tether/probeRunner";
 import {toCalib} from "../tether/probe";
 import type {ActionSpec, Live2DModelInfo} from "../../bindings/betteraibridge/models";
 import {esc, toast} from "./core";
 import type {PanelCtx} from "./shell";
-import {calibKey, clearCalib, loadCalib, loadSavedTable, live2dModelName} from "./live2d/storage";
-import {openCalibModal} from "./live2d/calib";
-import {openWiringModal} from "./live2d/wiring";
-import {mountBackgroundBox} from "./live2d/mount/background";
-import {mountTetherSliders} from "./live2d/mount/tether";
-import {mountViewControls} from "./live2d/mount/view";
+import {calibKey, clearCalib, loadCalib, loadSavedTable, live2dModelName} from "./live2d-page/storage";
+import {openCalibModal} from "./live2d-page/calib";
+import {openWiringModal} from "./live2d-page/wiring";
+import {mountBackgroundBox} from "./live2d-page/mount/background";
+import {mountTetherSliders} from "./live2d-page/mount/tether";
+import {mountViewControls} from "./live2d-page/mount/view";
 
 // 立绘页：模型挂载、标定表、动作/表情/背景/几何绑定与空闲自动动作。
 // 状态与关系统一收在一个实例里，模块只暴露 render / park 两个口子。

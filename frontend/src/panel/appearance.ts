@@ -1,8 +1,12 @@
+/**
+ * 外观页：主题、字体字号、背景图册（三小节都属于"这个面板长什么样"，单概念）。
+ * 不改其他页的状态；主题/字体/背景的应用都走 PanelCtx 注入的回调。
+ */
+
 import {AppService} from "../../bindings/betteraibridge";
 import {esc, toast} from "./core";
 import type {PanelCtx} from "./shell";
 
-// 外观页：主题、字体字号、背景图册。
 export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
     const {body, runtime, applyTheme, applyFont, applyBackdrop} = ctx;
         const current = localStorage.getItem("bab.theme") || "light";

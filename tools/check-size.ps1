@@ -24,14 +24,12 @@ $failAt = 400
 # 每一条都要在 文档\开发约定.md §3 的清单里留痕；新增例外必须先写理由。
 $exceptions = @{
   'main.ts'                = '组装器：接线与壳，行数随功能增长，不承载业务概念'
-  'live2d-stage.ts'        = '拆分中：概念优先版计划执行期间'
   'panel/settings.ts'      = '资料/模型/记忆/情绪/语音多区合一，待拆'
   'panel/chat.ts'          = '消息流/输入区/保姆栏三区，待拆'
   'panel/mods.ts'          = '列表+详情抽屉，待拆'
   'tether/probe.ts'        = '探测纯计算层，单概念（定帧快照与事实枚举共用参数表）'
-  'capability.ts'          = '提线能力自检：数据模型 + 纯计算，单概念'
   'tether/debugOverlay.ts' = '调试叠层，临时入口，单概念'
-  'panel/live2d.ts'        = '立绘页：舞台挂载 + 标定/接线抽屉接线，单页面概念，docblock 待补'
+  'panel/live2d.ts'        = '立绘页编排：挂载/轮询/导入导出/入口接线，单页面概念；拆分目标见 P1'
 }
 
 function Get-Lines([string]$path) { return [IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8).Length }
