@@ -26,6 +26,8 @@ export function renderCreate() {
         personality: "",
         style: "温柔共情", customStyle: "", voice: "zh-CN-XiaoxiaoNeural",
         customProfile: "",
+        // 场景（BAB = 设备本身）。只写入 scene.json，不改人格。
+        scene: "BAB",
     };
     let step = 0;
     let persona = "";
@@ -49,7 +51,7 @@ export function renderCreate() {
         ["云健 · 男 · 沉稳", "zh-CN-YunjianNeural"],
         ["晓北 · 女 · 东北", "zh-CN-liaoning-XiaobeiNeural"],
     ];
-    const progress = () => `<div class="wizard-progress">${[0, 1, 2, 3, 4].map((i) =>
+    const progress = () => `<div class="wizard-progress">${[0, 1, 2, 3, 4, 5].map((i) =>
         `<span class="${i === step ? "active" : (i < step ? "done" : "")}"></span>`).join("")}</div>`;
     const err = () => {
         if (!error) return "";
@@ -159,7 +161,7 @@ export function renderCreate() {
                 ${err()}
                 <div class="wizard-actions"><button class="btn" id="w-back">上一步</button>
                     <button class="btn primary" id="w-next">下一步</button></div>`;
-        } else {
+        } else if (step === 4) {
             body = `
                 ${head("您想让 TA 是什么脾气？")}
                 <div class="wizard-fields two">
@@ -195,9 +197,24 @@ export function renderCreate() {
                 <div class="wizard-actions"><button class="btn ghost" id="w-generate" ${busy ? "disabled" : ""}>${busy ? "保姆在写…" : (persona ? "让其重新整理" : "让保姆整理")}</button>
                     <span class="grow"></span>
                     <button class="btn" id="w-back" ${busy ? "disabled" : ""}>上一步</button>
-                    <button class="btn primary" id="w-create" ${busy ? "disabled" : ""}>完成</button></div>
+                    <button class="btn primary" id="w-next" ${busy ? "disabled" : ""}>下一步</button></div>
                 ${persona ? `<textarea id="w-persona" class="field-input persona-preview" rows="14">${esc(persona)}</textarea>` : ""}
                 ${err()}`;
+        } else {
+            // 第 6 页：场景。留空 / 跳过 = BAB（用户自己的设备）。
+            body = `
+                ${head("TA 现在在哪？", "场景可以随时更换，但建议真正该改变时才换。")}
+                <div class="wizard-fields">
+                    <label class="field-label">场景<input id="w-scene" class="field-input" maxlength="24"
+                        value="${esc(draft.scene === "BAB" ? "" : draft.scene)}"
+                        placeholder="家、住所、房间…（留空就是 BAB，您的设备）"/></label>
+                </div>
+                <p class="create-hint">默认 BAB 表示您的设备本身；写成具体场景名后，提示词里会多一行
+                    「你所在的场景叫「…」」，窗口标题也会跟着换。</p>
+                ${err()}
+                <div class="wizard-actions"><button class="btn" id="w-back">上一步</button>
+                    <button class="btn ghost" id="w-scene-skip">跳过</button>
+                    <button class="btn primary" id="w-create" ${busy ? "disabled" : ""}>完成</button></div>`;
         }
         app.innerHTML = `
             <div class="create-shell">
@@ -253,6 +270,10 @@ export function renderCreate() {
         if (custom) draft.customStyle = custom.value.trim();
         draft.voice = (document.getElementById("w-voice") as HTMLSelectElement).value;
     };
+    const collectScene = () => {
+        const input = document.getElementById("w-scene") as HTMLInputElement | null;
+        if (input) draft.scene = input.value.trim() || "BAB";
+    };
     // collectAll reads whatever is currently on screen. The wizard no longer
     // depends on "this step collects these fields": generate/next/back and the
     // inputs themselves all funnel through here, so a repaint cannot drop an
@@ -263,6 +284,7 @@ export function renderCreate() {
         if (document.getElementById("w-age")) collectDetails();
         if (document.getElementById("w-relation")) collectTitle();
         if (document.getElementById("w-style")) collectStyle();
+        if (document.getElementById("w-scene")) collectScene();
     };
     const bindDraftSync = () => {
         const root = document.querySelector(".wizard-card");
@@ -305,6 +327,7 @@ export function renderCreate() {
             // "call me 你". Nothing here blocks the wizard.
             step = 4; paint(); return;
         }
+        if (step === 4) { collectStyle(); step = 5; paint(); return; }
     };
 
     const back = () => {
@@ -318,6 +341,7 @@ export function renderCreate() {
             const el = document.getElementById("w-persona") as HTMLTextAreaElement | null;
             if (el) persona = el.value;
         }
+        if (step === 5) collectScene();
         if (step > 0) { step -= 1; paint(); }
     };
 
@@ -374,8 +398,7 @@ export function renderCreate() {
 
     const create = async () => {
         collectAll();
-        if (!draft.style) { error = "先选一个性格底子。"; paint(); return; }
-        if (draft.style === "自定义" && draft.customStyle.replace(/\s/g, "").length < 30) {
+        if (!draft.style) { error = "先选一个性格底子。"; paint(); return; }        if (draft.style === "自定义" && draft.customStyle.replace(/\s/g, "").length < 30) {
             error = "自定义性格至少写 30 字：脾气、说话方式、遇事反应。"; paint(); return;
         }
         const el = document.getElementById("w-persona") as HTMLTextAreaElement | null;
@@ -393,6 +416,14 @@ export function renderCreate() {
         try {
             const created = await AppService.CreateAgentFromDraft(draft, persona) as unknown as AgentView;
             if (avatarData) await AppService.SetAvatar(created.slug, avatarData);
+            // 场景单独落 scene.json；写失败不拦创建，面板里还能再改。
+            if (draft.scene && draft.scene !== "BAB") {
+                try {
+                    await AppService.SetScene(created.slug, draft.scene);
+                } catch (err) {
+                    toast(`人物已创建，但场景没写进去：${String(err)}`);
+                }
+            }
             await close();
         } catch (e) {
             busy = false; error = errText(e); paint();
@@ -407,6 +438,11 @@ export function renderCreate() {
         document.getElementById("w-skip")?.addEventListener("click", () => { collectAll(); step = 3; paint(); });
         document.getElementById("w-think")?.addEventListener("click", () => void think());
         document.getElementById("w-generate")?.addEventListener("click", () => void generate());
+        document.getElementById("w-scene-skip")?.addEventListener("click", () => {
+            collectScene();
+            draft.scene = "BAB";
+            void create();
+        });
         document.getElementById("w-style-regen")?.addEventListener("click", () => void regenerateStyle());
         document.getElementById("w-create")?.addEventListener("click", () => void create());
         document.querySelectorAll<HTMLButtonElement>(".chip").forEach((chip) => {

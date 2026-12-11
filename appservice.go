@@ -57,6 +57,8 @@ type AppService struct {
 	// pickPackFolder 让用户选一个已经解压好的离线包文件夹。
 	pickPackFolder func() (string, error)
 	kernel         *Kernel
+	// setTitle 只在面板窗口上设置：改场景后标题要立刻跟着变。
+	setTitle func(string)
 	// onLaunched is only set by the selector window: after the user picks an
 	// agent the selector steps aside instead of staying behind the new panel.
 	onLaunched func()
@@ -396,6 +398,33 @@ func (s *AppService) MemoryStats() map[string]any {
 		"digest":  mem.LatestDigest(600),
 		"layers":  s.kernel.MemoryLayers(),
 	}
+}
+
+// Scene 是当前场景（默认 BAB）与历史段。设置页与窗口标题都读它。
+func (s *AppService) Scene() SceneState {
+	return s.store.Scene(s.slug)
+}
+
+// SetScene 追加一段新场景；改为同名等于没改。改完刷新窗口标题，并让内核
+// 记一条系统事件（内核没起时只落文件，下次启动照常读）。slug 为空时用本窗口的。
+func (s *AppService) SetScene(slug, name string) (SceneState, error) {
+	if strings.TrimSpace(slug) == "" {
+		slug = s.slug
+	}
+	prev := s.store.Scene(slug).Current
+	st, err := s.store.SetScene(slug, name)
+	if err != nil {
+		return st, err
+	}
+	if st.Current != prev {
+		if s.setTitle != nil {
+			s.setTitle(sceneTitle(st.Current))
+		}
+		if s.kernel != nil {
+			s.kernel.NoteSceneChange(prev, st.Current)
+		}
+	}
+	return st, nil
 }
 
 // MemoryDigest is just the newest summary; Settings shows it without pulling

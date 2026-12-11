@@ -680,6 +680,16 @@ export interface RuntimeInfo {
     "kernelHasKey"?: boolean;
 }
 
+export interface SceneSegment {
+    "name": string;
+    "startedAt": string;
+}
+
+export interface SceneState {
+    "current": string;
+    "segments"?: SceneSegment[] | null;
+}
+
 /**
  * SmallBrainResult 是一次整理的结果，供 CLI 和日志使用。
  */

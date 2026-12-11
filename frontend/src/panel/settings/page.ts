@@ -5,6 +5,7 @@ import type {PanelCtx} from "../shell";
 import type {PackRow} from "../types";
 import {makeSettingsCtx} from "./context";
 import {bindProfile, profileSection} from "./profile";
+import {bindScene, sceneSection} from "./scene";
 import {bindModel, modelSection} from "./model";
 import {bindEmotion, emotionSection} from "./emotion";
 import {bindVoice, voiceSection} from "./voice";
@@ -62,6 +63,7 @@ export const renderSettingsPage = (ctx: PanelCtx): void => {
 
     ctx.body.innerHTML = [
         profileSection(ctx),
+        sceneSection(settings),
         modelSection(),
         emotionSection(settings),
         voiceSection(),
@@ -71,6 +73,7 @@ export const renderSettingsPage = (ctx: PanelCtx): void => {
     ].join("");
 
     bindProfile(ctx, reload);
+    bindScene(settings);
     bindModel();
     bindEmotion(settings);
     bindVoice();

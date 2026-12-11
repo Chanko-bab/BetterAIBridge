@@ -152,6 +152,16 @@ export function buildShell(input: ShellInput): PanelCtx {
     `;
     bindWindowButtons();
 
+    // 品牌串读场景：BAB 显示产品名，自定义场景显示场景名（窗口标题由 Go 侧同步）。
+    const paintBrand = (sceneName: string): void => {
+        const title = sceneName && sceneName !== "BAB" ? sceneName : "BetterAIBridge";
+        const brand = document.querySelector<HTMLElement>(".winbar-brand");
+        if (brand) brand.textContent = title;
+        document.title = title;
+    };
+    paintBrand("BAB");
+    void AppService.Scene().then((st) => paintBrand(st?.current || "BAB")).catch(() => {});
+
     const title = document.getElementById("page-title")!;
     const desc = document.getElementById("page-desc")!;
     const body = document.getElementById("page-body")!;

@@ -51,6 +51,8 @@ export type {
     ProbeBatchReq,
     ProbeCacheStat,
     RuntimeInfo,
+    SceneSegment,
+    SceneState,
     SmallBrainResult,
     UpdateInfo,
     WiringReply

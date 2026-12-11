@@ -548,7 +548,7 @@ func runAgent(st *Store, slug string) error {
 	}
 
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:     "BetterAIBridge · " + agent.Name,
+		Title:     sceneTitle(LoadScene(agentDir).Current),
 		Width:     1180,
 		Height:    780,
 		Frameless: true,
@@ -563,6 +563,9 @@ func runAgent(st *Store, slug string) error {
 		},
 		URL: "/?mode=agent&slug=" + url.QueryEscape(agent.Slug) + "&name=" + url.QueryEscape(agent.Name) + startPageQuery(),
 	})
+
+	// 改场景后标题立刻跟着变；BAB 是产品名，其余场景显示场景名。
+	svc.setTitle = func(t string) { win.SetTitle(t) }
 
 	// hideToTray is wired after the tray exists; the closing hook only needs
 	// the indirection so it can also refresh the tray tooltip.

@@ -93,6 +93,7 @@ type Kernel struct {
 	chatMu      sync.Mutex
 
 	agent     Agent
+	scene     string
 	emotion   *EmotionEngine
 	hub       *Hub
 	mem       *MemStore
@@ -160,6 +161,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 	if strings.TrimSpace(name) == "" {
 		name = slug
 	}
+	agent.Scene = LoadScene(agentDir).Current
 	emotion, err := NewEmotionEngine(agentDir, agent.Style)
 	if err != nil {
 		return nil, fmt.Errorf("情绪引擎: %w", err)
@@ -174,6 +176,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		historyPath: filepath.Join(agentDir, "entity", "state", "chat.jsonl"),
 		started:     time.Now(),
 		agent:       agent,
+		scene:       agent.Scene,
 		emotion:     emotion,
 		hub:         NewHub(agentDir),
 		mem:         NewMemStore(agentDir),
@@ -693,6 +696,21 @@ func (k *Kernel) NotePresence(state string) {
 		Knowledge: KnowledgeObserved, Importance: 1,
 		Visibility: VisibilityAgent, Memory: MemorySkip,
 		Cooldown: "presence:" + state, Source: "presence",
+	})
+}
+
+// NoteSceneChange 在用户换了场景时写一条系统事件，并把新的场景名记进内核。
+// intent=hint：这是现场信息，不是对话；memory=skip：不进记忆流水。
+func (k *Kernel) NoteSceneChange(from, to string) {
+	k.scene = to
+	k.agent.Scene = to
+	k.record(HubEvent{
+		At: time.Now().Format("2006-01-02 15:04"), Project: ProjectBAB,
+		Function: FuncSystem, Actor: ActorUser,
+		Text: "场景：" + from + " → " + to,
+		Intent: "hint", Knowledge: KnowledgeObserved, Importance: 2,
+		Visibility: VisibilityAgent, Memory: MemorySkip,
+		Source: "launcher",
 	})
 }
 

@@ -38,11 +38,12 @@ var memRoundFunctions = map[string]bool{
 }
 
 type MemLayers struct {
-	dir string // <agent>/entity/memory
+	dir      string // <agent>/entity/memory
+	agentDir string // <agent>：日摘要的“当天场景”要读 entity/state/scene.json
 }
 
 func NewMemLayers(agentDir string) *MemLayers {
-	return &MemLayers{dir: filepath.Join(agentDir, "entity", "memory")}
+	return &MemLayers{dir: filepath.Join(agentDir, "entity", "memory"), agentDir: agentDir}
 }
 
 func (m *MemLayers) dailyDir() string { return filepath.Join(m.dir, "daily") }
@@ -144,9 +145,18 @@ func (m *MemLayers) SummaryBlock(now time.Time) string {
 }
 
 // WriteDaily 写（覆盖）某一天的摘要。只由压缩管线调用，M1 里先留接口。
+// 场景头由 scene.json 的历史段推出：连续同一天写两次也不会出现两行。
 func (m *MemLayers) WriteDaily(day time.Time, body string) error {
 	if err := os.MkdirAll(m.dailyDir(), 0o755); err != nil {
 		return err
+	}
+	body = strings.TrimSpace(body)
+	if header := LoadScene(m.agentDir).DaySceneHeader(day); header != "" {
+		if body == "" {
+			body = header
+		} else {
+			body = header + "\n" + body
+		}
 	}
 	return os.WriteFile(filepath.Join(m.dailyDir(), day.Format("2006.01.02")+".md"), []byte(strings.TrimSpace(body)+"\n"), 0o644)
 }

@@ -134,6 +134,15 @@ func summaryBlock(body string) string {
 	return "# 信息统筹日志摘要\n" + body
 }
 
+// sceneBlock 只在 BAB 之外出现：默认场景不需要告诉智能体“你在哪”。
+func sceneBlock(name string) string {
+	text := sceneLayerText(name)
+	if text == "" {
+		return ""
+	}
+	return "# 所在场景\n" + text
+}
+
 func mineBlock(body string) string {
 	body = strings.TrimSpace(body)
 	if body == "" {
@@ -156,6 +165,7 @@ func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string,
 
 	rest := []PromptLayer{
 		newLayer("relation", "我和对方", relationBlock(a)),
+		newLayer("scene", "所在场景", sceneBlock(a.Scene)),
 		newLayer("firstmeet", "初见", firstMeet),
 		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
 		newLayer("presence", "对方现在的状态", presence),

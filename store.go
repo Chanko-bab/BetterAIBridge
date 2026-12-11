@@ -41,6 +41,10 @@ type Agent struct {
 	LastUsed     string `json:"lastUsed,omitempty"`
 	Created      string `json:"created,omitempty"`
 
+	// Scene 不落 agent.json：它在 entity/state/scene.json 里，由 LoadScene 读进
+	// 这个字段，只为了提示词能直接拿到。json:"-" 保证不会被写回索引。
+	Scene string `json:"-"`
+
 	// legacyTitle records that this record was read from an old file that still
 	// used ownerTitle. load() rewrites such a file once, in the new spelling.
 	legacyTitle bool

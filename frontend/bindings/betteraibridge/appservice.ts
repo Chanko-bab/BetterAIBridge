@@ -739,6 +739,13 @@ export function SaveVoiceConfig(payload: { [_ in string]?: any } | null): $Cance
 }
 
 /**
+ * Scene 是当前场景（默认 BAB）与历史段。设置页与窗口标题都读它。
+ */
+export function Scene(): $CancellablePromise<$models.SceneState> {
+    return $Call.ByID(1809955962);
+}
+
+/**
  * SendChat is the one method the chat page needs from the Go kernel.
  */
 export function SendChat(text: string): $CancellablePromise<$models.ChatReply> {
@@ -782,6 +789,14 @@ export function SetPresence(state: string): $CancellablePromise<void> {
  */
 export function SetReplying(active: boolean): $CancellablePromise<void> {
     return $Call.ByID(1447583866, active);
+}
+
+/**
+ * SetScene 追加一段新场景；改为同名等于没改。改完刷新窗口标题，并让内核
+ * 记一条系统事件（内核没起时只落文件，下次启动照常读）。slug 为空时用本窗口的。
+ */
+export function SetScene(slug: string, name: string): $CancellablePromise<$models.SceneState> {
+    return $Call.ByID(1031368666, slug, name);
 }
 
 /**
