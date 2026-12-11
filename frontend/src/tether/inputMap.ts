@@ -48,14 +48,6 @@ export function pxToDu(px: number, py: number, region: RegionSpec, lineId: LineI
   };
 }
 
-/** du → 屏幕像素（调试叠层反推用；y 反向）。 */
-export function duToPx(dx: number, dy: number, region: RegionSpec, lineId: LineId): { x: number; y: number } {
-  const half = halfRanges(lineId);
-  return {
-    x: region.cx + (dx / half.x) * region.halfW,
-    y: region.cy - (dy / half.y) * region.halfH,
-  };
-}
 
 /** 头捕位置 → CaptureLine.x/y（真身位置）。 */
 export function mapHeadCapture(px: number, py: number, region: RegionSpec): CoordState {
@@ -63,11 +55,6 @@ export function mapHeadCapture(px: number, py: number, region: RegionSpec): Coor
   return { CaptureLine: { x, y } };
 }
 
-/** 头部角（头线位置）→ HeadLine.x/y。 */
-export function mapHeadAngle(px: number, py: number, region: RegionSpec): CoordState {
-  const { x, y } = pxToDu(px, py, region, "HeadLine");
-  return { HeadLine: { x, y } };
-}
 
 /** 视线位置 → EyeLine.x/y。 */
 export function mapGaze(px: number, py: number, region: RegionSpec): CoordState {

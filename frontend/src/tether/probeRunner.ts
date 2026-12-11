@@ -5,7 +5,6 @@
  * 这层只做「调用顺序 + 让出主线程 + 组装输入输出」，不含判据（判据全在 probe.ts，可单测）。
  */
 import {
-  PROBE_SCHEMA,
   applyMeasurement,
   diffRatio,
   measureJobs,
@@ -158,15 +157,5 @@ export async function runDeepExtract(
   return next;
 }
 
-/** 一步到底：预提取 + 深提取（调试台/验收脚本用；主界面分两步是为了中间插 Modal）。 */
-export async function runFullProbe(
-  device: ProbeDevice,
-  meta: ProbeMeta,
-  onProgress?: (p: DeepProgress) => void,
-): Promise<ProbeTable> {
-  const pre = runPreExtract(device, meta);
-  const deep = await runDeepExtract(device, pre, onProgress);
-  return { ...deep, schema: PROBE_SCHEMA };
-}
 
 export { summarize };
