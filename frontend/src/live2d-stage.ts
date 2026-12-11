@@ -187,6 +187,11 @@ export function isLive2DSupported(): boolean {
     }
 }
 
+/** 空闲/悬停预取：立绘页第一次进入时省掉 1.2 MB 引擎的下载与解析等待。 */
+export const prefetchLive2D = (): void => {
+    void import("pixi.js").catch(() => undefined);
+    void import("untitled-pixi-live2d-engine/cubism").catch(() => undefined);
+};
 export async function mountLive2DStage(options: Live2DStageOptions): Promise<Live2DStageHandle> {
     options.onStatus?.("loading");
 

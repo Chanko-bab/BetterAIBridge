@@ -8,6 +8,7 @@ import {renderSettingsPage} from "./settings";
 import {renderAppearancePage} from "./appearance";
 import {renderLogsPage, stopLogsPoll} from "./logs";
 import {parkLive2D, renderLive2DPage} from "./live2d";
+import {prefetchLive2D} from "../live2d-stage";
 import type {AgentView, PageKey, RuntimeInfo} from "./types";
 
 // 控制面板的路由：建外壳、登记侧栏、按页签派发到各页模块。
@@ -99,6 +100,8 @@ export function mountAgentPanel(input: AgentMountInput): void {
     });
     document.querySelectorAll<HTMLButtonElement>(".nav-item[data-page]").forEach((btn) => {
         btn.addEventListener("click", () => renderPage((btn.dataset.page || "chat") as PageKey));
+        // 悬停立绘页签就预取 1.2 MB 引擎（本地资源，省掉点开后的解析等待）。
+        if (btn.dataset.page === "live2d") btn.addEventListener("pointerenter", prefetchLive2D);
     });
     window.addEventListener("keydown", (event) => {
         if (!event.altKey || !/^[1-7]$/.test(event.key)) return;

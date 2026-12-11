@@ -27,6 +27,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
                 </div>
             </div>
             ${loadError ? `<div class="card empty-state">读取失败：${esc(loadError)}</div>` : ""}
+            ${!modules.length && !loadError ? `<div class="card empty-state">还没有安装模组。点「安装 .pbab」选一个离线包，支持导入 / 卸载 / 绑定。</div>` : ""}
             <div class="module-list">
                 ${modules.map((m) => {
                     const mode = (m.mode || "exclusive").toLowerCase();

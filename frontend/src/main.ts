@@ -353,7 +353,7 @@ function renderSelector() {
 
             <footer class="selector-footer">
                 <div class="selector-version">
-                    <span>0.7.0</span>
+                    <span data-app-version>—</span>
                     <button class="text-btn" id="check-update">检查更新</button>
                 </div>
                 <div class="selector-foot-actions">
@@ -365,6 +365,13 @@ function renderSelector() {
     `;
 
     bindWindowButtons();
+    void AppService.RuntimeInfo()
+        .then((info) => {
+            const el = document.querySelector<HTMLElement>("[data-app-version]");
+            if (el) el.textContent = (info as unknown as {version?: string})?.version || "—";
+        })
+        .catch(() => undefined);
+
     const grid = document.getElementById("agent-grid")!;
     document.getElementById("about-top")?.addEventListener("click", () => {
         void AppService.OpenURL("https://github.com/Chanko-bab/BetterAIBridge").catch((err) => toast(String(err)));

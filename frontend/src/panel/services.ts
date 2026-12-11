@@ -21,7 +21,7 @@ export const renderServicesPage = (ctx: PanelCtx): void => {
                     <div><span>进程 PID</span><b>${runtime ? runtime.pid : "读不到"}</b></div>
                     <div><span>Go 版本</span><b>${runtime ? esc(runtime.goVersion) : "读不到"}</b></div>
                     <div><span>数据目录</span><b class="path-cell">${esc(runtime?.dataRoot || agent?.dataRoot || "")}</b></div>
-                    <div><span>控制面板版本</span><b>${runtime ? esc(runtime.version) : "0.7.0"}</b></div>
+                    <div><span>控制面板版本</span><b>${runtime ? esc(runtime.version) : "—"}</b></div>
                     <div><span>内核端口</span><b>${runtime?.kernelPort || "未启动"}</b></div>
                     <div><span>内核状态</span><b>${esc(kernelState)}</b></div>
                 </div>

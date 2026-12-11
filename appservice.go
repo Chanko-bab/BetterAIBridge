@@ -13,7 +13,8 @@ import (
 	"time"
 )
 
-const appVersion = "0.7.0"
+// appVersion 由构建注入（工具/build.ps1 从 VERSION 读，-X main.appVersion）；本地 go run 显示 dev。
+var appVersion = "dev"
 
 // RuntimeInfo is the small amount of process state the control panel may show
 // without pretending that the kernel is already connected.

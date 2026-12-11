@@ -1,12 +1,13 @@
-param(
+﻿param(
     [string]$OutDir = "dist",
-    [string]$Version = "0.7.0",
+    [string]$Version = "",
     [switch]$SkipBuild
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
+if (-not $Version) { $Version = (Get-Content (Join-Path $root "VERSION") -Raw).Trim() }
 try {
     $wsRoot = Split-Path -Parent $root  # ...\BetterAIbridge-GO版
     $goRoot = Join-Path $wsRoot "toolchain\go"

@@ -1,8 +1,9 @@
-param([string]$Version = "0.7.0")
+﻿param([string]$Version = "")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
+if (-not $Version) { $Version = (Get-Content (Join-Path $root "VERSION") -Raw).Trim() }
 try {
     $psExe = (Get-Command pwsh.exe -ErrorAction SilentlyContinue).Source
     if (-not $psExe) { $psExe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" }

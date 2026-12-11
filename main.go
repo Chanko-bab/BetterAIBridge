@@ -228,7 +228,7 @@ func debugLog(st *Store, format string, args ...any) {
 }
 
 func runSelector(st *Store) error {
-	debugLog(st, "selector: start pid=%d", os.Getpid())
+	debugLog(st, "selector: start pid=%d version=%s", os.Getpid(), appVersion)
 	writeSelectorPID(st.Root)
 	defer removeSelectorPID(st.Root)
 	svc := &AppService{store: st, mode: "selector"}
