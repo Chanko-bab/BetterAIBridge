@@ -1,3 +1,7 @@
+/**
+ * 面板外壳：标题栏与窗口按钮、菜单栏三段（上=头像/名字/五页面、中=已绑定 PBAB 入口、下=外观/日志/退出），
+ * 以及品牌名（BAB 显示产品名，自定义场景显示场景名）。中段随模块绑定变化刷新，只给入口不给语义。
+ */
 import {AppService} from "../../bindings/betteraibridge";
 import type {Live2DStageHandle} from "../live2d-stage";
 import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "./chrome";
