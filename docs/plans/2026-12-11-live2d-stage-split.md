@@ -1,312 +1,169 @@
-# Live2D 舞台拆分实施计划（live2d-stage.ts 1177 → 组装器）
+# live2d-stage 拆分实施计划（概念优先版）
 
-> 依据 `文档\开发约定.md`：修旧就地、新建文件、新文件 ≤300 行、段头分区、闸门 `tools\check-size.ps1` 收紧。
-> 目标文件 `frontend/src/live2d-stage.ts`（1177 行），是当前唯一"没有按页拆过"的引擎文件。
+> 本文件取代同日早些时候的"≤300 行硬切"版本（旧版在 git 5814334 可查）。
+> 拆分边界与理由见 `docs/plans/2026-12-11-live2d-concept-map.md`，本文件只写执行步骤。
 
-**Goal:** 把 `live2d-stage.ts` 拆成 `live2d/stage/*` 七个叶子模块 + 一个组装器，单个文件 ≤300 行，行为零变化。
+**目标：** 把 `frontend/src/live2d-stage.ts`（1177 行）按概念拆成 `frontend/src/live2d/` 下 12 个文件 + 1 个转出口，行为零变化，旧 import 路径继续可用。
 
-**Architecture:** 先拆纯叶子（boot / params / voice / layout / probe），再拆有状态层（expressions / micro / motion），组装器只保留"建 ctx → 调工厂 → 组装 handle"。
-每个模块都是工厂函数，依赖显式传参，不读外部闭包；组装器负责所有跨模块的胶水。
+**架构：** 契约先行；地基（boot→session）→ 表现（motion/expression/voice/micro）→ 空间与提线（space⇄tether，space 先建）→ 探测（probe）→ 每帧（frame）→ 外壳（stage）→ index。叶子模块只依赖 `types` 与构造参数，兄弟协作全部在 `stage.ts` 用回调连接。
 
-**Tech Stack:** TypeScript 5、PIXI 8、untitled-pixi-live2d-engine、Vite；验证 = `tsc --noEmit` + `tools\build.ps1` + 真机冒烟。
+**技术栈：** TypeScript（strict）、Vite、Vitest、Go+Wails3、PowerShell 5.1。
 
----
+**验收基线：** `tsc` 0 错、`vitest` 31 项全绿、`build.ps1` 0（exe ≈17.4 MB）、实机选择器/面板/立绘页正常。
 
-## 现状（基线）
-
-| 区块 | 行 | 内容 |
-|---|---|---|
-| 类型与常量 | 23-166 | `Live2DStageStatus/StageAction/ExpressionSpec/ViewSettings/Live2DStageHandle` 等 |
-| 预检与预取 | 163-194 | 常量、`waitForCore`、`isLive2DSupported`、`prefetchLive2D` |
-| 启动 | 195-241 | 动态 import PIXI/engine、注册插件、canvas、`app.init`、加载模型 |
-| 引擎矫正 | 243-361 | 禁 idle 动作组、禁呼吸、嘴型连线 `MouthWiring` |
-| 参数管线 | 316-429 | `idHandleName`、`paramIds`、`paramMask`、`verifiedParamIndex`、action 计数、语音 `readVoiceLevel` |
-| 表情层 | 431-531 | `exprState`、`loadExpressionOps`、`beforeModelUpdate` 缓动、嘴型 tick |
-| 视图/微动 | 533-586 | `view`、`micro` 状态、`writeIdx`、`headRegion` |
-| 提线/调试 | 587-618 | `CoordRuntime`、`regionSpec`、`mountDebugOverlay`、`setRawParam` |
-| 探测 | 619-766 | `probeDefaults/Handler/Reset/ParamInfo/ParamIds/Shot`、`capabilities` |
-| 布局 | 767-827 | `baseWidth/baseX/baseY/tetherOffset*`、`fit/placeModel/applySize`、ResizeObserver |
-| handle | 828-1160 | 20 多个方法的对象字面量 |
-| 收尾 | 1161-1177 | WebGL lost 处理、return handle |
-
-**拆分后目标分布**（都 ≤300）：
-
-```
-frontend/src/live2d/stage/
-├─ boot.ts         ~110   预检、预取、建 PIXI app/canvas、加载模型、常量
-├─ engine.ts       ~90    禁 idle/呼吸、嘴型连线、internal 类型
-├─ params.ts       ~70    idHandleName、paramIds、paramMask、verifiedParamIndex
-├─ voice.ts        ~90    analyser、readVoiceLevel、嘴型缓动 tick
-├─ expressions.ts  ~130   表情表、加载、beforeModelUpdate 缓动
-├─ micro.ts        ~90    眨眼/视线/漂移状态机、writeIdx
-├─ layout.ts       ~90    fit/placeModel/applySize、base 与 tether 偏移
-├─ probe.ts        ~170   probeHandler/Reset/ParamInfo/ParamIds/Shot、capabilities
-└─ (组装器) live2d-stage.ts  ~330  ctx + handle 组装 + 类型再导出
-```
-
-> 组装器 330 行仍高于 300：第二批把 `handle` 的动作/表情/视图方法拆到 `stage/handle/*.ts` 再压到 ≤300（Task 8，可选）。
+**每任务通用收尾：** `npx tsc --noEmit -p tsconfig.json` → `powershell -File tools\check-size.ps1 -Warn` → 单独提交（`refactor(live2d): …`）。
 
 ---
 
-## 通用约定（每个任务都适用）
+## 前置任务 0：口径同步（1 次提交，不动业务代码）
 
-- 只移动代码 + 补导出/导入，**不改逻辑**；移动后逐段 `diff` 确认函数体字节级一致（注释缩进除外）。
-- 新文件头部写 docblock（职责/边界/依赖/被调用方），段头 `// ── 区块 ──`。
-- 每个任务结束都要：`npm run typecheck` → `tools\build.ps1` → 真机冒烟 → 收紧 `tools\check-size.ps1` 的 `$caps`（把旧文件和新增文件都写进去）→ 提交。
-- 冒烟脚本：`_run-data` 的 `smoke3.mjs`（CDP 打开立绘页截图），失败即回滚该任务。
+**文件：**
+- 改：`文档\开发约定.md` §3
+- 改：`BetterAIBridge\tools\check-size.ps1`
 
----
+- [ ] **步骤 1：改 §3 判据**
 
-### Task 1: boot.ts（预检 / 预取 / 建 app / 加载模型）
+  把"新文件 ≤300、冻结上限只减不增"整段替换为：概念是第一判据（docblock 首行一句话说清）；软阈值 200（超了先问是否两个概念，不是则写一句为什么）；硬阈值 400（超了必须拆或台账记例外）；`main.ts` 与拆分中的 `live2d-stage.ts` 保留例外；附概念分析文件路径。
 
-**Files:**
-- Create: `frontend/src/live2d/stage/boot.ts`
-- Modify: `frontend/src/live2d-stage.ts`（删 163-241 的对应实现，改为调用 `createStageBoot()`）
-- Modify: `frontend/src/live2d-stage.ts` 末尾 `export {isLive2DSupported, prefetchLive2D}` 保持对外签名
-- Modify: `tools/check-size.ps1`（caps）
+- [ ] **步骤 2：改闸门口径**
 
-**Step 1: 记录基线**
+  `check-size.ps1`：`$warnAt = 200`，`$failAt = 400`，超 400 才 `exit 1`；同时打印每个文件 docblock 的首行注释（无 docblock 打印 `(no docblock)`），让概念与行数并列显示；保留 `-Warn`。注意 .ps1 必须 UTF-8 **带 BOM** 写回。
 
-Run: `powershell -c "(Get-Content 'frontend\src\live2d-stage.ts' | Measure-Object -Line).Lines"` → 记下 1177。
+- [ ] **步骤 3：验证**
 
-**Step 2: 建模块**
+  `powershell -File tools\check-size.ps1` 应报 4 个超过 200 的文件（main.ts、live2d-stage.ts、panel/settings.ts、tether/probe.ts 等），0 个超过 400，退出码 0。
 
-`boot.ts` 导出：
+- [ ] **步骤 4：提交**
 
-```ts
-export const FIT_RATIO = 0.94;
-export const MAX_DPR = 2;
-export function isLive2DSupported(): boolean;
-export const prefetchLive2D: () => void;
-export interface StageBoot { app: PIXI.Application; canvas: HTMLCanvasElement; model: Live2DModel; engine: typeof import("untitled-pixi-live2d-engine/cubism"); }
-export async function createStageBoot(options: Live2DStageOptions): Promise<StageBoot>;
-```
-
-`createStageBoot` 内部按原顺序：`onStatus("loading")` → `isLive2DSupported` 抛错 → `waitForCore` → 动态 import → `pluginRegistered` 注册 → `configureCubismSDK` → canvas/app.init → `Live2DModel.from` → `anchor` + `addChild`。
-
-**Step 3: 改组装器**
-
-`mountLive2DStage` 开头替换为：
-
-```ts
-const boot = await createStageBoot(options);
-const { app, canvas, model, engine } = boot;
-```
-
-删掉原 196-241 的实现与 `pluginRegistered`、`waitForCore`、`CORE_TIMEOUT_MS`、`MEMORY_MB`。
-
-**Step 4: 验证**
-
-Run: `cd frontend && node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json`
-Run: `powershell -File ..\tools\build.ps1`
-冒烟：启动 exe → 库蓉 → 立绘页出现模型，无控制台报错。
-
-**Step 5: 收紧闸门并提交**
-
-`$caps['live2d-stage.ts'] = <新行数>`；`$caps['live2d/stage/boot.ts'] = <行数>`。
-
-```bash
-git add -A && git commit -m "refactor(live2d): 抽出 stage/boot（预检/预取/建 app/加载模型）"
-```
+  `git add -A; git commit -m "chore(conventions): 文件大小改为概念优先（200 警告 / 400 失败）"`
 
 ---
 
-### Task 2: engine.ts + params.ts（引擎矫正与参数管线）
+## 任务 1：契约与地基（types → boot → session）
 
-**Files:**
-- Create: `frontend/src/live2d/stage/engine.ts`
-- Create: `frontend/src/live2d/stage/params.ts`
-- Modify: `frontend/src/live2d-stage.ts`（删 243-391）
+**文件：**
+- 新建：`frontend/src/live2d/types.ts`（契约 ~150）
+- 新建：`frontend/src/live2d/boot.ts`（启动 ~110）
+- 新建：`frontend/src/live2d/session.ts`（会话 ~165）
+- 改：`frontend/src/live2d-stage.ts`（删去对应段）
 
-**Step 1: engine.ts**
+- [ ] **步骤 1：types.ts**
 
-```ts
-export interface EngineInternal { /* 原 298-314 的 internal 类型，原样搬 */ }
-export function tuneEngine(model: Live2DModel): { internal: EngineInternal; allowAutoMotion: boolean };
-export function createMouthWiring(internal: EngineInternal): MouthWiring | null;
-```
+  搬 `StageAction`、`ExpressionSpec`、`ViewSettings`、`Live2DStageHandle`、`StageMountOptions` 及公共小类型（`DofKey`、`HeadRegion` 等）。对外类型全部 `export`。
 
-`tuneEngine` 依次执行原三段：禁 idle 动作组（243-274）、禁呼吸（276-288）、取 `internal`；返回值替代原来的 `internal` 变量与 `allowAutoMotion`。
+- [ ] **步骤 2：boot.ts**
 
-**Step 2: params.ts**
+  导出 `bootStage(options)`，返回 `{app, model, canvas, supported, disposeApp}`：WebGL2 预检、`ensureRuntime`、两个动态 import、`MAX_DPR` 常量、Stage 构造、`loadModel`。错误路径统一 `throw new Error("…")`（与现状文案一致）。
 
-```ts
-export const PARAM_IDS = { angleX: "ParamAngleX", ... } as const;
-export function idHandleName(h: unknown): string;
-export function createParamAccess(internal: EngineInternal): {
-  mask: Set<number>;
-  verifiedParamIndex(id: string): number;
-  writeIdx(idx: number, value: number): void;
-  setRawParam(name: string, value: number): void;
-};
-```
+- [ ] **步骤 3：session.ts**
 
-`writeIdx`/`setRawParam` 从 560-568、609-615 搬入，闭包只依赖 `internal` 与 `mask`。
+  导出 `openSession(model, app)`：`(model as any).internalModel` 取法、杀 idle 组、`autoBreath=false`、参数访问器（`paramIndex/read/write/has`、掩码、写入门禁、`paramMeta`）、嘴型接线（`ensureMouthWiring`）与 `mouthWiring` 读取。**不建自己的每帧循环**。
 
-**Step 3: 接线**：组装器里 `const {internal} = tuneEngine(model); const mouth = createMouthWiring(internal); const {mask: paramMask, verifiedParamIndex, writeIdx, setRawParam} = createParamAccess(internal);`
+- [ ] **步骤 4：让原文件改用新模块**
 
-**Step 4: 验证**（同 Task 1 Step 4）+ 冒烟看立绘页与「参数调试」抽屉都正常。
+  `mountLive2DStage` 开头改为调用三者；其余未拆部分仍留原地。确认无重复声明。
 
-**Step 5: 提交**
+- [ ] **步骤 5：验证**
 
-```bash
-git commit -m "refactor(live2d): 抽出 stage/engine 与 stage/params（引擎矫正、参数写入门禁）"
-```
+  `npx tsc --noEmit -p tsconfig.json` 0 错；`npx vitest run` 31 项全绿；`check-size -Warn` 正常；实机冒烟：启动 → 选择器 → 面板 → 立绘页能出现模型。
+
+- [ ] **步骤 6：提交**
+
+  `refactor(live2d): 抽出 types/boot/session（契约与地基）`
 
 ---
 
-### Task 3: voice.ts + expressions.ts（语音嘴型与表情层）
+## 任务 2：表现三件（motion → voice → micro）
 
-**Files:**
-- Create: `frontend/src/live2d/stage/voice.ts`
-- Create: `frontend/src/live2d/stage/expressions.ts`
-- Modify: `frontend/src/live2d-stage.ts`（删 392-531）
+**文件：**
+- 新建：`frontend/src/live2d/motion.ts`（~100）
+- 新建：`frontend/src/live2d/voice.ts`（~85）
+- 新建：`frontend/src/live2d/micro.ts`（~95）
+- 改：`frontend/src/live2d-stage.ts`
 
-**Step 1: voice.ts**
-
-```ts
-export interface VoiceReader { read(): number; debug(): { rms: number; db: number; target: number; level: number }; }
-export function createVoiceReader(): VoiceReader;                     // 原 readVoiceLevel + lastDebug
-export function attachMouthTicker(internal: EngineInternal, mouth: MouthWiring, voice: VoiceReader): void;  // 原 520-531
-export function bindAnalyser(node: AnalyserNode | null): void;        // 原 handle 里的语音绑定
-```
-
-**Step 2: expressions.ts**
-
-```ts
-export interface ExpressionLayer {
-  attach(): void;                       // 原 480-518 的 beforeModelUpdate
-  setWeight(id: string, weight: number, ms: number): void;
-  current(): string;
-  list(): ExpressionInfo[];
-  apply(spec: ExpressionSpec): void;    // 原 handle.setExpression
-}
-export function createExpressionLayer(opts: {
-  internal: EngineInternal; specs: ExpressionSpec[]; modelURL: string;
-  paramAccess: ReturnType<typeof createParamAccess>;
-}): ExpressionLayer;
-```
-
-**Step 3: 验证**：tsc/build/冒烟；另测「表情」是否仍能切换（详情页选表情或 `debugTetherState` 看权重变化）。
-
-**Step 4: 提交** `refactor(live2d): 抽出 stage/voice 与 stage/expressions`
+- [ ] **步骤 1：motion.ts** — `createMotion({model, actionPlayingRef})`：`actionSeq/actionPlaying`、`model.motionManager` 忙判定、`play`/`stop`（含 `startRandomMotion` 失败吞错、`stopAllMotions` 重置参数）。
+- [ ] **步骤 2：voice.ts** — `createVoice(session)`：analyser 状态、`readVoiceLevel()`、`tickMouth(dt)`（大小写两种口型 id、只写未占用的参数）。
+- [ ] **步骤 3：micro.ts** — `createMicro({model, clock})`：眨眼/视线/漂移字段，`tick(dt, now)` 返回是否改变了参数；保留 `AUTO_BLINK=false` 时只跑漂移的行为。
+- [ ] **步骤 4：接线** — 原文件里的这三个概念块替换为实例调用；`beforeModelUpdate` 中的微动与嘴型调用点暂不动（留到任务 6 交给 frame）。
+- [ ] **步骤 5：验证** — tsc / vitest / check-size / 冒烟（立绘页动一下、说一句话看口型）。
+- [ ] **步骤 6：提交** — `refactor(live2d): 抽出 motion/voice/micro（表现层）`
 
 ---
 
-### Task 4: layout.ts（尺寸/摆放/ResizeObserver）
+## 任务 3：表情（expression）
 
-**Files:**
-- Create: `frontend/src/live2d/stage/layout.ts`
-- Modify: `frontend/src/live2d-stage.ts`（删 767-827；`headRegion` 迁到 layout）
+**文件：**
+- 新建：`frontend/src/live2d/expression.ts`（~130）
+- 改：`frontend/src/live2d-stage.ts`
 
-**Step 1: 模块**
-
-```ts
-export interface Layout {
-  base(): { x: number; y: number };
-  setTetherOffset(x: number, y: number): void;
-  fit(): void; placeModel(): void; applySize(): void;
-  headRegion(): { x: number; y: number; w: number; h: number };
-  attach(host: HTMLElement): void;   // ResizeObserver + window resize
-  dispose(): void;
-}
-export function createLayout(args: { app: PIXI.Application; canvas: HTMLCanvasElement; model: Live2DModel; view: () => ViewSettings; fitRatio?: number }): Layout;
-```
-
-**Step 2: 验证**：拖动窗口大小、改「大小/左右/上下」滑杆，模型跟随不漂；「提线框架」红框与模型同步。
-
-**Step 3: 提交** `refactor(live2d): 抽出 stage/layout（尺寸适配与舞台摆放）`
+- [ ] **步骤 1：搬层** — `ExpressionLayer`：注册表、`exp3` 异步加载、`target/from/start/dur` 状态、`tick(dt)` 混合写参、`setExpression/expressions/debugExpr`。
+- [ ] **步骤 2：接线** — 原段删除，改为 `const expressions = createExpression(session)`；`beforeModelUpdate` 里表达式 tick 保持调用（位置不变，任务 6 再收）。
+- [ ] **步骤 3：验证** — tsc/vitest/check-size；实机在设置→详细设置里看情绪表情是否随数值变化。
+- [ ] **步骤 4：提交** — `refactor(live2d): 抽出 expression`
 
 ---
 
-### Task 5: probe.ts（探测与能力）
+## 任务 4：空间与提线（space → tether）
 
-**Files:**
-- Create: `frontend/src/live2d/stage/probe.ts`
-- Modify: `frontend/src/live2d-stage.ts`（删 619-766）
+**文件：**
+- 新建：`frontend/src/live2d/space.ts`（~155）
+- 新建：`frontend/src/live2d/tether.ts`（~130）
+- 改：`frontend/src/live2d-stage.ts`
 
-**Step 1: 模块**
-
-```ts
-export interface ProbeKit {
-  handler(): void; reset(): void;
-  paramInfo(id: string): ParamInfo | null;
-  paramIds(): string[];
-  shot(writes: Record<string, number>): Shot;
-  capabilities(): CapabilityView;
-}
-export function createProbe(args: {
-  internal: EngineInternal; model: Live2DModel;
-  paramAccess: ReturnType<typeof createParamAccess>;
-  mouth: MouthWiring | null; layout: Layout; view: () => ViewSettings;
-}): ProbeKit;
-```
-
-注意：`probeShot` 依赖 `PROBE_CLOCK`、`probeDefaults`、`ticker 停摆`（`app.ticker.stop/start` 由组装器传入 `pauseTicker/resumeTicker` 回调，别在模块里摸 `app`）。
-
-**Step 2: 验证**：立绘页「自动探测」能跑完并出结果页；`debugTetherState()` 返回结构不变。
-
-**Step 3: 提交** `refactor(live2d): 抽出 stage/probe（参数探测与能力表）`
+- [ ] **步骤 1：space.ts** — `createSpace({app, model, canvas, options, onLayout})`：`baseX/baseY/scale/fit/placeModel/applySize/headRegion`、`attach/detach/resize`、`ResizeObserver`、`applyView`、`metrics`。`onLayout` 由 stage 接 tether 的 `refresh()`。
+- [ ] **步骤 2：tether.ts** — `createTether({model, session, space, app})`：`CoordRuntime`、`runtime`、`overlay`（`mountDebugOverlay/setDebugVisible`）、`regionSpec`、`dofListener`、`setTetherDof/onTetherDof/debugTetherState/setCalib`。
+- [ ] **步骤 3：接线** — 删除原段；`placeModel` 与 `applySize` 改为调用 space，`overlay.refresh` 通过 `onLayout` 回调。注意"先 space 后 tether"的初始化顺序。
+- [ ] **步骤 4：验证** — tsc/vitest/check-size；实机立绘页：换背景、缩放/左右/上下滑块生效、参数调试抽屉可开、全部归正可用、手动接线弹窗能载入表格。
+- [ ] **步骤 5：提交** — `refactor(live2d): 抽出 space/tether（空间与提线）`
 
 ---
 
-### Task 6: micro.ts + motion.ts（微动与动作队列）
+## 任务 5：探测（probe）
 
-**Files:**
-- Create: `frontend/src/live2d/stage/micro.ts`
-- Create: `frontend/src/live2d/stage/motion.ts`
-- Modify: `frontend/src/live2d-stage.ts`（删 533-586 与 handle 里的动作方法）
+**文件：**
+- 新建：`frontend/src/live2d/probe.ts`（~190，单概念，允许较长）
+- 改：`frontend/src/live2d-stage.ts`
 
-**Step 1: motion.ts**：`playAction/stopAction` 队列、`actionSeq/actionPlaying`、`motionBusy`。
-
-```ts
-export interface MotionQueue { play(action: StageAction): Promise<boolean>; stop(): void; busy(): boolean; playing(): number; }
-export function createMotionQueue(model: Live2DModel): MotionQueue;
-```
-
-**Step 2: micro.ts**：`createMicro({internal, paramAccess, view, motionBusy})` → `{ tick(dt), state(), setEnabled(bool) }`。
-
-**Step 3: 验证**：立绘页点「动作」能播，播完回归；静止时无异常抖动（AUTO_BLINK 仍为 false）。
-
-**Step 4: 提交** `refactor(live2d): 抽出 stage/motion 与 stage/micro`
+- [ ] **步骤 1：搬层** — `createProbe({app, model, session, space, pauseTicker, resumeTicker})`：`probeDefaults`、`snapshotShot`、`paramInfo`、`paramIds`、`capabilities`、`writes`、`reset`。probe 不直接触碰 `app.ticker`，用注入的 pause/resume。
+- [ ] **步骤 2：接线** — 原段删除；handle 的 `probe` 对象改为委托。
+- [ ] **步骤 3：验证** — tsc/vitest/check-size；实机：立绘页"自动探测"能跑完并写入接线（若耗时过长，至少确认弹窗/进度不报错），`probe.paramIds()` 返回非空。
+- [ ] **步骤 4：提交** — `refactor(live2d): 抽出 probe（定帧快照与事实枚举）`
 
 ---
 
-### Task 7: 组装器收口
+## 任务 6：每帧装配（frame）
 
-**Files:**
-- Modify: `frontend/src/live2d-stage.ts`（只剩类型、ctx 组装、handle、WebGL lost）
+**文件：**
+- 新建：`frontend/src/live2d/frame.ts`（~60）
+- 改：`frontend/src/live2d-stage.ts`
 
-**Step 1: 目标结构**
-
-```ts
-// ── 类型（从 types 再导出，保持外部 import 不变） ──
-// ── 组装：boot → engine → params → voice/expr → layout → probe → motion/micro ──
-// ── handle：每个方法一行委托 ──
-// ── WebGL lost → onStatus("error") ──
-```
-
-**Step 2: 验证**：`tsc` 0、build 0、冒烟全页走一遍（聊天/服务/模组/设置/立绘/外观/日志 + 参数调试 + 自动探测 + 手动接线）。
-
-**Step 3: 收紧闸门**：`$caps['live2d-stage.ts']` 设为实际行数（目标 ≤400），并确认所有新文件 ≤300、`check-size` 全绿。
-
-**Step 4: 提交** `refactor(live2d): 组装器收口，舞台拆分为 8 个 stage 模块`
+- [ ] **步骤 1：搬层** — `createFrame({micro, voice, expression, space, tether, session})`，实现唯一的 `beforeModelUpdate`：清掩码 → `micro.tick` → `voice.tickMouth` → `expression.tick` → `runtime.tick(now)` → `placeModel()` → 清掩码。
+- [ ] **步骤 2：接线** — 原 `beforeModelUpdate` 整段删除，改为 `model.on("beforeModelUpdate", frame.tick)`；`probe` 的 pause/resume 仍在这里暴露给 stage。
+- [ ] **步骤 3：验证** — tsc/vitest/check-size；实机观察：模型待机有微动/呼吸、说话有口型、表情能变、参数调试里的几何框随缩放移动。
+- [ ] **步骤 4：提交** — `refactor(live2d): 抽出 frame（每帧装配次序）`
 
 ---
 
-### Task 8（可选）: handle 再拆
+## 任务 7：外壳收口（stage → index → 删原文件）
 
-若组装器仍 >300：把 handle 拆 `stage/handle/{motion,expression,view,tether,probe}.ts`，每个返回方法对象，组装器 `Object.assign`。此任务独立提交，可延后。
+**文件：**
+- 新建：`frontend/src/live2d/stage.ts`（~150）
+- 新建：`frontend/src/live2d/index.ts`（~15）
+- 改：`frontend/src/live2d-stage.ts` → 改为 3 行 re-export
+- 改：`文档\开发约定.md`（§3 待拆清单里删掉 live2d-stage.ts）
+
+- [ ] **步骤 1：stage.ts** — 组装顺序：boot → session → motion → expression → voice → micro → space → tether → probe → frame；`buildHandle()` 暴露 30 个方法（纯委托）；`attach/detach`、`webglcontextlost/restored`、`dispose`。
+- [ ] **步骤 2：index.ts** — 导出 `mountLive2DStage`、`isLive2DSupported`、`prefetchLive2D` 与公共类型。
+- [ ] **步骤 3：旧路径收口** — `live2d-stage.ts` 改成 `export * from "./live2d/index";`（3 行，保留 docblock 一句话）。确认全仓库 import 不改也能编译。
+- [ ] **步骤 4：全量验证** — `npx tsc`、`npx vitest run`、`powershell -File tools\check-size.ps1`（应全部 ≤400，且无 `(no docblock)`）、`powershell -File tools\build.ps1`（0 错，exe 大小与 17.4 MB 同量级）。
+- [ ] **步骤 5：实机全流程冒烟** — 选择器 → 库蓉 → 聊天发一句 → 立绘页（模型、换背景、参数调试、手动接线、自动探测、全部归正）→ 设置详细设置 → 日志页。逐条截图确认。
+- [ ] **步骤 6：收尾文档** — `docs/plans/2026-12-11-live2d-concept-map.md` 末尾追加"落地结果"小节（实际行数表）；`docs/panel-frontend.md` 的模块清单补一行 `live2d/` 十二文件。
+- [ ] **步骤 7：提交** — `refactor(live2d): 完成按概念拆分，stage 收口`
 
 ---
 
 ## 风险与回滚
 
-| 风险 | 处置 |
-|---|---|
-| 移动后闭包变量名不一致导致 `undefined` | 每任务只搬一个区块，tsc 立即可见；冒烟必须真机 |
-| `beforeModelUpdate` 多注册一次（表情/嘴型） | 每个任务后检查注册次数（`internal.on` 计数日志），确认仍各 1 次 |
-| `app.ticker` 停摆与探测互相干扰 | probe 模块只收 `pauseTicker/resumeTicker` 回调 |
-| 单任务过大 | 8 个任务各自可回滚；任一冒烟失败 `git revert` 该提交 |
-
-**验收：** `live2d-stage.ts` 减到 ≤400 行（Task 8 后 ≤300）、`check-size` 全绿、立绘页全功能手测通过、`文档\开发约定.md` §3 的待拆清单删掉 live2d-stage 一行。
+- 每个任务一次提交，任一任务失败 `git reset --hard HEAD` 即可退回上一可运行点。
+- 最常见失败是"闭包引用漏改"：tsc 会直接报未定义标识符，按报错逐个改；不要用 `any` 掩盖。
+- 若某任务后实机立绘页空白，先查 `beforeModelUpdate` 是否被注册两次（旧段未删净）。
