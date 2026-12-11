@@ -117,6 +117,9 @@ export function createLive2DPage(ctx: PanelCtx) {
     };
 
     const parkLive2D = () => {
+        // 空闲自动动作的计时器也必须停：它每 tick 都会续期，
+        // 只靠 stage/stage 判空是停不下来的。
+        stopIdleRunner();
         stopActionPoll();
         live2dScheduler?.reset();
         live2dStage?.detach();

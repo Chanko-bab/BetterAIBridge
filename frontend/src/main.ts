@@ -21,7 +21,7 @@ const mode: "selector" | "agent" | "create" | "detail" | "downloads" | "nanny" =
                         : "selector";
 const initialSlug = params.get("slug") || "";
 const initialName = params.get("name") || "";
-const initialPage: PageKey = ["chat", "services", "mods", "settings", "appearance", "logs"].includes(params.get("page") || "")
+const initialPage: PageKey = ["chat", "services", "mods", "settings", "live2d", "appearance", "logs"].includes(params.get("page") || "")
     ? (params.get("page") as PageKey)
     : "chat";
 

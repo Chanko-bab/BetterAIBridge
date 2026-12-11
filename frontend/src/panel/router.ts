@@ -30,6 +30,14 @@ export type AgentMountInput = {
     initialPage: PageKey;
 };
 
+// 每个页签自己负责"离开时"要收的摊子：聊天停轮询、日志停轮询、
+// 立绘卸舞台。集中登记，切页时只跑上一个页签的 leave。
+const PAGE_LEAVE: Partial<Record<PageKey, () => void>> = {
+    chat: stopProactiveLoop,
+    live2d: parkLive2D,
+    logs: stopLogsPoll,
+};
+
 export function mountAgentPanel(input: AgentMountInput): void {
     const {app, agent, runtime, initialName, initialSlug, initialPage} = input;
     const ctx = buildShell({app, agent, runtime, initialName, initialSlug, pages: PAGES});
@@ -41,15 +49,15 @@ export function mountAgentPanel(input: AgentMountInput): void {
     const renderSettings = () => renderSettingsPage(ctx);
     const renderAppearance = () => renderAppearancePage(ctx);
     const renderLogs = () => renderLogsPage(ctx);
-    const renderPage = (key: string) => {
+    let currentPage: PageKey | null = null;
+    const renderPage = (key: PageKey) => {
         const label = PAGES.find(([k]) => k === key)?.[1] || "聊天";
         title.textContent = label;
-        parkLive2D();
+        if (currentPage) PAGE_LEAVE[currentPage]?.();
+        currentPage = key;
         panelMain.scrollTop = 0;
         panelHead.style.display = key === "chat" ? "none" : "";
         pageActions.innerHTML = "";
-        stopProactiveLoop();
-        stopLogsPoll();
         panelMain.classList.toggle("chat-mode", key === "chat");
         document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((btn) => {
             btn.classList.toggle("active", btn.dataset.page === key);
@@ -90,7 +98,7 @@ export function mountAgentPanel(input: AgentMountInput): void {
         }
     });
     document.querySelectorAll<HTMLButtonElement>(".nav-item[data-page]").forEach((btn) => {
-        btn.addEventListener("click", () => renderPage(btn.dataset.page || "chat"));
+        btn.addEventListener("click", () => renderPage((btn.dataset.page || "chat") as PageKey));
     });
     window.addEventListener("keydown", (event) => {
         if (!event.altKey || !/^[1-7]$/.test(event.key)) return;
