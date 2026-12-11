@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -127,7 +128,38 @@ func (s *Store) flushAggregate(b *aggBatch) {
 	go s.replyToBatch(b, events)
 }
 
+// callToken 匹配回复末尾的「动作调用」：<<call:动作名 {"参数":...}>>
+// 与 live2d 的 <<act:id>> 同一思路：只认整行、只认最后一行，正文里的不执行。
+var callTokenRE = regexp.MustCompile(`^<<call:([a-zA-Z][a-zA-Z0-9_-]*)\s*(\{.*\})?>>$`)
+
+// parseCallToken 从回复里取动作：返回去掉标记的正文、动作名与参数。
+func parseCallToken(reply string) (clean, action string, params map[string]any) {
+	lines := strings.Split(strings.ReplaceAll(reply, "\r\n", "\n"), "\n")
+	last := len(lines) - 1
+	for last >= 0 && strings.TrimSpace(lines[last]) == "" {
+		last--
+	}
+	if last < 0 {
+		return reply, "", nil
+	}
+	m := callTokenRE.FindStringSubmatch(strings.TrimSpace(lines[last]))
+	if m == nil {
+		return reply, "", nil
+	}
+	if strings.TrimSpace(m[2]) != "" {
+		if err := json.Unmarshal([]byte(m[2]), &params); err != nil {
+			return reply, "", nil // 参数坏了就整条不执行，正文照发
+		}
+	}
+	clean = strings.TrimSpace(strings.Join(append(lines[:last], lines[last+1:]...), "\n"))
+	if clean == "" {
+		return reply, "", nil
+	}
+	return clean, m[1], params
+}
+
 // replyToBatch 请内核生成一句回复，再把回复回传给模组（run 动词）。
+// 回复里若带 <<call:动作 {...}>>，先执行一次动作（run + 注册建议），再回传正文。
 func (s *Store) replyToBatch(b *aggBatch, events []aggEvent) {
 	ids := make([]string, 0, len(events))
 	for _, e := range events {
@@ -140,7 +172,23 @@ func (s *Store) replyToBatch(b *aggBatch, events []aggEvent) {
 	}
 	s.logModuleEvent(b.key.Module, "OK", fmt.Sprintf("reply %s id=%s refs=%d", b.key.Instance, hubID, len(ids)))
 
+	clean, action, params := parseCallToken(reply)
+	if action != "" {
+		payload := map[string]any{"instance": b.key.Instance, "action": action, "params": params}
+		if out, aerr := newModuleRPC(s, b.key.Module).call("run", payload); aerr != nil {
+			s.logModuleEvent(b.key.Module, "REJECT", "动作失败："+aerr.Error())
+		} else {
+			s.logModuleEvent(b.key.Module, "OK", "action "+action)
+			s.applyRegisterSuggestions(b.key.Module, out)
+		}
+	}
+
 	// 阶段二：回传模组。模组没运行/没实现 run 只记日志，不影响 hub 已写下的回复。
+	s.forwardReply(b, clean, ids)
+}
+
+// forwardReply 把最终正文交给模组 run。
+func (s *Store) forwardReply(b *aggBatch, reply string, ids []string) {
 	payload := map[string]any{
 		"instance":   b.key.Instance,
 		"reply":      reply,
@@ -148,8 +196,8 @@ func (s *Store) replyToBatch(b *aggBatch, events []aggEvent) {
 	}
 	if out, err := newModuleRPC(s, b.key.Module).call("run", payload); err != nil {
 		s.logModuleEvent(b.key.Module, "REJECT", "回传模组失败："+err.Error())
+		return
 	} else {
-		// P5：回复动作也可能带回注册建议。
 		s.applyRegisterSuggestions(b.key.Module, out)
 	}
 }

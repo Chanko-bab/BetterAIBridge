@@ -210,9 +210,9 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 **目标**：QQ 例子跑通。
 
-- [ ] `run` 支持 function=kind（动作调用）——TODO：智能体工具链路未接，目前 run 只由面板「测试调用」和回复回传发起
+- [x] 回复里的动作调用：模型最后一行写 `<<call:动作 {参数}>>`，启动器先执行一次 `run`（动作）再回传正文（`module_aggregate.go` 的 `parseCallToken`）
 - [x] 动作响应里的 `register` 建议 → 注册/审批（`module_actions.go`，approval→待审批、auto→生效，幂等）
-- [ ] demo 模拟：发现群 → 进群 → 注册 → 事件 → 回复——demo 的 `run` 已支持 `{"action":"join"}` 返回注册建议，端到端脚本待 P5 收尾
+- [x] demo 模拟：发现群 → 进群 → 注册 → 事件 → 回复——demo 的 `run` 支持 `{"action":"join"}` 返回注册建议；端到端自动化 `module_e2e_test.go`（装包→绑定→审批→权限→启用→事件→窗口→回复→动作→注册→回传）
 
 **验收**：脚本走完 §6 的端到端流程。
 
