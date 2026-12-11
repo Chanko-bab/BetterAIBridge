@@ -301,6 +301,8 @@ func (k *Kernel) Start() error {
 	mux.HandleFunc("/emotion", k.handleEmotion)
 	mux.HandleFunc("/prompt", k.handlePrompt)
 	mux.HandleFunc("/background", k.handleBackground)
+	// P3：模组事件（由启动器回调网关校验后转发；内核只负责写 hub）。
+	mux.HandleFunc("/v1/modules/event", k.handleModuleEvent)
 	k.server = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		_ = k.server.Serve(ln)
@@ -329,6 +331,16 @@ func (k *Kernel) Port() int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.port
+}
+
+// URL 返回内核自己的 loopback 地址（没启动时返回空字符串）。
+func (k *Kernel) URL() string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.port == 0 {
+		return ""
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", k.port)
 }
 
 func (k *Kernel) Status() KernelStatus {
@@ -1192,6 +1204,95 @@ func (k *Kernel) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": reply})
+}
+
+// moduleEventBody 是启动器转发进来的模组事件（P3）。
+type moduleEventBody struct {
+	Project    string   `json:"project"`
+	Function   string   `json:"function"`
+	Actor      string   `json:"actor"`
+	Text       string   `json:"text"`
+	Intent     string   `json:"intent,omitempty"`
+	References []string `json:"references,omitempty"`
+	Visibility string   `json:"visibility,omitempty"`
+	Importance int      `json:"importance,omitempty"`
+	Summary    string   `json:"summary,omitempty"`
+	Source     string   `json:"source,omitempty"`
+}
+
+// handleModuleEvent 写一条来自 PBAB 的事件。鉴权与准入在启动器网关做过了，
+// 这里只做字段兜底：hub 的唯一写者仍然是内核。
+func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只接受 POST"})
+		return
+	}
+	var body moduleEventBody
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是 JSON"})
+		return
+	}
+	text := strings.TrimSpace(body.Text)
+	if text == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "text 不能为空"})
+		return
+	}
+	actor := strings.TrimSpace(body.Actor)
+	if actor == "" {
+		actor = ActorUser
+	}
+	switch actor {
+	case ActorUser, ActorAgent, ActorGuest:
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "actor 只能是 用户/智能体/第三方"})
+		return
+	}
+	visibility := strings.ToLower(strings.TrimSpace(body.Visibility))
+	if visibility == "" {
+		visibility = VisibilityAgent
+	}
+	switch visibility {
+	case VisibilityAgent, VisibilityDebug:
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "visibility 只能是 agent/debug"})
+		return
+	}
+	project := strings.TrimSpace(body.Project)
+	if project == "" {
+		project = "PBAB"
+	}
+	function := strings.TrimSpace(body.Function)
+	if function == "" {
+		function = "event"
+	}
+	importance := body.Importance
+	if importance <= 0 {
+		importance = 1
+	}
+	source := strings.TrimSpace(body.Source)
+	if source == "" {
+		source = "pbab"
+	}
+	id, hubOK, _ := k.recordRef(HubEvent{
+		At:         time.Now().Format("2006-01-02 15:04"),
+		Project:    project,
+		Function:   function,
+		Actor:      actor,
+		Text:       text,
+		Intent:     strings.TrimSpace(body.Intent),
+		References: body.References,
+		Knowledge:  KnowledgeObserved,
+		Importance: importance,
+		Visibility: visibility,
+		Summary:    strings.TrimSpace(body.Summary),
+		Source:     source,
+	})
+	if !hubOK {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "写信息统筹失败"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

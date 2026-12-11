@@ -439,6 +439,8 @@ func runAgent(st *Store, slug string) error {
 	if err := kernel.Start(); err != nil {
 		return fmt.Errorf("启动内核: %w", err)
 	}
+	// P3：模组事件由启动器网关转给内核写 hub，先把地址记到 Store 上。
+	st.SetKernelURL(kernel.URL())
 	kernel.StartMemory()
 	// 历史大块后台慢慢拆：每次启动最多 200 块，拆过的不再拆。
 	go func() {

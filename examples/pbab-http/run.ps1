@@ -28,6 +28,35 @@ function Send-Register {
     }
 }
 
+function Start-EventPusher {
+    if (-not $launcher) { return $null }
+    # 事件推送放后台：监听循环要立刻开始，否则测试调用会连不上。
+    return Start-Job -ScriptBlock {
+        param($l, $t, $m)
+        $events = @(
+            @{ instance = "msg:demo-1"; actor = "user";  intent = "消息"; text = "在群里问：今晚有空吗？" },
+            @{ instance = "msg:demo-1"; actor = "agent"; intent = "消息"; text = "已回复：有空，等我一下。" },
+            @{ instance = "msg:demo-1"; actor = "guest"; intent = "hint"; text = "群 demo-1 有 3 条未读"; importance = 2 }
+        )
+        foreach ($e in $events) {
+            $body = $e | ConvertTo-Json -Compress
+            # 权限默认关；用户勾「进入上下文」之前会被拒，重试到成功或放弃。
+            for ($i = 0; $i -lt 15; $i++) {
+                try {
+                    Invoke-RestMethod -Method Post -Uri "$l/v1/modules/event" `
+                        -Headers @{ "X-Bab-Token" = $t; "X-Bab-Module" = $m } `
+                        -ContentType "application/json; charset=utf-8" -Body $body | Out-Null
+                    Write-Host "event ok: $($e.text)"
+                    break
+                } catch {
+                    if ($i -eq 14) { Write-Host "event give up: $($e.text) -> $($_.Exception.Message)" }
+                    Start-Sleep -Seconds 3
+                }
+            }
+        }
+    } -ArgumentList $launcher, $token, $moduleID
+}
+
 function Write-Response($stream, [int]$status, [string]$body) {
     $reason = @{ 200 = "OK"; 401 = "Unauthorized"; 404 = "Not Found"; 405 = "Method Not Allowed" }[$status]
     if (-not $reason) { $reason = "OK" }
@@ -43,6 +72,7 @@ $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopba
 $listener.Start()
 Write-Host "listen 127.0.0.1:$port"
 Send-Register
+$null = Start-EventPusher
 
 try {
     while ($true) {

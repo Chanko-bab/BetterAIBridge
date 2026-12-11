@@ -64,8 +64,7 @@ func (s *Store) ensureGateway() (string, error) {
 		}
 		writeJSON(w, http.StatusOK, inst)
 	})
-	mux.HandleFunc("/v1/functions/unregister", func(w http.ResponseWriter, r *http.Request) {
-		if !s.gatewayAuth(w, r) {
+	mux.HandleFunc("/v1/functions/unregister", func(w http.ResponseWriter, r *http.Request) {		if !s.gatewayAuth(w, r) {
 			return
 		}
 		var req struct {
@@ -83,6 +82,9 @@ func (s *Store) ensureGateway() (string, error) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": req.ID})
 		}
 	})
+
+	// P3：事件上行。校验绑定/启用/实例/权限后转给内核写 hub。
+	mux.HandleFunc("/v1/modules/event", s.handleModuleEvent)
 
 	srv := &http.Server{Handler: mux}
 	go func() { _ = srv.Serve(ln) }()

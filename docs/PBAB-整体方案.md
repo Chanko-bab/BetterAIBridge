@@ -188,10 +188,10 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 **目标**：模组事件进 hub。
 
-- [ ] 内核路由 `POST /v1/modules/event`（token/绑定/实例/启用/权限校验）
-- [ ] hub 行字段扩展（project/function/object/intents/references/visibility）+ 旧行兼容
-- [ ] `discover` 保留实例
-- [ ] 拒绝日志
+- [x] 内核路由 `POST /v1/modules/event`（token/绑定/实例/启用/权限校验）
+- [x] hub 行字段扩展（project/function/actor/intent/references/visibility/source）+ 旧行兼容
+- [x] `discover` 保留实例
+- [x] 拒绝日志（`logs/module_rpc.log` 的 `event REJECT`）
 
 **验收**：demo 推 3 条事件（user/agent/hint），hub 里字段齐全；未启用实例的事件被拒且留日志。
 

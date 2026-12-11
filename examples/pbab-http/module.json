@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "description": "P2 传输层验收用的最小 PBAB：PowerShell TcpListener 起 /health 与四个动词，起来后向启动器注册一个功能实例。",
   "author": {"name": "BetterAIbridge"},
-  "registration": "approval",
+  "registration": "auto",
   "entry": "run.cmd",
   "functions": [
     {

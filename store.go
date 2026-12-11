@@ -91,6 +91,22 @@ type Store struct {
 	ports modulePorts
 	// gatewayURL 是启动器给模组回调自己的地址（如 http://127.0.0.1:52341）。
 	gatewayURL string
+	// kernelURL 是当前面板内核的地址（如 http://127.0.0.1:52342），P3 事件转发用。
+	kernelURL string
+}
+
+// SetKernelURL 记录内核地址；内核没起来时为空。
+func (s *Store) SetKernelURL(u string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.kernelURL = strings.TrimSpace(u)
+}
+
+// KernelURL 返回内核地址（可能为空）。
+func (s *Store) KernelURL() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.kernelURL
 }
 
 func dataRoot() string {
