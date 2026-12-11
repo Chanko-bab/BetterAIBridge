@@ -28,7 +28,12 @@
 | `logs.ts` | 日志：面板日志 + 信息统筹事件 |
 | `panel/live2d.ts` | 立绘页编排：挂舞台、动作轮询、导入/替换/移除、标定接线入口 |
 | `panel/live2d-page/storage.ts` | 标定持久化（localStorage 键、按模型哈希存表） |
-| `panel/live2d-page/calib.ts` | 自动探测弹窗（预提取 + 深度提取 + AI 建议） |
+| `panel/live2d-page/calib.ts` | 自动探测的入口与编排（预提取草稿 → 深提取进度 → 结果页） |
+| `panel/live2d-page/calib-saved.ts` | 已存标定的回显（清除 / 改一行 / 重新标定）※ 当前 UI 无入口，见台账 P2 |
+| `panel/live2d-page/calib-result.ts` | 深提取结果页（判定、标定表、待确认行、复制） |
+| `panel/live2d-page/calib-ai.ts` | AI 补全（保姆）：生成探测包 → 看图 → 合并回表 |
+| `panel/live2d-page/calib-table.ts` | 标定表 HTML 片段（已存与结果共用） |
+| `panel/live2d-page/calib-context.ts` | 标定弹窗的共享上下文类型 |
 | `panel/live2d-page/wiring.ts` | 手动接线弹窗（线 → 参数映射表） |
 | `panel/live2d-page/mount/background.ts` | 背景侧栏（图/视频、显隐、不透明度、适配） |
 | `panel/live2d-page/mount/tether.ts` | 提线侧栏（24 行滑条 + 参数调试抽屉 + 双向同步） |
