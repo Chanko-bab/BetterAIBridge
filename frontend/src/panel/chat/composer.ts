@@ -3,7 +3,8 @@
 import {AppService} from "../../../bindings/betteraibridge";
 import {toast} from "../core";
 
-export const bindComposer = (input: HTMLTextAreaElement, sendBtn: HTMLButtonElement, onSend: () => void): void => {
+// signal 由页面卸载时 abort：window 级监听不会随 DOM 消失，必须显式解绑。
+export const bindComposer = (input: HTMLTextAreaElement, sendBtn: HTMLButtonElement, onSend: () => void, signal?: AbortSignal): void => {
     let typingTimer: number | undefined;
     const markTyping = (on: boolean) => {
         window.clearTimeout(typingTimer);
@@ -21,8 +22,8 @@ export const bindComposer = (input: HTMLTextAreaElement, sendBtn: HTMLButtonElem
     });
     sendBtn.addEventListener("click", onSend);
 
-    window.addEventListener("blur", () => { void AppService.SetChatActivity("unfocused", true); });
-    window.addEventListener("focus", () => { void AppService.SetChatActivity("unfocused", false); });
+    window.addEventListener("blur", () => { void AppService.SetChatActivity("unfocused", true); }, {signal});
+    window.addEventListener("focus", () => { void AppService.SetChatActivity("unfocused", false); }, {signal});
 
     document.querySelectorAll<HTMLButtonElement>("[data-l4]").forEach((btn) => {
         btn.addEventListener("click", () => toast(`${btn.dataset.l4}会在后续接回`));

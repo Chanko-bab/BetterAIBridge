@@ -371,6 +371,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 <div class="l2d-actions-row">
                     <button class="btn" data-l2d-wiring>手动接线</button>
                     <button class="btn" data-l2d-calib>自动探测</button>
+                    <button class="btn" data-l2d-calib-view>查看标定</button>
                 </div>
                 <div class="l2d-actions-row">
                     <button class="btn" data-l2d-import>替换</button>
@@ -380,6 +381,8 @@ export function createLive2DPage(ctx: PanelCtx) {
             </div>`;
         side.querySelector("[data-l2d-wiring]")?.addEventListener("click", () => openWiring(info));
         side.querySelector("[data-l2d-calib]")?.addEventListener("click", () => openCalib(info, { fresh: true, withAI: true }));
+        // 只读回显：有存档显示已存标定（可重新标定/清除），没有存档就落到预提取草稿。
+        side.querySelector("[data-l2d-calib-view]")?.addEventListener("click", () => openCalib(info));
         side.querySelector("[data-l2d-open]")?.addEventListener("click", () => { void AppService.OpenLive2DFolder(target).catch((err) => toast(String(err))); });
         side.querySelector("[data-l2d-import]")?.addEventListener("click", async () => {
             const ok = await askLive2D(`替换「${live2dModelName(info)}」？旧模型文件会被删掉。`, "替换");

@@ -1,4 +1,4 @@
-# 控制面板前端结构（frontend/src）
+﻿# 控制面板前端结构（frontend/src）
 
 一份"找代码"用的地图：改了哪个页面、加页签、动立绘，先看这里。
 
@@ -21,11 +21,11 @@
 | `types.ts` | `PageKey`、`AgentView`、`RuntimeInfo` 等共享类型 |
 | `core.ts` | `esc` / `toast` / `errText` / `fmtBytes` / `pageErrorCard` |
 | `chat.ts` | 兼容入口（3 行再导出）；实现见 `chat/` 下七个小概念 |
-| `chat/page.ts` | 聊天页组装：骨架 DOM + 五处接线（消息流 / 语音 / 保姆栏 / 状态 / 输入区） |
+| `chat/page.ts` | 聊天页组装：骨架 DOM + 五处接线；window 监听挂 AbortController，切页由 `disposeChatPage` 统一解绑 |
 | `chat/conversation.ts` | 消息流与回合状态机：一次 SendChat 的段落地、发声、打断、历史加载 |
 | `chat/voice.ts` | 语音进出：朗读开关、合成取音、录音 → 转写、按住说话键 |
 | `chat/nanny.ts` / `chat/presence.ts` | 保姆栏（空栏即正常）/ 在线·忙碌 |
-| `chat/composer.ts` / `chat/proactive.ts` | 输入区（Enter / 打字中 / 工具键）/ 主动开口轮询（15s，切页停） |
+| `chat/composer.ts` / `chat/proactive.ts` | 输入区（Enter / 打字中 / 工具键）/ 主动开口轮询（15s 进队列，回合结束后落下，不朗读） |
 | `services.ts` | 服务：内核端口/状态、各服务开关 |
 | `mods.ts` | 兼容入口（1 行再导出）；实现见 `mods/` |
 | `mods/page.ts` | 列表页：安装 .pbab、启动/停止、绑定/解绑、卸载、刷新，绑定走事件委托 |

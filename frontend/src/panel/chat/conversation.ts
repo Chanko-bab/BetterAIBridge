@@ -131,11 +131,14 @@ export const createConversation = (
         drainProactive();
     };
 
+    // 主动开口走队列，但只在「没有回合在跑」时落地：不抢话、不打断、不朗读
+    // （与旧行为一致——它属于旁注，不是一次回复，因此不 Ack、不进语音）。
     const drainProactive = () => {
-        if (activeReply || !queue.length) return;
+        if (activeReply || awaiting || !queue.length) return;
         const m = queue.shift()!;
-        const segs = m.segments && m.segments.length ? m.segments : [m.content];
-        void speak({text: m.content, segments: segs} as ChatReply, {ack: false});
+        messages.push({who: "agent", text: m.content, fresh: true});
+        paint();
+        if (queue.length) drainProactive();
     };
 
     const runTurn = async (value: string) => {

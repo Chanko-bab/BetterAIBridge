@@ -1,7 +1,7 @@
 import {AppService} from "../../bindings/betteraibridge";
 import {toast, pageErrorCard} from "./core";
 import {buildShell} from "./shell";
-import {renderChatPage, stopProactiveLoop} from "./chat";
+import {renderChatPage, disposeChatPage} from "./chat";
 import {renderServicesPage} from "./services";
 import {renderModsPage} from "./mods";
 import {renderSettingsPage} from "./settings";
@@ -34,7 +34,7 @@ export type AgentMountInput = {
 // 每个页签自己负责"离开时"要收的摊子：聊天停轮询、日志停轮询、
 // 立绘卸舞台。集中登记，切页时只跑上一个页签的 leave。
 export const PAGE_LEAVE: Partial<Record<PageKey, () => void>> = {
-    chat: stopProactiveLoop,
+    chat: disposeChatPage,
     live2d: parkLive2D,
     logs: stopLogsPoll,
 };

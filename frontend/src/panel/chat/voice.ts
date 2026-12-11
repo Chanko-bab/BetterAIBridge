@@ -33,7 +33,7 @@ export type ChatVoice = {
     stopRecorder: (transcribe: boolean) => Promise<void>;
     stopRecording: () => void;
     bindMicButton: (el: HTMLButtonElement) => void;
-    bindPtt: () => void;
+    bindPtt: (signal?: AbortSignal) => void;
     stopPlayback: () => void;
 };
 
@@ -216,7 +216,7 @@ export const createChatVoice = (getInput: () => HTMLTextAreaElement | null): Cha
     };
 
     const pttKey = () => (voiceCfg?.pttKey || "Alt");
-    const bindPtt = (): void => {
+    const bindPtt = (signal?: AbortSignal): void => {
         window.addEventListener("keydown", (ev) => {
             const target = ev.target as HTMLElement | null;
             if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
@@ -225,13 +225,13 @@ export const createChatVoice = (getInput: () => HTMLTextAreaElement | null): Cha
             ev.preventDefault();
             pttDown = true;
             void startRecorder();
-        });
+        }, {signal});
         window.addEventListener("keyup", (ev) => {
             if (!pttDown) return;
             if (!comboMatches(ev, pttKey())) return;
             pttDown = false;
             void stopRecorder(true);
-        });
+        }, {signal});
     };
 
     return {

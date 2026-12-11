@@ -8,7 +8,7 @@ import {createChatVoice} from "./voice";
 import {bindPresence} from "./presence";
 import {mountNanny} from "./nanny";
 import {bindComposer} from "./composer";
-import {startProactivePoll} from "./proactive";
+import {startProactivePoll, stopProactiveLoop} from "./proactive";
 
 function chatPlaceholder(agent: AgentView | null): string {
     // The program never decides what an agent is; the wizard's gender field is
@@ -21,7 +21,19 @@ function chatPlaceholder(agent: AgentView | null): string {
     return `跟${subject}说点什么…（Enter 发送，Shift+Enter 换行）`;
 }
 
+// window 级监听（PTT、失焦、主动轮询）不会随 DOM 一起消失，切页时由路由统一 abort。
+let pageAbort: AbortController | null = null;
+
+export const disposeChatPage = (): void => {
+    pageAbort?.abort();
+    pageAbort = null;
+    stopProactiveLoop();
+};
+
 export const renderChatPage = (ctx: PanelCtx): void => {
+    disposeChatPage();
+    const abort = new AbortController();
+    pageAbort = abort;
     const {body, messages, proactiveQueue} = ctx;
     const agent = ctx.agent;
     body.innerHTML = `
@@ -79,17 +91,17 @@ export const renderChatPage = (ctx: PanelCtx): void => {
     voice.bindReadToggle(document.getElementById("read-toggle") as HTMLInputElement);
     const micBtn = document.getElementById("chat-mic") as HTMLButtonElement | null;
     if (micBtn) voice.bindMicButton(micBtn);
-    voice.bindPtt();
+    voice.bindPtt(abort.signal);
 
     const conversation = createConversation({messages, logEl: log, input, queue: proactiveQueue}, voice);
     conversation.loadHistory();
 
-    bindComposer(input, sendBtn, () => { void conversation.send(); });
+    bindComposer(input, sendBtn, () => { void conversation.send(); }, abort.signal);
 
     startProactivePoll((items) => {
-        for (const m of items) {
-            messages.push({who: "agent", text: m.content});
-        }
-        conversation.paint();
+        // 进队列而不是直接插进消息流：正在说话 / 正在生成时先攒着，
+        // 这一轮结束后由 drainProactive 落下（不打断、不朗读）。
+        for (const m of items) proactiveQueue.push({content: m.content});
+        conversation.drainProactive();
     });
 };
