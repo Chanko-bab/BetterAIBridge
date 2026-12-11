@@ -2,7 +2,7 @@
 import type {Live2DModelInfo} from "../../../bindings/betteraibridge/models";
 import type {Live2DStageHandle} from "../../live2d-stage";
 import type {CalibCheck, ProbeTable} from "../../tether/probe";
-import type {WiringManifest} from "../../tether/wiring";
+import type {WiringManifest} from "../../tether/wiring/manifest";
 
 /** 打开标定弹窗时由立绘页注入的三个回调。 */
 export type CalibModalDeps = {

@@ -59,6 +59,17 @@
 | `live2d/frame.ts` | 帧管线：每帧调用顺序与探测期整帧让出 |
 | `live2d/shell.ts` | 宿主壳：生命周期、暂停、ResizeObserver |
 
+## 接线（tether/wiring/）
+
+一个文件一个概念：清单、提示词、拍图、合并。UI 只经 `calib-ai.ts` 用到后三者。
+
+| 文件 | 概念 |
+|---|---|
+| `tether/wiring/manifest.ts` | 探测包清单：参数表 + 每行候选/量程/低高点 + 模型短哈希 |
+| `tether/wiring/prompt.ts` | `prompt.md` 全文（设计文档 §5.5 原文，唯一真相） |
+| `tether/wiring/capture.ts` | 拍图：逐行低/高点两帧 → 差分峰值裁剪 → 左右拼图 |
+| `tether/wiring/merge.ts` | 分析落库：抠 JSON、校验、按置信度/实测优先后并回表 |
+
 ## 约定
 
 - **页面模块只暴露 `render(ctx)`**；需要"离页清理"的，在 `router.ts` 的 `PAGE_LEAVE` 登记。

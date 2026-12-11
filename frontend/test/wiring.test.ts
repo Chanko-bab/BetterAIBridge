@@ -1,6 +1,7 @@
 import {describe, expect, it} from "vitest";
-import {AI_ADOPT_CONFIDENCE, mergeWiringRows, parseWiringResult} from "../src/tether/wiring";
-import type {WiringManifest, WiringRow} from "../src/tether/wiring";
+import {AI_ADOPT_CONFIDENCE, mergeWiringRows, parseWiringResult} from "../src/tether/wiring/merge";
+import type {WiringRow} from "../src/tether/wiring/merge";
+import type {WiringManifest} from "../src/tether/wiring/manifest";
 import type {ProbeRow} from "../src/tether/probe";
 
 const manifest = {
@@ -29,7 +30,7 @@ const row = (patch: Partial<ProbeRow> = {}): ProbeRow => ({
 });
 
 describe("parseWiringResult", () => {
-    it("从代码块里抠 JSON，并保留合法行", () => {
+    it("从代码块里取 JSON，并保留合法行", () => {
         const text = '好的，结果如下：\n```json\n{"rows":[{"index":0,"param":"ParamAngleX","negate":true,"confidence":0.9}]}\n```';
         const {rows, rejected} = parseWiringResult(text, manifest);
         expect(rows).toHaveLength(1);

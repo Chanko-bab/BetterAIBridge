@@ -3,7 +3,9 @@
 import {Call} from "@wailsio/runtime";
 import {checkCalib, finalize, toCalib} from "../../tether/probe";
 import type {ProbeTable} from "../../tether/probe";
-import {buildPrompt, capturePairs, mergeWiringRows, parseWiringResult} from "../../tether/wiring";
+import {buildPrompt} from "../../tether/wiring/prompt";
+import {capturePairs} from "../../tether/wiring/capture";
+import {mergeWiringRows, parseWiringResult} from "../../tether/wiring/merge";
 import {toast} from "../core";
 import {calibKey} from "./storage";
 import type {CalibCtx} from "./calib-context";
