@@ -23,7 +23,9 @@
 | `chat.ts` | 聊天：历史、发送、朗读、保姆栏、主动消息轮询 |
 | `services.ts` | 服务：内核端口/状态、各服务开关 |
 | `mods.ts` | 模组：安装 .pbab、绑定/解绑、依赖检查、日志 |
-| `settings.ts` | 设置：资料、模型配置、详细设置弹窗、情绪调试 |
+| `settings.ts` | 设置页外壳（1 行再导出）；实现见下两行 |
+| `settings/page.ts` | 组装：页头动作 + 八个区 + 接线 |
+| `settings/*.ts` | 分概念：`profile`（头像/资料）、`model`（LLM）、`voice`+`voice-edge`+`voice-tools`（语音）、`memory`（记忆）、`bridge`（桥权限）、`emotion`（情绪底色）、`detail`+`detail-debug`（查看详情与情绪调试）、`context`（SettingsCtx） |
 | `appearance.ts` | 外观：主题、字体、背景图册 |
 | `logs.ts` | 日志：面板日志 + 信息统筹事件 |
 | `panel/live2d.ts` | 立绘页编排：挂舞台、动作轮询、导入/替换/移除、标定接线入口 |
