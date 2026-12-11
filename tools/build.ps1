@@ -42,6 +42,11 @@ New-Item -ItemType Directory -Force -Path $env:GOCACHE, $env:GOTMPDIR, $Out | Ou
 
 if (-not $Version) { throw "VERSION 文件为空：$App\VERSION" }
 
+# 文件大小闸：冻结上限，只许变短（规则见 文档\开发约定.md §3）。这里只警告，不阻断构建。
+Write-Host "== check-size ==" -ForegroundColor Cyan
+& (Join-Path $PSScriptRoot "check-size.ps1") -Warn
+
+
 if (-not $SkipFrontend) {
   Write-Host "== typecheck ==" -ForegroundColor Cyan
   Push-Location (Join-Path $App "frontend")
