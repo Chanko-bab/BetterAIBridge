@@ -20,6 +20,8 @@ export type {
   DynamicsConfig,
   DynamicsDebug,
   DynamicsFrame,
+  DynamicsHeadBand,
+  DynamicsHeadBandAxis,
   DynamicsInput,
   DynamicsMods,
   GazeChainConfig,

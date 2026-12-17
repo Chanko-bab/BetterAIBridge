@@ -20,7 +20,15 @@ import { MotionChain } from "./motion-chain";
 import { clamp, clamp01, rateLimit, softLimit } from "./limits";
 import { springStep, tuningFor, type SpringState } from "./spring";
 import { DRIVER_CHANNELS } from "./types";
-import type { DriverKind, DynamicsConfig, DynamicsFrame, DynamicsInput, ProfileName } from "./types";
+import type {
+  DriverKind,
+  DynamicsConfig,
+  DynamicsFrame,
+  DynamicsHeadBand,
+  DynamicsHeadBandAxis,
+  DynamicsInput,
+  ProfileName,
+} from "./types";
 
 export interface DynamicsOptions {
   /** 固定种子：同一种子 + 同一 dt 序列 = 同一段呼吸/眨眼。 */
@@ -28,6 +36,19 @@ export interface DynamicsOptions {
 }
 
 const DEFAULT_SEED = 20261214;
+
+/**
+ * 把头线允许带的单轴规整为可裁剪范围：
+ * 非有限或 min>max 按无带处理；有效带再夹到 DOF 自身的 [-1,1] 量程（不改变 DOF 量程），
+ * 落在量程外的带因无可裁剪区间也按无带处理。
+ */
+function resolveHeadBandAxis(axis: DynamicsHeadBandAxis | undefined): DynamicsHeadBandAxis | null {
+  if (!axis || !Number.isFinite(axis.min) || !Number.isFinite(axis.max) || axis.min > axis.max) return null;
+  const min = Math.max(axis.min, -1);
+  const max = Math.min(axis.max, 1);
+  if (min > max) return null;
+  return { min, max };
+}
 
 export class DynamicsLayer {
   private readonly config: DynamicsConfig;
@@ -69,9 +90,13 @@ export class DynamicsLayer {
    * 直接把状态钉到给定目标（不产生过渡），用于启动 / 切模型 / 重开动态层：
    * 快照当前语义目标 S，弹簧与延迟缓冲都从 S 开始，不会先跳回 0 再弹回来。
    */
-  snap(targets: Record<string, number> = {}): void {
+  snap(targets: Record<string, number> = {}, headBand?: DynamicsHeadBand): void {
+    const headBandX = resolveHeadBandAxis(headBand?.x);
+    const headBandY = resolveHeadBandAxis(headBand?.y);
     for (const key of this.dofKeys) {
-      const target = clamp(targets[key] ?? 0, -1, 1);
+      let target = clamp(targets[key] ?? 0, -1, 1);
+      const band = key === "HeadLine.x" ? headBandX : key === "HeadLine.y" ? headBandY : null;
+      if (band) target = clamp(target, band.min, band.max);
       this.states[key] = { x: target, v: 0 };
       this.previousFinal[key] = target;
       this.previousVelocity[key] = 0;
@@ -169,15 +194,22 @@ export class DynamicsLayer {
         gazeY: att.y ?? 0,
         sway: sw.value ?? 0,
       });
-      const gain = clamp(input.motionChainGain ?? 1, 0, 2);
-      for (const [key, value] of Object.entries(chain)) rawP[key] += value * gain;
+      const chainGain = clamp(input.motionChainGain ?? 1, 0, 2);
+      const headGain = Number.isFinite(input.motionHeadGain) ? clamp(input.motionHeadGain!, 0, 1) : 1;
+      for (const [key, value] of Object.entries(chain)) {
+        const isHead = key === "HeadLine.x" || key === "HeadLine.y";
+        rawP[key] += value * chainGain * (isHead ? headGain : 1);
+      }
     }
 
+    const headBandX = resolveHeadBandAxis(input.headBand?.x);
+    const headBandY = resolveHeadBandAxis(input.headBand?.y);
     const values: Record<string, number> = {};
     const residual: Record<string, number> = {};
     const desiredMap: Record<string, number> = {};
     const authorityMap: Record<string, number> = {};
     for (const key of this.dofKeys) {
+      const band = key === "HeadLine.x" ? headBandX : key === "HeadLine.y" ? headBandY : null;
       const target = clamp(input.targets?.[key] ?? 0, -1, 1);
       const authority = clamp01(input.authority?.[key] ?? 1);
       const budget = (this.config.limits.budgets?.[key] ?? this.config.limits.defaultBudget) * profile.budget;
@@ -186,13 +218,25 @@ export class DynamicsLayer {
       authorityMap[key] = authority;
 
       const rate = (this.config.limits.rates?.[key] ?? this.config.limits.defaultRate) * profile.rate;
-      const desired = rateLimit(this.previousDesired[key], clamp(target + applied, -1, 1), rate, dtEff);
+      let combined = clamp(target + applied, -1, 1);
+      if (band) combined = clamp(combined, band.min, band.max);
+      let desired = rateLimit(this.previousDesired[key], combined, rate, dtEff);
+      if (band) desired = clamp(desired, band.min, band.max);
       this.previousDesired[key] = desired;
       desiredMap[key] = desired;
 
       const state = this.states[key];
       springStep(state, desired, tuningFor(this.config.spring, key), profile, dtEff);
-      values[key] = clamp(state.x, -1, 1);
+      let out = clamp(state.x, -1, 1);
+      if (band) {
+        const clamped = clamp(out, band.min, band.max);
+        // 最终输出必须不越带：改写了弹簧状态就写回，避免下一帧从带外继续弹。
+        if (clamped !== state.x) state.x = clamped;
+        out = clamped;
+        // 贴带且速度仍指向带外时清零，防止继续积累过冲。
+        if ((out >= band.max && state.v > 0) || (out <= band.min && state.v < 0)) state.v = 0;
+      }
+      values[key] = out;
     }
 
     this.updateVelocity(values, dtEff);

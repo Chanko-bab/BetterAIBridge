@@ -225,6 +225,18 @@ export interface DynamicsMods {
   dominance?: number;
 }
 
+/** 头线允许带单轴范围（归一化 DOF 空间）。 */
+export interface DynamicsHeadBandAxis {
+  min: number;
+  max: number;
+}
+
+/** HeadLine.x/y 输出允许带；缺省轴不裁剪。 */
+export interface DynamicsHeadBand {
+  x?: DynamicsHeadBandAxis;
+  y?: DynamicsHeadBandAxis;
+}
+
 export interface DynamicsInput {
   /** 语义层（神/形/自动机）给的归一化目标 S。缺省 0（静止基线）。 */
   targets?: Record<string, number>;
@@ -236,6 +248,10 @@ export interface DynamicsInput {
   drivers?: boolean;
   /** 运动链整体增益（0..2），缺省 1；来自当前动态形的 motion.chainGain。 */
   motionChainGain?: number;
+  /** 仅缩放 MotionChain 写入 HeadLine.x/y 的 rawP；缺省 1，范围 0..1。 */
+  motionHeadGain?: number;
+  /** HeadLine.x/y 最终输出允许带；缺省不裁剪。 */
+  headBand?: DynamicsHeadBand;
 }
 
 /** 调试快照：归一化 DOF 空间的最终值、残差、目标、权威与驱动采样。 */
@@ -248,6 +264,10 @@ export interface DynamicsDebug {
   desired: Record<string, number>;
   authority: Record<string, number>;
   drivers: Record<string, Record<string, number>>;
+  /** 头线 MotionChain 增益（调试快照用）。 */
+  motionHeadGain?: number;
+  /** 当前头线允许带；null 或缺省 = 不裁剪。 */
+  headBand?: DynamicsHeadBand | null;
 }
 
 export interface DynamicsFrame {
