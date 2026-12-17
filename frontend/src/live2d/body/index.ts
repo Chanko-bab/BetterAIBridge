@@ -15,6 +15,15 @@ export {
 } from "./emotion-plan";
 export { IdleLayer } from "./idle-layer";
 export { findDefaultDynamicForm, formKind, formLayer, isDynamicForm } from "./form-plan";
+export {
+    HEAD_FACTOR_CEILING,
+    HEAD_FACTOR_FLOOR,
+    computeHeadBudget,
+    dynamicFormHeadSpan,
+    headAmplitudeFactor,
+    isHeadLineKey,
+} from "./head-budget";
+export type { HeadBudget, HeadBudgetInput } from "./head-budget";
 export type {
     BodyAssetPort,
     BodyAssetSpec,
