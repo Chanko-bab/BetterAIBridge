@@ -2,6 +2,7 @@ import { clamp, sampleCurve } from "./curve";
 import type { ManagedDof } from "./managed";
 import type { FaceSpec, FormSpec, GodSpec } from "./types";
 import type { ResolvedCase } from "./case-plan";
+import { isHeadLineKey } from "./head-budget";
 
 export interface LegacyFormState {
     form: FormSpec;
@@ -54,13 +55,15 @@ export function buildGodBaseNorms(args: {
     face?: FaceSpec;
     faceGod?: GodSpec;
     scale: number;
+    headScale?: number;
 }): Map<string, number> {
-    const { managed, god, face, faceGod, scale } = args;
+    const { managed, god, face, faceGod, scale, headScale } = args;
     const finalNorm = new Map<string, number>();
     const targets = god.targets ?? {};
     for (const m of managed) {
         if (Object.prototype.hasOwnProperty.call(targets, m.key)) {
-            finalNorm.set(m.key, clamp(targets[m.key] * scale, -1, 1));
+            const valueScale = headScale !== undefined && isHeadLineKey(m.key) ? headScale : scale;
+            finalNorm.set(m.key, clamp(targets[m.key] * valueScale, -1, 1));
         } else {
             finalNorm.set(m.key, m.restNorm);
         }

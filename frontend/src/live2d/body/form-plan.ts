@@ -152,12 +152,14 @@ export function applyFormPath(
     scale: number,
     elapsedMs: number,
     keyScale?: (key: string) => number,
+    scaleForKey?: (key: string) => number,
 ): void {
     if (!path) return;
     for (const [key, curve] of Object.entries(path)) {
         if (!managed.some((item) => item.key === key)) continue;
         const value = sampleCurve(curve, elapsedMs);
-        const scaledValue = value * scale * (keyScale?.(key) ?? 1);
+        const valueScale = scaleForKey ? scaleForKey(key) : scale;
+        const scaledValue = value * valueScale * (keyScale?.(key) ?? 1);
         if (mode === "absolute") norms.set(key, clamp(scaledValue, -1, 1));
         else norms.set(key, clamp((norms.get(key) ?? 0) + scaledValue, -1, 1));
     }

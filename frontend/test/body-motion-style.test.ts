@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { BodyRuntime, bodyCatalog, validateBodyCatalog } from "../src/live2d/body";
 import { applyFormPath, motionPathScale } from "../src/live2d/body/form-plan";
+import { buildGodBaseNorms } from "../src/live2d/body/legacy-plan";
 import { buildManagedDofs } from "../src/live2d/body/managed";
-import type { BodyCatalog, FormSpec } from "../src/live2d/body";
+import type { BodyCatalog, FaceSpec, FormSpec, GodSpec } from "../src/live2d/body";
 import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
 import { DynamicsLayer } from "../src/tether/dynamics";
 
@@ -82,6 +83,70 @@ describe("动态形 motion 路径与链增益", () => {
         applyFormPath(offset, managed, path, "offset", 1, 0, (key) => motionPathScale(style, key));
         expect(offset.get("HeadLine.x")).toBeCloseTo(0.35, 6);
         expect(offset.get("EyeLine.x")).toBeCloseTo(1, 6);
+    });
+
+    it("applyFormPath 的 scaleForKey 覆盖 HeadLine 缩放且保留 keyScale", () => {
+        const managed = buildManagedDofs().list;
+        const path = {
+            "HeadLine.x": [{ atMs: 0, value: 1 }],
+            "HeadLine.y": [{ atMs: 0, value: 1 }],
+            "BodyLine.x": [{ atMs: 0, value: 1 }],
+        };
+        const absolute = new Map(managed.map((item) => [item.key, item.restNorm]));
+        applyFormPath(
+            absolute,
+            managed,
+            path,
+            "absolute",
+            0.8,
+            0,
+            (key) => key === "HeadLine.x" ? 0.5 : 1,
+            (key) => key === "HeadLine.x" ? 0.2 : 0.8,
+        );
+        expect(absolute.get("HeadLine.x")).toBeCloseTo(0.1, 6);
+        expect(absolute.get("HeadLine.y")).toBeCloseTo(0.8, 6);
+        expect(absolute.get("BodyLine.x")).toBeCloseTo(0.8, 6);
+
+        const legacy = new Map(managed.map((item) => [item.key, item.restNorm]));
+        applyFormPath(
+            legacy,
+            managed,
+            path,
+            "absolute",
+            0.8,
+            0,
+            (key) => key === "HeadLine.x" ? 0.5 : 1,
+        );
+        expect(legacy.get("HeadLine.x")).toBeCloseTo(0.4, 6);
+        expect(legacy.get("BodyLine.x")).toBeCloseTo(0.8, 6);
+    });
+
+    it("buildGodBaseNorms 用 headScale 缩放头线目标，其他目标与脸仍用 scale", () => {
+        const managed = buildManagedDofs().list;
+        const god: GodSpec = {
+            id: "test",
+            label: "测试",
+            targets: {
+                "HeadLine.x": 0.5,
+                "BodyLine.x": 0.25,
+                "FaceRedLine.red": 0.4,
+            },
+        };
+        const face: FaceSpec = {
+            id: "test-face",
+            label: "测试脸",
+            targets: { "FaceRedLine.red": 0.6 },
+        };
+        const norms = buildGodBaseNorms({
+            managed,
+            god,
+            face,
+            scale: 0.8,
+            headScale: 0.2,
+        });
+        expect(norms.get("HeadLine.x")).toBeCloseTo(0.1, 6);
+        expect(norms.get("BodyLine.x")).toBeCloseTo(0.2, 6);
+        expect(norms.get("FaceRedLine.red")).toBeCloseTo(0.48, 6);
     });
 
     it("目录中只有 natural_flow 带 motion 风格", () => {

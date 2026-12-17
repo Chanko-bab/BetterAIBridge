@@ -36,6 +36,7 @@ import { CaseRuntime } from "./case-runtime";
 import { caseExpressionAsset, syncExpressionCandidates } from "./expression-plan";
 import { syncDynamicsLocks } from "./lock-sync";
 import { fillCatalogMaps, fillEmotionMaps } from "./catalog-maps";
+import { computeHeadBudget, isHeadLineKey, type HeadBudget } from "./head-budget";
 import {
     defaultLowerIds,
     makeLowerSlots,
@@ -102,6 +103,7 @@ export class BodyRuntime {
     private emotionIntensity: number;
     private traitBias: number;
     private currentScale = 0;
+    private headBudget: HeadBudget | null = null;
     private lockKeys = new Set<string>();
     private lastClockMs: number | null = null;
     private paused = false;
@@ -297,7 +299,7 @@ export class BodyRuntime {
     }
     private apply(): void {
         if (this.paused) return;
-        this.syncMotionChainGain();
+        this.syncMotionBudget();
         if (this.formless) {
             this.applyFormless();
             this.caseRuntime.apply();
@@ -316,10 +318,27 @@ export class BodyRuntime {
         this.applyLegacy();
         this.caseRuntime.apply();
     }
-    private syncMotionChainGain(): void {
+    private syncMotionBudget(): void {
         const active = this.activeForm;
-        const style = active && isDynamicForm(active.form) ? active.form.motion : undefined;
+        const dynamic = active && isDynamicForm(active.form) ? active.form : null;
+        const style = dynamic?.motion;
+        const god = this.gods.get(this.godId);
+        const budget = this.dynamicFormsEnabled
+            ? computeHeadBudget({
+                form: dynamic,
+                behavior: this.behavior,
+                profile: this.profile,
+                explicitPosture: this.activeCases.some((c) => c.dimension === "posture"),
+                baseHead: {
+                    x: god?.targets?.["HeadLine.x"] ?? 0,
+                    y: god?.targets?.["HeadLine.y"] ?? 0,
+                },
+            })
+            : null;
+        this.headBudget = budget;
         this.runtime.setDynamicsMotionGain(style?.chainGain ?? 1);
+        this.runtime.setDynamicsMotionHeadGain(budget?.factor ?? 1);
+        this.runtime.setDynamicsHeadBand(budget?.band ?? null);
     }
     private applyFormless(): void {
         const s = this.scaleNow();
@@ -363,6 +382,7 @@ export class BodyRuntime {
         if (god) this.syncExpressionAsset(god, active);
         else syncExpressionCandidates(this.assetLayer, null, null, null);
         const s = this.scaleNow();
+        const headScale = this.headBudget ? this.headBudget.factor * profileGain(this.profile) : s;
         this.currentScale = s;
         const locks = new Set<string>([...(god?.residualLock ?? []), ...(form.residualLock ?? [])]);
         for (const c of this.activeCases) for (const key of c.residualLock) locks.add(key);
@@ -371,7 +391,7 @@ export class BodyRuntime {
         const faceGod = expression ? this.gods.get(expression.godId) : undefined;
         let norms: Map<string, number>;
         if (god) {
-            norms = buildGodBaseNorms({ managed: this.managed, god, face, faceGod, scale: s });
+            norms = buildGodBaseNorms({ managed: this.managed, god, face, faceGod, scale: s, headScale });
             for (const c of this.activeCases) {
                 const factor = this.caseScale(c);
                 for (const [key, value] of Object.entries(c.targets)) {
@@ -385,7 +405,16 @@ export class BodyRuntime {
         const keyScale = isDynamicForm(form) && form.motion?.pathScale
             ? (key: string) => motionPathScale(form.motion, key)
             : undefined;
-        applyFormPath(norms, this.managed, path, form.mode, s, local, keyScale);
+        applyFormPath(
+            norms,
+            this.managed,
+            path,
+            form.mode,
+            s,
+            local,
+            keyScale,
+            (key) => isHeadLineKey(key) ? headScale : s,
+        );
         if (phase === "enter" && formBasis(form) === "transition" && active.capture) {
             const duration = enterDurationMs(form);
             blendFromCapture(norms, formCurveKeys(form), active.capture, duration > 0 ? local / duration : 1);
@@ -1033,6 +1062,7 @@ export class BodyRuntime {
             formless: this.formless,
             switchTo: this.pendingSwitch?.targetGodId ?? null,
             scale: this.currentScale,
+            headBudget: this.headBudget,
             profile: this.profile,
             face: this.faceId,
             expressionAsset: this.assetLayer.applied,
