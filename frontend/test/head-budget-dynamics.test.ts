@@ -233,3 +233,95 @@ describe("band 与 gain 的输入校验", () => {
         expect(negative.capture).toEqual(full.capture);
     });
 });
+
+describe("band 与 DOF 量程 [-1,1] 的交集", () => {
+    it("部分重叠的带按与 [-1,1] 的交集裁剪，输出永不超过 1", () => {
+        const layer = new DynamicsLayer(motionOnlyConfig(), { seed: 7 });
+        let minValue = Infinity;
+        let maxValue = -Infinity;
+        let minDesired = Infinity;
+        let maxDesired = -Infinity;
+        for (let i = 0; i < 180; i++) {
+            const frame = layer.step(DT, {
+                targets: { "HeadLine.x": 1 },
+                drivers: true,
+                motionChainGain: 1,
+                headBand: { x: { min: 0.5, max: 2 } },
+            });
+            minValue = Math.min(minValue, frame.values["HeadLine.x"]);
+            maxValue = Math.max(maxValue, frame.values["HeadLine.x"]);
+            minDesired = Math.min(minDesired, frame.desired["HeadLine.x"]);
+            maxDesired = Math.max(maxDesired, frame.desired["HeadLine.x"]);
+        }
+        expect(minValue).toBeGreaterThanOrEqual(0.5 - 1e-9);
+        expect(minDesired).toBeGreaterThanOrEqual(0.5 - 1e-9);
+        expect(maxValue).toBeLessThanOrEqual(1 + 1e-9);
+        expect(maxDesired).toBeLessThanOrEqual(1 + 1e-9);
+        expect(maxValue).toBeGreaterThan(0.9);
+
+        // 交集下界也生效：目标 -0.5 被抬到 0.5。
+        const lower = new DynamicsLayer(motionOnlyConfig(), { seed: 7 });
+        let last = lower.step(DT, { targets: { "HeadLine.x": -0.5 }, drivers: false, headBand: { x: { min: 0.5, max: 2 } } });
+        for (let i = 0; i < 180; i++) {
+            last = lower.step(DT, { targets: { "HeadLine.x": -0.5 }, drivers: false, headBand: { x: { min: 0.5, max: 2 } } });
+        }
+        expect(last.values["HeadLine.x"]).toBeCloseTo(0.5, 3);
+        expect(last.desired["HeadLine.x"]).toBeCloseTo(0.5, 9);
+    });
+
+    it("完全落在量程外的带钉在最近的可达边界", () => {
+        const positive = new DynamicsLayer(motionOnlyConfig(), { seed: 7 });
+        let last = positive.step(DT, {
+            targets: { "HeadLine.x": 0 },
+            drivers: true,
+            motionChainGain: 1,
+            headBand: { x: { min: 1.2, max: 2 } },
+        });
+        expect(last.values["HeadLine.x"]).toBe(1);
+        for (let i = 0; i < 180; i++) {
+            last = positive.step(DT, {
+                targets: { "HeadLine.x": 0 },
+                drivers: true,
+                motionChainGain: 1,
+                headBand: { x: { min: 1.2, max: 2 } },
+            });
+            expect(last.values["HeadLine.x"]).toBe(1);
+            expect(last.desired["HeadLine.x"]).toBeLessThanOrEqual(1 + 1e-9);
+        }
+        expect(last.desired["HeadLine.x"]).toBeCloseTo(1, 9);
+
+        const negative = new DynamicsLayer(motionOnlyConfig(), { seed: 7 });
+        last = negative.step(DT, {
+            targets: { "HeadLine.x": 0 },
+            drivers: true,
+            motionChainGain: 1,
+            headBand: { x: { min: -2, max: -1.2 } },
+        });
+        expect(last.values["HeadLine.x"]).toBe(-1);
+        for (let i = 0; i < 180; i++) {
+            last = negative.step(DT, {
+                targets: { "HeadLine.x": 0 },
+                drivers: true,
+                motionChainGain: 1,
+                headBand: { x: { min: -2, max: -1.2 } },
+            });
+            expect(last.values["HeadLine.x"]).toBe(-1);
+            expect(last.desired["HeadLine.x"]).toBeGreaterThanOrEqual(-1 - 1e-9);
+        }
+        expect(last.desired["HeadLine.x"]).toBeCloseTo(-1, 9);
+    });
+
+    it("snap 对完全落在量程外的带同样钉在最近边界", () => {
+        const layer = new DynamicsLayer(motionOnlyConfig(), { seed: 7 });
+        layer.snap({ "HeadLine.x": -1, "HeadLine.y": -1 }, { x: { min: 1.2, max: 2 } });
+        const frame = layer.step(DT, {
+            targets: { "HeadLine.x": -1, "HeadLine.y": -1 },
+            drivers: false,
+            headBand: { x: { min: 1.2, max: 2 } },
+        });
+        expect(frame.values["HeadLine.x"]).toBe(1);
+        expect(frame.desired["HeadLine.x"]).toBe(1);
+        expect(frame.values["HeadLine.y"]).toBe(-1);
+        expect(frame.desired["HeadLine.y"]).toBe(-1);
+    });
+});

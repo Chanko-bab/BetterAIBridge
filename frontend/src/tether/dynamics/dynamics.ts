@@ -39,14 +39,17 @@ const DEFAULT_SEED = 20261214;
 
 /**
  * 把头线允许带的单轴规整为可裁剪范围：
- * 非有限或 min>max 按无带处理；有效带再夹到 DOF 自身的 [-1,1] 量程（不改变 DOF 量程），
- * 落在量程外的带因无可裁剪区间也按无带处理。
+ * 非有限或 min>max 按无带处理；有效带先与 DOF 自身的 [-1,1] 量程求交集（不改变 DOF 量程）；
+ * 与量程完全无交集的带（如 [1.2,2]）钉到最近的可达边界（±1），而不是退化成无带。
  */
 function resolveHeadBandAxis(axis: DynamicsHeadBandAxis | undefined): DynamicsHeadBandAxis | null {
   if (!axis || !Number.isFinite(axis.min) || !Number.isFinite(axis.max) || axis.min > axis.max) return null;
   const min = Math.max(axis.min, -1);
   const max = Math.min(axis.max, 1);
-  if (min > max) return null;
+  if (min > max) {
+    const bound = clamp(axis.min, -1, 1);
+    return { min: bound, max: bound };
+  }
   return { min, max };
 }
 
