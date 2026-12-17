@@ -11,7 +11,14 @@
  * 动态真源唯一：神和形都只给目标 S，不自己做常驻运动。
  */
 import { cs, resolve, type CoordState, type DofCalib } from "./coordinateSystem";
-import { DynamicsLayer, type DynamicsDebug, type DynamicsMods, type ProfileName } from "./dynamics";
+import {
+  DynamicsLayer,
+  type DynamicsDebug,
+  type DynamicsHeadBand,
+  type DynamicsHeadBandAxis,
+  type DynamicsMods,
+  type ProfileName,
+} from "./dynamics";
 import type { LineId } from "./types";
 import { DEFAULT_GAINS, DEFAULT_OFFSETS, restGeometry } from "./defaults";
 import {
@@ -37,6 +44,12 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+/** 规整运行时的头线带轴：非有限、min>max 或缺失的轴丢弃。 */
+function sanitizeHeadBandAxis(axis: DynamicsHeadBandAxis | undefined): DynamicsHeadBandAxis | null {
+  if (!axis || !Number.isFinite(axis.min) || !Number.isFinite(axis.max) || axis.min > axis.max) return null;
+  return { min: axis.min, max: axis.max };
+}
+
 export class CoordRuntime {
   private readonly gains: Record<string, number>;
   private readonly offsets: Record<string, number>;
@@ -56,6 +69,8 @@ export class CoordRuntime {
   private dynamicsProfile: ProfileName | null = null;
   private dynamicsMods: DynamicsMods = {};
   private dynamicsMotionGain = 1;
+  private dynamicsMotionHeadGain = 1;
+  private dynamicsHeadBand: DynamicsHeadBand | null = null;
   private dynamicsAuthority: Record<string, number> = {};
   private driversEnabled = true;
   private lastDynamics: DynamicsDebug | null = null;
@@ -166,6 +181,8 @@ export class CoordRuntime {
         mods: this.dynamicsMods,
         drivers: this.driversEnabled,
         motionChainGain: this.dynamicsMotionGain,
+        motionHeadGain: this.dynamicsMotionHeadGain,
+        headBand: this.dynamicsHeadBand ?? undefined,
       });
       this.applyDynamicsValues(frame.values);
       residual = frame.residual;
@@ -178,11 +195,17 @@ export class CoordRuntime {
         desired: { ...frame.desired },
         authority: { ...frame.authority },
         drivers: frame.drivers,
+        motionHeadGain: this.dynamicsMotionHeadGain,
+        headBand: this.dynamicsHeadBand,
       };
     } else {
       this.lastFrameAt = null;
     }
     this.directLayer.apply(this.coordState, residual);
+    // 直写层在动态层之后覆盖输出：调试快照的 values 反映最终输出（无直写时保持动态层原值）。
+    if (this.dynamicsOn && this.lastDynamics && Object.keys(this.directLayer.entries()).length > 0) {
+      this.lastDynamics = { ...this.lastDynamics, values: this.currentNorms() };
+    }
     this.writeAll();
   }
 
@@ -212,6 +235,25 @@ export class CoordRuntime {
     this.dynamicsMotionGain = Number.isFinite(gain) ? Math.min(2, Math.max(0, gain)) : 1;
   }
 
+  /** 头线 MotionChain 增益：finite -> clamp(0,1)，否则 1。 */
+  setDynamicsMotionHeadGain(gain: number): void {
+    this.dynamicsMotionHeadGain = Number.isFinite(gain) ? clamp(gain, 0, 1) : 1;
+  }
+
+  /** 头线输出允许带：null 清除；非有限、min>max 或空轴丢弃；无有效轴视为清除。 */
+  setDynamicsHeadBand(band: DynamicsHeadBand | null): void {
+    const x = sanitizeHeadBandAxis(band?.x);
+    const y = sanitizeHeadBandAxis(band?.y);
+    if (!x && !y) {
+      this.dynamicsHeadBand = null;
+      return;
+    }
+    this.dynamicsHeadBand = {
+      ...(x ? { x } : {}),
+      ...(y ? { y } : {}),
+    };
+  }
+
   /** 常驻驱动开关（呼吸/眨眼/视线/重心）。 */
   setDriversEnabled(enabled: boolean): void {
     this.driversEnabled = enabled;
@@ -227,17 +269,11 @@ export class CoordRuntime {
     }
   }
 
-  /** 动态层调试快照（归一化空间）。没有动态层时返回 null。 */
+  /** 动态层调试快照（归一化空间）。没有动态层时返回 null；values 为含直写层覆盖后的最终输出。 */
   debugDynamics(): DynamicsDebug | null {
     if (!this.dynamicsLayer) return null;
     if (this.dynamicsOn && this.lastDynamics) return this.lastDynamics;
-    const values: Record<string, number> = {};
-    for (const line of cs.lines) {
-      for (const dof of line.dofs) {
-        const geom = this.coordState[line.id]?.[dof.key] ?? restGeometry(line.id, dof.key, dof.range);
-        values[`${line.id}.${dof.key}`] = this.dofNorm(line.id, dof.key, geom, dof.range);
-      }
-    }
+    const values = this.currentNorms();
     return {
       enabled: this.dynamicsOn,
       profile: this.dynamicsProfile ?? this.lastDynamics?.profile ?? this.dynamicsLayer.defaultProfile,
@@ -247,6 +283,8 @@ export class CoordRuntime {
       desired: { ...values },
       authority: { ...this.dynamicsAuthority },
       drivers: {},
+      motionHeadGain: this.dynamicsMotionHeadGain,
+      headBand: this.dynamicsHeadBand,
     };
   }
 
@@ -343,9 +381,21 @@ export class CoordRuntime {
     return out;
   }
 
+  /** 当前几何输出换算回归一化 DOF 空间。 */
+  private currentNorms(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const line of cs.lines) {
+      for (const dof of line.dofs) {
+        const geom = this.coordState[line.id]?.[dof.key] ?? restGeometry(line.id, dof.key, dof.range);
+        out[`${line.id}.${dof.key}`] = this.dofNorm(line.id, dof.key, geom, dof.range);
+      }
+    }
+    return out;
+  }
+
   private snapDynamics(): void {
     if (!this.dynamicsLayer) return;
-    this.dynamicsLayer.snap(this.targetNorms());
+    this.dynamicsLayer.snap(this.targetNorms(), this.dynamicsHeadBand ?? undefined);
     this.lastFrameAt = null;
   }
 

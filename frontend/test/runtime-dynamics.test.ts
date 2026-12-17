@@ -133,4 +133,145 @@ describe("CoordRuntime × 动态拟真", () => {
         rt.tick(1 / 60);
         expect(step.mock.calls.at(-1)?.[1]?.motionChainGain).toBe(1);
     });
+
+    it("motionHeadGain 默认 1，setter 截断到 0..1，非有限值回 1", () => {
+        const { host } = fakeHost();
+        const layer = new DynamicsLayer();
+        const step = vi.spyOn(layer, "step");
+        const rt = new CoordRuntime(host, undefined, undefined, {}, layer);
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.motionHeadGain).toBe(1);
+        expect(step.mock.calls.at(-1)?.[1]?.headBand).toBeUndefined();
+        expect(rt.debugDynamics()?.motionHeadGain).toBe(1);
+        expect(rt.debugDynamics()?.headBand).toBeNull();
+        const frame = step.mock.results.at(-1)?.value;
+        expect(rt.debugDynamics()?.values["HeadLine.x"]).toBe(frame.values["HeadLine.x"]);
+        rt.setDynamicsMotionHeadGain(0.25);
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.motionHeadGain).toBe(0.25);
+        expect(rt.debugDynamics()?.motionHeadGain).toBe(0.25);
+        rt.setDynamicsMotionHeadGain(9);
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.motionHeadGain).toBe(1);
+        expect(rt.debugDynamics()?.motionHeadGain).toBe(1);
+        rt.setDynamicsMotionHeadGain(-1);
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.motionHeadGain).toBe(0);
+        expect(rt.debugDynamics()?.motionHeadGain).toBe(0);
+        rt.setDynamicsMotionHeadGain(Number.NaN);
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.motionHeadGain).toBe(1);
+        expect(rt.debugDynamics()?.motionHeadGain).toBe(1);
+    });
+
+    it("headBand 传入 step 与 snap，null 清除，debugDynamics 同步当前值", () => {
+        const { host } = fakeHost();
+        const layer = new DynamicsLayer();
+        const step = vi.spyOn(layer, "step");
+        const snap = vi.spyOn(layer, "snap");
+        const rt = new CoordRuntime(host, undefined, undefined, {}, layer);
+        const band = { x: { min: -0.1, max: 0.1 }, y: { min: -0.2, max: 0.2 } };
+        rt.setDynamicsHeadBand(band);
+        // lastDynamics 为空时走回退分支，也要带上当前值。
+        const beforeTick = rt.debugDynamics();
+        expect(beforeTick?.motionHeadGain).toBe(1);
+        expect(beforeTick?.headBand).toEqual(band);
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.headBand).toEqual(band);
+        expect(rt.debugDynamics()?.headBand).toEqual(band);
+        rt.setDynamicsHeadBand(null);
+        expect(rt.debugDynamics()?.headBand).toEqual(band);
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.headBand).toBeUndefined();
+        expect(rt.debugDynamics()?.headBand).toBeNull();
+        // 清空后再次开启时，snapDynamics 也不再传 headBand。
+        snap.mockClear();
+        rt.setDynamicsEnabled(false);
+        rt.setDynamicsEnabled(true);
+        expect(snap.mock.calls.at(-1)?.[1]).toBeUndefined();
+    });
+
+    it("setDynamicsHeadBand 丢弃非有限、空轴与 min>max 的轴，零宽带保留", () => {
+        const { host } = fakeHost();
+        const layer = new DynamicsLayer();
+        const step = vi.spyOn(layer, "step");
+        const rt = new CoordRuntime(host, undefined, undefined, {}, layer);
+        rt.setDynamicsHeadBand({ x: { min: Number.NaN, max: 0.1 }, y: { min: -0.2, max: 0.2 } });
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.headBand).toEqual({ y: { min: -0.2, max: 0.2 } });
+        expect(rt.debugDynamics()?.headBand).toEqual({ y: { min: -0.2, max: 0.2 } });
+        rt.setDynamicsHeadBand({
+            x: {} as { min: number; max: number },
+            y: { min: Number.POSITIVE_INFINITY, max: 0.2 },
+        });
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.headBand).toBeUndefined();
+        expect(rt.debugDynamics()?.headBand).toBeNull();
+        rt.setDynamicsHeadBand({ x: { min: 0.3, max: 0.1 } });
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.headBand).toBeUndefined();
+        rt.setDynamicsHeadBand({ x: { min: 0.1, max: 0.1 } });
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.headBand).toEqual({ x: { min: 0.1, max: 0.1 } });
+        expect(rt.debugDynamics()?.headBand).toEqual({ x: { min: 0.1, max: 0.1 } });
+        rt.setDynamicsHeadBand({});
+        rt.tick(1 / 60);
+        expect(step.mock.calls.at(-1)?.[1]?.headBand).toBeUndefined();
+        expect(rt.debugDynamics()?.headBand).toBeNull();
+    });
+
+    it("resetDynamics 把 headBand 传给 snap，重新钉住头线并立即停在带内", () => {
+        const { host } = fakeHost();
+        const layer = new DynamicsLayer();
+        const snap = vi.spyOn(layer, "snap");
+        const rt = new CoordRuntime(host, undefined, undefined, {}, layer);
+        rt.setMany({ HeadLine: { x: 12 } });
+        for (let i = 0; i < 120; i += 1) rt.tick(1 / 60);
+        expect(rt.state().HeadLine.x).toBeGreaterThan(9);
+        const band = { x: { min: -0.1, max: 0.1 } };
+        rt.setDynamicsHeadBand(band);
+        snap.mockClear();
+        rt.resetDynamics();
+        expect(snap).toHaveBeenCalledTimes(1);
+        expect(snap.mock.calls.at(-1)?.[1]).toEqual(band);
+        rt.tick(1 / 60);
+        const x = rt.state().HeadLine.x;
+        expect(x).toBeGreaterThan(2.9);
+        expect(x).toBeLessThanOrEqual(3.000001);
+        const dbg = rt.debugDynamics();
+        expect(dbg?.values["HeadLine.x"]).toBeLessThanOrEqual(0.1 + 1e-9);
+        expect(dbg?.desired["HeadLine.x"]).toBeLessThanOrEqual(0.1 + 1e-9);
+        expect(dbg?.headBand).toEqual(band);
+    });
+
+    it("直写层在动态层之后覆盖输出，debugDynamics 反映最终值而非带内值", () => {
+        const { host } = fakeHost();
+        const layer = new DynamicsLayer();
+        const rt = new CoordRuntime(host, undefined, undefined, {}, layer);
+        const band = { x: { min: -0.1, max: 0.1 } };
+        rt.setDynamicsHeadBand(band);
+        rt.setDirectNorms({ "HeadLine.x": 0.9 });
+        rt.tick(1 / 60);
+        const dbg = rt.debugDynamics();
+        expect(dbg?.values["HeadLine.x"]).toBeCloseTo(0.9, 6);
+        expect(dbg?.values["HeadLine.x"]).toBeGreaterThan(0.1);
+        expect(rt.state().HeadLine.x).toBeCloseTo(27, 6);
+        expect(dbg?.desired["HeadLine.x"]).toBeLessThanOrEqual(0.1 + 1e-9);
+        expect(dbg?.headBand).toEqual(band);
+    });
+
+    it("动态层关闭时 debugDynamics 回退分支也带当前 motionHeadGain/headBand", () => {
+        const { host } = fakeHost();
+        const layer = new DynamicsLayer();
+        const rt = new CoordRuntime(host, undefined, undefined, {}, layer);
+        rt.setDynamicsMotionHeadGain(0.4);
+        rt.setDynamicsHeadBand({ x: { min: -0.1, max: 0.1 } });
+        rt.setDynamicsEnabled(false);
+        rt.tick(1 / 60);
+        const dbg = rt.debugDynamics();
+        expect(dbg?.enabled).toBe(false);
+        expect(dbg?.motionHeadGain).toBe(0.4);
+        expect(dbg?.headBand).toEqual({ x: { min: -0.1, max: 0.1 } });
+        expect(new CoordRuntime(host).debugDynamics()).toBeNull();
+    });
 });
