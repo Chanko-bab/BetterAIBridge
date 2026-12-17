@@ -1,0 +1,240 @@
+/**
+ * 动态拟真层（逐帧执行）。
+ *
+ * 每一步：
+ *   1. 驱动源采样（呼吸 / 眨眼 / 视线 / 重心）
+ *   2. 耦合矩阵把驱动值与提线运动折成每个 DOF 的残差 P_raw
+ *   3. 预算软限 + authority → P*
+ *   4. 总目标 S = 语义目标 + P*，经限速后交给弹簧-阻尼
+ *   5. 输出归一化 DOF 值（供 resolve 写参数；本层不直接碰 Live2D）
+ *
+ * 它不知道神/形/自动机，只执行「这一帧各 DOF 应该在哪」；
+ * 谁来设定 targets / authority，是上层状态机的事。
+ */
+
+import { allDofKeys, dynamicsConfig, validateDynamicsConfig } from "./config";
+import { compileCouplings, normalizeSource, type CompiledCoupling } from "./couplings";
+import { createDrivers, type DriverRuntime } from "./drivers";
+import { GazeChain } from "./gaze-chain";
+import { MotionChain } from "./motion-chain";
+import { clamp, clamp01, rateLimit, softLimit } from "./limits";
+import { springStep, tuningFor, type SpringState } from "./spring";
+import { DRIVER_CHANNELS } from "./types";
+import type { DriverKind, DynamicsConfig, DynamicsFrame, DynamicsInput, ProfileName } from "./types";
+
+export interface DynamicsOptions {
+  /** 固定种子：同一种子 + 同一 dt 序列 = 同一段呼吸/眨眼。 */
+  seed?: number;
+}
+
+const DEFAULT_SEED = 20261214;
+
+export class DynamicsLayer {
+  private readonly config: DynamicsConfig;
+  private readonly seed: number;
+  private readonly dofKeys: readonly string[];
+  private readonly states: Record<string, SpringState> = {};
+  private readonly previousFinal: Record<string, number> = {};
+  private readonly previousVelocity: Record<string, number> = {};
+  private readonly previousDesired: Record<string, number> = {};
+  private readonly driverChannels: Record<string, readonly string[]>;
+  private drivers: Record<string, DriverRuntime>;
+  private edges: CompiledCoupling[];
+  private readonly gazeChain: GazeChain | null;
+  private readonly motionChain: MotionChain | null;
+  private elapsed = 0;
+
+  constructor(config: DynamicsConfig = dynamicsConfig, options: DynamicsOptions = {}) {
+    const errors = validateDynamicsConfig(config);
+    if (errors.length > 0) throw new Error(`动态拟真配置无效：${errors.join("；")}`);
+    this.config = config;
+    this.seed = options.seed ?? DEFAULT_SEED;
+    this.dofKeys = allDofKeys();
+    for (const key of this.dofKeys) {
+      this.states[key] = { x: 0, v: 0 };
+      this.previousFinal[key] = 0;
+      this.previousVelocity[key] = 0;
+      this.previousDesired[key] = 0;
+    }
+    this.driverChannels = Object.fromEntries(
+      config.drivers.map((d) => [d.id, DRIVER_CHANNELS[d.kind as DriverKind] ?? ["value"]]),
+    );
+    this.drivers = createDrivers(config.drivers, this.seed);
+    this.edges = compileCouplings(config.couplings, config.drivers);
+    this.gazeChain = config.gazeChain ? new GazeChain(config.gazeChain) : null;
+    this.motionChain = config.motionChain ? new MotionChain(config.motionChain) : null;
+  }
+
+  /**
+   * 直接把状态钉到给定目标（不产生过渡），用于启动 / 切模型 / 重开动态层：
+   * 快照当前语义目标 S，弹簧与延迟缓冲都从 S 开始，不会先跳回 0 再弹回来。
+   */
+  snap(targets: Record<string, number> = {}): void {
+    for (const key of this.dofKeys) {
+      const target = clamp(targets[key] ?? 0, -1, 1);
+      this.states[key] = { x: target, v: 0 };
+      this.previousFinal[key] = target;
+      this.previousVelocity[key] = 0;
+      this.previousDesired[key] = target;
+    }
+    this.edges = compileCouplings(this.config.couplings, this.config.drivers);
+    this.gazeChain?.reset();
+    this.motionChain?.reset();
+  }
+
+  /** 只钉住一个 DOF（人工滑条直写时用），不动其余 DOF 与延迟缓冲。 */
+  snapDof(key: string, value: number): void {
+    if (!(key in this.states)) return;
+    const v = clamp(value, -1, 1);
+    this.states[key] = { x: v, v: 0 };
+    this.previousFinal[key] = v;
+    this.previousVelocity[key] = 0;
+    this.previousDesired[key] = v;
+  }
+
+  /** 默认档位（配置里写明的），运行时初始化/调试快照用。 */
+  get defaultProfile(): ProfileName {
+    return this.config.defaultProfile;
+  }
+
+  /** 推进一帧。dt 是秒；超过 50ms 时物理积分内部截断。 */
+  step(dt: number, input: DynamicsInput = {}): DynamicsFrame {
+    const dtEff = Math.min(Math.max(dt, 0), 0.05);
+    this.elapsed += dtEff;
+    const profileName: ProfileName = input.profile ?? this.config.defaultProfile;
+    const profile = this.config.profiles[profileName];
+    const energy = clamp(input.mods?.energy ?? 0, -1, 1);
+    const tension = clamp(input.mods?.tension ?? 0, -1, 1);
+    const warmth = clamp(input.mods?.warmth ?? 0, -1, 1);
+    const low = clamp(input.mods?.low ?? 0, -1, 1);
+    const dominance = clamp(input.mods?.dominance ?? 0, -1, 1);
+    const arousal = input.mods?.arousal !== undefined
+      ? clamp01(input.mods.arousal)
+      : clamp01(0.5 + 0.45 * energy + 0.35 * tension - 0.25 * low + 0.1 * warmth);
+
+    const driverSamples: Record<string, Record<string, number>> = {};
+    const driversOn = input.drivers !== false;
+    for (const [id, driver] of Object.entries(this.drivers)) {
+      if (driversOn) {
+        driverSamples[id] = driver.sample({
+          dt: dtEff,
+          time: this.elapsed,
+          profile,
+          arousal,
+          energy,
+          tension,
+          warmth,
+          low,
+          dominance,
+        });
+      } else {
+        // 驱动关掉时不推进相位：只产出 0，弹簧会把线收回语义目标 S
+        driverSamples[id] = Object.fromEntries((this.driverChannels[id] ?? ["value"]).map((ch) => [ch, 0]));
+      }
+    }
+
+    const rawP: Record<string, number> = {};
+    for (const key of this.dofKeys) rawP[key] = 0;
+    for (const edge of this.edges) {
+      let value: number;
+      if (edge.source.kind === "driver") {
+        value = driverSamples[edge.source.id]?.[edge.source.channel] ?? 0;
+      } else if (edge.source.velocity) {
+        value = normalizeSource(this.previousVelocity[edge.source.dof] ?? 0, this.config.limits.refSpeed, true);
+      } else {
+        value = clamp(this.previousFinal[edge.source.dof] ?? 0, -1, 1);
+      }
+      edge.delay.push(this.elapsed, value);
+      const delayed = edge.delay.read(this.elapsed - edge.delayMs / 1000);
+      let contribution = clamp(edge.coef * delayed, -edge.cap, edge.cap);
+      if (edge.tauMs > 0) {
+        const alpha = dtEff > 0 ? 1 - Math.exp(-dtEff / (edge.tauMs / 1000)) : 0;
+        edge.filtered += (contribution - edge.filtered) * alpha;
+        contribution = edge.filtered;
+      } else {
+        edge.filtered = contribution;
+      }
+      rawP[edge.to] += contribution;
+    }
+    if (this.gazeChain && this.config.gazeChain) {
+      const gaze = driverSamples[this.config.gazeChain.driver] ?? {};
+      const chain = this.gazeChain.step(this.elapsed * 1000, gaze.x ?? 0, gaze.y ?? 0);
+      for (const [key, value] of Object.entries(chain)) rawP[key] += value;
+    }
+    if (this.motionChain && this.config.motionChain) {
+      const att = driverSamples[this.config.motionChain.attention.driver] ?? {};
+      const sw = driverSamples[this.config.motionChain.sway.driver] ?? {};
+      const chain = this.motionChain.step(this.elapsed * 1000, {
+        gazeX: att.x ?? 0,
+        gazeY: att.y ?? 0,
+        sway: sw.value ?? 0,
+      });
+      const gain = clamp(input.motionChainGain ?? 1, 0, 2);
+      for (const [key, value] of Object.entries(chain)) rawP[key] += value * gain;
+    }
+
+    const values: Record<string, number> = {};
+    const residual: Record<string, number> = {};
+    const desiredMap: Record<string, number> = {};
+    const authorityMap: Record<string, number> = {};
+    for (const key of this.dofKeys) {
+      const target = clamp(input.targets?.[key] ?? 0, -1, 1);
+      const authority = clamp01(input.authority?.[key] ?? 1);
+      const budget = (this.config.limits.budgets?.[key] ?? this.config.limits.defaultBudget) * profile.budget;
+      const applied = softLimit(rawP[key], budget) * authority;
+      residual[key] = applied;
+      authorityMap[key] = authority;
+
+      const rate = (this.config.limits.rates?.[key] ?? this.config.limits.defaultRate) * profile.rate;
+      const desired = rateLimit(this.previousDesired[key], clamp(target + applied, -1, 1), rate, dtEff);
+      this.previousDesired[key] = desired;
+      desiredMap[key] = desired;
+
+      const state = this.states[key];
+      springStep(state, desired, tuningFor(this.config.spring, key), profile, dtEff);
+      values[key] = clamp(state.x, -1, 1);
+    }
+
+    this.updateVelocity(values, dtEff);
+    Object.assign(this.previousFinal, values);
+    return {
+      values,
+      residual,
+      desired: desiredMap,
+      authority: authorityMap,
+      drivers: driverSamples,
+      profile: profileName,
+      time: this.elapsed,
+    };
+  }
+
+  /** 重新播种并回到静止（切模型 / 重启时用）。 */
+  reset(): void {
+    this.elapsed = 0;
+    for (const key of this.dofKeys) {
+      this.states[key] = { x: 0, v: 0 };
+      this.previousFinal[key] = 0;
+      this.previousVelocity[key] = 0;
+      this.previousDesired[key] = 0;
+    }
+    this.drivers = createDrivers(this.config.drivers, this.seed);
+    this.edges = compileCouplings(this.config.couplings, this.config.drivers);
+    this.gazeChain?.reset();
+    this.motionChain?.reset();
+  }
+
+  /** 调试用：当前所有 DOF 键。 */
+  get dofs(): readonly string[] {
+    return this.dofKeys;
+  }
+
+  private updateVelocity(values: Record<string, number>, dt: number): void {
+    if (!(dt > 0)) return;
+    const tau = Math.max(this.config.velocityTauMs, 1) / 1000;
+    const alpha = 1 - Math.exp(-dt / tau);
+    for (const key of this.dofKeys) {
+      const raw = (values[key] - this.previousFinal[key]) / dt;
+      this.previousVelocity[key] += (raw - this.previousVelocity[key]) * alpha;
+    }
+  }
+}
