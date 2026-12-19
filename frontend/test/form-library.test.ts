@@ -10,7 +10,7 @@ import {
     compileLibraryForm,
     libraryFormlessConfig,
     listLibraryActions,
-    resolveLibraryVisualGod,
+    resolveLibraryVisualSpirit,
     sampleFormlessCurve,
     FORM_LIBRARY_SCHEMA_VERSION,
 } from "../src/emotion-visual/body/form-library";
@@ -25,8 +25,8 @@ function makeBody(profile: "realistic" | "anime" | "streamer" = "realistic"): Bo
     const values = createDebugEmotionValues();
     values.joy = 8000;
     body.setEmotions(values);
-    body.setAutoGod(false);
-    expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+    body.setAutoSpirit(false);
+    expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
     return body;
 }
 
@@ -93,8 +93,8 @@ describe("三层形库编译", () => {
             default: true,
             mode: "offset",
             basis: "transition",
-            enter: { from: { kind: "god", id: "neutral" } },
-            exit: { to: { kind: "god", id: "neutral" } },
+            enter: { from: { kind: "spirit", id: "neutral" } },
+            exit: { to: { kind: "spirit", id: "neutral" } },
             stay: { loop: true },
         });
         expect(calm?.form.motion).toEqual({
@@ -104,7 +104,7 @@ describe("三层形库编译", () => {
 
         const joy = compileLibraryDynamic("joy", "realistic", "playful");
         expect(joy?.form.id).toBe("bouncy_sway");
-        expect(joy?.form.enter.from).toEqual({ kind: "god", id: "playful" });
+        expect(joy?.form.enter.from).toEqual({ kind: "spirit", id: "playful" });
         expect(joy?.form.stay?.loop).toBe(true);
         expect(joy?.form.motion).toBeUndefined();
         expect(joy?.form.enter.path?.["HeadLine.x"]?.length).toBeGreaterThan(0);
@@ -153,25 +153,25 @@ describe("三层形库编译", () => {
         expect(compileLibraryForm("action", "not-a-template", "realistic", "calm")).toBeNull();
     });
 
-    it("形库支持 visualGod 且档位覆盖神要求覆盖模板", () => {
+    it("形库支持 visualSpirit 且档位覆盖神要求覆盖模板", () => {
         const compiled = compileLibraryForm("action", "laugh_big", "realistic", "calm", { ignorePolicy: true });
-        expect(compiled?.visualGod).toBe("joy");
+        expect(compiled?.visualSpirit).toBe("joy");
 
-        const validGods = new Set(["calm", "joy", "pride"]);
-        expect(resolveLibraryVisualGod({
+        const validSpirits = new Set(["calm", "joy", "pride"]);
+        expect(resolveLibraryVisualSpirit({
             template: "joy",
             requirement: "pride",
             modifier: "calm",
-            validGods,
+            validSpirits,
         })).toBe("calm");
-        expect(resolveLibraryVisualGod({
+        expect(resolveLibraryVisualSpirit({
             template: "joy",
             requirement: "pride",
-            validGods,
+            validSpirits,
         })).toBe("pride");
-        expect(resolveLibraryVisualGod({
-            template: "not_a_god",
-            validGods,
+        expect(resolveLibraryVisualSpirit({
+            template: "not_a_spirit",
+            validSpirits,
         })).toBe(null);
     });
 
@@ -255,13 +255,13 @@ describe("BodyRuntime 形库前景形", () => {
             formKind: "action",
             formPhase: "enter",
             libraryForm: { templateId: allowed.id, kind: "action" },
-            emotionGod: "joy",
+            emotionSpirit: "joy",
         });
 
         body.tick(20_000);
         expect(body.snapshot().libraryForm).toBeNull();
         expect(body.snapshot().formKind).toBe("dynamic");
-        expect(body.snapshot().emotionGod).toBe("joy");
+        expect(body.snapshot().emotionSpirit).toBe("joy");
     });
 
     it("说话在动作期间排队，动作结束后才播放；停止说话后退出前景并归位", () => {
@@ -287,14 +287,14 @@ describe("BodyRuntime 形库前景形", () => {
         const body = makeBody();
         const allowed = body.libraryActionList().find((a) => a.allowed)!;
         expect(body.enterLibraryAction(allowed.id, { priority: 0 })).toBe(true);
-        expect(body.requestEmotionGod("love", { priority: 0 })).toBe(true);
+        expect(body.requestEmotionSpirit("love", { priority: 0 })).toBe(true);
         expect(body.snapshot().libraryForm?.kind).toBe("action");
-        expect(body.snapshot().emotionGod).toBe("joy");
+        expect(body.snapshot().emotionSpirit).toBe("joy");
 
         body.tick(20_000);
         expect(body.snapshot().libraryForm).toBeNull();
         body.tick(5_000);
-        expect(body.snapshot().emotionGod).toBe("love");
+        expect(body.snapshot().emotionSpirit).toBe("love");
         expect(body.snapshot().libraryForm).toBeNull();
     });
 
@@ -311,8 +311,8 @@ describe("BodyRuntime 形库前景形", () => {
         const rt = fakeRuntime();
         const body = new BodyRuntime(rt, { profile: "anime", formlessMs: 50, dynamicForms: true });
         body.setEmotions(createDebugEmotionValues());
-        body.setAutoGod(false);
-        expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+        body.setAutoSpirit(false);
+        expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
         expect(body.debugState().headBudget?.factor).toBeCloseTo(0, 6);
 
         expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
@@ -328,7 +328,7 @@ describe("BodyRuntime 形库前景形", () => {
 
     it("调试动作选择可绕过神策略直接进入前景", () => {
         const body = makeBody();
-        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        expect(body.setEmotionSpirit("calm", { priority: 0 })).toBe(true);
         expect(body.libraryActionList().find((a) => a.id === "chin_raise")?.allowed).toBe(false);
         expect(body.libraryActionList({ ignorePolicy: true }).every((a) => a.allowed)).toBe(true);
         expect(body.enterLibraryAction("chin_raise", { priority: 0, ignorePolicy: true })).toBe(true);
@@ -351,8 +351,8 @@ describe("BodyRuntime 形库前景形", () => {
         const values = createDebugEmotionValues();
         values.joy = 10000;
         body.setEmotions(values);
-        body.setAutoGod(false);
-        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        body.setAutoSpirit(false);
+        expect(body.setEmotionSpirit("calm", { priority: 0 })).toBe(true);
         let minY = Infinity;
         let maxY = -Infinity;
         for (let i = 0; i < 400; i += 1) {

@@ -4,12 +4,12 @@ import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
 import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
 import {
-    GOD_TRANSITION_NEAR_EYE_MS,
-    classifyGodDistance,
-    computeGodTransitionFrame,
+    SPIRIT_TRANSITION_NEAR_EYE_MS,
+    classifySpiritDistance,
+    computeSpiritTransitionFrame,
     transitionBlinkScale,
     type TransitionSnapshot,
-} from "../src/emotion-visual/body/god-transition";
+} from "../src/emotion-visual/body/spirit-transition";
 
 function fakeHost(): RuntimeHost {
     return { hasParam: () => true, writeParam: () => undefined };
@@ -22,8 +22,8 @@ const start: TransitionSnapshot = {
     eyelids: { left: 0, right: 0 },
 };
 
-function frame(overrides: Partial<Parameters<typeof computeGodTransitionFrame>[0]> = {}) {
-    return computeGodTransitionFrame({
+function frame(overrides: Partial<Parameters<typeof computeSpiritTransitionFrame>[0]> = {}) {
+    return computeSpiritTransitionFrame({
         elapsedMs: 0,
         totalMs: 1200,
         pNow: 0.5,
@@ -39,12 +39,12 @@ function frame(overrides: Partial<Parameters<typeof computeGodTransitionFrame>[0
 
 describe("换神过渡计算", () => {
     it("近距视线按普通移动节奏提前到位，不强制眨眼", () => {
-        const mid = frame({ elapsedMs: GOD_TRANSITION_NEAR_EYE_MS / 2, eyeNear: true });
+        const mid = frame({ elapsedMs: SPIRIT_TRANSITION_NEAR_EYE_MS / 2, eyeNear: true });
         expect(mid.eye.x).toBeCloseTo(0.5, 5);
         expect(mid.blinkClosed).toBe(false);
         expect(mid.eyelids.left).toBe(0);
 
-        const done = frame({ elapsedMs: GOD_TRANSITION_NEAR_EYE_MS, eyeNear: true });
+        const done = frame({ elapsedMs: SPIRIT_TRANSITION_NEAR_EYE_MS, eyeNear: true });
         expect(done.eye.x).toBeCloseTo(1, 5);
         expect(done.blinkClosed).toBe(false);
     });
@@ -63,11 +63,11 @@ describe("换神过渡计算", () => {
     });
 
     it("近远阈值边界属于远距", () => {
-        expect(classifyGodDistance({ x: 0, y: 0 }, { x: 0.4, y: 0 })).toEqual({
+        expect(classifySpiritDistance({ x: 0, y: 0 }, { x: 0.4, y: 0 })).toEqual({
             near: false,
             distance: 0.5,
         });
-        expect(classifyGodDistance({ x: 0, y: 0 }, { x: 0.39, y: 0 }).near).toBe(true);
+        expect(classifySpiritDistance({ x: 0, y: 0 }, { x: 0.39, y: 0 }).near).toBe(true);
     });
 
     it("头部目标始终按实时 p(t) 收缩，不锁定在 pTrigger", () => {
@@ -125,14 +125,14 @@ describe("换神运行时", () => {
             rng: (() => { const seq = [0.75, 0]; let i = 0; return () => seq[i++] ?? 0; })(),
         });
         body.setEmotions(values);
-        body.setGod("neutral", { priority: 2 });
+        body.setSpirit("neutral", { priority: 2 });
         expect(body.debugState().headBudget?.factor).toBeCloseTo(0.3, 6);
 
         // 固定的自豪 N_C 姿态是 HeadLine.y=+1、眼线居中。若没有按 pTrigger 缩放，3/0.8=1.25 会被判为远距。
-        expect(body.requestEmotionGod("pride", { priority: 2 })).toBe(true);
+        expect(body.requestEmotionSpirit("pride", { priority: 2 })).toBe(true);
         const panel = body.debugState();
         expect(panel.transition).toMatchObject({ targetEmotionId: "pride", headNear: true, pTrigger: 0.3 });
-        expect(body.snapshot()).toMatchObject({ god: "formless", switchTo: "pride" });
+        expect(body.snapshot()).toMatchObject({ spirit: "formless", switchTo: "pride" });
 
         body.tick(300);
         rt.tick(0.3);
@@ -148,13 +148,13 @@ describe("换神运行时", () => {
         rt.tick(0.61);
         expect(body.debugState().transition).toBeNull();
         expect(body.snapshot()).toMatchObject({
-            god: "pride",
+            spirit: "pride",
             style: "confident",
-            lowerGods: ["pride_pose_N_C", "pride_expr_confident"],
+            lowerSpirits: ["pride_pose_N_C", "pride_expr_confident"],
         });
         // 结束时默认动态形从当前位置 capture 起步，不重放静息 enter。
         expect(Math.abs((rt.debugDynamics()?.values["HeadLine.y"] ?? 0) - beforeFinishY)).toBeLessThan(0.05);
-        expect(bodyCatalog.emotionGods?.find((e) => e.id === "pride")?.defaultPosture).toBe("pride_pose_N_C");
+        expect(bodyCatalog.emotionSpirits?.find((e) => e.id === "pride")?.defaultPosture).toBe("pride_pose_N_C");
     });
 
     it("近距换神保留常驻眨眼驱动，远距才锁定眼睑由控制器强制眨眼", () => {
@@ -168,14 +168,14 @@ describe("换神运行时", () => {
                 rng: (() => { let i = 0; return () => rolls[i++] ?? 0; })(),
             });
             body.setEmotions(values);
-            body.setGod("neutral", { priority: 2 });
+            body.setSpirit("neutral", { priority: 2 });
             return { rt, body };
         };
 
         // 自然→喜悦：头/眼相对位置都接近，眼线走近距。
         // 固定抽到 joy_pose_NE_NE（姿态类第 2 项：头=眼=右上，相对眼线=0）。
         const near = mk([0.80, 0.20]);
-        expect(near.body.requestEmotionGod("joy", { priority: 2 })).toBe(true);
+        expect(near.body.requestEmotionSpirit("joy", { priority: 2 })).toBe(true);
         near.rt.tick(0.016);
         const nearDyn = near.rt.debugDynamics()!;
         expect(near.body.debugState().transition?.eyeNear).toBe(true);
@@ -187,7 +187,7 @@ describe("换神运行时", () => {
 
         // 自然→爱意：眼线目标从中心拉到 +1，属于远距，必须锁眼睑强制眨眼。
         const far = mk([0, 0]);
-        expect(far.body.requestEmotionGod("love", { priority: 2 })).toBe(true);
+        expect(far.body.requestEmotionSpirit("love", { priority: 2 })).toBe(true);
         far.rt.tick(0.016);
         const farDyn = far.rt.debugDynamics()!;
         expect(far.body.debugState().transition?.eyeNear).toBe(false);
@@ -222,11 +222,11 @@ describe("换神运行时", () => {
             headNear: false,
             eyeNear: true,
         };
-        const streamerPeak = computeGodTransitionFrame({ ...base, elapsedMs: 300, profile: "streamer" });
-        const animePeak = computeGodTransitionFrame({ ...base, elapsedMs: 300, profile: "anime" });
+        const streamerPeak = computeSpiritTransitionFrame({ ...base, elapsedMs: 300, profile: "streamer" });
+        const animePeak = computeSpiritTransitionFrame({ ...base, elapsedMs: 300, profile: "anime" });
         expect(Math.abs(streamerPeak.capture.y)).toBeGreaterThan(Math.abs(animePeak.capture.y) * 1.5);
-        const streamerDone = computeGodTransitionFrame({ ...base, elapsedMs: 600, profile: "streamer" });
-        const animeMid = computeGodTransitionFrame({ ...base, elapsedMs: 600, profile: "anime" });
+        const streamerDone = computeSpiritTransitionFrame({ ...base, elapsedMs: 600, profile: "streamer" });
+        const animeMid = computeSpiritTransitionFrame({ ...base, elapsedMs: 600, profile: "anime" });
         expect(Math.abs(streamerDone.capture.y)).toBeLessThan(Math.abs(animeMid.capture.y));
     });
 });

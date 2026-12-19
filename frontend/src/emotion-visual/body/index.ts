@@ -4,8 +4,8 @@ export { bodyCatalog, loadBodyCatalog, validateBodyCatalog } from "./catalog";
 export { profileGain, solveIntensity } from "./intensity";
 export {
     computeBehaviorProfile,
-    resolveEmotionGod,
-    resolveVisualEmotionGod,
+    resolveEmotionSpirit,
+    resolveVisualEmotionSpirit,
     EmotionSelector,
 } from "./behavior";
 export {
@@ -30,12 +30,12 @@ export type {
     BodyCatalog,
     BodyCase,
     BodyDimension,
-    ActiveGod,
-    ActiveGodInfo,
+    ActiveSpirit,
+    ActiveSpiritInfo,
     BodyRequestOptions,
     BodyRuntimeOptions,
     BodySnapshot,
-    EmotionGodSpec,
+    EmotionSpiritSpec,
     CurveKeyframe,
     FaceSpec,
     FormBasis,
@@ -47,8 +47,8 @@ export type {
     FormPath,
     FormPhase,
     FormSpec,
-    GodSpec,
-    LowerGodSpec,
+    SpiritSpec,
+    LowerSpiritSpec,
     TransitionSpec,
     TransitionType,
 } from "./types";

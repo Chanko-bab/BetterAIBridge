@@ -20,10 +20,10 @@ const (
 // BodySnapshot is the renderer's factual state. It is deliberately flat: the
 // kernel never sees parameters, only the current 神/形/脸/资产 and profile.
 type BodySnapshot struct {
-	God             string   `json:"god"`
+	Spirit             string   `json:"spirit"`
 	Style           string   `json:"style,omitempty"`
-	EmotionGod      string   `json:"emotionGod,omitempty"`
-	LowerGods       []string `json:"lowerGods,omitempty"`
+	EmotionSpirit      string   `json:"emotionSpirit,omitempty"`
+	LowerSpirits       []string `json:"lowerSpirits,omitempty"`
 	Form            string   `json:"form"`
 	FormElapsedMs   float64  `json:"formElapsedMs,omitempty"`
 	Scale           float64  `json:"scale"`
@@ -40,16 +40,16 @@ type BodyVocabEntry struct {
 	ID      string   `json:"id"`
 	Label   string   `json:"label"`
 	Aliases []string `json:"aliases,omitempty"`
-	FromGod string   `json:"fromGod,omitempty"`
-	ToGod   string   `json:"toGod,omitempty"`
+	FromSpirit string   `json:"fromSpirit,omitempty"`
+	ToSpirit   string   `json:"toSpirit,omitempty"`
 	Play    string   `json:"play,omitempty"`
 	Legacy  bool     `json:"legacy,omitempty"`
 }
 
 type BodyVocabulary struct {
-	Gods      []BodyVocabEntry `json:"gods"`
+	Spirits      []BodyVocabEntry `json:"spirits"`
 	Styles    []BodyVocabEntry `json:"styles,omitempty"`
-	LowerGods []BodyVocabEntry `json:"lowerGods,omitempty"`
+	LowerSpirits []BodyVocabEntry `json:"lowerSpirits,omitempty"`
 	Forms     []BodyVocabEntry `json:"forms"`
 	Actions   []BodyVocabEntry `json:"actions,omitempty"`
 	Speech    []BodyVocabEntry `json:"speech,omitempty"`
@@ -98,14 +98,14 @@ func bodyCleanText(s string, max int) string {
 }
 
 func cleanBodySnapshot(s BodySnapshot) BodySnapshot {
-	s.God = bodyCleanText(s.God, bodyIDMaxRunes)
+	s.Spirit = bodyCleanText(s.Spirit, bodyIDMaxRunes)
 	s.Style = bodyCleanText(s.Style, bodyIDMaxRunes)
-	s.EmotionGod = bodyCleanText(s.EmotionGod, bodyIDMaxRunes)
-	if len(s.LowerGods) > 8 {
-		s.LowerGods = s.LowerGods[:8]
+	s.EmotionSpirit = bodyCleanText(s.EmotionSpirit, bodyIDMaxRunes)
+	if len(s.LowerSpirits) > 8 {
+		s.LowerSpirits = s.LowerSpirits[:8]
 	}
-	for i := range s.LowerGods {
-		s.LowerGods[i] = bodyCleanText(s.LowerGods[i], bodyIDMaxRunes)
+	for i := range s.LowerSpirits {
+		s.LowerSpirits[i] = bodyCleanText(s.LowerSpirits[i], bodyIDMaxRunes)
 	}
 	s.Form = bodyCleanText(s.Form, bodyIDMaxRunes)
 	s.Profile = bodyCleanText(s.Profile, bodyIDMaxRunes)
@@ -135,8 +135,8 @@ func cleanBodyEntries(in []BodyVocabEntry, kind string, max int, play string) []
 		if e.Label == "" {
 			e.Label = e.ID
 		}
-		e.FromGod = bodyCleanText(e.FromGod, bodyIDMaxRunes)
-		e.ToGod = bodyCleanText(e.ToGod, bodyIDMaxRunes)
+		e.FromSpirit = bodyCleanText(e.FromSpirit, bodyIDMaxRunes)
+		e.ToSpirit = bodyCleanText(e.ToSpirit, bodyIDMaxRunes)
 		if play != "" {
 			e.Play = play
 		}
@@ -156,9 +156,9 @@ func cleanBodyEntries(in []BodyVocabEntry, kind string, max int, play string) []
 
 func cleanBodyVocabulary(v BodyVocabulary) BodyVocabulary {
 	return BodyVocabulary{
-		Gods:      cleanBodyEntries(v.Gods, "god", 16, ""),
+		Spirits:      cleanBodyEntries(v.Spirits, "spirit", 16, ""),
 		Styles:    cleanBodyEntries(v.Styles, "style", 16, ""),
-		LowerGods: cleanBodyEntries(v.LowerGods, "lower", 80, ""),
+		LowerSpirits: cleanBodyEntries(v.LowerSpirits, "lower", 80, ""),
 		Forms:     cleanBodyEntries(v.Forms, "form", 32, ""),
 		Actions:   cleanBodyEntries(v.Actions, "action", 128, ""),
 		Speech:    cleanBodyEntries(v.Speech, "speech", 4, ""),
@@ -266,7 +266,7 @@ func (k *Kernel) BodyVocabularyPrompt(userText string) string {
 	snapshot := k.bodySnapshot
 	vocab := k.bodyVocab
 	k.bodyMu.Unlock()
-	if !loaded || (len(vocab.Gods) == 0 && len(vocab.Forms) == 0 && len(vocab.Actions) == 0 && len(vocab.Speech) == 0 && len(vocab.Faces) == 0 && len(vocab.Assets) == 0) {
+	if !loaded || (len(vocab.Spirits) == 0 && len(vocab.Forms) == 0 && len(vocab.Actions) == 0 && len(vocab.Speech) == 0 && len(vocab.Faces) == 0 && len(vocab.Assets) == 0) {
 		return ""
 	}
 	return trimRunes(renderBodyVocabulary(snapshot, vocab), bodyVocabPromptBudgetRunes)
@@ -290,22 +290,22 @@ func bodyAliasText(e BodyVocabEntry) string {
 
 func renderBodyVocabulary(snapshot BodySnapshot, vocab BodyVocabulary) string {
 	var b strings.Builder
-	b.WriteString("需要改变身体时，只在回复最后单独一行写 <<body:类型:id>>（类型=god/lower/form/action/speech/face/expr/profile；例 <<body:god:confident>>、<<body:action:small_nod>>）。")
+	b.WriteString("需要改变身体时，只在回复最后单独一行写 <<body:类型:id>>（类型=spirit/lower/form/action/speech/face/expr/profile；例 <<body:spirit:confident>>、<<body:action:small_nod>>）。")
 	b.WriteString("每轮最多一个；只用下列 id；关闭脸/表情用 id=none，结束形用 <<body:form:none>>，结束形库动作/说话用 <<body:action:none>>，说话开关 <<body:speech:on>> / <<body:speech:off>>。不给数字参数，不解释标记，不需要时不要写。\n")
 	styleID := snapshot.Style
 	if styleID == "" {
-		styleID = snapshot.God
+		styleID = snapshot.Spirit
 	}
-	lowerNames := make([]string, 0, len(snapshot.LowerGods))
-	for _, id := range snapshot.LowerGods {
-		lowerNames = append(lowerNames, bodyEntryLabel(vocab.LowerGods, id)+"["+id+"]")
+	lowerNames := make([]string, 0, len(snapshot.LowerSpirits))
+	for _, id := range snapshot.LowerSpirits {
+		lowerNames = append(lowerNames, bodyEntryLabel(vocab.LowerSpirits, id)+"["+id+"]")
 	}
 	lowerText := "无"
 	if len(lowerNames) > 0 {
 		lowerText = strings.Join(lowerNames, "/")
 	}
 	fmt.Fprintf(&b, "当前：神=%s[%s]；风格=%s；下位神=%s；形=%s；脸=%s；表情=%s；档位=%s\n",
-		bodyEntryLabel(vocab.Gods, snapshot.God), snapshot.God,
+		bodyEntryLabel(vocab.Spirits, snapshot.Spirit), snapshot.Spirit,
 		bodyEntryLabel(vocab.Styles, styleID),
 		lowerText,
 		bodyLabelOrNone(vocab.Forms, snapshot.Form),
@@ -314,7 +314,7 @@ func renderBodyVocabulary(snapshot BodySnapshot, vocab BodyVocabulary) string {
 		snapshot.Profile)
 
 	b.WriteString("神：")
-	for i, e := range vocab.Gods {
+	for i, e := range vocab.Spirits {
 		if i > 0 {
 			b.WriteString("；")
 		}
@@ -326,7 +326,7 @@ func renderBodyVocabulary(snapshot BodySnapshot, vocab BodyVocabulary) string {
 		if e.Legacy {
 			continue
 		}
-		if e.FromGod != "" && styleID != "" && e.FromGod != styleID {
+		if e.FromSpirit != "" && styleID != "" && e.FromSpirit != styleID {
 			continue
 		}
 		if forms > 0 {
@@ -334,12 +334,12 @@ func renderBodyVocabulary(snapshot BodySnapshot, vocab BodyVocabulary) string {
 		}
 		forms++
 		fmt.Fprintf(&b, "%s[%s]%s", e.Label, e.ID, bodyAliasText(e))
-		if e.ToGod != "" {
-			toLabel := bodyEntryLabel(vocab.Styles, e.ToGod)
-			if toLabel == e.ToGod {
-				toLabel = bodyEntryLabel(vocab.Gods, e.ToGod)
+		if e.ToSpirit != "" {
+			toLabel := bodyEntryLabel(vocab.Styles, e.ToSpirit)
+			if toLabel == e.ToSpirit {
+				toLabel = bodyEntryLabel(vocab.Spirits, e.ToSpirit)
 			}
-			fmt.Fprintf(&b, "→去%s[%s]", toLabel, e.ToGod)
+			fmt.Fprintf(&b, "→去%s[%s]", toLabel, e.ToSpirit)
 		}
 	}
 	if forms == 0 {
@@ -412,6 +412,9 @@ func bodyLabelOrNone(entries []BodyVocabEntry, id string) string {
 // vocabulary/snapshot. Caller must hold bodyMu.
 func (k *Kernel) validateBodyCommandLocked(kind, id string) (string, bool) {
 	kind = strings.ToLower(strings.TrimSpace(kind))
+	if kind == "god" {
+		kind = "spirit"
+	}
 	id = strings.TrimSpace(id)
 	clear := id == "none" || id == "off" || id == "cancel"
 	match := func(entries []BodyVocabEntry) (string, bool) {
@@ -428,13 +431,13 @@ func (k *Kernel) validateBodyCommandLocked(kind, id string) (string, bool) {
 		return "", false
 	}
 	switch kind {
-	case "god":
-		if canon, ok := match(k.bodyVocab.Gods); ok {
+	case "spirit":
+		if canon, ok := match(k.bodyVocab.Spirits); ok {
 			return canon, true
 		}
 		return match(k.bodyVocab.Styles)
 	case "lower":
-		return match(k.bodyVocab.LowerGods)
+		return match(k.bodyVocab.LowerSpirits)
 	case "form":
 		if clear {
 			return "none", true
@@ -447,9 +450,9 @@ func (k *Kernel) validateBodyCommandLocked(kind, id string) (string, bool) {
 			if e.ID == canon {
 				currentStyle := k.bodySnapshot.Style
 				if currentStyle == "" {
-					currentStyle = k.bodySnapshot.God
+					currentStyle = k.bodySnapshot.Spirit
 				}
-				if e.FromGod != "" && currentStyle != "" && e.FromGod != currentStyle {
+				if e.FromSpirit != "" && currentStyle != "" && e.FromSpirit != currentStyle {
 					return "", false
 				}
 				break
@@ -518,6 +521,9 @@ func (k *Kernel) DispatchBodyCommand(cmd BodyCommand) (bool, string) {
 		return false, "没有内核"
 	}
 	cmd.Kind = strings.ToLower(strings.TrimSpace(cmd.Kind))
+	if cmd.Kind == "god" {
+		cmd.Kind = "spirit"
+	}
 	cmd.ID = strings.TrimSpace(cmd.ID)
 	cmd.Source = strings.TrimSpace(cmd.Source)
 	if cmd.Source == "" {

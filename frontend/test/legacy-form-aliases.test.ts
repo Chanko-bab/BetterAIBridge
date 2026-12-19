@@ -18,8 +18,8 @@ function makeBody(profile: "realistic" | "anime" | "streamer" = "anime"): BodyRu
     const values = createDebugEmotionValues();
     values.joy = 8000;
     body.setEmotions(values);
-    body.setAutoGod(false);
-    expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+    body.setAutoSpirit(false);
+    expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
     return body;
 }
 
@@ -44,7 +44,7 @@ describe("旧形兼容", () => {
             expect(resolveLibraryForm(oldId, "action")).toBe(target);
         }
         for (const [oldId, target] of Object.entries(dynamics)) {
-            expect(lib.godRequirements[target]).toBeTruthy();
+            expect(lib.spiritRequirements[target]).toBeTruthy();
             expect(resolveLegacyFormAlias(oldId)).toEqual({ kind: "emotion", targetId: target });
         }
         expect(resolveLibraryForm("look_away", "action")).toBe("glance_left");
@@ -62,7 +62,7 @@ describe("旧形兼容", () => {
         const body = new BodyRuntime(fakeRuntime(), { profile: "realistic", formlessMs: 50, dynamicForms: true });
         expect(body.enterForm("bouncy_sway", { priority: 0 })).toBe(true);
         body.tick(2000);
-        expect(body.snapshot().emotionGod).toBe("joy");
+        expect(body.snapshot().emotionSpirit).toBe("joy");
         expect(body.snapshot().libraryForm).toBeNull();
     });
 

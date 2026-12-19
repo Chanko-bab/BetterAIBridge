@@ -5,7 +5,7 @@
 import type { BehaviorProfile } from "./behavior";
 import { computeBehaviorProfile } from "./behavior";
 import { createDebugEmotionValues } from "./debug-emotion";
-import type { BodyCase, GodSpec } from "./types";
+import type { BodyCase, SpiritSpec } from "./types";
 
 export interface IdleLayerOptions {
     seed?: number;
@@ -101,11 +101,11 @@ export class IdleLayer {
     }
 
     /** 所有神都有的持续微动；按情绪/气场缩放，返回 HeadLine/EyeLine 归一化偏移。 */
-    micro(profile: BehaviorProfile, godId: string): Record<string, number> {
+    micro(profile: BehaviorProfile, spiritId: string): Record<string, number> {
         const t = this.timeMs / 1000;
         const amp = profile.idleAmp;
         const tempo = profile.idleTempo;
-        const phase = (hashString(godId) % 1000) / 1000 * Math.PI * 2;
+        const phase = (hashString(spiritId) % 1000) / 1000 * Math.PI * 2;
         return {
             "HeadLine.x": clamp(amp * 0.20 * Math.sin(t * 0.55 * tempo + phase), -0.4, 0.4),
             "HeadLine.y": clamp(amp * 0.14 * Math.sin(t * 0.43 * tempo + phase + 1.3), -0.4, 0.4),
@@ -115,11 +115,11 @@ export class IdleLayer {
     }
 
     /** 到时间后在相邻（H/G 四坐标 Chebyshev ≤1）的同神姿态中漂移。 */
-    maybeDrift(god: GodSpec, currentCaseId: string, _profile: BehaviorProfile): DriftProposal | null {
+    maybeDrift(spirit: SpiritSpec, currentCaseId: string, _profile: BehaviorProfile): DriftProposal | null {
         if (!this.driftEnabled) return null;
         if (this.timeMs < this.nextDriftAt) return null;
         this.nextDriftAt = this.timeMs + this.minIntervalMs + this.rng() * (this.maxIntervalMs - this.minIntervalMs);
-        const cases = (god.cases ?? []).filter((c) => c.dimension === "posture");
+        const cases = (spirit.cases ?? []).filter((c) => c.dimension === "posture");
         const current = cases.find((c) => c.id === currentCaseId);
         if (!current) return null;
         const from = headGaze(current);

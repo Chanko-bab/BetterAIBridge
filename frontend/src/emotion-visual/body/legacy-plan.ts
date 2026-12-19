@@ -1,6 +1,6 @@
 import { clamp, sampleCurve } from "./curve";
 import type { ManagedDof } from "./managed";
-import type { FaceSpec, FormSpec, GodSpec } from "./types";
+import type { FaceSpec, FormSpec, SpiritSpec } from "./types";
 import { caseTargetsForScale, type ResolvedCase } from "./case-plan";
 import { isHeadLineKey } from "./head-budget";
 
@@ -13,15 +13,15 @@ function managedKeys(managed: ManagedDof[]): Set<string> {
     return new Set(managed.map((m) => m.key));
 }
 
-function applyGodFaces(
+function applySpiritFaces(
     finalNorm: Map<string, number>,
     managed: ManagedDof[],
-    god: GodSpec,
+    spirit: SpiritSpec,
     face: FaceSpec | undefined,
     scale: number,
 ): void {
     const keys = managedKeys(managed);
-    for (const [key, value] of Object.entries(god.face ?? {})) {
+    for (const [key, value] of Object.entries(spirit.face ?? {})) {
         if (keys.has(key)) finalNorm.set(key, clamp(value * scale, -1, 1));
     }
     for (const [key, value] of Object.entries(face?.targets ?? {})) {
@@ -54,17 +54,17 @@ function applyFormNorms(
 }
 
 /** 神的旧目标 + 神表情 + 全局脸作为基线，供 case 模式与 legacy 共用。 */
-export function buildGodBaseNorms(args: {
+export function buildSpiritBaseNorms(args: {
     managed: ManagedDof[];
-    god: GodSpec;
+    spirit: SpiritSpec;
     face?: FaceSpec;
-    faceGod?: GodSpec;
+    faceSpirit?: SpiritSpec;
     scale: number;
     headScale?: number;
 }): Map<string, number> {
-    const { managed, god, face, faceGod, scale, headScale } = args;
+    const { managed, spirit, face, faceSpirit, scale, headScale } = args;
     const finalNorm = new Map<string, number>();
-    const targets = god.targets ?? {};
+    const targets = spirit.targets ?? {};
     for (const m of managed) {
         if (Object.prototype.hasOwnProperty.call(targets, m.key)) {
             const valueScale = headScale !== undefined && isHeadLineKey(m.key) ? headScale : scale;
@@ -73,13 +73,13 @@ export function buildGodBaseNorms(args: {
             finalNorm.set(m.key, m.restNorm);
         }
     }
-    applyGodFaces(finalNorm, managed, faceGod ?? god, face, scale);
+    applySpiritFaces(finalNorm, managed, faceSpirit ?? spirit, face, scale);
     return finalNorm;
 }
 
 export function buildLegacyNorms(args: {
     managed: ManagedDof[];
-    god: GodSpec;
+    spirit: SpiritSpec;
     face?: FaceSpec;
     active?: LegacyFormState | null;
     scale: number;
@@ -87,9 +87,9 @@ export function buildLegacyNorms(args: {
     /** 显式形自身的曲线不跟随情绪幅度（动作/全局脸形可写满物理量程）。 */
     formScale?: number;
 }): Map<string, number> {
-    const { managed, god, face, active, scale, headScale, formScale } = args;
+    const { managed, spirit, face, active, scale, headScale, formScale } = args;
     const finalNorm = new Map<string, number>();
-    const targets = god.targets ?? {};
+    const targets = spirit.targets ?? {};
     for (const m of managed) {
         if (Object.prototype.hasOwnProperty.call(targets, m.key)) {
             const valueScale = headScale !== undefined && isHeadLineKey(m.key) ? headScale : scale;
@@ -98,8 +98,8 @@ export function buildLegacyNorms(args: {
             finalNorm.set(m.key, m.restNorm);
         }
     }
-    if (god.face) {
-        for (const [key, value] of Object.entries(god.face)) {
+    if (spirit.face) {
+        for (const [key, value] of Object.entries(spirit.face)) {
             if (managed.some((m) => m.key === key)) {
                 finalNorm.set(key, clamp(value * scale, -1, 1));
             }
@@ -121,17 +121,17 @@ export function buildLegacyNorms(args: {
 /** case 模式 + 形：神基线 → 下位神目标覆盖 → 形曲线叠加。 */
 export function buildCaseFormNorms(args: {
     managed: ManagedDof[];
-    god: GodSpec;
+    spirit: SpiritSpec;
     face?: FaceSpec;
-    faceGod?: GodSpec;
+    faceSpirit?: SpiritSpec;
     cases: ResolvedCase[];
     active: LegacyFormState;
     scale: number;
     headScale?: number;
     caseScale?: (item: ResolvedCase, key?: string) => number;
 }): Map<string, number> {
-    const { managed, god, face, faceGod, cases, active, scale, headScale, caseScale } = args;
-    const finalNorm = buildGodBaseNorms({ managed, god, face, faceGod, scale, headScale });
+    const { managed, spirit, face, faceSpirit, cases, active, scale, headScale, caseScale } = args;
+    const finalNorm = buildSpiritBaseNorms({ managed, spirit, face, faceSpirit, scale, headScale });
     const keys = managedKeys(managed);
     for (const item of cases) {
         const targets = caseTargetsForScale(item, (c, key) => caseScale ? caseScale(c, key) : 1);

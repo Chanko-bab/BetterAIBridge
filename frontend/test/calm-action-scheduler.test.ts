@@ -11,7 +11,7 @@ function fakeHost(): RuntimeHost {
 function newBody(options: ConstructorParameters<typeof BodyRuntime>[1] = {}) {
     const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
     const body = new BodyRuntime(rt, {
-        initialGod: "calm",
+        initialSpirit: "calm",
         profile: "anime",
         dynamicForms: false,
         calmActionIntervalMs: [100, 100],
@@ -33,7 +33,7 @@ describe("平静专属动作调度", () => {
 
         body.tick(20_000);
         expect(body.snapshot().libraryForm).toBeNull();
-        expect(body.snapshot().emotionGod).toBe("calm");
+        expect(body.snapshot().emotionSpirit).toBe("calm");
         body.tick(99);
         expect(body.snapshot().libraryForm).toBeNull();
         body.tick(1);
@@ -60,9 +60,9 @@ describe("平静专属动作调度", () => {
     it("离开平静会清空调度计时，低态不触发", () => {
         const { body } = newBody();
         body.tick(80);
-        expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+        expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
         body.tick(500);
-        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        expect(body.setEmotionSpirit("calm", { priority: 0 })).toBe(true);
         body.tick(99);
         expect(body.snapshot().libraryForm).toBeNull();
         body.tick(1);
@@ -71,7 +71,7 @@ describe("平静专属动作调度", () => {
         const low = createDebugEmotionValues();
         for (const key of Object.keys(low) as (keyof typeof low)[]) low[key] = 4900;
         body.setEmotions(low);
-        body.setAutoGod(true);
+        body.setAutoSpirit(true);
         body.tick(5000);
         expect(body.snapshot().lowState).toBe(true);
         expect(body.snapshot().libraryForm).toBeNull();

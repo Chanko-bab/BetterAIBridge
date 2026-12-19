@@ -44,18 +44,18 @@ function checkTransition(v: unknown, where: string, errors: string[]): void {
     }
 }
 
-function checkEndpoint(v: unknown, where: string, errors: string[], godIds: Set<string>): void {
+function checkEndpoint(v: unknown, where: string, errors: string[], spiritIds: Set<string>): void {
     if (!isRec(v)) {
         errors.push(`${where} 必须是端点对象`);
         return;
     }
     if (v.kind === "formless") return;
-    if (v.kind !== "god") {
-        errors.push(`${where}.kind 必须是 god/formless`);
+    if (v.kind !== "spirit") {
+        errors.push(`${where}.kind 必须是 spirit/formless`);
         return;
     }
     if (!isNonEmptyString(v.id)) errors.push(`${where}.id 必须是非空字符串`);
-    else if (!godIds.has(v.id)) errors.push(`${where}.id 不存在：${v.id}`);
+    else if (!spiritIds.has(v.id)) errors.push(`${where}.id 不存在：${v.id}`);
 }
 
 function checkPath(
@@ -248,28 +248,28 @@ export function validateBodyCatalog(raw: unknown): string[] {
     const errors: string[] = [];
     if (!isRec(raw)) return ["身体目录根节点必须是对象"];
     if (raw.version !== 1) errors.push("version 必须是 1");
-    if (!Array.isArray(raw.gods)) errors.push("gods 必须是数组");
+    if (!Array.isArray(raw.spirits)) errors.push("spirits 必须是数组");
     if (!Array.isArray(raw.forms)) errors.push("forms 必须是数组");
     if (!Array.isArray(raw.faces)) errors.push("faces 必须是数组");
-    if (!Array.isArray(raw.gods) || !Array.isArray(raw.forms) || !Array.isArray(raw.faces)) {
+    if (!Array.isArray(raw.spirits) || !Array.isArray(raw.forms) || !Array.isArray(raw.faces)) {
         return errors;
     }
-    if (raw.gods.length === 0) errors.push("至少需要一个神");
+    if (raw.spirits.length === 0) errors.push("至少需要一个神");
 
     const names = new Map<string, string>();
-    const godIds = new Set<string>();
+    const spiritIds = new Set<string>();
     const formsById = new Map<string, string>();
     const formSpecs = new Map<string, Rec>();
-    const godForms: Array<{ id: string; forms: string[] }> = [];
+    const spiritForms: Array<{ id: string; forms: string[] }> = [];
 
-    raw.gods.forEach((entry, i) => {
-        const where = `gods[${i}]`;
+    raw.spirits.forEach((entry, i) => {
+        const where = `spirits[${i}]`;
         if (!isRec(entry)) {
             errors.push(`${where} 必须是对象`);
             return;
         }
-        checkNames(entry, `${where}(god)`, names, errors);
-        if (isNonEmptyString(entry.id)) godIds.add(entry.id);
+        checkNames(entry, `${where}(spirit)`, names, errors);
+        if (isNonEmptyString(entry.id)) spiritIds.add(entry.id);
         if (entry.expressionLabel !== undefined && !isNonEmptyString(entry.expressionLabel)) {
             errors.push(`${where}.expressionLabel 必须是非空字符串`);
         }
@@ -299,7 +299,7 @@ export function validateBodyCatalog(raw: unknown): string[] {
                     if (!isNonEmptyString(f)) errors.push(`${where}.forms 含无效项`);
                     else list.push(f);
                 }
-                if (isNonEmptyString(entry.id)) godForms.push({ id: entry.id, forms: list });
+                if (isNonEmptyString(entry.id)) spiritForms.push({ id: entry.id, forms: list });
             }
         }
     });
@@ -313,8 +313,8 @@ export function validateBodyCatalog(raw: unknown): string[] {
         checkNames(entry, `${where}(form)`, names, errors);
         if (isNonEmptyString(entry.id)) {
             const from = isRec(entry.enter) ? entry.enter.from : undefined;
-            const fromGod = isRec(entry.enter) && isNonEmptyString(entry.enter.fromGod) ? entry.enter.fromGod : "";
-            formsById.set(entry.id, fromGod || (isRec(from) && from.kind === "god" ? String(from.id ?? "") : ""));
+            const fromSpirit = isRec(entry.enter) && isNonEmptyString(entry.enter.fromSpirit) ? entry.enter.fromSpirit : "";
+            formsById.set(entry.id, fromSpirit || (isRec(from) && from.kind === "spirit" ? String(from.id ?? "") : ""));
             formSpecs.set(entry.id, entry);
         }
         if (entry.kind !== undefined && entry.kind !== "action" && entry.kind !== "dynamic" && entry.kind !== "speech") {
@@ -353,12 +353,12 @@ export function validateBodyCatalog(raw: unknown): string[] {
             errors.push(`${where}.enter 必须是对象`);
         } else {
             if (threePhase) {
-                if (entry.enter.from !== undefined) checkEndpoint(entry.enter.from, `${where}.enter.from`, errors, godIds);
-                else if (!isNonEmptyString(entry.enter.fromGod)) errors.push(`${where}.enter.from 或 fromGod 必须提供`);
+                if (entry.enter.from !== undefined) checkEndpoint(entry.enter.from, `${where}.enter.from`, errors, spiritIds);
+                else if (!isNonEmptyString(entry.enter.fromSpirit)) errors.push(`${where}.enter.from 或 fromSpirit 必须提供`);
                 if (entry.enter.path !== undefined) checkPath(entry.enter.path, `${where}.enter.path`, errors, undefined, isDynamic);
             } else {
-                if (!isNonEmptyString(entry.enter.fromGod)) errors.push(`${where}.enter.fromGod 必须是非空字符串`);
-                else if (!godIds.has(entry.enter.fromGod)) errors.push(`${where}.enter.fromGod 不存在：${entry.enter.fromGod}`);
+                if (!isNonEmptyString(entry.enter.fromSpirit)) errors.push(`${where}.enter.fromSpirit 必须是非空字符串`);
+                else if (!spiritIds.has(entry.enter.fromSpirit)) errors.push(`${where}.enter.fromSpirit 不存在：${entry.enter.fromSpirit}`);
             }
             checkTransition(entry.enter.how, `${where}.enter.how`, errors);
         }
@@ -366,12 +366,12 @@ export function validateBodyCatalog(raw: unknown): string[] {
             errors.push(`${where}.exit 必须是对象`);
         } else {
             if (threePhase) {
-                if (entry.exit.to !== undefined) checkEndpoint(entry.exit.to, `${where}.exit.to`, errors, godIds);
-                else if (!isNonEmptyString(entry.exit.toGod)) errors.push(`${where}.exit.to 或 toGod 必须提供`);
+                if (entry.exit.to !== undefined) checkEndpoint(entry.exit.to, `${where}.exit.to`, errors, spiritIds);
+                else if (!isNonEmptyString(entry.exit.toSpirit)) errors.push(`${where}.exit.to 或 toSpirit 必须提供`);
                 if (entry.exit.path !== undefined) checkPath(entry.exit.path, `${where}.exit.path`, errors, undefined, isDynamic);
             } else {
-                if (!isNonEmptyString(entry.exit.toGod)) errors.push(`${where}.exit.toGod 必须是非空字符串`);
-                else if (!godIds.has(entry.exit.toGod)) errors.push(`${where}.exit.toGod 不存在：${entry.exit.toGod}`);
+                if (!isNonEmptyString(entry.exit.toSpirit)) errors.push(`${where}.exit.toSpirit 必须是非空字符串`);
+                else if (!spiritIds.has(entry.exit.toSpirit)) errors.push(`${where}.exit.toSpirit 不存在：${entry.exit.toSpirit}`);
             }
             checkTransition(entry.exit.how, `${where}.exit.how`, errors);
         }
@@ -406,7 +406,7 @@ export function validateBodyCatalog(raw: unknown): string[] {
         checkDynamicForm(entry, where, errors);
     });
 
-    godForms.forEach(({ id, forms }) => {
+    spiritForms.forEach(({ id, forms }) => {
         let defaults = 0;
         for (const formId of forms) {
             if (!formsById.has(formId)) {
@@ -414,7 +414,7 @@ export function validateBodyCatalog(raw: unknown): string[] {
                 continue;
             }
             if (formsById.get(formId) !== id) {
-                errors.push(`神 ${id} 的 forms 索引与 ${formId}.enter.fromGod 不一致`);
+                errors.push(`神 ${id} 的 forms 索引与 ${formId}.enter.fromSpirit 不一致`);
             }
             const spec = formSpecs.get(formId);
             if (spec?.kind === "dynamic" && spec.default === true) defaults += 1;

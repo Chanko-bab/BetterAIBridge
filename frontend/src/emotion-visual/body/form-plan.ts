@@ -1,12 +1,12 @@
 import { clamp, sampleCurve } from "./curve";
 import type { ManagedDof } from "./managed";
-import type { FormBasis, FormEndpoint, FormKind, FormLayer, FormMotionStyle, FormPath, FormPhase, FormSpec, GodSpec, TransitionSpec } from "./types";
+import type { FormBasis, FormEndpoint, FormKind, FormLayer, FormMotionStyle, FormPath, FormPhase, FormSpec, SpiritSpec, TransitionSpec } from "./types";
 
 export function isFormEndpoint(v: unknown): v is FormEndpoint {
     if (typeof v !== "object" || v === null) return false;
     const rec = v as Record<string, unknown>;
     if (rec.kind === "formless") return true;
-    return rec.kind === "god" && typeof rec.id === "string" && rec.id.trim() !== "";
+    return rec.kind === "spirit" && typeof rec.id === "string" && rec.id.trim() !== "";
 }
 
 /** 三段格式：任一段带端点对象/stay，即走新状态机；旧格式继续走兼容路径。 */
@@ -27,12 +27,12 @@ export function isDynamicForm(form: FormSpec): boolean {
 }
 
 /** 当前神挂载的默认动态形；没有标记 default 时退回该神第一个动态形。 */
-export function findDefaultDynamicForm(god: GodSpec | undefined, forms: Map<string, FormSpec>): FormSpec | null {
-    if (!god?.forms) return null;
+export function findDefaultDynamicForm(spirit: SpiritSpec | undefined, forms: Map<string, FormSpec>): FormSpec | null {
+    if (!spirit?.forms) return null;
     let first: FormSpec | null = null;
-    for (const id of god.forms) {
+    for (const id of spirit.forms) {
         const form = forms.get(id);
-        if (!form || !isDynamicForm(form) || formFromGodId(form) !== god.id) continue;
+        if (!form || !isDynamicForm(form) || formFromSpiritId(form) !== spirit.id) continue;
         if (form.default === true) return form;
         first ??= form;
     }
@@ -41,28 +41,28 @@ export function findDefaultDynamicForm(god: GodSpec | undefined, forms: Map<stri
 
 export function formFromEndpoint(form: FormSpec): FormEndpoint | null {
     if (isFormEndpoint(form.enter?.from)) return form.enter.from;
-    if (typeof form.enter?.fromGod === "string" && form.enter.fromGod !== "") {
-        return { kind: "god", id: form.enter.fromGod };
+    if (typeof form.enter?.fromSpirit === "string" && form.enter.fromSpirit !== "") {
+        return { kind: "spirit", id: form.enter.fromSpirit };
     }
     return null;
 }
 
 export function formToEndpoint(form: FormSpec): FormEndpoint | null {
     if (isFormEndpoint(form.exit?.to)) return form.exit.to;
-    if (typeof form.exit?.toGod === "string" && form.exit.toGod !== "") {
-        return { kind: "god", id: form.exit.toGod };
+    if (typeof form.exit?.toSpirit === "string" && form.exit.toSpirit !== "") {
+        return { kind: "spirit", id: form.exit.toSpirit };
     }
     return null;
 }
 
-export function formFromGodId(form: FormSpec): string | null {
+export function formFromSpiritId(form: FormSpec): string | null {
     const endpoint = formFromEndpoint(form);
-    return endpoint?.kind === "god" ? endpoint.id : null;
+    return endpoint?.kind === "spirit" ? endpoint.id : null;
 }
 
-export function formToGodId(form: FormSpec): string | null {
+export function formToSpiritId(form: FormSpec): string | null {
     const endpoint = formToEndpoint(form);
-    return endpoint?.kind === "god" ? endpoint.id : null;
+    return endpoint?.kind === "spirit" ? endpoint.id : null;
 }
 
 export function formBasis(form: FormSpec): FormBasis {

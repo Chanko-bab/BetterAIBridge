@@ -32,7 +32,7 @@ export class BodyAssetLayer {
         return !!this.assets?.hasExpression(id);
     }
 
-    expressionCandidates(godAssetId: string | null, formAssetId: string | null, faceAssetId: string | null): string[] {
+    expressionCandidates(spiritAssetId: string | null, formAssetId: string | null, faceAssetId: string | null): string[] {
         const out: string[] = [];
         const add = (id: string | null) => {
             if (id && !out.includes(id)) out.push(id);
@@ -40,7 +40,7 @@ export class BodyAssetLayer {
         add(this.manualExpression);
         add(formAssetId);
         add(faceAssetId);
-        add(godAssetId);
+        add(spiritAssetId);
         return out;
     }
 

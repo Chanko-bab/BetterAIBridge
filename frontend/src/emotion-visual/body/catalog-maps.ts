@@ -2,20 +2,20 @@
  * 身体目录索引表：把目录里的神/形/脸及其别名装入查找 Map。
  * 供 BodyRuntime 构造与调试目录切换复用。
  */
-import type { BodyCatalog, EmotionGodSpec, FaceSpec, FormSpec, GodSpec, LowerGodSpec, StackGodSpec } from "./types";
+import type { BodyCatalog, EmotionSpiritSpec, FaceSpec, FormSpec, SpiritSpec, LowerSpiritSpec, StackSpiritSpec } from "./types";
 
 export function fillCatalogMaps(
-    gods: Map<string, GodSpec>,
+    spirits: Map<string, SpiritSpec>,
     forms: Map<string, FormSpec>,
     faces: Map<string, FaceSpec>,
     catalog: BodyCatalog,
 ): void {
-    gods.clear();
+    spirits.clear();
     forms.clear();
     faces.clear();
-    for (const god of catalog.gods) {
-        gods.set(god.id, god);
-        for (const alias of god.aliases ?? []) gods.set(alias, god);
+    for (const spirit of catalog.spirits) {
+        spirits.set(spirit.id, spirit);
+        for (const alias of spirit.aliases ?? []) spirits.set(alias, spirit);
     }
     for (const form of catalog.forms) {
         forms.set(form.id, form);
@@ -28,23 +28,23 @@ export function fillCatalogMaps(
 }
 
 export function fillEmotionMaps(
-    emotions: Map<string, EmotionGodSpec>,
-    lowers: Map<string, LowerGodSpec>,
-    stacks: Map<string, StackGodSpec>,
+    emotions: Map<string, EmotionSpiritSpec>,
+    lowers: Map<string, LowerSpiritSpec>,
+    stacks: Map<string, StackSpiritSpec>,
     catalog: BodyCatalog,
 ): void {
     emotions.clear();
     lowers.clear();
     stacks.clear();
-    for (const emotion of catalog.emotionGods ?? []) {
+    for (const emotion of catalog.emotionSpirits ?? []) {
         emotions.set(emotion.id, emotion);
         for (const alias of emotion.aliases ?? []) emotions.set(alias, emotion);
     }
-    for (const lower of catalog.lowerGods ?? []) {
+    for (const lower of catalog.lowerSpirits ?? []) {
         lowers.set(lower.id, lower);
         for (const alias of lower.aliases ?? []) lowers.set(alias, lower);
     }
-    for (const stack of catalog.stackGods ?? []) {
+    for (const stack of catalog.stackSpirits ?? []) {
         stacks.set(stack.id, stack);
         for (const alias of stack.aliases ?? []) stacks.set(alias, stack);
     }

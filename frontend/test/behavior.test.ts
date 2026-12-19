@@ -4,10 +4,10 @@ import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
 import {
     computeBehaviorProfile,
-    resolveEmotionGod,
-    resolveNaturalGod,
-    resolveStreamerGod,
-    rollLowerGod,
+    resolveEmotionSpirit,
+    resolveNaturalSpirit,
+    resolveStreamerSpirit,
+    rollLowerSpirit,
     EmotionSelector,
 } from "../src/emotion-visual/body/behavior";
 import { IdleLayer } from "../src/emotion-visual/body/idle-layer";
@@ -39,29 +39,29 @@ function createRuntime(catalog = bodyCatalog, options: ConstructorParameters<typ
 } {
     const { host } = fakeHost();
     const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
-    const body = new BodyRuntime(rt, { catalog, initialGod: "neutral", profile: "anime", ...options });
+    const body = new BodyRuntime(rt, { catalog, initialSpirit: "neutral", profile: "anime", ...options });
     return { body, rt };
 }
 
 describe("情绪行为潜变量", () => {
     it("自然档按 5000/7000 阈值严格选神，没有滞回", () => {
-        expect(resolveNaturalGod(values({ joy: 6999 }), null)).toMatchObject({ kind: "calm", godId: "calm" });
-        expect(resolveNaturalGod(values({ joy: 7000 }), null)).toMatchObject({ kind: "emotion", godId: "joy" });
-        expect(resolveNaturalGod(values({ joy: 5000 }), null)).toMatchObject({ kind: "calm", godId: "calm" });
-        expect(resolveNaturalGod(allAt(4999), null)).toMatchObject({ kind: "low", godId: null });
+        expect(resolveNaturalSpirit(values({ joy: 6999 }), null)).toMatchObject({ kind: "calm", spiritId: "calm" });
+        expect(resolveNaturalSpirit(values({ joy: 7000 }), null)).toMatchObject({ kind: "emotion", spiritId: "joy" });
+        expect(resolveNaturalSpirit(values({ joy: 5000 }), null)).toMatchObject({ kind: "calm", spiritId: "calm" });
+        expect(resolveNaturalSpirit(allAt(4999), null)).toMatchObject({ kind: "low", spiritId: null });
         // 平票保留当前情绪；没有当前时按固定键顺序。
-        expect(resolveNaturalGod(values({ joy: 7200, love: 7200 }), "love").godId).toBe("love");
-        expect(resolveNaturalGod(values({ joy: 7200, love: 7200 }), null).godId).toBe("joy");
-        expect(resolveNaturalGod(values({ joy: 7500 }), null).godId).toBe("joy");
+        expect(resolveNaturalSpirit(values({ joy: 7200, love: 7200 }), "love").spiritId).toBe("love");
+        expect(resolveNaturalSpirit(values({ joy: 7200, love: 7200 }), null).spiritId).toBe("joy");
+        expect(resolveNaturalSpirit(values({ joy: 7500 }), null).spiritId).toBe("joy");
     });
 
     it("主播档按 applied 正跃迁选神，无正跃迁不选 calm，全低才低态", () => {
-        expect(resolveStreamerGod(values({ love: 5200 }), { love: 3 }, null)).toMatchObject({ godId: "love", kind: "emotion" });
-        expect(resolveStreamerGod(values({ joy: 6500, love: 6000 }), null, null)).toMatchObject({ godId: "joy", kind: "emotion" });
-        expect(resolveStreamerGod(allAt(4900), null, null)).toMatchObject({ kind: "low", godId: null });
+        expect(resolveStreamerSpirit(values({ love: 5200 }), { love: 3 }, null)).toMatchObject({ spiritId: "love", kind: "emotion" });
+        expect(resolveStreamerSpirit(values({ joy: 6500, love: 6000 }), null, null)).toMatchObject({ spiritId: "joy", kind: "emotion" });
+        expect(resolveStreamerSpirit(allAt(4900), null, null)).toMatchObject({ kind: "low", spiritId: null });
         // 正跃迁优先级高于“当前值最大”；平票保留当前情绪。
-        expect(resolveStreamerGod(values({ joy: 9000, love: 5500 }), { love: 2 }, null).godId).toBe("love");
-        expect(resolveStreamerGod(values({ joy: 9000, love: 9000 }), { joy: 2, love: 2 }, "love").godId).toBe("love");
+        expect(resolveStreamerSpirit(values({ joy: 9000, love: 5500 }), { love: 2 }, null).spiritId).toBe("love");
+        expect(resolveStreamerSpirit(values({ joy: 9000, love: 9000 }), { joy: 2, love: 2 }, "love").spiritId).toBe("love");
     });
 
     it("下位抽签按 70/15/15 选类，缺失类按剩余权重归一", () => {
@@ -78,17 +78,17 @@ describe("情绪行为潜变量", () => {
             { id: "e2", emotionId: "joy", technicalDimension: "expression" },
         ];
         const seq = (values: number[]) => { let i = 0; return () => values[i++] ?? 0; };
-        expect(rollLowerGod("joy", stacks, lowers, {}, seq([0.0, 0.0]))).toEqual({
+        expect(rollLowerSpirit("joy", stacks, lowers, {}, seq([0.0, 0.0]))).toEqual({
             kind: "stack", stackId: "s1", postureId: "p1", expressionId: "e1",
         });
-        expect(rollLowerGod("joy", stacks, lowers, {}, seq([0.70, 0.0]))).toMatchObject({
+        expect(rollLowerSpirit("joy", stacks, lowers, {}, seq([0.70, 0.0]))).toMatchObject({
             kind: "posture", postureId: "p1", expressionId: "e1",
         });
-        expect(rollLowerGod("joy", stacks, lowers, {}, seq([0.85, 0.0]))).toMatchObject({
+        expect(rollLowerSpirit("joy", stacks, lowers, {}, seq([0.85, 0.0]))).toMatchObject({
             kind: "expression", postureId: "p1", expressionId: "e1",
         });
         // 无叠加神时只剩 15/15 → 归一为各 50%；0.25 落在姿态类。
-        const normalized = rollLowerGod("joy", [], lowers, {}, seq([0.25, 0.0]))!;
+        const normalized = rollLowerSpirit("joy", [], lowers, {}, seq([0.25, 0.0]))!;
         expect(normalized.kind).toBe("posture");
         expect(normalized.postureId).toBe("p1");
     });
@@ -108,19 +108,19 @@ describe("情绪行为潜变量", () => {
         const seq = (values: number[]) => { let i = 0; return () => values[i++] ?? 0; };
         const memory = {};
 
-        const first = rollLowerGod("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)!;
+        const first = rollLowerSpirit("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)!;
         expect(first.stackId).toBe("s1");
         // 下一次叠加类排除 s1，只剩 s2/s3；0 取到 s2。
-        const second = rollLowerGod("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)!;
+        const second = rollLowerSpirit("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)!;
         expect(second.stackId).toBe("s2");
         // 再下一次只排除刚抽中的 s2，所以 s1 可重新抽到。
-        const third = rollLowerGod("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)!;
+        const third = rollLowerSpirit("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)!;
         expect(third.stackId).toBe("s1");
 
         // 插入一次姿态抽取不会清掉叠加类的记忆（记忆仍是 s1）。
-        const posture = rollLowerGod("joy", stacks, lowers, {}, seq([0.75, 0.0]), memory)!;
+        const posture = rollLowerSpirit("joy", stacks, lowers, {}, seq([0.75, 0.0]), memory)!;
         expect(posture).toMatchObject({ kind: "posture", postureId: "p1" });
-        const again = rollLowerGod("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)!;
+        const again = rollLowerSpirit("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)!;
         expect(again.stackId).toBe("s2");
     });
 
@@ -134,29 +134,29 @@ describe("情绪行为潜变量", () => {
         ];
         const seq = (values: number[]) => { let i = 0; return () => values[i++] ?? 0; };
         const memory = {};
-        expect(rollLowerGod("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)).toMatchObject({
+        expect(rollLowerSpirit("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)).toMatchObject({
             kind: "stack", stackId: "s1",
         });
         // 下一轮叠加类耗尽，退出到姿态类（此时归一权重仅姿态/表情）。
-        expect(rollLowerGod("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)).toMatchObject({
+        expect(rollLowerSpirit("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)).toMatchObject({
             kind: "posture", postureId: "p1", expressionId: "e1",
         });
         // 再下一轮叠加类恢复可选。
-        expect(rollLowerGod("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)).toMatchObject({
+        expect(rollLowerSpirit("joy", stacks, lowers, {}, seq([0.0, 0.0]), memory)).toMatchObject({
             kind: "stack", stackId: "s1",
         });
 
         // 抽取某一类时，另一槽保持当前值；组合不存在时 stackId 为 null。
         const current = { postureId: "p2", expressionId: "e2" };
-        const onlyPosture = rollLowerGod("joy", stacks, lowers, current, seq([0.75, 0.0]))!;
+        const onlyPosture = rollLowerSpirit("joy", stacks, lowers, current, seq([0.75, 0.0]))!;
         expect(onlyPosture).toMatchObject({
             kind: "posture", postureId: "p1", expressionId: "e2", stackId: null,
         });
-        const onlyExpression = rollLowerGod("joy", stacks, lowers, current, seq([0.85, 0.5]))!;
+        const onlyExpression = rollLowerSpirit("joy", stacks, lowers, current, seq([0.85, 0.5]))!;
         expect(onlyExpression).toMatchObject({
             kind: "expression", postureId: "p2", expressionId: "e2", stackId: null,
         });
-        const unmatched = rollLowerGod(
+        const unmatched = rollLowerSpirit(
             "joy",
             [],
             lowers,
@@ -191,29 +191,29 @@ describe("情绪行为潜变量", () => {
     });
 
     it("按推荐表选主神，并允许伴随情绪改选", () => {
-        expect(resolveEmotionGod(bodyCatalog.gods, values({ joy: 9000, love: 8500 }))?.godId).toBe("intimate");
-        expect(resolveEmotionGod(bodyCatalog.gods, values({ joy: 9000, pride: 8500 }))?.godId).toBe("confident");
-        expect(resolveEmotionGod(bodyCatalog.gods, values({ joy: 9000 }))?.godId).toBe("playful");
-        expect(resolveEmotionGod(bodyCatalog.gods, values({ fear: 9000, surprise: 8500 }))?.godId).toBe("alert");
-        expect(resolveEmotionGod(bodyCatalog.gods, values({ confusion: 9000, sadness: 8500 }))?.godId).toBe("blank");
-        expect(resolveEmotionGod(bodyCatalog.gods, values())).toBeNull();
+        expect(resolveEmotionSpirit(bodyCatalog.spirits, values({ joy: 9000, love: 8500 }))?.spiritId).toBe("intimate");
+        expect(resolveEmotionSpirit(bodyCatalog.spirits, values({ joy: 9000, pride: 8500 }))?.spiritId).toBe("confident");
+        expect(resolveEmotionSpirit(bodyCatalog.spirits, values({ joy: 9000 }))?.spiritId).toBe("playful");
+        expect(resolveEmotionSpirit(bodyCatalog.spirits, values({ fear: 9000, surprise: 8500 }))?.spiritId).toBe("alert");
+        expect(resolveEmotionSpirit(bodyCatalog.spirits, values({ confusion: 9000, sadness: 8500 }))?.spiritId).toBe("blank");
+        expect(resolveEmotionSpirit(bodyCatalog.spirits, values())).toBeNull();
     });
 
     it("领先阈值与保持窗口抑制来回切换", () => {
         const selector = new EmotionSelector();
         const joy = values({ joy: 9000 });
-        expect(selector.update(joy, bodyCatalog.gods, "neutral", 0)).toBeNull();
-        expect(selector.update(joy, bodyCatalog.gods, "neutral", 499)).toBeNull();
-        expect(selector.update(joy, bodyCatalog.gods, "neutral", 500)).toBe("playful");
-        expect(selector.update(joy, bodyCatalog.gods, "playful", 600)).toBeNull();
+        expect(selector.update(joy, bodyCatalog.spirits, "neutral", 0)).toBeNull();
+        expect(selector.update(joy, bodyCatalog.spirits, "neutral", 499)).toBeNull();
+        expect(selector.update(joy, bodyCatalog.spirits, "neutral", 500)).toBe("playful");
+        expect(selector.update(joy, bodyCatalog.spirits, "playful", 600)).toBeNull();
 
         const close = values({ joy: 5300, love: 5200 });
-        expect(selector.update(close, bodyCatalog.gods, "neutral", 1000)).toBeNull();
-        expect(selector.update(close, bodyCatalog.gods, "neutral", 2000)).toBeNull();
+        expect(selector.update(close, bodyCatalog.spirits, "neutral", 1000)).toBeNull();
+        expect(selector.update(close, bodyCatalog.spirits, "neutral", 2000)).toBeNull();
 
         const love = values({ joy: 8000, love: 9500 });
-        expect(selector.update(love, bodyCatalog.gods, "playful", 2500)).toBeNull();
-        expect(selector.update(love, bodyCatalog.gods, "playful", 3000)).toBe("intimate");
+        expect(selector.update(love, bodyCatalog.spirits, "playful", 2500)).toBeNull();
+        expect(selector.update(love, bodyCatalog.spirits, "playful", 3000)).toBe("intimate");
     });
 });
 
@@ -234,26 +234,26 @@ describe("IdleLayer 微动与同神漂移", () => {
     });
 
     it("漂移只在相邻同神姿态中选，确定性种子可重放", () => {
-        const god = bodyCatalog.gods.find((g) => g.id === "confident")!;
+        const spirit = bodyCatalog.spirits.find((g) => g.id === "confident")!;
         const profile = computeBehaviorProfile(values());
         const idle = new IdleLayer({ seed: 11, startMs: 1000, minIntervalMs: 1000, maxIntervalMs: 1000, transitionMs: 500, drift: true });
-        expect(idle.maybeDrift(god, "pose_N_NE", profile)).toBeNull();
+        expect(idle.maybeDrift(spirit, "pose_N_NE", profile)).toBeNull();
         idle.advance(1000);
-        const first = idle.maybeDrift(god, "pose_N_NE", profile);
+        const first = idle.maybeDrift(spirit, "pose_N_NE", profile);
         expect(first).not.toBeNull();
         expect(first!.caseId).not.toBe("pose_N_NE");
-        expect(god.cases!.some((c) => c.id === first!.caseId && c.dimension === "posture")).toBe(true);
+        expect(spirit.cases!.some((c) => c.id === first!.caseId && c.dimension === "posture")).toBe(true);
         const again = new IdleLayer({ seed: 11, startMs: 1000, minIntervalMs: 1000, maxIntervalMs: 1000, transitionMs: 500, drift: true });
         again.advance(1000);
-        expect(again.maybeDrift(god, "pose_N_NE", profile)).toEqual(first);
+        expect(again.maybeDrift(spirit, "pose_N_NE", profile)).toEqual(first);
     });
 
     it("姿态间漂移默认关闭，只有显式开启才返回目标", () => {
-        const god = bodyCatalog.gods.find((g) => g.id === "confident")!;
+        const spirit = bodyCatalog.spirits.find((g) => g.id === "confident")!;
         const profile = computeBehaviorProfile(values());
         const idle = new IdleLayer({ seed: 11, startMs: 0, minIntervalMs: 1000, maxIntervalMs: 1000, transitionMs: 500 });
         idle.advance(1000);
-        expect(idle.maybeDrift(god, "pose_N_NE", profile)).toBeNull();
+        expect(idle.maybeDrift(spirit, "pose_N_NE", profile)).toBeNull();
     });
 });
 
@@ -274,28 +274,28 @@ describe("身体运行时接入", () => {
         expect(body.snapshot().scale).toBeCloseTo(0.625 * 1.15, 5);
         body.setEmotions(values({ joy: 10000 }));
         expect(body.snapshot().scale).toBeCloseTo(1.15, 5);
-        body.setAutoGod(true);
-        expect(body.snapshot().god).toBe("formless");
+        body.setAutoSpirit(true);
+        expect(body.snapshot().spirit).toBe("formless");
         expect(body.snapshot().style).toBe("formless");
         expect(body.snapshot().switchTo).toBe("joy");
         expect(body.debugState().transition).toMatchObject({ targetEmotionId: "joy" });
         body.tick(500);
         expect(body.debugState().transition).toMatchObject({ elapsedMs: 500 });
         body.tick(700);
-        expect(body.snapshot().god).toBe("joy");
+        expect(body.snapshot().spirit).toBe("joy");
         expect(body.snapshot().style).toBe("playful");
         expect(body.debugState().transition).toBeNull();
     });
 
     it("下位神 case 头线目标随情绪 p 缩放，而不是绕过情绪固定满幅", () => {
         const { body } = createRuntime(bodyCatalog, { formlessMs: 100, dynamicForms: false });
-        const confident = bodyCatalog.gods.find((g) => g.id === "confident")!;
+        const confident = bodyCatalog.spirits.find((g) => g.id === "confident")!;
         const resolved = resolveCase(confident)!;
         const [key, target] = Object.entries(resolved.targets)
             .find(([key, value]) => key.startsWith("HeadLine.") && Math.abs(value) > 0.2)!;
 
         body.setEmotions(createDebugEmotionValues());
-        body.setGod("confident", { priority: 0 });
+        body.setSpirit("confident", { priority: 0 });
         body.tick(300);
         const low = (body.debugState().caseState as { values: Record<string, number> }).values[key];
         expect(low).toBeCloseTo(0, 5);
@@ -309,12 +309,12 @@ describe("身体运行时接入", () => {
 
     it("BodyRuntime 不再叠加 IdleLayer 微动与姿态漂移（交给动态层）", () => {
         const { body } = createRuntime(bodyCatalog, {
-            initialGod: "confident",
+            initialSpirit: "confident",
             idle: { seed: 3, startMs: 1000, minIntervalMs: 1000, maxIntervalMs: 1000, transitionMs: 500, drift: true },
         });
         body.tick(1000);
         const during = body.snapshot();
-        expect(during.god).toBe("confident");
+        expect(during.spirit).toBe("confident");
         expect(during.drift).toBeUndefined();
         expect(body.debugState().idle).toBeNull();
     });
@@ -336,27 +336,27 @@ describe("身体运行时接入", () => {
         expect(JSON.stringify(a)).not.toBe(JSON.stringify(b));
     });
 
-    it("手动 setGod 进入覆盖，策略结果变化后才释放", () => {
+    it("手动 setSpirit 进入覆盖，策略结果变化后才释放", () => {
         const { body } = createRuntime(bodyCatalog, { formlessMs: 50 });
         body.setEmotions(values({ joy: 9000 }));
-        body.setAutoGod(true);
-        body.setGod("neutral");
+        body.setAutoSpirit(true);
+        body.setSpirit("neutral");
         body.tick(2000);
-        expect(body.snapshot().god).toBe("neutral");
-        expect(body.debugState().autoGod).toBe(true);
+        expect(body.snapshot().spirit).toBe("neutral");
+        expect(body.debugState().autoSpirit).toBe(true);
         expect(body.debugState().manualOverride).toBe(true);
-        expect(body.debugState().policyBaseline?.godId).toBe("joy");
+        expect(body.debugState().policyBaseline?.spiritId).toBe("joy");
 
         body.setEmotions(values({ joy: 5000 }));
         body.tick(1500);
-        expect(body.snapshot().god).toBe("calm");
+        expect(body.snapshot().spirit).toBe("calm");
         expect(body.debugState().manualOverride).toBe(false);
     });
 
     it("默认动态形下自动选神通过换神过渡直接接管", () => {
         const { body } = createRuntime(bodyCatalog, { formlessMs: 100 });
         body.setEmotions(values({ joy: 10000 }));
-        body.setAutoGod(true);
+        body.setAutoSpirit(true);
         expect(body.snapshot().formKind).toBeUndefined();
         expect(body.snapshot().switchTo).toBe("joy");
         expect(body.debugState().transition).toMatchObject({ targetEmotionId: "joy" });
@@ -364,7 +364,7 @@ describe("身体运行时接入", () => {
         body.tick(600);
         expect(body.debugState().transition).not.toBeNull();
         body.tick(600);
-        expect(body.snapshot().god).toBe("joy");
+        expect(body.snapshot().spirit).toBe("joy");
         expect(body.snapshot().style).toBe("playful");
         expect(body.snapshot().form).toBe("bouncy_sway");
         expect(body.snapshot().formKind).toBe("dynamic");
@@ -374,20 +374,20 @@ describe("身体运行时接入", () => {
     it("低态进入后自动选神仍能以自动优先级接管回情绪神/平静神", () => {
         const { body } = createRuntime(bodyCatalog, { formlessMs: 100 });
         body.setEmotions(allAt(4900));
-        body.setAutoGod(true);
+        body.setAutoSpirit(true);
         expect(body.debugState().lowState).toBe(true);
-        expect(body.snapshot().god).toBe("neutral");
+        expect(body.snapshot().spirit).toBe("neutral");
 
         body.setEmotions(values({ joy: 6999 }));
         body.tick(600);
         body.tick(600);
-        expect(body.snapshot().god).toBe("calm");
+        expect(body.snapshot().spirit).toBe("calm");
         expect(body.debugState().lowState).toBe(false);
 
         body.setEmotions(values({ joy: 7000 }));
         body.tick(600);
         body.tick(600);
-        expect(body.snapshot().god).toBe("joy");
+        expect(body.snapshot().spirit).toBe("joy");
         expect(body.snapshot().style).toBe("playful");
     });
 
@@ -395,36 +395,36 @@ describe("身体运行时接入", () => {
         const { body } = createRuntime(bodyCatalog, { formlessMs: 100 });
         body.setEmotions(values({ love: 6500 }));
         body.setProfile("streamer");
-        body.setAutoGod(true);
+        body.setAutoSpirit(true);
         expect(body.snapshot().switchTo).toBe("love");
         body.tick(600);
         body.tick(600);
-        expect(body.snapshot().god).toBe("love");
+        expect(body.snapshot().spirit).toBe("love");
         expect(body.snapshot().style).toBe("intimate");
     });
 
     it("调试手动选神后重新开启自动选神，可按当前情绪值切神", () => {
         const { body } = createRuntime(bodyCatalog, { formlessMs: 100, dynamicForms: false });
-        body.setAutoGod(false);
+        body.setAutoSpirit(false);
         body.setEmotions(values({ joy: 10000 }));
-        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
-        body.setAutoGod(true);
+        expect(body.setEmotionSpirit("calm", { priority: 0 })).toBe(true);
+        body.setAutoSpirit(true);
         expect(body.snapshot().switchTo).toBe("joy");
         body.tick(600);
         body.tick(600);
-        expect(body.snapshot().god).toBe("joy");
+        expect(body.snapshot().spirit).toBe("joy");
     });
 
     it("自动已开启时调试手动选神后拖高情绪，自动选神仍能接管", () => {
         const { body } = createRuntime(bodyCatalog, { formlessMs: 100, dynamicForms: false });
         body.setEmotions(createDebugEmotionValues());
-        body.setAutoGod(true);
-        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        body.setAutoSpirit(true);
+        expect(body.setEmotionSpirit("calm", { priority: 0 })).toBe(true);
         body.setEmotions(values({ joy: 10000 }));
-        body.setAutoGod(true);
+        body.setAutoSpirit(true);
         expect(body.snapshot().switchTo).toBe("joy");
         body.tick(600);
         body.tick(600);
-        expect(body.snapshot().god).toBe("joy");
+        expect(body.snapshot().spirit).toBe("joy");
     });
 });

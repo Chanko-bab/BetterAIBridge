@@ -8,7 +8,7 @@ import {
     type DebugEmotionKey,
     type DebugEmotionValues,
 } from "./debug-emotion";
-import type { EmotionGodSpec, GodSpec } from "./types";
+import type { EmotionSpiritSpec, SpiritSpec } from "./types";
 
 export interface BehaviorProfile {
     energy: number;
@@ -30,8 +30,8 @@ export interface BehaviorProfile {
     primaryValue: number;
 }
 
-export interface EmotionGodChoice {
-    godId: string;
+export interface EmotionSpiritChoice {
+    spiritId: string;
     score: number;
     primaryEmotion: DebugEmotionKey;
     primaryValue: number;
@@ -110,23 +110,23 @@ export function computeBehaviorProfile(values: DebugEmotionValues): BehaviorProf
     };
 }
 
-interface GodRule {
-    godId: string;
+interface SpiritRule {
+    spiritId: string;
     primary: DebugEmotionKey;
     companions?: DebugEmotionKey[];
 }
 
 /** 初始映射表；没有规则的 focused/lazy 暂不参与自动选择。 */
-const GOD_RULES: GodRule[] = [
-    { godId: "playful", primary: "joy" },
-    { godId: "intimate", primary: "love", companions: ["joy"] },
-    { godId: "confident", primary: "pride", companions: ["joy"] },
-    { godId: "arrogant", primary: "disgust", companions: ["pride", "anger"] },
-    { godId: "pleasing", primary: "shame", companions: ["anxiety", "love"] },
-    { godId: "alert", primary: "fear", companions: ["surprise"] },
-    { godId: "defensive", primary: "anger", companions: ["fear"] },
-    { godId: "tired", primary: "sadness", companions: ["anxiety"] },
-    { godId: "blank", primary: "confusion", companions: ["sadness"] },
+const SPIRIT_RULES: SpiritRule[] = [
+    { spiritId: "playful", primary: "joy" },
+    { spiritId: "intimate", primary: "love", companions: ["joy"] },
+    { spiritId: "confident", primary: "pride", companions: ["joy"] },
+    { spiritId: "arrogant", primary: "disgust", companions: ["pride", "anger"] },
+    { spiritId: "pleasing", primary: "shame", companions: ["anxiety", "love"] },
+    { spiritId: "alert", primary: "fear", companions: ["surprise"] },
+    { spiritId: "defensive", primary: "anger", companions: ["fear"] },
+    { spiritId: "tired", primary: "sadness", companions: ["anxiety"] },
+    { spiritId: "blank", primary: "confusion", companions: ["sadness"] },
 ];
 
 const HIGH_COMPANION = DEBUG_EMOTION_BASELINE + 1000;
@@ -134,20 +134,20 @@ const MIN_PRIMARY = DEBUG_EMOTION_BASELINE + 500;
 const COMPANION_BONUS = 600;
 
 export interface VisualEmotionChoice {
-    godId: string;
+    spiritId: string;
     score: number;
     primaryEmotion: DebugEmotionKey;
     primaryValue: number;
 }
 
-export const EMOTION_GOD_ENTER = 7000;
-export const CALM_GOD_ENTER = 5000;
+export const EMOTION_SPIRIT_ENTER = 7000;
+export const CALM_SPIRIT_ENTER = 5000;
 
 /**
  * 自然/动漫档：最高情绪 >=7000 取情绪神；5000~7000 取 calm；
  * 全部低于 5000 为低态（不选神）。
  */
-export function resolveNaturalGod(values: DebugEmotionValues, currentEmotionId: string | null = null): VisualGodSelection {
+export function resolveNaturalSpirit(values: DebugEmotionValues, currentEmotionId: string | null = null): VisualSpiritSelection {
     let primaryEmotion: DebugEmotionKey = DEBUG_EMOTION_KEYS[0];
     let primaryValue = safeValue(values, primaryEmotion);
     for (const key of DEBUG_EMOTION_KEYS) {
@@ -157,27 +157,27 @@ export function resolveNaturalGod(values: DebugEmotionValues, currentEmotionId: 
             primaryValue = value;
         }
     }
-    if (primaryValue >= EMOTION_GOD_ENTER) {
-        return { godId: primaryEmotion, kind: "emotion", primaryEmotion, primaryValue };
+    if (primaryValue >= EMOTION_SPIRIT_ENTER) {
+        return { spiritId: primaryEmotion, kind: "emotion", primaryEmotion, primaryValue };
     }
-    if (primaryValue >= CALM_GOD_ENTER) {
-        return { godId: "calm", kind: "calm", primaryEmotion, primaryValue };
+    if (primaryValue >= CALM_SPIRIT_ENTER) {
+        return { spiritId: "calm", kind: "calm", primaryEmotion, primaryValue };
     }
-    return { godId: null, kind: "low", primaryEmotion, primaryValue };
+    return { spiritId: null, kind: "low", primaryEmotion, primaryValue };
 }
 
-export interface VisualGodSelection {
-    godId: string | null;
+export interface VisualSpiritSelection {
+    spiritId: string | null;
     kind: "low" | "calm" | "emotion";
     primaryEmotion: DebugEmotionKey;
     primaryValue: number;
 }
 
 /** 情绪神主路径（兼容旧调用）：非低态返回神 ID，低态返回 calm 占位。 */
-export function resolveVisualEmotionGod(values: DebugEmotionValues): VisualEmotionChoice {
-    const natural = resolveNaturalGod(values);
+export function resolveVisualEmotionSpirit(values: DebugEmotionValues): VisualEmotionChoice {
+    const natural = resolveNaturalSpirit(values);
     return {
-        godId: natural.godId ?? "calm",
+        spiritId: natural.spiritId ?? "calm",
         score: natural.primaryValue,
         primaryEmotion: natural.primaryEmotion,
         primaryValue: natural.primaryValue,
@@ -189,11 +189,11 @@ export function resolveVisualEmotionGod(values: DebugEmotionValues): VisualEmoti
  * 平票保留当前情绪/取当前值大者），没有正向变化再取最高情绪；
  * 仍全部 <5000 则低态。changes 为当前一轮五档跃迁值（-5..5）。
  */
-export function resolveStreamerGod(
+export function resolveStreamerSpirit(
     values: DebugEmotionValues,
     changes: Partial<Record<DebugEmotionKey, number>> | null | undefined,
     currentEmotionId: string | null,
-): VisualGodSelection {
+): VisualSpiritSelection {
     let bestKey: DebugEmotionKey | null = null;
     let bestBand = 0;
     let bestValue = -1;
@@ -211,15 +211,15 @@ export function resolveStreamerGod(
         }
     }
     if (bestKey) {
-        return { godId: bestKey, kind: "emotion", primaryEmotion: bestKey, primaryValue: safeValue(values, bestKey) };
+        return { spiritId: bestKey, kind: "emotion", primaryEmotion: bestKey, primaryValue: safeValue(values, bestKey) };
     }
-    const fallback = resolveNaturalGod(values, currentEmotionId);
+    const fallback = resolveNaturalSpirit(values, currentEmotionId);
     if (fallback.kind === "emotion") return fallback;
     // 主播档没有固定自然状态：没有正跃迁时也不走 calm；
     // 最大值 >=5000 直接按最大值情绪神演绎，只有全部 <5000 才低态。
-    if (fallback.primaryValue < CALM_GOD_ENTER) return fallback;
+    if (fallback.primaryValue < CALM_SPIRIT_ENTER) return fallback;
     return {
-        godId: fallback.primaryEmotion,
+        spiritId: fallback.primaryEmotion,
         kind: "emotion",
         primaryEmotion: fallback.primaryEmotion,
         primaryValue: fallback.primaryValue,
@@ -253,10 +253,10 @@ function pickRandom<T>(items: T[], rng: () => number): T {
  * - 类权重 叠加 70 / 姿态 15 / 表情 15，缺失类按可抽类权重归一；
  * - 类内单轮不放回：每类记住上次抽中的条目，下次该类排除它；
  * - 单候选类抽中后，下一轮退出该类去另外两类，再下一轮恢复；
- * - 姿态类保留当前表情，表情类保留当前姿态；不要求组合预先存在 stackGod。
+ * - 姿态类保留当前表情，表情类保留当前姿态；不要求组合预先存在 stackSpirit。
  * memory 由调用方按情绪神保存（切神/低态清空），这里原地更新。
  */
-export function rollLowerGod(
+export function rollLowerSpirit(
     emotionId: string | null,
     stacks: LowerLike[],
     lowers: LowerLike[],
@@ -341,7 +341,7 @@ export function rollLowerGod(
     return { kind: chosen, stackId: pair?.id ?? null, postureId, expressionId };
 }
 
-export function resolveEmotionGod(gods: GodSpec[], values: DebugEmotionValues): EmotionGodChoice | null {
+export function resolveEmotionSpirit(spirits: SpiritSpec[], values: DebugEmotionValues): EmotionSpiritChoice | null {
     const topValue = Math.max(...DEBUG_EMOTION_KEYS.map((k) => safeValue(values, k)));
     if (topValue <= DEBUG_EMOTION_BASELINE) return null;
     let primaryEmotion: DebugEmotionKey = DEBUG_EMOTION_KEYS[0];
@@ -353,16 +353,16 @@ export function resolveEmotionGod(gods: GodSpec[], values: DebugEmotionValues): 
             primaryValue = value;
         }
     }
-    const known = new Set(gods.map((g) => g.id));
-    let best: EmotionGodChoice | null = null;
-    for (const rule of GOD_RULES) {
-        if (!known.has(rule.godId)) continue;
+    const known = new Set(spirits.map((g) => g.id));
+    let best: EmotionSpiritChoice | null = null;
+    for (const rule of SPIRIT_RULES) {
+        if (!known.has(rule.spiritId)) continue;
         const base = safeValue(values, rule.primary);
         if (base < MIN_PRIMARY) continue;
         const boosted = (rule.companions ?? []).some((k) => safeValue(values, k) >= HIGH_COMPANION);
         const score = base + (boosted ? COMPANION_BONUS : 0);
         if (!best || score > best.score) {
-            best = { godId: rule.godId, score, primaryEmotion, primaryValue };
+            best = { spiritId: rule.spiritId, score, primaryEmotion, primaryValue };
         }
     }
     return best;
@@ -373,7 +373,7 @@ export function resolveEmotionGod(gods: GodSpec[], values: DebugEmotionValues): 
  * update 由身体运行时的行为时钟驱动（毫秒）。
  */
 export class EmotionSelector {
-    private pending: { godId: string; sinceMs: number } | null = null;
+    private pending: { spiritId: string; sinceMs: number } | null = null;
     private readonly margin: number;
     private readonly dwellMs: number;
 
@@ -382,7 +382,7 @@ export class EmotionSelector {
         this.dwellMs = Math.max(0, dwellMs);
     }
 
-    update(values: DebugEmotionValues, gods: GodSpec[], currentGodId: string, nowMs: number): string | null {
+    update(values: DebugEmotionValues, spirits: SpiritSpec[], currentSpiritId: string, nowMs: number): string | null {
         const valuesSorted = DEBUG_EMOTION_KEYS
             .map((key) => safeValue(values, key))
             .sort((a, b) => b - a);
@@ -390,34 +390,34 @@ export class EmotionSelector {
             this.pending = null;
             return null;
         }
-        const choice = resolveEmotionGod(gods, values);
-        if (!choice || choice.godId === currentGodId) {
+        const choice = resolveEmotionSpirit(spirits, values);
+        if (!choice || choice.spiritId === currentSpiritId) {
             this.pending = null;
             return null;
         }
-        if (!this.pending || this.pending.godId !== choice.godId) {
-            this.pending = { godId: choice.godId, sinceMs: nowMs };
+        if (!this.pending || this.pending.spiritId !== choice.spiritId) {
+            this.pending = { spiritId: choice.spiritId, sinceMs: nowMs };
         }
         if (nowMs - this.pending.sinceMs < this.dwellMs) return null;
         this.pending = null;
-        return choice.godId;
+        return choice.spiritId;
     }
 
     /** 新主路径：返回情绪神 ID；低情绪返回 calm，不要求与其他情绪比较 margin。 */
     updateByEmotions(
         values: DebugEmotionValues,
-        emotions: EmotionGodSpec[],
-        currentGodId: string,
+        emotions: EmotionSpiritSpec[],
+        currentSpiritId: string,
         nowMs: number,
     ): string | null {
         const known = new Set(emotions.map((e) => e.id));
-        const choice = resolveVisualEmotionGod(values);
-        if (!known.has(choice.godId)) return null;
-        if (choice.godId === currentGodId) {
+        const choice = resolveVisualEmotionSpirit(values);
+        if (!known.has(choice.spiritId)) return null;
+        if (choice.spiritId === currentSpiritId) {
             this.pending = null;
             return null;
         }
-        if (choice.godId !== "calm") {
+        if (choice.spiritId !== "calm") {
             const valuesSorted = DEBUG_EMOTION_KEYS
                 .map((key) => safeValue(values, key))
                 .sort((a, b) => b - a);
@@ -426,12 +426,12 @@ export class EmotionSelector {
                 return null;
             }
         }
-        if (!this.pending || this.pending.godId !== choice.godId) {
-            this.pending = { godId: choice.godId, sinceMs: nowMs };
+        if (!this.pending || this.pending.spiritId !== choice.spiritId) {
+            this.pending = { spiritId: choice.spiritId, sinceMs: nowMs };
         }
         if (nowMs - this.pending.sinceMs < this.dwellMs) return null;
         this.pending = null;
-        return choice.godId;
+        return choice.spiritId;
     }
 
     reset(): void {

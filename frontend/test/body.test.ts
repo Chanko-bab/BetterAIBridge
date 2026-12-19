@@ -42,22 +42,22 @@ function normOf(key: string, geom: number): number {
 
 const miniCatalog: BodyCatalog = {
     version: 1,
-    gods: [
+    spirits: [
         { id: "g1", label: "一", targets: { "HeadLine.y": 0.4, "ShoulderLine.y": -0.2 } },
         { id: "g2", label: "二", targets: {} },
     ],
     forms: [
         {
             id: "off", label: "偏", mode: "offset",
-            enter: { fromGod: "g1", how: { type: "spring" } },
-            exit: { toGod: "g1", how: { type: "spring" } },
+            enter: { fromSpirit: "g1", how: { type: "spring" } },
+            exit: { toSpirit: "g1", how: { type: "spring" } },
             durationMs: 1000,
             curves: { "HeadLine.y": [{ atMs: 0, value: 0.2 }, { atMs: 1000, value: 0.2 }] },
         },
         {
             id: "abs", label: "绝", mode: "absolute",
-            enter: { fromGod: "g1", how: { type: "spring" } },
-            exit: { toGod: "g2", how: { type: "spring" } },
+            enter: { fromSpirit: "g1", how: { type: "spring" } },
+            exit: { toSpirit: "g2", how: { type: "spring" } },
             durationMs: 1000,
             curves: { "HeadLine.y": [{ atMs: 0, value: 0.2 }, { atMs: 1000, value: 0.2 }] },
         },
@@ -70,7 +70,7 @@ const miniCatalog: BodyCatalog = {
 describe("身体目录", () => {
     it("默认目录通过校验且包含 12 神、20 个旧形/三段形与 12 个默认动态形", () => {
         expect(validateBodyCatalog(bodyCatalog)).toEqual([]);
-        expect(bodyCatalog.gods).toHaveLength(12);
+        expect(bodyCatalog.spirits).toHaveLength(12);
         expect(bodyCatalog.forms).toHaveLength(32);
         expect(bodyCatalog.forms.filter((f) => f.kind === "dynamic")).toHaveLength(12);
         expect(bodyCatalog.faces).toHaveLength(2);
@@ -78,24 +78,24 @@ describe("身体目录", () => {
     });
 
     it("拒绝不存在的 DOF、越界值、错误的神引用以及脸部写头身", () => {
-        const bad = structuredClone(miniCatalog) as BodyCatalog & { gods: Array<Record<string, unknown>> };
-        bad.gods[0].targets = { "NoLine.x": 0.2 };
+        const bad = structuredClone(miniCatalog) as BodyCatalog & { spirits: Array<Record<string, unknown>> };
+        bad.spirits[0].targets = { "NoLine.x": 0.2 };
         expect(validateBodyCatalog(bad).some((e) => e.includes("NoLine.x"))).toBe(true);
 
         const badRange = structuredClone(miniCatalog);
         badRange.faces[0].targets["FaceRedLine.red"] = 2;
         expect(validateBodyCatalog(badRange).some((e) => e.includes("FaceRedLine.red"))).toBe(true);
 
-        const badGod = structuredClone(miniCatalog);
-        badGod.forms[0].enter.fromGod = "ghost";
-        expect(validateBodyCatalog(badGod).some((e) => e.includes("ghost"))).toBe(true);
+        const badSpirit = structuredClone(miniCatalog);
+        badSpirit.forms[0].enter.fromSpirit = "ghost";
+        expect(validateBodyCatalog(badSpirit).some((e) => e.includes("ghost"))).toBe(true);
 
         const badFace = structuredClone(miniCatalog);
         badFace.faces[0].targets["HeadLine.y"] = 0.2;
         expect(validateBodyCatalog(badFace).some((e) => e.includes("HeadLine.y"))).toBe(true);
 
         const badAlias = structuredClone(miniCatalog);
-        badAlias.gods[0].aliases = ["二"];
+        badAlias.spirits[0].aliases = ["二"];
         expect(validateBodyCatalog(badAlias).length).toBeGreaterThan(0);
     });
 });
@@ -117,7 +117,7 @@ describe("BodyRuntime", () => {
         const { host } = fakeHost();
         const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
         const body = new BodyRuntime(rt);
-        expect(body.snapshot().god).toBe("neutral");
+        expect(body.snapshot().spirit).toBe("neutral");
 
         body.setFace("blush");
         const target = normOf("FaceRedLine.red", rt.targetState().FaceRedLine.red);
@@ -146,32 +146,32 @@ describe("BodyRuntime", () => {
         body.tick(10000);
         expect(body.snapshot().form).toBeNull();
         expect(body.snapshot().libraryForm).toBeNull();
-        expect(body.snapshot().god).toBe("neutral");
+        expect(body.snapshot().spirit).toBe("neutral");
     });
 
-    it("未知 id 被拒绝；旧动作别名走形库；自定义形仍校验 enter.fromGod", () => {
+    it("未知 id 被拒绝；旧动作别名走形库；自定义形仍校验 enter.fromSpirit", () => {
         const rt = new CoordRuntime(fakeHost().host);
         const body = new BodyRuntime(rt, { dynamicForms: false });
-        expect(body.setGod("ghost")).toBe(false);
+        expect(body.setSpirit("ghost")).toBe(false);
         expect(body.enterForm("ghost")).toBe(false);
         expect(body.setFace("ghost")).toBe(false);
         expect(body.enterForm("stand_tall")).toBe(true);
         expect(body.snapshot().form).toBe("lib_action_stand_tall");
         expect(body.cancelLibraryForeground()).toBe(true);
         body.tick(1200);
-        expect(body.snapshot().god).toBe("neutral");
+        expect(body.snapshot().spirit).toBe("neutral");
         expect(body.snapshot().form).toBeNull();
         expect(rt.targetState().HeadLine.y).toBeCloseTo(0, 6);
 
         const rt2 = new CoordRuntime(fakeHost().host);
-        const custom = new BodyRuntime(rt2, { catalog: miniCatalog, initialGod: "g2", dynamicForms: false });
+        const custom = new BodyRuntime(rt2, { catalog: miniCatalog, initialSpirit: "g2", dynamicForms: false });
         expect(custom.enterForm("off")).toBe(false);
-        expect(custom.snapshot().god).toBe("g2");
+        expect(custom.snapshot().spirit).toBe("g2");
     });
 
     it("offset 叠神基线，absolute 覆盖基线，表情叠加也按强度缩放", () => {
         const rt = new CoordRuntime(fakeHost().host);
-        const body = new BodyRuntime(rt, { catalog: miniCatalog, initialGod: "g1" });
+        const body = new BodyRuntime(rt, { catalog: miniCatalog, initialSpirit: "g1" });
         const s = solveIntensity(0, 0, "anime");
         expect(normOf("HeadLine.y", rt.targetState().HeadLine.y)).toBeCloseTo(0.4 * s, 6);
         // 未在 miniCatalog 里给出的 DOF 也回到静止（不是留在上次的值）
@@ -180,7 +180,7 @@ describe("BodyRuntime", () => {
         expect(body.enterForm("off")).toBe(true);
         expect(normOf("HeadLine.y", rt.targetState().HeadLine.y)).toBeCloseTo((0.4 + 0.2) * s, 6);
 
-        body.setGod("g1");
+        body.setSpirit("g1");
         expect(body.enterForm("abs")).toBe(true);
         expect(normOf("HeadLine.y", rt.targetState().HeadLine.y)).toBeCloseTo(0.2 * s, 6);
 
@@ -199,7 +199,7 @@ describe("BodyRuntime", () => {
         const setTargets = vi.spyOn(rt, "setTargets");
         const setDof = vi.spyOn(rt, "setDof");
         const body = new BodyRuntime(rt);
-        body.setGod("confident");
+        body.setSpirit("confident");
         body.setFace("soft_smile");
         body.tick(16);
         expect(setTargets).toHaveBeenCalled();
@@ -220,28 +220,28 @@ describe("BodyRuntime", () => {
 
     it("residualLock 进入独占清单（authority=0）；缺资源的 DOF 被降级跳过", () => {
         const locked: BodyCatalog = structuredClone(miniCatalog);
-        locked.gods[0].residualLock = ["HeadLine.x"];
+        locked.spirits[0].residualLock = ["HeadLine.x"];
         const { host } = fakeHost();
         const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, {catalog: locked, initialGod: "g1"});
+        const body = new BodyRuntime(rt, {catalog: locked, initialSpirit: "g1"});
         expect(rt.debugDynamics()?.authority["HeadLine.x"]).toBe(0);
 
         const { host: host2 } = fakeHost();
         const rt2 = new CoordRuntime(host2, undefined, undefined, {}, new DynamicsLayer());
         const degraded = new BodyRuntime(rt2, {
-            initialGod: "confident",
+            initialSpirit: "confident",
             dynamicForms: false,
             isDofAvailable: (key) => key !== "ShoulderLine.y",
         });
         expect(normOf("HeadLine.y", rt2.targetState().HeadLine.y)).toBeGreaterThan(0.05);
         expect(normOf("ShoulderLine.y", rt2.targetState().ShoulderLine.y)).toBeCloseTo(0, 6);
-        expect(degraded.snapshot().god).toBe("confident");
+        expect(degraded.snapshot().spirit).toBe("confident");
     });
 
     it("接管冻结时不推进自定义形时间、不重设目标；恢复后继续", () => {
         const { host } = fakeHost();
         const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { catalog: miniCatalog, initialGod: "g1", dynamicForms: false });
+        const body = new BodyRuntime(rt, { catalog: miniCatalog, initialSpirit: "g1", dynamicForms: false });
         expect(body.enterForm("off")).toBe(true);
         body.setPaused(true);
         body.setTakeover("manual");
@@ -254,29 +254,29 @@ describe("BodyRuntime", () => {
         body.tick(100);
         expect(body.snapshot().formElapsedMs).toBeCloseTo(100, 3);
         body.tick(1400);
-        expect(body.snapshot().god).toBe("g1");
+        expect(body.snapshot().spirit).toBe("g1");
     });
 
     it("自定义形完成/取消不污染神的优先级，结束后神切换仍可用", () => {
         const rt = new CoordRuntime(fakeHost().host, undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { catalog: miniCatalog, initialGod: "g1", dynamicForms: false });
+        const body = new BodyRuntime(rt, { catalog: miniCatalog, initialSpirit: "g1", dynamicForms: false });
         expect(body.enterForm("off", { priority: 0 })).toBe(true);
         body.tick(1500);
         expect(body.snapshot().form).toBeNull();
-        expect(body.snapshot().god).toBe("g1");
-        expect(body.setGod("g2")).toBe(true);
+        expect(body.snapshot().spirit).toBe("g1");
+        expect(body.setSpirit("g2")).toBe(true);
 
-        expect(body.setGod("g1")).toBe(true);
+        expect(body.setSpirit("g1")).toBe(true);
         expect(body.enterForm("off", { priority: 0 })).toBe(true);
         expect(body.cancelForm()).toBe(true);
-        expect(body.setGod("g2")).toBe(true);
+        expect(body.setSpirit("g2")).toBe(true);
     });
 
     it("自定义形的 residualLock 在形结束/取消后释放，authority 恢复为 1", () => {
         const rt = new CoordRuntime(fakeHost().host, undefined, undefined, {}, new DynamicsLayer());
         const catalog = structuredClone(miniCatalog);
         catalog.forms[0].residualLock = ["CaptureLine.tilt"];
-        const body = new BodyRuntime(rt, { catalog, initialGod: "g1", dynamicForms: false });
+        const body = new BodyRuntime(rt, { catalog, initialSpirit: "g1", dynamicForms: false });
         expect(body.enterForm("off")).toBe(true);
         expect(rt.debugDynamics()?.authority["CaptureLine.tilt"]).toBe(0);
 

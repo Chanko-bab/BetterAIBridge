@@ -27,7 +27,7 @@ function registerName(names: Map<string, string>, value: unknown, owner: string,
     }
 }
 
-function readFromGod(entry: Rec): string {
+function readFromSpirit(entry: Rec): string {
     const from = isRec(entry.enter) ? entry.enter.from : undefined;
     return isRec(from) && isNonEmptyString(from.id) ? from.id : "";
 }
@@ -39,7 +39,7 @@ interface StyleInfo {
 interface FormInfo {
     kind?: string;
     default?: boolean;
-    fromGod: string;
+    fromSpirit: string;
 }
 
 export function validateEmotionCatalog(
@@ -47,26 +47,26 @@ export function validateEmotionCatalog(
     names: Map<string, string>,
     errors: string[],
 ): void {
-    const rawEmotions = raw.emotionGods;
-    const rawLower = raw.lowerGods;
+    const rawEmotions = raw.emotionSpirits;
+    const rawLower = raw.lowerSpirits;
     if (rawEmotions === undefined && rawLower === undefined) return;
-    if (!Array.isArray(rawEmotions)) errors.push("emotionGods 必须是数组");
-    if (!Array.isArray(rawLower)) errors.push("lowerGods 必须是数组");
+    if (!Array.isArray(rawEmotions)) errors.push("emotionSpirits 必须是数组");
+    if (!Array.isArray(rawLower)) errors.push("lowerSpirits 必须是数组");
     if (!Array.isArray(rawEmotions) || !Array.isArray(rawLower)) return;
-    if (raw.gods === undefined || raw.forms === undefined) return;
+    if (raw.spirits === undefined || raw.forms === undefined) return;
 
     const styles = new Map<string, StyleInfo>();
     const forms = new Map<string, FormInfo>();
-    if (Array.isArray(raw.gods)) {
-        for (const god of raw.gods) {
-            if (!isRec(god) || !isNonEmptyString(god.id)) continue;
+    if (Array.isArray(raw.spirits)) {
+        for (const spirit of raw.spirits) {
+            if (!isRec(spirit) || !isNonEmptyString(spirit.id)) continue;
             const cases = new Map<string, Rec>();
-            if (Array.isArray(god.cases)) {
-                for (const c of god.cases) {
+            if (Array.isArray(spirit.cases)) {
+                for (const c of spirit.cases) {
                     if (isRec(c) && isNonEmptyString(c.id)) cases.set(c.id, c);
                 }
             }
-            styles.set(god.id, { cases });
+            styles.set(spirit.id, { cases });
         }
     }
     if (Array.isArray(raw.forms)) {
@@ -75,7 +75,7 @@ export function validateEmotionCatalog(
             forms.set(form.id, {
                 kind: typeof form.kind === "string" ? form.kind : undefined,
                 default: form.default === true,
-                fromGod: readFromGod(form),
+                fromSpirit: readFromSpirit(form),
             });
         }
     }
@@ -85,7 +85,7 @@ export function validateEmotionCatalog(
     const perEmotionLabels = new Map<string, Set<string>>();
 
     rawLower.forEach((entry, i) => {
-        const where = `lowerGods[${i}]`;
+        const where = `lowerSpirits[${i}]`;
         if (!isRec(entry)) {
             errors.push(`${where} 必须是对象`);
             return;
@@ -140,14 +140,14 @@ export function validateEmotionCatalog(
                 const dynamic = forms.get(entry.dynamicId);
                 if (!dynamic || dynamic.kind !== "dynamic") {
                     errors.push(`${where}.dynamicId 不是动态形：${entry.dynamicId}`);
-                } else if (dynamic.fromGod !== styleId) {
+                } else if (dynamic.fromSpirit !== styleId) {
                     errors.push(`${where}.dynamicId 不属于基座风格 ${styleId}：${entry.dynamicId}`);
                 }
             }
         }
         if (isNonEmptyString(entry.id)) {
             if (lowerById.has(entry.id)) {
-                errors.push(`名称冲突：${entry.id}（lowerGods 重复）`);
+                errors.push(`名称冲突：${entry.id}（lowerSpirits 重复）`);
             } else {
                 lowerById.set(entry.id, { rec: entry, emotionId, styleId, caseId });
             }
@@ -160,12 +160,12 @@ export function validateEmotionCatalog(
         }
     });
 
-    if (raw.stackGods !== undefined) {
-        if (!Array.isArray(raw.stackGods)) {
-            errors.push("stackGods 必须是数组");
+    if (raw.stackSpirits !== undefined) {
+        if (!Array.isArray(raw.stackSpirits)) {
+            errors.push("stackSpirits 必须是数组");
         } else {
-            raw.stackGods.forEach((entry, i) => {
-                const where = `stackGods[${i}]`;
+            raw.stackSpirits.forEach((entry, i) => {
+                const where = `stackSpirits[${i}]`;
                 if (!isRec(entry)) {
                     errors.push(`${where} 必须是对象`);
                     return;
@@ -185,10 +185,10 @@ export function validateEmotionCatalog(
                     errors.push(`${where}.emotionId 不存在：${String(entry.emotionId)}`);
                 }
                 const posture = isNonEmptyString(entry.postureId) ? lowerById.get(entry.postureId) : undefined;
-                if (!posture) errors.push(`${where}.postureId 引用未知 lowerGod：${String(entry.postureId)}`);
+                if (!posture) errors.push(`${where}.postureId 引用未知 lowerSpirit：${String(entry.postureId)}`);
                 else if (posture.rec.technicalDimension !== "posture") errors.push(`${where}.postureId 必须是 posture 下位神`);
                 const expression = isNonEmptyString(entry.expressionId) ? lowerById.get(entry.expressionId) : undefined;
-                if (!expression) errors.push(`${where}.expressionId 引用未知 lowerGod：${String(entry.expressionId)}`);
+                if (!expression) errors.push(`${where}.expressionId 引用未知 lowerSpirit：${String(entry.expressionId)}`);
                 else if (expression.rec.technicalDimension !== "expression") errors.push(`${where}.expressionId 必须是 expression 下位神`);
                 if (posture && expression && posture.emotionId !== expression.emotionId) {
                     errors.push(`${where} 的姿态与表情必须属于同一情绪神`);
@@ -213,7 +213,7 @@ export function validateEmotionCatalog(
                             errors.push(`${where}.dynamicId 不是动态形：${entry.dynamicId}`);
                         } else if (!isNonEmptyString(entry.baseStyle)) {
                             errors.push(`${where}.dynamicId 需要显式 baseStyle`);
-                        } else if (dynamic.fromGod !== entry.baseStyle) {
+                        } else if (dynamic.fromSpirit !== entry.baseStyle) {
                             errors.push(`${where}.dynamicId 不属于 baseStyle ${entry.baseStyle}：${entry.dynamicId}`);
                         }
                     }
@@ -228,7 +228,7 @@ export function validateEmotionCatalog(
 
     const seenEmotions = new Set<string>();
     rawEmotions.forEach((entry, i) => {
-        const where = `emotionGods[${i}]`;
+        const where = `emotionSpirits[${i}]`;
         if (!isRec(entry)) {
             errors.push(`${where} 必须是对象`);
             return;
@@ -264,7 +264,7 @@ export function validateEmotionCatalog(
             const form = forms.get(entry.defaultDynamic);
             if (!form || form.kind !== "dynamic") errors.push(`${where}.defaultDynamic 不是动态形：${entry.defaultDynamic}`);
             else {
-                if (form.fromGod !== baseStyle) errors.push(`${where}.defaultDynamic 不属于基座风格 ${baseStyle}`);
+                if (form.fromSpirit !== baseStyle) errors.push(`${where}.defaultDynamic 不属于基座风格 ${baseStyle}`);
                 if (!form.default) errors.push(`${where}.defaultDynamic 不是基座风格的默认动态形`);
             }
         }
@@ -274,25 +274,25 @@ export function validateEmotionCatalog(
         if (!isNonEmptyString(entry.defaultPosture)) {
             errors.push(`${where}.defaultPosture 必须是非空字符串`);
         }
-        if (!Array.isArray(entry.lowerGods) || entry.lowerGods.some((x) => !isNonEmptyString(x))) {
-            errors.push(`${where}.lowerGods 必须是字符串数组`);
+        if (!Array.isArray(entry.lowerSpirits) || entry.lowerSpirits.some((x) => !isNonEmptyString(x))) {
+            errors.push(`${where}.lowerSpirits 必须是字符串数组`);
             return;
         }
-        if (entry.lowerGods.length === 0) errors.push(`${where}.lowerGods 不能为空`);
+        if (entry.lowerSpirits.length === 0) errors.push(`${where}.lowerSpirits 不能为空`);
         const listed = new Set<string>();
-        for (const lowerId of entry.lowerGods) {
-            if (listed.has(lowerId)) errors.push(`${where}.lowerGods 重复：${lowerId}`);
+        for (const lowerId of entry.lowerSpirits) {
+            if (listed.has(lowerId)) errors.push(`${where}.lowerSpirits 重复：${lowerId}`);
             listed.add(lowerId);
             const lower = lowerById.get(lowerId);
             if (!lower) {
-                errors.push(`${where}.lowerGods 引用未知 lowerGod：${lowerId}`);
+                errors.push(`${where}.lowerSpirits 引用未知 lowerSpirit：${lowerId}`);
                 continue;
             }
-            if (lower.emotionId !== id) errors.push(`${where}.lowerGods 的 ${lowerId} 属于 ${lower.emotionId}`);
+            if (lower.emotionId !== id) errors.push(`${where}.lowerSpirits 的 ${lowerId} 属于 ${lower.emotionId}`);
         }
         if (isNonEmptyString(entry.defaultExpression)) {
             const def = lowerById.get(entry.defaultExpression);
-            if (!def) errors.push(`${where}.defaultExpression 引用未知 lowerGod：${entry.defaultExpression}`);
+            if (!def) errors.push(`${where}.defaultExpression 引用未知 lowerSpirit：${entry.defaultExpression}`);
             else {
                 if (def.emotionId !== id) errors.push(`${where}.defaultExpression 不属于本情绪神`);
                 if (def.styleId !== baseStyle) errors.push(`${where}.defaultExpression 的 styleId 必须是 baseStyle`);
@@ -300,7 +300,7 @@ export function validateEmotionCatalog(
         }
         if (isNonEmptyString(entry.defaultPosture)) {
             const def = lowerById.get(entry.defaultPosture);
-            if (!def) errors.push(`${where}.defaultPosture 引用未知 lowerGod：${entry.defaultPosture}`);
+            if (!def) errors.push(`${where}.defaultPosture 引用未知 lowerSpirit：${entry.defaultPosture}`);
             else {
                 if (def.emotionId !== id) errors.push(`${where}.defaultPosture 不属于本情绪神`);
                 if (def.styleId !== baseStyle) errors.push(`${where}.defaultPosture 的 styleId 必须是 baseStyle`);
@@ -311,12 +311,12 @@ export function validateEmotionCatalog(
     });
 
     for (const expected of EXPECTED_EMOTIONS) {
-        if (!seenEmotions.has(expected)) errors.push(`emotionGods 缺少 ${expected}`);
+        if (!seenEmotions.has(expected)) errors.push(`emotionSpirits 缺少 ${expected}`);
     }
     for (const [lowerId, lower] of lowerById) {
         const emotion = emotionById.get(lower.emotionId);
         if (!emotion) continue;
-        const list = Array.isArray(emotion.lowerGods) ? emotion.lowerGods : [];
-        if (!list.includes(lowerId)) errors.push(`lowerGod ${lowerId} 未被情绪神 ${lower.emotionId}.lowerGods 收录`);
+        const list = Array.isArray(emotion.lowerSpirits) ? emotion.lowerSpirits : [];
+        if (!list.includes(lowerId)) errors.push(`lowerSpirit ${lowerId} 未被情绪神 ${lower.emotionId}.lowerSpirits 收录`);
     }
 }

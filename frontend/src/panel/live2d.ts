@@ -145,7 +145,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 next[key] = raw;
             }
             const body = stage.body();
-            if (!live2dEmotionFeedPaused) body.setAutoGod(true);
+            if (!live2dEmotionFeedPaused) body.setAutoSpirit(true);
             const brain = (state as { brainEval?: { seq?: number; changes?: Record<string, number> } } | null)?.brainEval;
             if (brain) body.setBrainEval(Number(brain.seq) || 0, brain.changes ?? null);
             body.setEmotions(next);

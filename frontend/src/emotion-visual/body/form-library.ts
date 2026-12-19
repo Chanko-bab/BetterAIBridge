@@ -34,7 +34,7 @@ interface RawTemplate {
     id: string;
     kind?: string;
     label?: string;
-    visualGod?: string;
+    visualSpirit?: string;
     category?: string;
     summary?: string;
     durationMs?: number;
@@ -59,7 +59,7 @@ interface RawDynamicCurves {
 interface RawDynamicTemplate {
     id: string;
     label?: string;
-    visualGod?: string;
+    visualSpirit?: string;
     sourceFormId?: string;
     mode?: "offset" | "absolute";
     basis?: "delta" | "transition";
@@ -70,7 +70,7 @@ interface RawDynamicTemplate {
 interface Modifier {
     allowed?: boolean;
     reason?: string;
-    visualGod?: string;
+    visualSpirit?: string;
     lineGains?: Record<string, number>;
     captureGains?: Record<string, number>;
     phaseTimeScales?: Partial<Record<FormPhase, number>>;
@@ -96,7 +96,7 @@ interface RawCaptureLayerSet {
 interface Requirement {
     allowed?: boolean;
     reason?: string;
-    visualGod?: string;
+    visualSpirit?: string;
     lineGains?: Record<string, number>;
     captureGains?: Record<string, number>;
     phaseTimeScales?: Partial<Record<FormPhase, number>>;
@@ -106,14 +106,14 @@ interface Requirement {
     formless?: Modifier;
 }
 interface ProfileModifier {
-    visualGod?: string;
+    visualSpirit?: string;
     dynamic?: Modifier;
     formless?: Modifier & {
         blinkDurationScale?: number;
         verticalCaptureScale?: number;
         verticalTimeScale?: number;
     };
-    byGod?: Record<string, { dynamic?: Modifier; formless?: Modifier; speech?: Modifier; actions?: Record<string, Modifier> }>;
+    bySpirit?: Record<string, { dynamic?: Modifier; formless?: Modifier; speech?: Modifier; actions?: Record<string, Modifier> }>;
 }
 interface FormLibraryRaw {
     templates: {
@@ -122,7 +122,7 @@ interface FormLibraryRaw {
         speech?: RawTemplate;
         actions?: Record<string, RawTemplate>;
     };
-    godRequirements?: Record<string, Requirement>;
+    spiritRequirements?: Record<string, Requirement>;
     profileModifiers?: Record<string, ProfileModifier>;
     legacyFormAliases?: {
         actions?: Record<string, string>;
@@ -149,7 +149,7 @@ export interface CompiledLibraryForm {
     kind: LibraryFormKind;
     label: string;
     category: string;
-    visualGod: string | null;
+    visualSpirit: string | null;
 }
 export interface CompiledLibraryDynamic {
     form: FormSpec;
@@ -158,34 +158,34 @@ export interface CompiledLibraryDynamic {
     label: string;
     category: string;
     sourceFormId: string;
-    visualGod: string | null;
+    visualSpirit: string | null;
 }
 export interface LibraryPolicyOptions {
     /** 调试入口可放开神的动作策略；模板缺失/档位不存在仍会拒绝。 */
     ignorePolicy?: boolean;
 }
 
-/** 形库 visualGod 优先级：档位修饰 > 神要求 > 模板；只接受当前库内存在的情绪神 id。 */
-export function resolveLibraryVisualGod(src: {
+/** 形库 visualSpirit 优先级：档位修饰 > 神要求 > 模板；只接受当前库内存在的情绪神 id。 */
+export function resolveLibraryVisualSpirit(src: {
     template?: string | null;
     requirement?: string | null;
     modifier?: string | null;
-    validGods: ReadonlySet<string>;
+    validSpirits: ReadonlySet<string>;
 }): string | null {
     for (const value of [src.modifier, src.requirement, src.template]) {
-        if (typeof value === "string" && src.validGods.has(value)) return value;
+        if (typeof value === "string" && src.validSpirits.has(value)) return value;
     }
     return null;
 }
 
-function configuredValidGods(): Set<string> {
-    return new Set(Object.keys(library.godRequirements ?? {}));
+function configuredValidSpirits(): Set<string> {
+    return new Set(Object.keys(library.spiritRequirements ?? {}));
 }
 
-function modifierVisualGod(mods: Modifier[]): string | null {
+function modifierVisualSpirit(mods: Modifier[]): string | null {
     let out: string | null = null;
     for (const mod of mods) {
-        if (typeof mod.visualGod === "string" && mod.visualGod.length > 0) out = mod.visualGod;
+        if (typeof mod.visualSpirit === "string" && mod.visualSpirit.length > 0) out = mod.visualSpirit;
     }
     return out;
 }
@@ -221,10 +221,10 @@ function templateFor(kind: LibraryFormKind, templateId: string): RawTemplate | u
     return kind === "speech" ? library.templates.speech : library.templates.actions?.[templateId];
 }
 
-function modifiersFor(kind: LibraryFormKind, templateId: string, godId: string | null, profile: ProfileName): Modifier[] {
-    if (!godId) return [];
-    const req = library.godRequirements?.[godId];
-    const prof = library.profileModifiers?.[profile]?.byGod?.[godId];
+function modifiersFor(kind: LibraryFormKind, templateId: string, spiritId: string | null, profile: ProfileName): Modifier[] {
+    if (!spiritId) return [];
+    const req = library.spiritRequirements?.[spiritId];
+    const prof = library.profileModifiers?.[profile]?.bySpirit?.[spiritId];
     const list: Modifier[] = [];
     if (kind === "speech") {
         if (req?.speech) list.push(req.speech);
@@ -238,9 +238,9 @@ function modifiersFor(kind: LibraryFormKind, templateId: string, godId: string |
     return list;
 }
 
-function policyFor(kind: LibraryFormKind, templateId: string, godId: string | null, profile: ProfileName): { allowed: boolean; reason: string } {
+function policyFor(kind: LibraryFormKind, templateId: string, spiritId: string | null, profile: ProfileName): { allowed: boolean; reason: string } {
     const reasons: string[] = [];
-    for (const mod of modifiersFor(kind, templateId, godId, profile)) {
+    for (const mod of modifiersFor(kind, templateId, spiritId, profile)) {
         if (mod.allowed === false) reasons.push(mod.reason || "当前倾向不允许");
     }
     return { allowed: reasons.length === 0, reason: reasons.join("；") };
@@ -396,21 +396,21 @@ function scaledPath(
  * 保留旧动态形 id/label（由运行时补齐），视觉层不再有神专属形。
  */
 export function compileLibraryDynamic(
-    godId: string | null,
+    spiritId: string | null,
     profile: ProfileName,
     styleId: string | null,
 ): CompiledLibraryDynamic | null {
     const template = library.templates.dynamic;
     if (!template) return null;
-    const req = godId ? library.godRequirements?.[godId]?.dynamic : undefined;
+    const req = spiritId ? library.spiritRequirements?.[spiritId]?.dynamic : undefined;
     const prof = library.profileModifiers?.[profile];
-    const profGod = godId ? prof?.byGod?.[godId]?.dynamic : undefined;
+    const profSpirit = spiritId ? prof?.bySpirit?.[spiritId]?.dynamic : undefined;
     const curves: RawDynamicCurves | undefined = req?.curveOverride ?? template.legacyCurves;
     if (!curves) return null;
     const mods: Modifier[] = [];
     if (req) mods.push(req);
     if (prof?.dynamic) mods.push(prof.dynamic);
-    if (profGod) mods.push(profGod);
+    if (profSpirit) mods.push(profSpirit);
     let lineGains: Record<string, number> = {};
     let captureGains: Record<string, number> = {};
     for (const mod of mods) {
@@ -429,16 +429,16 @@ export function compileLibraryDynamic(
     const templateId = template.id;
     const sourceFormId = req?.legacyFormId ?? template.sourceFormId ?? "natural_flow";
     const label = curves.label || template.label || sourceFormId;
-    const validGods = configuredValidGods();
-    const visualGod = resolveLibraryVisualGod({
-        template: typeof template.visualGod === "string" ? template.visualGod : null,
-        requirement: typeof req?.visualGod === "string" ? req.visualGod : null,
-        modifier: modifierVisualGod(mods),
-        validGods,
+    const validSpirits = configuredValidSpirits();
+    const visualSpirit = resolveLibraryVisualSpirit({
+        template: typeof template.visualSpirit === "string" ? template.visualSpirit : null,
+        requirement: typeof req?.visualSpirit === "string" ? req.visualSpirit : null,
+        modifier: modifierVisualSpirit(mods),
+        validSpirits,
     });
     const style = styleId ?? "neutral";
-    const from = curves.enter?.from ?? { kind: "god" as const, id: style };
-    const to = curves.exit?.to ?? { kind: "god" as const, id: style };
+    const from = curves.enter?.from ?? { kind: "spirit" as const, id: style };
+    const to = curves.exit?.to ?? { kind: "spirit" as const, id: style };
     const enterHow: TransitionSpec = curves.enter?.how
         ? { ...curves.enter.how, durationMs: durations.enter }
         : { type: "curve", durationMs: durations.enter, ease: "easeOut" };
@@ -477,7 +477,7 @@ export function compileLibraryDynamic(
         label,
         category: "常驻动态形",
         sourceFormId,
-        visualGod,
+        visualSpirit,
     };
 }
 
@@ -609,13 +609,13 @@ export function compileLibraryForm(
     kind: LibraryFormKind,
     templateId: string,
     profile: ProfileName,
-    godId: string | null,
+    spiritId: string | null,
     options: LibraryPolicyOptions = {},
 ): CompiledLibraryForm | null {
     const template = templateFor(kind, templateId);
     if (!template) return null;
-    if (!options.ignorePolicy && !policyFor(kind, templateId, godId, profile).allowed) return null;
-    const mods = modifiersFor(kind, templateId, godId, profile);
+    if (!options.ignorePolicy && !policyFor(kind, templateId, spiritId, profile).allowed) return null;
+    const mods = modifiersFor(kind, templateId, spiritId, profile);
     let lineGains: Record<string, number> = {};
     let captureGains: Record<string, number> = {};
     for (const mod of mods) {
@@ -633,15 +633,15 @@ export function compileLibraryForm(
     const stayPath = buildPath(template, kind, "stay", lineGains, captureGains, captureLayers);
     const exitPath = buildPath(template, kind, "exit", lineGains, captureGains, captureLayers);
     const label = template.label || templateId;
-    const req = godId ? library.godRequirements?.[godId] : undefined;
-    const reqVisualGod = kind === "speech"
-        ? (typeof req?.visualGod === "string" ? req.visualGod : (typeof req?.speech?.visualGod === "string" ? req.speech.visualGod : null))
-        : (typeof req?.visualGod === "string" ? req.visualGod : (typeof req?.actions?.[templateId]?.visualGod === "string" ? req.actions[templateId].visualGod : null));
-    const visualGod = resolveLibraryVisualGod({
-        template: typeof template.visualGod === "string" ? template.visualGod : null,
-        requirement: reqVisualGod,
-        modifier: modifierVisualGod(mods),
-        validGods: configuredValidGods(),
+    const req = spiritId ? library.spiritRequirements?.[spiritId] : undefined;
+    const reqVisualSpirit = kind === "speech"
+        ? (typeof req?.visualSpirit === "string" ? req.visualSpirit : (typeof req?.speech?.visualSpirit === "string" ? req.speech.visualSpirit : null))
+        : (typeof req?.visualSpirit === "string" ? req.visualSpirit : (typeof req?.actions?.[templateId]?.visualSpirit === "string" ? req.actions[templateId].visualSpirit : null));
+    const visualSpirit = resolveLibraryVisualSpirit({
+        template: typeof template.visualSpirit === "string" ? template.visualSpirit : null,
+        requirement: reqVisualSpirit,
+        modifier: modifierVisualSpirit(mods),
+        validSpirits: configuredValidSpirits(),
     });
     const form: FormSpec = {
         id: `lib_${kind}_${templateId}`,
@@ -660,19 +660,19 @@ export function compileLibraryForm(
         kind,
         label,
         category: template.category || (kind === "speech" ? "说话" : "动作"),
-        visualGod,
+        visualSpirit,
     };
 }
 
 /** 当前档位 × 神的动作清单（含是否允许与原因）；调试可传 ignorePolicy 放开动作。 */
 export function listLibraryActions(
     profile: ProfileName,
-    godId: string | null,
+    spiritId: string | null,
     options: LibraryPolicyOptions = {},
 ): LibraryActionInfo[] {
     const out: LibraryActionInfo[] = [];
     for (const [id, template] of Object.entries(library.templates.actions ?? {})) {
-        const policy = policyFor("action", id, godId, profile);
+        const policy = policyFor("action", id, spiritId, profile);
         out.push({
             id,
             label: template.label || id,
@@ -721,7 +721,7 @@ export function resolveLegacyFormAlias(id: string): LegacyFormAlias | null {
         return { kind: "action", targetId: action };
     }
     const emotion = library.legacyFormAliases?.dynamic?.[key];
-    if (typeof emotion === "string" && library.godRequirements?.[emotion]) {
+    if (typeof emotion === "string" && library.spiritRequirements?.[emotion]) {
         return { kind: "emotion", targetId: emotion };
     }
     return null;

@@ -1,9 +1,9 @@
-import type { ActiveGod, ActiveGodInfo, BodyCase, BodyDimension, GodSpec } from "./types";
+import type { ActiveSpirit, ActiveSpiritInfo, BodyCase, BodyDimension, SpiritSpec } from "./types";
 import { resolveHeadGaze, semanticDofTargets, type ResolvedHeadGaze } from "./semantics";
 
 export const DEFAULT_CASE_TRANSITION_MS = 250;
 
-export interface ResolvedCase extends ActiveGodInfo {
+export interface ResolvedCase extends ActiveSpiritInfo {
     spec: BodyCase;
     targets: Record<string, number>;
     /** 语义姿态的 H/G 来源；E 始终由 G-H 派生，缩放时必须一起重算。 */
@@ -18,10 +18,10 @@ export interface CasePlanEntry {
 }
 
 /** 解析一个神的具体情况；省略 caseId 时取 extremeCase。 */
-export function resolveCase(god: GodSpec, caseId?: string): ResolvedCase | null {
+export function resolveCase(spirit: SpiritSpec, caseId?: string): ResolvedCase | null {
     const spec = caseId
-        ? god.cases?.find((c) => c.id === caseId || (c.aliases ?? []).includes(caseId))
-        : god.cases?.find((c) => c.id === god.extremeCase);
+        ? spirit.cases?.find((c) => c.id === caseId || (c.aliases ?? []).includes(caseId))
+        : spirit.cases?.find((c) => c.id === spirit.extremeCase);
     if (!spec) return null;
     const targets: Record<string, number> = {};
     let semantic: ResolvedHeadGaze | undefined;
@@ -41,7 +41,7 @@ export function resolveCase(god: GodSpec, caseId?: string): ResolvedCase | null 
     }
     const ms = spec.transitionMs;
     return {
-        godId: god.id,
+        spiritId: spirit.id,
         caseId: spec.id,
         dimension: spec.dimension,
         spec,
@@ -88,17 +88,17 @@ export function caseTargetsForScale(
 }
 
 /** 校验并解析激活集：最多两项、每维最多一项、失败全部不生效。 */
-export function resolveActiveGods(
-    gods: Map<string, GodSpec>,
-    entries: ActiveGod[],
+export function resolveActiveSpirits(
+    spirits: Map<string, SpiritSpec>,
+    entries: ActiveSpirit[],
 ): ResolvedCase[] | null {
     if (!Array.isArray(entries) || entries.length > 2) return null;
     const out: ResolvedCase[] = [];
     const dims = new Set<BodyDimension>();
     for (const entry of entries) {
-        const god = gods.get(entry.godId);
-        if (!god || !god.cases?.length) return null;
-        const resolved = resolveCase(god, entry.caseId);
+        const spirit = spirits.get(entry.spiritId);
+        if (!spirit || !spirit.cases?.length) return null;
+        const resolved = resolveCase(spirit, entry.caseId);
         if (!resolved || dims.has(resolved.dimension)) return null;
         dims.add(resolved.dimension);
         out.push(resolved);

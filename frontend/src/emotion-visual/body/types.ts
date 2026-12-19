@@ -19,7 +19,7 @@ export interface CurveKeyframe {
 }
 
 /** 形三段的目标端点：回到某个神，或落在“无形”状态。 */
-export type FormEndpoint = { kind: "god"; id: string } | { kind: "formless" };
+export type FormEndpoint = { kind: "spirit"; id: string } | { kind: "formless" };
 
 /** 一条曲线路径可按 DOF 提供关键帧。 */
 export type FormPath = Record<string, CurveKeyframe[]>;
@@ -81,19 +81,19 @@ export interface BodyCase {
     residualLock?: string[];
 }
 
-export interface ActiveGod {
-    godId: string;
+export interface ActiveSpirit {
+    spiritId: string;
     /** 省略时使用该神的 extremeCase */
     caseId?: string;
 }
 
-export interface ActiveGodInfo {
-    godId: string;
+export interface ActiveSpiritInfo {
+    spiritId: string;
     caseId: string;
     dimension: BodyDimension;
 }
 
-export interface GodSpec {
+export interface SpiritSpec {
     id: string;
     label: string;
     /** 神之下位神「表情」的显示名（神之表情由 face 参数组成） */
@@ -106,7 +106,7 @@ export interface GodSpec {
     residualLock?: string[];
     emotion?: string[];
     cases?: BodyCase[];
-    /** 有 cases 时必填；setGod 默认取这个情况 */
+    /** 有 cases 时必填；setSpirit 默认取这个情况 */
     extremeCase?: string;
 }
 
@@ -124,11 +124,11 @@ export interface FormSpec {
     /** 缺省时按 mode 推断：absolute→transition，其余→delta。 */
     basis?: FormBasis;
     /** 旧格式入端点；三段格式用 from。 */
-    enter: { fromGod?: string; from?: FormEndpoint; how: TransitionSpec; path?: FormPath };
+    enter: { fromSpirit?: string; from?: FormEndpoint; how: TransitionSpec; path?: FormPath };
     /** 三段格式的停留段。 */
     stay?: { path?: FormPath; durationMs?: number; loop?: boolean };
     /** 旧格式出端点；三段格式用 to。 */
-    exit: { toGod?: string; to?: FormEndpoint; how: TransitionSpec; path?: FormPath };
+    exit: { toSpirit?: string; to?: FormEndpoint; how: TransitionSpec; path?: FormPath };
     /** 旧格式的整条曲线。 */
     curves?: FormPath;
     /** 旧格式时长；三段格式由各段决定。 */
@@ -149,7 +149,7 @@ export interface FaceSpec {
 }
 
 /** 新主界面的一级神：12 个情绪 + 1 个平静状态，只做分组与默认态。 */
-export interface EmotionGodSpec {
+export interface EmotionSpiritSpec {
     id: string;
     label: string;
     kind: "emotion" | "calm";
@@ -163,11 +163,11 @@ export interface EmotionGodSpec {
     /** 默认姿态下位神，必须归属本神且 styleId === baseStyle。 */
     defaultPosture: string;
     /** 视觉展示顺序。 */
-    lowerGods: string[];
+    lowerSpirits: string[];
 }
 
 /** 视觉层的一个下位神条目，只引用旧风格 + case，不复制参数。 */
-export interface LowerGodSpec {
+export interface LowerSpiritSpec {
     id: string;
     label: string;
     emotionId: string;
@@ -184,7 +184,7 @@ export interface LowerGodSpec {
 }
 
 /** 姿态下位神 × 表情下位神的独立组合实体；不再从 baseStyle 偷带整张旧脸。 */
-export interface StackGodSpec {
+export interface StackSpiritSpec {
     id: string;
     label: string;
     aliases?: string[];
@@ -201,31 +201,31 @@ export interface StackGodSpec {
 
 export interface BodyCatalog {
     version: 1;
-    gods: GodSpec[];
+    spirits: SpiritSpec[];
     forms: FormSpec[];
     faces: FaceSpec[];
     /** 情绪神分组；旧目录缺省时保持旧行为。 */
-    emotionGods?: EmotionGodSpec[];
+    emotionSpirits?: EmotionSpiritSpec[];
     /** 视觉下位神视图；旧目录缺省时保持旧行为。 */
-    lowerGods?: LowerGodSpec[];
+    lowerSpirits?: LowerSpiritSpec[];
     /** 姿态×表情叠加神；缺省时保持旧行为。 */
-    stackGods?: StackGodSpec[];
+    stackSpirits?: StackSpiritSpec[];
 }
 
 export interface BodySnapshot {
-    god: string;
-    /** 当前有效风格基座；legacy 选择与 god 相同。 */
+    spirit: string;
+    /** 当前有效风格基座；legacy 选择与 spirit 相同。 */
     style?: string;
     /** 当前情绪神 ID（仅情绪层激活时）。 */
-    emotionGod?: string;
-    /** 当前视觉呈现情绪神（形内 visualGod 覆盖时为被覆盖神，未覆盖时同 emotionGod）。 */
-    visualEmotionGod: string | null;
+    emotionSpirit?: string;
+    /** 当前视觉呈现情绪神（形内 visualSpirit 覆盖时为被覆盖神，未覆盖时同 emotionSpirit）。 */
+    visualEmotionSpirit: string | null;
     /** 当前叠加神 ID（仅叠加神激活时）。 */
-    stackGod?: string;
+    stackSpirit?: string;
     /** 当前激活的下位神 ID（默认表情也会出现在这里）。 */
-    lowerGods?: string[];
+    lowerSpirits?: string[];
     /** case 模式下当前激活的神/情况；legacy 目录可省略 */
-    activeGods?: ActiveGodInfo[];
+    activeSpirits?: ActiveSpiritInfo[];
     form: string | null;
     formElapsedMs?: number;
     formPhase?: FormPhase;
@@ -268,17 +268,17 @@ export interface BodySnapshot {
     /** 当前是否处于无神低态（全情绪 <5000；主播档可能低头）。 */
     lowState?: boolean;
     /** 自动选神状态（生产/调试用）。 */
-    autoGod?: boolean;
+    autoSpirit?: boolean;
     /** 静态提线核对：暂停动态形与自动选神，H/G 满幅、不经过 p。 */
     inspectHold?: boolean;
     manualOverride?: boolean;
-    policyBaseline?: { kind: "low" | "calm" | "emotion"; godId: string | null; primaryEmotion?: DebugEmotionKey; primaryValue?: number } | null;
+    policyBaseline?: { kind: "low" | "calm" | "emotion"; spiritId: string | null; primaryEmotion?: DebugEmotionKey; primaryValue?: number } | null;
 }
 
 export interface BodyRuntimeOptions {
     catalog?: BodyCatalog;
-    initialGod?: string;
-    initialGodPriority?: number;
+    initialSpirit?: string;
+    initialSpiritPriority?: number;
     profile?: ProfileName;
     emotionIntensity?: number;
     traitBias?: number;
@@ -292,7 +292,7 @@ export interface BodyRuntimeOptions {
     /** 初始情绪向量；提供后行为幅度替代旧 intensity。 */
     emotions?: DebugEmotionValues;
     /** 是否启用情绪主导自动选神。 */
-    autoGod?: boolean;
+    autoSpirit?: boolean;
     /** 是否挂载每神默认动态形；缺省启用。 */
     dynamicForms?: boolean;
     /** 下位抽签随机源（测试注入；生产用 Math.random）。 */
@@ -317,15 +317,15 @@ export interface BodyRequestOptions {
 
 /** 调试调试面板进入前的身体状态快照，关闭时原样恢复。 */
 export interface BodyDebugRestore {
-    god: string;
+    spirit: string;
     style?: string;
-    emotionGod?: string;
-    lowerGods?: string[];
-    godPriority: number;
-    activeGods?: ActiveGod[];
+    emotionSpirit?: string;
+    lowerSpirits?: string[];
+    spiritPriority: number;
+    activeSpirits?: ActiveSpirit[];
     form: string | null;
     formPriority?: number | null;
     face: string | null;
     emotions?: DebugEmotionValues | null;
-    autoGod?: boolean;
+    autoSpirit?: boolean;
 }

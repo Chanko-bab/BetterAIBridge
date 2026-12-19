@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "gods": [
+  "spirits": [
     {
       "id": "neutral",
       "label": "自然",
@@ -27,8 +27,8 @@
       "label": "移开视线",
       "aliases": ["别过脸"],
       "mode": "offset",
-      "enter": { "fromGod": "neutral", "how": { "type": "spring" } },
-      "exit": { "toGod": "confident", "how": { "type": "spring" } },
+      "enter": { "fromSpirit": "neutral", "how": { "type": "spring" } },
+      "exit": { "toSpirit": "confident", "how": { "type": "spring" } },
       "durationMs": 1400,
       "curves": {
         "HeadLine.x": [
@@ -50,8 +50,8 @@
       "label": "站直",
       "aliases": ["站好"],
       "mode": "absolute",
-      "enter": { "fromGod": "confident", "how": { "type": "spring" } },
-      "exit": { "toGod": "neutral", "how": { "type": "spring" } },
+      "enter": { "fromSpirit": "confident", "how": { "type": "spring" } },
+      "exit": { "toSpirit": "neutral", "how": { "type": "spring" } },
       "durationMs": 1600,
       "curves": {
         "HeadLine.y": [

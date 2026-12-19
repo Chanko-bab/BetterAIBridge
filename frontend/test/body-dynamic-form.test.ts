@@ -28,23 +28,23 @@ describe("神动态形目录", () => {
         expect(validateBodyCatalog(bodyCatalog)).toEqual([]);
         expect(bodyCatalog.forms).toHaveLength(32);
         const forms = new Map(bodyCatalog.forms.map((form) => [form.id, form]));
-        for (const god of bodyCatalog.gods) {
-            const dynamic = (god.forms ?? [])
+        for (const spirit of bodyCatalog.spirits) {
+            const dynamic = (spirit.forms ?? [])
                 .map((id) => forms.get(id))
                 .filter((form) => form?.kind === "dynamic");
-            expect(dynamic, god.id).toHaveLength(1);
+            expect(dynamic, spirit.id).toHaveLength(1);
             const form = dynamic[0]!;
-            expect(form.default, god.id).toBe(true);
-            expect(form.layer, god.id).toBe("base");
-            expect(form.mode, god.id).toBe("offset");
-            expect(form.basis, god.id).toBe("transition");
-            expect(form.stay?.loop, god.id).toBe(true);
-            expect(form.enter.from, god.id).toEqual({ kind: "god", id: god.id });
-            expect(form.exit.to, god.id).toEqual({ kind: "god", id: god.id });
+            expect(form.default, spirit.id).toBe(true);
+            expect(form.layer, spirit.id).toBe("base");
+            expect(form.mode, spirit.id).toBe("offset");
+            expect(form.basis, spirit.id).toBe("transition");
+            expect(form.stay?.loop, spirit.id).toBe(true);
+            expect(form.enter.from, spirit.id).toEqual({ kind: "spirit", id: spirit.id });
+            expect(form.exit.to, spirit.id).toEqual({ kind: "spirit", id: spirit.id });
             for (const path of [form.enter.path, form.stay?.path, form.exit.path]) {
                 for (const [key, curve] of Object.entries(path ?? {})) {
-                    expect(dynamicAllowed.has(key), `${god.id}:${key}`).toBe(true);
-                    expect(Math.max(...curve.map((item) => Math.abs(item.value))), `${god.id}:${key}`).toBeLessThanOrEqual(0.35);
+                    expect(dynamicAllowed.has(key), `${spirit.id}:${key}`).toBe(true);
+                    expect(Math.max(...curve.map((item) => Math.abs(item.value))), `${spirit.id}:${key}`).toBeLessThanOrEqual(0.35);
                 }
             }
         }
@@ -81,7 +81,7 @@ describe("BodyRuntime 动态形", () => {
     it("初始神进入默认动态形并保持 stay 循环", () => {
         const body = new BodyRuntime(fakeRuntime());
         const start = body.snapshot();
-        expect(start.god).toBe("neutral");
+        expect(start.spirit).toBe("neutral");
         expect(start.form).toBe("natural_flow");
         expect(start.formKind).toBe("dynamic");
         expect(start.formPhase).toBe("enter");
@@ -98,14 +98,14 @@ describe("BodyRuntime 动态形", () => {
         expect(body.snapshot().form).toBe("lib_action_glance_left");
         body.tick(10_000);
         const after = body.snapshot();
-        expect(after.god).toBe("neutral");
+        expect(after.spirit).toBe("neutral");
         expect(after.form).toBe("natural_flow");
         expect(after.formKind).toBe("dynamic");
     });
 
-    it("requestGod 走无形过渡并在目标神挂上默认动态形", () => {
+    it("requestSpirit 走无形过渡并在目标神挂上默认动态形", () => {
         const body = new BodyRuntime(fakeRuntime());
-        expect(body.requestGod("playful", { priority: 0 })).toBe(true);
+        expect(body.requestSpirit("playful", { priority: 0 })).toBe(true);
         body.tick(300);
         expect(body.snapshot().form).toBe("natural_flow");
         expect(body.snapshot().formPhase).toBe("exit");
@@ -113,7 +113,7 @@ describe("BodyRuntime 动态形", () => {
         expect(body.snapshot().formless).toBe(true);
         body.tick(300);
         const snap = body.snapshot();
-        expect(snap.god).toBe("playful");
+        expect(snap.spirit).toBe("playful");
         expect(snap.formless).toBe(false);
         expect(snap.form).toBe("bouncy_sway");
         expect(snap.formKind).toBe("dynamic");
@@ -123,20 +123,20 @@ describe("BodyRuntime 动态形", () => {
         const body = new BodyRuntime(fakeRuntime());
         body.tick(900);
         const before = body.snapshot();
-        const posture = before.activeGods?.find((item) => item.dimension === "posture");
-        const confident = bodyCatalog.gods.find((god) => god.id === "confident")!;
+        const posture = before.activeSpirits?.find((item) => item.dimension === "posture");
+        const confident = bodyCatalog.spirits.find((spirit) => spirit.id === "confident")!;
         const expr = confident.cases!.find((item) => item.dimension === "expression")!;
         expect(posture).toBeDefined();
         const form = before.form!;
         const elapsed = before.formElapsedMs!;
-        expect(body.setGods([
-            { godId: posture!.godId, caseId: posture!.caseId },
-            { godId: confident.id, caseId: expr.id },
+        expect(body.setSpirits([
+            { spiritId: posture!.spiritId, caseId: posture!.caseId },
+            { spiritId: confident.id, caseId: expr.id },
         ], { priority: 0 })).toBe(true);
         const after = body.snapshot();
         expect(after.form).toBe(form);
         expect(after.formKind).toBe("dynamic");
         expect(after.formElapsedMs).toBeCloseTo(elapsed, 3);
-        expect(after.activeGods?.some((item) => item.dimension === "expression")).toBe(true);
+        expect(after.activeSpirits?.some((item) => item.dimension === "expression")).toBe(true);
     });
 });

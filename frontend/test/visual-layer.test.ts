@@ -10,7 +10,7 @@ import {
 } from "../src/emotion-visual/body/visual-layer";
 
 describe("调试抽屉视觉层姿态分组", () => {
-    const lowers = bodyCatalog.lowerGods ?? [];
+    const lowers = bodyCatalog.lowerSpirits ?? [];
 
     it("只把 visualDimension=posture 放进眼线→头线 3×3 矩阵", () => {
         const groups = buildPostureVisualGroups(lowers);

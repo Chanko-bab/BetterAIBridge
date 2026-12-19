@@ -2,7 +2,7 @@
  * 视觉层辅助：按子代理补充的“眼线为主、头线位置为辅”组织姿态下位神，
  * 并给表情下位神提取参与的提线（供调试抽屉展示）。只读目录，不改数据。
  */
-import type { BodyCatalog, LowerGodSpec } from "./types";
+import type { BodyCatalog, LowerSpiritSpec } from "./types";
 
 export type PoseDirection = "C" | "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
 
@@ -49,7 +49,7 @@ export function parsePoseCase(caseId: string): { head: PoseDirection; eye: PoseD
 
 export interface VisualPoseCell {
     head: PoseDirection;
-    lower: LowerGodSpec | null;
+    lower: LowerSpiritSpec | null;
 }
 
 export interface VisualEyeGroup {
@@ -64,8 +64,8 @@ export interface VisualEyeGroup {
  * 把参数维度为 posture 且 caseId 可解析为 pose_头_眼 的下位神放进
  * “眼线方向 → 3×3 头线位置”矩阵；维度字段必须一致，不再按视觉字段另分组。
  */
-export function buildPostureVisualGroups(lowers: ReadonlyArray<LowerGodSpec>): VisualEyeGroup[] {
-    const cellsByEye = new Map<PoseDirection, Map<PoseDirection, LowerGodSpec>>();
+export function buildPostureVisualGroups(lowers: ReadonlyArray<LowerSpiritSpec>): VisualEyeGroup[] {
+    const cellsByEye = new Map<PoseDirection, Map<PoseDirection, LowerSpiritSpec>>();
     for (const eye of EYE_ORDER) cellsByEye.set(eye, new Map());
     for (const lower of lowers) {
         if (lower.technicalDimension !== "posture") continue;
@@ -87,7 +87,7 @@ export function buildPostureVisualGroups(lowers: ReadonlyArray<LowerGodSpec>): V
     });
 }
 
-export function postureVisualCount(lowers: ReadonlyArray<LowerGodSpec>): number {
+export function postureVisualCount(lowers: ReadonlyArray<LowerSpiritSpec>): number {
     return lowers.filter((lower) => lower.technicalDimension === "posture" && parsePoseCase(lower.caseId)).length;
 }
 
@@ -104,9 +104,9 @@ const LINE_PREFIXES: ReadonlyArray<readonly [string, string]> = [
  * 从下位神引用的 case 目标中提取参与的提线（视觉层补充里的“单提线/多提线”）。
  * 返回展示顺序：双眼线、双眉线、笑眼线、嘴型线、脸红；无目标和时返回空数组。
  */
-export function expressionLineLabels(lower: LowerGodSpec, catalog: BodyCatalog): string[] {
-    const god = catalog.gods.find((g) => g.id === lower.styleId);
-    const spec = god?.cases?.find((item) => item.id === lower.caseId);
+export function expressionLineLabels(lower: LowerSpiritSpec, catalog: BodyCatalog): string[] {
+    const spirit = catalog.spirits.find((g) => g.id === lower.styleId);
+    const spec = spirit?.cases?.find((item) => item.id === lower.caseId);
     const keys = Object.keys(spec?.targets ?? {});
     const labels: string[] = [];
     for (const [prefix, label] of LINE_PREFIXES) {

@@ -12,7 +12,7 @@ function fakeHost(): RuntimeHost {
 function makeBody(options: ConstructorParameters<typeof BodyRuntime>[1] = {}) {
     const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
     const body = new BodyRuntime(rt, {
-        initialGod: "joy",
+        initialSpirit: "joy",
         profile: "anime",
         dynamicForms: false,
         autoActionIntervalMs: [1000, 1000],
@@ -27,7 +27,7 @@ describe("非平静情绪神自动动作调度", () => {
         const body = new BodyRuntime(
             new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer()),
             {
-                initialGod: "joy", profile: "anime", dynamicForms: false,
+                initialSpirit: "joy", profile: "anime", dynamicForms: false,
                 autoActionIntervalMs: [1000, 1000],
                 autoActionIds: ["small_nod", "nod_deep"],
                 rng: () => 0.5,
@@ -37,7 +37,7 @@ describe("非平静情绪神自动动作调度", () => {
         expect(body.snapshot().libraryForm).toBeNull();
         body.tick(1);
         expect(body.snapshot().libraryForm).toMatchObject({ templateId: "nod_deep", kind: "action" });
-        expect(body.snapshot().emotionGod).toBe("joy");
+        expect(body.snapshot().emotionSpirit).toBe("joy");
     });
 
     it("过滤当前神不允许的动作，没有合法候选时不触发", () => {
@@ -46,7 +46,7 @@ describe("非平静情绪神自动动作调度", () => {
         const body = new BodyRuntime(
             new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer()),
             {
-                initialGod: "joy", profile: "anime", dynamicForms: false,
+                initialSpirit: "joy", profile: "anime", dynamicForms: false,
                 autoActionIntervalMs: [100, 100],
                 autoActionIds: disallowed.map((a) => a.id),
                 rng: () => 0.5,
@@ -54,7 +54,7 @@ describe("非平静情绪神自动动作调度", () => {
         );
         body.tick(500);
         expect(body.snapshot().libraryForm).toBeNull();
-        expect(body.snapshot().emotionGod).toBe("joy");
+        expect(body.snapshot().emotionSpirit).toBe("joy");
     });
 
     it("前景形/说话期间暂停计时，释放后继续累计", () => {
@@ -87,7 +87,7 @@ describe("非平静情绪神自动动作调度", () => {
         expect(second).toMatch(/small_nod|nod_deep/);
         expect(second).not.toBe(first);
 
-        expect(body.setEmotionGod("love", { priority: 0 })).toBe(true);
+        expect(body.setEmotionSpirit("love", { priority: 0 })).toBe(true);
         body.tick(99);
         expect(body.snapshot().libraryForm).toBeNull();
         body.tick(1);
@@ -96,7 +96,7 @@ describe("非平静情绪神自动动作调度", () => {
         const low = createDebugEmotionValues();
         for (const key of Object.keys(low) as (keyof typeof low)[]) low[key] = 4900;
         body.setEmotions(low);
-        body.setAutoGod(true);
+        body.setAutoSpirit(true);
         body.tick(5000);
         expect(body.snapshot().lowState).toBe(true);
         expect(body.snapshot().libraryForm).toBeNull();
@@ -108,10 +108,10 @@ describe("非平静情绪神自动动作调度", () => {
             autoActionIntervalMs: [1000, 1000],
         });
         body.tick(900);
-        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        expect(body.setEmotionSpirit("calm", { priority: 0 })).toBe(true);
         body.tick(5000);
         expect(body.snapshot().libraryForm).toBeNull();
-        expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+        expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
         body.tick(999);
         expect(body.snapshot().libraryForm).toBeNull();
         body.tick(1);

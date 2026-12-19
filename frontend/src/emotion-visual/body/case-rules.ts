@@ -49,7 +49,7 @@ export interface CaseCheckResult {
 }
 
 /**
- * 校验 god.cases / extremeCase。无 cases 时保持旧目录行为（extremeCase 不应出现）。
+ * 校验 spirit.cases / extremeCase。无 cases 时保持旧目录行为（extremeCase 不应出现）。
  */
 export function checkCaseSpecs(
     entry: Rec,

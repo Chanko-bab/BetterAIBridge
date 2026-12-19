@@ -12,16 +12,16 @@ import { profileGain, solveIntensity } from "./intensity";
 import {
     computeBehaviorProfile,
     EmotionSelector,
-    resolveNaturalGod,
-    resolveStreamerGod,
-    rollLowerGod,
+    resolveNaturalSpirit,
+    resolveStreamerSpirit,
+    rollLowerSpirit,
     type BehaviorProfile,
     type LowerDrawMemory,
-    type VisualGodSelection,
+    type VisualSpiritSelection,
 } from "./behavior";
 import { createDebugEmotionValues, type DebugEmotionKey, type DebugEmotionValues } from "./debug-emotion";
 import { buildManagedDofs, normFromValue, writeNormTargets, type ManagedDof } from "./managed";
-import { buildCaseFormNorms, buildGodBaseNorms, buildLegacyNorms } from "./legacy-plan";
+import { buildCaseFormNorms, buildSpiritBaseNorms, buildLegacyNorms } from "./legacy-plan";
 import {
     applyFormPath,
     blendFromCapture,
@@ -43,7 +43,7 @@ import {
 import {
     caseTargetsForScale,
     composeCaseTargets,
-    resolveActiveGods,
+    resolveActiveSpirits,
     resolveCase,
     type CasePlanEntry,
     type ResolvedCase,
@@ -54,14 +54,14 @@ import { syncDynamicsLocks } from "./lock-sync";
 import { fillCatalogMaps, fillEmotionMaps } from "./catalog-maps";
 import { computeHeadBudget, headAmplitudeFactor, isHeadLineKey, type HeadBudget } from "./head-budget";
 import {
-    classifyGodDistance,
-    computeGodTransitionFrame,
-    GOD_TRANSITION_MS,
+    classifySpiritDistance,
+    computeSpiritTransitionFrame,
+    SPIRIT_TRANSITION_MS,
     transitionBlinkScale,
-    type GodTransitionFrame,
+    type SpiritTransitionFrame,
     type TransitionSnapshot,
     type TransitionVec,
-} from "./god-transition";
+} from "./spirit-transition";
 import {
     defaultLowerIds,
     makeLowerSlots,
@@ -70,19 +70,19 @@ import {
     type LowerSlots,
 } from "./emotion-plan";
 import type {
-  ActiveGod,
+  ActiveSpirit,
   BodyCatalog,
   BodyDebugRestore,
   BodyRequestOptions,
   BodyRuntimeOptions,
   BodySnapshot,
-  EmotionGodSpec,
+  EmotionSpiritSpec,
     FaceSpec,
     FormPhase,
     FormSpec,
-    GodSpec,
-    LowerGodSpec,
-    StackGodSpec,
+    SpiritSpec,
+    LowerSpiritSpec,
+    StackSpiritSpec,
   BodyDimension,
 } from "./types";
 import {
@@ -107,7 +107,7 @@ interface ActiveForm {
     baseEmotion?: { emotionId: string; lowerIds: LowerSlots };
 }
 interface PendingSwitch {
-    targetGodId: string;
+    targetSpiritId: string;
     targetStyleId: string;
     targetEmotionId?: string;
     targetLowerIds?: LowerSlots;
@@ -115,7 +115,7 @@ interface PendingSwitch {
     targetLowerMemory?: LowerDrawMemory;
     priority: number;
 }
-interface GodTransitionState {
+interface SpiritTransitionState {
     target: PendingSwitch & { targetEmotionId: string; targetLowerIds: LowerSlots };
     elapsedMs: number;
     totalMs: number;
@@ -137,7 +137,7 @@ interface LibraryForegroundState {
     wasLowState: boolean;
 }
 interface LibraryPendingSwitch {
-    kind: "emotion" | "god" | "low";
+    kind: "emotion" | "spirit" | "low";
     id?: string;
     priority?: number;
 }
@@ -147,29 +147,29 @@ export class BodyRuntime {
     private readonly isDofAvailable?: (dofKey: string) => boolean;
     private readonly managed: ManagedDof[];
     private readonly managedByKey: Map<string, ManagedDof>;
-    private readonly gods = new Map<string, GodSpec>();
+    private readonly spirits = new Map<string, SpiritSpec>();
     private readonly forms = new Map<string, FormSpec>();
     private readonly faces = new Map<string, FaceSpec>();
-    private readonly emotions = new Map<string, EmotionGodSpec>();
-    private readonly lowers = new Map<string, LowerGodSpec>();
-    private readonly stacks = new Map<string, StackGodSpec>();
-    private godId = "";
+    private readonly emotions = new Map<string, EmotionSpiritSpec>();
+    private readonly lowers = new Map<string, LowerSpiritSpec>();
+    private readonly stacks = new Map<string, StackSpiritSpec>();
+    private spiritId = "";
     private emotionId: string | null = null;
-    /** 形内 visualGod 临时覆盖的视觉情绪神；逻辑神仍由 emotionId/lowerIds 保存。 */
+    /** 形内 visualSpirit 临时覆盖的视觉情绪神；逻辑神仍由 emotionId/lowerIds 保存。 */
     private visualEmotionId: string | null = null;
-    private visualPrevGodId: string | null = null;
+    private visualPrevSpiritId: string | null = null;
     private visualPrevCases: ResolvedCase[] = [];
     private stackId: string | null = null;
     private lowerIds: LowerSlots = {};
     private dynamicOverride: string | undefined;
-    private godPriority: number;
+    private spiritPriority: number;
     private activeForm: ActiveForm | null = null;
     private activeCases: ResolvedCase[] = [];
     private faceId: string | null = null;
     private formless = false;
     private formlessElapsedMs = 0;
     private pendingSwitch: PendingSwitch | null = null;
-    private godTransition: GodTransitionState | null = null;
+    private spiritTransition: SpiritTransitionState | null = null;
     private lastReject: { code: string; reason: string } | null = null;
     private readonly formlessMs: number;
     private profile: ProfileName;
@@ -186,14 +186,14 @@ export class BodyRuntime {
     private readonly drawRng: () => number;
     private behavior: BehaviorProfile | null = null;
     private emotionValues: DebugEmotionValues | null = null;
-    private autoGodEnabled = false;
+    private autoSpiritEnabled = false;
     private brainSeq = -1;
     private brainChanges: Partial<Record<DebugEmotionKey, number>> | null = null;
     private streamerEvaluated = false;
-    private lowerDrawGod: string | null = null;
+    private lowerDrawSpirit: string | null = null;
     private lowerDrawMemory: LowerDrawMemory = {};
     private lowState = false;
-    private policyBaseline: VisualGodSelection | null = null;
+    private policyBaseline: VisualSpiritSelection | null = null;
     private manualOverride = false;
     private soloLayer: BodyDimension | null = null;
     private soloSavedForm: ActiveForm | null = null;
@@ -230,7 +230,7 @@ export class BodyRuntime {
         const managed = buildManagedDofs();
         this.managed = managed.list;
         this.managedByKey = managed.byKey;
-        fillCatalogMaps(this.gods, this.forms, this.faces, this.catalog);
+        fillCatalogMaps(this.spirits, this.forms, this.faces, this.catalog);
         fillEmotionMaps(this.emotions, this.lowers, this.stacks, this.catalog);
         this.caseRuntime = new CaseRuntime({
             readActualNorm: (key) => this.readActualNorm(key),
@@ -239,23 +239,23 @@ export class BodyRuntime {
             write: (values) => this.runtime.setDirectNorms(values, !this.inspectHold),
         });
         this.drawRng = options.rng ?? Math.random;
-        this.godPriority = clampPriority(options.initialGodPriority ?? 2);
-        const initialEmotion = options.initialGod
-            ? this.emotions.get(options.initialGod)
+        this.spiritPriority = clampPriority(options.initialSpiritPriority ?? 2);
+        const initialEmotion = options.initialSpirit
+            ? this.emotions.get(options.initialSpirit)
             : undefined;
         if (initialEmotion) {
             const drawn = this.drawLowerForEmotion(initialEmotion, defaultLowerIds(initialEmotion), {});
             if (!drawn) throw new Error(`情绪神默认态无效：${initialEmotion.id}`);
             this.applyEmotionSelection(drawn.selection);
             this.stackId = drawn.stackId;
-            this.lowerDrawGod = initialEmotion.id;
+            this.lowerDrawSpirit = initialEmotion.id;
             this.lowerDrawMemory = drawn.memory;
         } else {
-            const initial = options.initialGod ?? (this.gods.has("neutral") ? "neutral" : this.catalog.gods[0].id);
-            const god = this.gods.get(initial);
-            if (!god) throw new Error(`未知的神：${initial}`);
-            this.godId = god.id;
-            const initialCase = god.cases?.length ? resolveCase(god) : null;
+            const initial = options.initialSpirit ?? (this.spirits.has("neutral") ? "neutral" : this.catalog.spirits[0].id);
+            const spirit = this.spirits.get(initial);
+            if (!spirit) throw new Error(`未知的神：${initial}`);
+            this.spiritId = spirit.id;
+            const initialCase = spirit.cases?.length ? resolveCase(spirit) : null;
             if (initialCase) this.activeCases = [initialCase];
         }
         const profile = options.profile ?? (dynamicsConfig.defaultProfile as ProfileName);
@@ -267,7 +267,7 @@ export class BodyRuntime {
             this.emotionValues = { ...options.emotions };
             this.behavior = computeBehaviorProfile(this.emotionValues);
         }
-        this.autoGodEnabled = options.autoGod === true;
+        this.autoSpiritEnabled = options.autoSpirit === true;
         this.dynamicFormsEnabled = options.dynamicForms !== false;
         const calmRange = options.calmActionIntervalMs ?? [45_000, 75_000];
         this.calmActionRange = [
@@ -290,7 +290,7 @@ export class BodyRuntime {
         ];
         this.autoActionIds = options.autoActionIds ? [...options.autoActionIds] : null;
         this.syncDynamicsMods();
-        this.mountDefaultDynamicForm(this.godPriority);
+        this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
     }
     /** 把当前神的默认动态形挂到底座形槽；调用方负责 apply。 */
@@ -299,13 +299,13 @@ export class BodyRuntime {
         const override = this.dynamicOverride ? this.forms.get(this.dynamicOverride) : undefined;
         let form: FormSpec | null | undefined = override && isDynamicForm(override) ? override : undefined;
         if (!form) {
-            const godId = this.libraryDynamicGodId();
-            const compiled = godId ? compileLibraryDynamic(godId, this.profile, this.godId) : null;
+            const spiritId = this.libraryDynamicSpiritId();
+            const compiled = spiritId ? compileLibraryDynamic(spiritId, this.profile, this.spiritId) : null;
             if (compiled) {
                 const legacy = this.forms.get(compiled.form.id);
                 form = legacy?.label ? { ...compiled.form, label: legacy.label } : compiled.form;
             } else {
-                form = findDefaultDynamicForm(this.gods.get(this.godId), this.forms);
+                form = findDefaultDynamicForm(this.spirits.get(this.spiritId), this.forms);
             }
         }
         if (!form) return;
@@ -313,12 +313,12 @@ export class BodyRuntime {
         this.activeForm.capture = this.captureActual();
     }
     /** 形库动态模板按逻辑神取参数；没有情绪选择时按基座风格找对应神。 */
-    private libraryDynamicGodId(): string | null {
+    private libraryDynamicSpiritId(): string | null {
         if (this.lowState) return null;
         if (this.emotionId && this.emotions.has(this.emotionId)) return this.emotionId;
-        if (this.godId === "neutral" && this.emotions.has("calm")) return "calm";
+        if (this.spiritId === "neutral" && this.emotions.has("calm")) return "calm";
         for (const emotion of this.emotions.values()) {
-            if (emotion.kind === "emotion" && emotion.baseStyle === this.godId) return emotion.id;
+            if (emotion.kind === "emotion" && emotion.baseStyle === this.spiritId) return emotion.id;
         }
         return null;
     }
@@ -331,57 +331,57 @@ export class BodyRuntime {
         this.stackId = null;
         this.lowerIds = {};
         this.dynamicOverride = undefined;
-        this.lowerDrawGod = null;
+        this.lowerDrawSpirit = null;
         this.lowerDrawMemory = {};
         this.visualEmotionId = null;
-        this.visualPrevGodId = null;
+        this.visualPrevSpiritId = null;
         this.visualPrevCases = [];
     }
-    /** 形库 visualGod 覆盖：只换渲染用的 godId/activeCases，不改逻辑情绪与下位槽。 */
-    private applyVisualGodOverride(id: string | null): void {
+    /** 形库 visualSpirit 覆盖：只换渲染用的 spiritId/activeCases，不改逻辑情绪与下位槽。 */
+    private applyVisualSpiritOverride(id: string | null): void {
         if (!id) {
-            this.clearVisualGodOverride();
+            this.clearVisualSpiritOverride();
             return;
         }
         const emotion = this.emotions.get(id);
         if (!emotion) return;
-        const selection = resolveEmotionSelection(this.gods, this.lowers, emotion, defaultLowerIds(emotion));
+        const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, defaultLowerIds(emotion));
         if (!selection) return;
         if (this.visualEmotionId === null) {
-            this.visualPrevGodId = this.godId;
+            this.visualPrevSpiritId = this.spiritId;
             this.visualPrevCases = this.activeCases;
         }
         this.visualEmotionId = emotion.id;
-        this.godId = selection.styleId;
+        this.spiritId = selection.styleId;
         this.activeCases = selection.cases;
         if (selection.cases.length === 0) this.caseRuntime.clear();
     }
     /** 清掉视觉覆盖并恢复逻辑神的渲染态（不抽下位、不启动无形）。 */
-    private clearVisualGodOverride(): void {
+    private clearVisualSpiritOverride(): void {
         if (this.visualEmotionId === null) return;
         this.visualEmotionId = null;
         const emotion = this.emotionId ? this.emotions.get(this.emotionId) : undefined;
         const selection = emotion
-            ? resolveEmotionSelection(this.gods, this.lowers, emotion, this.lowerIds)
+            ? resolveEmotionSelection(this.spirits, this.lowers, emotion, this.lowerIds)
             : null;
         if (selection) {
-            this.godId = selection.styleId;
+            this.spiritId = selection.styleId;
             this.activeCases = selection.cases;
             if (selection.cases.length === 0) this.caseRuntime.clear();
-        } else if (this.visualPrevGodId !== null) {
-            this.godId = this.visualPrevGodId;
+        } else if (this.visualPrevSpiritId !== null) {
+            this.spiritId = this.visualPrevSpiritId;
             this.activeCases = this.visualPrevCases;
         }
-        this.visualPrevGodId = null;
+        this.visualPrevSpiritId = null;
         this.visualPrevCases = [];
     }
     private drawLowerForEmotion(
-        emotion: EmotionGodSpec,
+        emotion: EmotionSpiritSpec,
         baseSlots: LowerSlots,
         memory: LowerDrawMemory,
         stackId: string | null = this.stackId,
     ): { selection: EmotionSelection; stackId: string | null; memory: LowerDrawMemory } | null {
-        const roll = rollLowerGod(
+        const roll = rollLowerSpirit(
             emotion.id,
             [...this.stacks.values()],
             [...this.lowers.values()],
@@ -393,17 +393,17 @@ export class BodyRuntime {
         const lowerIds: LowerSlots = {};
         if (roll.postureId) lowerIds.posture = roll.postureId;
         if (roll.expressionId) lowerIds.expression = roll.expressionId;
-        const selection = resolveEmotionSelection(this.gods, this.lowers, emotion, lowerIds);
+        const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, lowerIds);
         if (!selection) return null;
         return { selection, stackId: roll.stackId, memory };
     }
     /** 进入/归位到某情绪神时按当前神记忆抽一次下位；同一神重复进入保留类内不放回记忆。 */
     private drawLowerForEntry(
-        emotion: EmotionGodSpec,
+        emotion: EmotionSpiritSpec,
         baseSlots?: LowerSlots,
     ): { selection: EmotionSelection; stackId: string | null } | null {
-        if (this.lowerDrawGod !== emotion.id) {
-            this.lowerDrawGod = emotion.id;
+        if (this.lowerDrawSpirit !== emotion.id) {
+            this.lowerDrawSpirit = emotion.id;
             this.lowerDrawMemory = {};
         }
         const base = baseSlots ?? (this.emotionId === emotion.id ? this.lowerIds : defaultLowerIds(emotion));
@@ -415,7 +415,7 @@ export class BodyRuntime {
     private applyEmotionSelection(selection: EmotionSelection): void {
         this.emotionId = selection.emotion.id;
         this.stackId = null;
-        this.godId = selection.styleId;
+        this.spiritId = selection.styleId;
         this.lowerIds = { ...selection.lowerIds };
         this.dynamicOverride = selection.dynamicId;
         this.activeCases = selection.cases;
@@ -434,10 +434,10 @@ export class BodyRuntime {
     }
     private effectivePriority(): number {
         return Math.min(
-            this.godPriority,
+            this.spiritPriority,
             this.activeForm?.priority ?? 99,
             this.pendingSwitch?.priority ?? 99,
-            this.godTransition?.target.priority ?? 99,
+            this.spiritTransition?.target.priority ?? 99,
         );
     }
     private scaleNow(): number {
@@ -480,27 +480,27 @@ export class BodyRuntime {
             dominance: b.dominance,
         });
     }
-    private pauseAutoGod(): void {
-        this.autoGodEnabled = false;
+    private pauseAutoSpirit(): void {
+        this.autoSpiritEnabled = false;
         this.emotionSelector.reset();
     }
     /** 自动开启时，手动/模型命令作为覆盖：记录当前策略结果，等策略真正变化再接管。 */
     private beginManualOverride(): void {
-        if (!this.autoGodEnabled) return;
+        if (!this.autoSpiritEnabled) return;
         this.manualOverride = true;
         this.policyBaseline = this.currentPolicyChoice();
     }
-    private currentPolicyChoice(): VisualGodSelection {
+    private currentPolicyChoice(): VisualSpiritSelection {
         const values = this.emotionValues ?? createDebugEmotionValues();
         if (this.profile === "streamer") {
-            return resolveStreamerGod(values, this.brainChanges, this.emotionId);
+            return resolveStreamerSpirit(values, this.brainChanges, this.emotionId);
         }
-        return resolveNaturalGod(values, this.emotionId);
+        return resolveNaturalSpirit(values, this.emotionId);
     }
-    private applyPolicyChoice(choice: VisualGodSelection): void {
+    private applyPolicyChoice(choice: VisualSpiritSelection): void {
         if (this.manualOverride) {
             if (!this.policyBaseline) this.policyBaseline = choice;
-            if (this.policyBaseline.kind === choice.kind && this.policyBaseline.godId === choice.godId) return;
+            if (this.policyBaseline.kind === choice.kind && this.policyBaseline.spiritId === choice.spiritId) return;
             this.manualOverride = false;
             this.policyBaseline = null;
         }
@@ -514,23 +514,23 @@ export class BodyRuntime {
         }
         if (this.libraryForeground && this.libraryPending?.kind === "low") this.libraryPending = null;
         if (this.lowState) this.leaveLowState();
-        const target = choice.godId;
+        const target = choice.spiritId;
         if (!target) return;
-        const already = this.godTransition?.target.targetEmotionId === target
+        const already = this.spiritTransition?.target.targetEmotionId === target
             || this.pendingSwitch?.targetEmotionId === target;
         if (!already && this.emotionId === target && !this.lowState) return;
-        this.requestEmotionGodInternal(target, { priority: 2 });
+        this.requestEmotionSpiritInternal(target, { priority: 2 });
     }
     /** 自动选神：自然档每拍按当前值；主播档只在新的 applied brain round 或初始轮。 */
-    private evaluateAutoGod(): void {
-        if (!this.autoGodEnabled || !this.emotionValues) return;
+    private evaluateAutoSpirit(): void {
+        if (!this.autoSpiritEnabled || !this.emotionValues) return;
         if (this.profile === "streamer") {
             if (this.streamerEvaluated) return;
             this.streamerEvaluated = true;
-            this.applyPolicyChoice(resolveStreamerGod(this.emotionValues, this.brainChanges, this.emotionId));
+            this.applyPolicyChoice(resolveStreamerSpirit(this.emotionValues, this.brainChanges, this.emotionId));
             return;
         }
-        this.applyPolicyChoice(resolveNaturalGod(this.emotionValues, this.emotionId));
+        this.applyPolicyChoice(resolveNaturalSpirit(this.emotionValues, this.emotionId));
     }
     private advanceBehavior(dt: number): void {
         this.behaviorClockMs += dt;
@@ -556,7 +556,7 @@ export class BodyRuntime {
             const [minMs, maxMs] = this.calmActionRange;
             this.calmActionDueMs = minMs + (maxMs - minMs) * clamp(this.drawRng(), 0, 0.999999);
         }
-        if (this.libraryForeground || this.godTransition || this.formless || this.inspectHold ||
+        if (this.libraryForeground || this.spiritTransition || this.formless || this.inspectHold ||
             this.soloLayer || this.speechWanted) return;
         if (this.activeForm && !isDynamicForm(this.activeForm.form)) return;
         this.calmIdleMs += dt;
@@ -597,7 +597,7 @@ export class BodyRuntime {
             this.autoActionElapsedMs = 0;
             this.autoActionDueMs = this.sampleAutoActionInterval();
         }
-        if (this.libraryForeground || this.godTransition || this.formless || this.inspectHold ||
+        if (this.libraryForeground || this.spiritTransition || this.formless || this.inspectHold ||
             this.soloLayer || this.speechWanted) return;
         if (this.activeForm && !isDynamicForm(this.activeForm.form)) return;
         this.autoActionElapsedMs += dt;
@@ -624,15 +624,15 @@ export class BodyRuntime {
             if (this.activeForm === active) this.completeForm();
         });
     }
-    private syncExpressionAsset(god: GodSpec, active: ActiveForm | null): void {
+    private syncExpressionAsset(spirit: SpiritSpec, active: ActiveForm | null): void {
         const face = this.faceId ? this.faces.get(this.faceId) : undefined;
         const faceAssetId = face?.asset?.kind === "engineExpr" ? face.asset.id : null;
         const formAssetId = active?.form.asset?.kind === "engineExpr" ? active.form.asset.id : null;
-        syncExpressionCandidates(this.assetLayer, god.expressionAsset ?? null, formAssetId, faceAssetId);
+        syncExpressionCandidates(this.assetLayer, spirit.expressionAsset ?? null, formAssetId, faceAssetId);
     }
     private syncCaseExpressionAsset(cases: ResolvedCase[]): void {
         const face = this.faceId ? this.faces.get(this.faceId) : undefined;
-        const plan = caseExpressionAsset(this.gods, cases, face, this.faceId);
+        const plan = caseExpressionAsset(this.spirits, cases, face, this.faceId);
         syncExpressionCandidates(this.assetLayer, plan.ownerAsset, null, plan.faceAssetId);
     }
     private apply(): void {
@@ -643,8 +643,8 @@ export class BodyRuntime {
             this.caseRuntime.apply();
             return;
         }
-        if (this.godTransition) {
-            this.applyGodTransition();
+        if (this.spiritTransition) {
+            this.applySpiritTransition();
             return;
         }
         if (this.formless) {
@@ -672,7 +672,7 @@ export class BodyRuntime {
     /** 当前视觉神的头线 p 取值：换神看目标神；calm 取 12 情绪最大；低态为 0。 */
     private visualEmotionValue(): number {
         if (this.visualEmotionId) return this.emotionValueOf(this.visualEmotionId);
-        const targetEmotion = this.godTransition?.target.targetEmotionId ?? this.pendingSwitch?.targetEmotionId;
+        const targetEmotion = this.spiritTransition?.target.targetEmotionId ?? this.pendingSwitch?.targetEmotionId;
         if (targetEmotion) return this.emotionValueOf(targetEmotion);
         if (this.emotionId) return this.emotionValueOf(this.emotionId);
         if (!this.emotionValues) return 0;
@@ -699,9 +699,9 @@ export class BodyRuntime {
         this.resetAutoActionScheduler();
         this.resetEmotionState();
         this.lowState = true;
-        this.godId = this.gods.has("neutral") ? "neutral" : this.catalog.gods[0].id;
+        this.spiritId = this.spirits.has("neutral") ? "neutral" : this.catalog.spirits[0].id;
         // 低态不是高优先级占用：自动选神仍以 priority 2 接管回正常神。
-        this.godPriority = 2;
+        this.spiritPriority = 2;
         this.activeCases = [];
         this.caseRuntime.clear();
         this.apply();
@@ -714,8 +714,8 @@ export class BodyRuntime {
         if (layer !== null && layer !== "posture" && layer !== "expression") return false;
         if (this.soloLayer === layer) return true;
         if (layer !== null) {
-            if (this.godTransition || this.formless || this.libraryForeground) return false;
-            this.pauseAutoGod();
+            if (this.spiritTransition || this.formless || this.libraryForeground) return false;
+            this.pauseAutoSpirit();
             if (this.activeForm) {
                 this.soloSavedForm = this.activeForm;
                 this.activeForm = null;
@@ -807,11 +807,11 @@ export class BodyRuntime {
         };
     }
     private transitionStaticGaze(selection: EmotionSelection): { head: TransitionVec; eye: TransitionVec } | null {
-        const god = this.gods.get(selection.styleId);
-        if (!god) return null;
-        const base = buildGodBaseNorms({
+        const spirit = this.spirits.get(selection.styleId);
+        if (!spirit) return null;
+        const base = buildSpiritBaseNorms({
             managed: this.managed,
-            god,
+            spirit,
             scale: 1,
             headScale: 1,
         });
@@ -833,11 +833,11 @@ export class BodyRuntime {
         }
         return { head, eye };
     }
-    private applyGodTransition(): void {
-        const trans = this.godTransition;
+    private applySpiritTransition(): void {
+        const trans = this.spiritTransition;
         if (!trans) return;
         const formless = trans.formlessConfig;
-        const frame: GodTransitionFrame = computeGodTransitionFrame({
+        const frame: SpiritTransitionFrame = computeSpiritTransitionFrame({
             elapsedMs: trans.elapsedMs,
             totalMs: trans.totalMs,
             pNow: headAmplitudeFactor(this.visualEmotionValue()),
@@ -900,21 +900,21 @@ export class BodyRuntime {
         this.runtime.setDirectNorm("LeftEyeLine.y", null);
         this.runtime.setDirectNorm("RightEyeLine.y", null);
     }
-    private endGodTransition(restoreDrivers = true): void {
-        const trans = this.godTransition;
+    private endSpiritTransition(restoreDrivers = true): void {
+        const trans = this.spiritTransition;
         if (!trans) return;
-        this.godTransition = null;
+        this.spiritTransition = null;
         this.releaseTransitionEyeOverrides();
         if (restoreDrivers) this.runtime.setDriversEnabled(trans.driverWasEnabled);
     }
-    private beginGodTransition(target: PendingSwitch, priority: number): boolean {
+    private beginSpiritTransition(target: PendingSwitch, priority: number): boolean {
         this.inspectHold = false;
         this.lowState = false;
         if (!target.targetEmotionId) return false;
         const emotion = this.emotions.get(target.targetEmotionId);
         if (!emotion) return false;
         const selection = resolveEmotionSelection(
-            this.gods,
+            this.spirits,
             this.lowers,
             emotion,
             target.targetLowerIds ?? defaultLowerIds(emotion),
@@ -929,13 +929,13 @@ export class BodyRuntime {
             x: staticGaze.head.x * pTrigger,
             y: staticGaze.head.y * pTrigger,
         };
-        const headDistance = classifyGodDistance(start.head, headTargetAtTrigger);
-        const eyeDistance = classifyGodDistance(start.eye, staticGaze.eye);
-        this.endGodTransition(true);
+        const headDistance = classifySpiritDistance(start.head, headTargetAtTrigger);
+        const eyeDistance = classifySpiritDistance(start.eye, staticGaze.eye);
+        this.endSpiritTransition(true);
         this.formless = false;
         this.formlessElapsedMs = 0;
         this.pendingSwitch = null;
-        this.godId = "formless";
+        this.spiritId = "formless";
         this.resetEmotionState();
         this.activeCases = [];
         this.faceId = null;
@@ -947,7 +947,7 @@ export class BodyRuntime {
         this.caseRuntime.clear();
         const driverWasEnabled = this.runtime.isDriversEnabled();
         const formlessConfig = libraryFormlessConfig(this.profile);
-        this.godTransition = {
+        this.spiritTransition = {
             target: {
                 ...target,
                 targetEmotionId: emotion.id,
@@ -957,7 +957,7 @@ export class BodyRuntime {
             elapsedMs: 0,
             totalMs: formlessConfig
                 ? Math.max(1, formlessConfig.enterMs + formlessConfig.stayMs + formlessConfig.exitMs)
-                : GOD_TRANSITION_MS,
+                : SPIRIT_TRANSITION_MS,
             start,
             headStatic: staticGaze.head,
             eyeStatic: staticGaze.eye,
@@ -970,21 +970,21 @@ export class BodyRuntime {
         this.apply();
         return true;
     }
-    private finishGodTransition(): void {
-        const trans = this.godTransition;
+    private finishSpiritTransition(): void {
+        const trans = this.spiritTransition;
         if (!trans) return;
         const previousEmotion = this.emotionId;
         const target = trans.target;
         const emotion = this.emotions.get(target.targetEmotionId);
         const selection = emotion
             ? resolveEmotionSelection(
-                this.gods,
+                this.spirits,
                 this.lowers,
                 emotion,
                 target.targetLowerIds,
             )
             : null;
-        this.godTransition = null;
+        this.spiritTransition = null;
         this.releaseTransitionEyeOverrides();
         this.runtime.setDriversEnabled(trans.driverWasEnabled);
         this.formless = false;
@@ -992,14 +992,14 @@ export class BodyRuntime {
         if (selection) {
             this.applyEmotionSelection(selection);
             this.stackId = target.targetStackId ?? null;
-            this.lowerDrawGod = target.targetEmotionId;
+            this.lowerDrawSpirit = target.targetEmotionId;
             this.lowerDrawMemory = { ...(target.targetLowerMemory ?? {}) };
-            this.godPriority = target.priority;
-            this.mountDefaultDynamicForm(this.godPriority);
-        } else if (this.gods.has(target.targetStyleId)) {
+            this.spiritPriority = target.priority;
+            this.mountDefaultDynamicForm(this.spiritPriority);
+        } else if (this.spirits.has(target.targetStyleId)) {
             this.resetEmotionState();
-            this.godId = target.targetStyleId;
-            this.godPriority = target.priority;
+            this.spiritId = target.targetStyleId;
+            this.spiritPriority = target.priority;
         }
         if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
         this.apply();
@@ -1031,11 +1031,11 @@ export class BodyRuntime {
         const active = this.activeForm;
         if (!active) return;
         const form = active.form;
-        const god = this.gods.get(this.godId);
+        const spirit = this.spirits.get(this.spiritId);
         const phase = this.activePhase(active);
         const local = this.phaseLocalMs(active, phase);
         if (phase === "exit" && !active.exitCapture) active.exitCapture = this.captureActual();
-        if (god) this.syncExpressionAsset(god, active);
+        if (spirit) this.syncExpressionAsset(spirit, active);
         else syncExpressionCandidates(this.assetLayer, null, null, null);
         const s = this.scaleNow();
         const headScale = this.headScaleNow();
@@ -1043,13 +1043,13 @@ export class BodyRuntime {
         const explicitForm = libraryActive || (!isDynamicForm(form) && this.behavior !== null);
         const activeScale = explicitForm ? 1 : s;
         this.currentScale = s;
-        const locks = new Set<string>([...(god?.residualLock ?? []), ...(form.residualLock ?? [])]);
+        const locks = new Set<string>([...(spirit?.residualLock ?? []), ...(form.residualLock ?? [])]);
         for (const c of this.activeCases) for (const key of c.residualLock) locks.add(key);
         this.lockKeys = syncDynamicsLocks(this.runtime, this.lockKeys, locks);
         const face = this.faceId ? this.faces.get(this.faceId) : undefined;
         let norms: Map<string, number>;
-        if (god) {
-            norms = buildGodBaseNorms({ managed: this.managed, god, face, scale: s, headScale });
+        if (spirit) {
+            norms = buildSpiritBaseNorms({ managed: this.managed, spirit, face, scale: s, headScale });
             for (const c of this.activeCases) {
                 const factor = this.caseScale(c);
                 const targets = caseTargetsForScale(c, (_item, key) =>
@@ -1087,18 +1087,18 @@ export class BodyRuntime {
         this.caseRuntime.setPlan({});
     }
     private applyLegacy(): void {
-        const god = this.gods.get(this.godId);
-        if (!god) return;
+        const spirit = this.spirits.get(this.spiritId);
+        if (!spirit) return;
         const active = this.activeForm;
-        this.syncExpressionAsset(god, active);
+        this.syncExpressionAsset(spirit, active);
         const s = this.scaleNow();
         this.currentScale = s;
-        const locks = new Set([...(god.residualLock ?? []), ...(active?.form.residualLock ?? [])]);
+        const locks = new Set([...(spirit.residualLock ?? []), ...(active?.form.residualLock ?? [])]);
         this.lockKeys = syncDynamicsLocks(this.runtime, this.lockKeys, locks);
         const face = this.faceId ? this.faces.get(this.faceId) : undefined;
         const norms = buildLegacyNorms({
             managed: this.managed,
-            god,
+            spirit,
             face,
             active,
             scale: s,
@@ -1115,8 +1115,8 @@ export class BodyRuntime {
         }
         const stack = this.stackId ? this.stacks.get(this.stackId) : undefined;
         const pureStack = !!stack && !stack.baseStyle;
-        const god = this.gods.get(this.godId);
-        if (!god && !pureStack) return;
+        const spirit = this.spirits.get(this.spiritId);
+        if (!spirit && !pureStack) return;
         this.syncCaseExpressionAsset(this.activeCases);
         const s = this.scaleNow();
         this.currentScale = s;
@@ -1137,9 +1137,9 @@ export class BodyRuntime {
         const face = this.faceId ? this.faces.get(this.faceId) : undefined;
         const norms = pureStack
             ? buildRestNorms(this.managed)
-            : buildGodBaseNorms({
+            : buildSpiritBaseNorms({
                 managed: this.managed,
-                god: god!,
+                spirit: spirit!,
                 face,
                 scale: s,
                 headScale: this.headScaleNow(),
@@ -1147,19 +1147,19 @@ export class BodyRuntime {
         this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
     }
     private applyCaseForm(): void {
-        const god = this.gods.get(this.godId);
+        const spirit = this.spirits.get(this.spiritId);
         const active = this.activeForm;
-        if (!god || !active) return;
+        if (!spirit || !active) return;
         this.syncCaseExpressionAsset(this.activeCases);
         const s = this.scaleNow();
         this.currentScale = s;
-        const locks = new Set<string>([...(god.residualLock ?? []), ...(active.form.residualLock ?? [])]);
+        const locks = new Set<string>([...(spirit.residualLock ?? []), ...(active.form.residualLock ?? [])]);
         for (const c of this.activeCases) for (const key of c.residualLock) locks.add(key);
         this.lockKeys = syncDynamicsLocks(this.runtime, this.lockKeys, locks);
         const face = this.faceId ? this.faces.get(this.faceId) : undefined;
         const norms = buildCaseFormNorms({
             managed: this.managed,
-            god,
+            spirit,
             face,
             cases: this.activeCases,
             active,
@@ -1185,7 +1185,7 @@ export class BodyRuntime {
             this.assetLayer.stopFormMotion();
             this.activeForm = null;
             this.assetLayer.clearDegradedMotion();
-            this.clearVisualGodOverride();
+            this.clearVisualSpiritOverride();
             if (this.speechWanted && this.startLibrarySpeechInternal(library.priority)) return;
             const pending = this.libraryPending;
             if (pending) {
@@ -1195,10 +1195,10 @@ export class BodyRuntime {
                     return;
                 }
                 if (pending.kind === "emotion" && pending.id) {
-                    if (this.requestEmotionGodInternal(pending.id, { priority: pending.priority ?? 2 })) return;
+                    if (this.requestEmotionSpiritInternal(pending.id, { priority: pending.priority ?? 2 })) return;
                 }
-                if (pending.kind === "god" && pending.id) {
-                    if (this.requestGodInternal(pending.id, { priority: pending.priority ?? 0 })) return;
+                if (pending.kind === "spirit" && pending.id) {
+                    if (this.requestSpiritInternal(pending.id, { priority: pending.priority ?? 0 })) return;
                 }
             }
             if (library.wasLowState) {
@@ -1208,26 +1208,26 @@ export class BodyRuntime {
             if (this.pendingSwitch) {
                 const target = this.pendingSwitch;
                 this.pendingSwitch = null;
-                if (target.targetEmotionId && this.beginGodTransition(target, target.priority)) return;
+                if (target.targetEmotionId && this.beginSpiritTransition(target, target.priority)) return;
                 this.beginFormless(target, target.priority);
                 return;
             }
             if (hadVisualOverride && logicalEmotionId) {
                 const emotion = this.emotions.get(logicalEmotionId);
                 const selection = emotion
-                    ? resolveEmotionSelection(this.gods, this.lowers, emotion, logicalLowerIds)
+                    ? resolveEmotionSelection(this.spirits, this.lowers, emotion, logicalLowerIds)
                     : null;
                 if (emotion && selection) {
                     const target: PendingSwitch = {
-                        targetGodId: emotion.id,
+                        targetSpiritId: emotion.id,
                         targetStyleId: selection.styleId,
                         targetEmotionId: emotion.id,
                         targetLowerIds: logicalLowerIds,
                         targetStackId: logicalStackId,
                         targetLowerMemory: logicalLowerMemory,
-                        priority: this.godPriority,
+                        priority: this.spiritPriority,
                     };
-                    if (this.beginGodTransition(target, this.godPriority)) return;
+                    if (this.beginSpiritTransition(target, this.spiritPriority)) return;
                 }
             }
             const emotion = this.emotionId ? this.emotions.get(this.emotionId) : undefined;
@@ -1238,7 +1238,7 @@ export class BodyRuntime {
                     this.stackId = drawn.stackId;
                 }
             }
-            this.mountDefaultDynamicForm(this.godPriority);
+            this.mountDefaultDynamicForm(this.spiritPriority);
             this.apply();
             return;
         }
@@ -1250,7 +1250,7 @@ export class BodyRuntime {
             const target = this.pendingSwitch;
             this.pendingSwitch = null;
             if (target.targetEmotionId) {
-                if (this.beginGodTransition(target, target.priority)) return;
+                if (this.beginSpiritTransition(target, target.priority)) return;
             }
             this.beginFormless(target, target.priority);
             return;
@@ -1259,32 +1259,32 @@ export class BodyRuntime {
             const emotion = this.emotions.get(active.baseEmotion.emotionId);
             const drawn = emotion ? this.drawLowerForEntry(emotion, active.baseEmotion.lowerIds) : null;
             const selection = drawn?.selection
-                ?? (emotion ? resolveEmotionSelection(this.gods, this.lowers, emotion, active.baseEmotion.lowerIds) : null);
+                ?? (emotion ? resolveEmotionSelection(this.spirits, this.lowers, emotion, active.baseEmotion.lowerIds) : null);
             if (selection) {
                 this.applyEmotionSelection(selection);
                 if (drawn) this.stackId = drawn.stackId;
-                this.mountDefaultDynamicForm(this.godPriority);
+                this.mountDefaultDynamicForm(this.spiritPriority);
                 this.apply();
                 return;
             }
         }
         if (wasDynamic) {
             const to = formToEndpoint(active.form);
-            if (to?.kind === "god" && this.gods.has(to.id)) this.godId = to.id;
-            this.mountDefaultDynamicForm(this.godPriority);
+            if (to?.kind === "spirit" && this.spirits.has(to.id)) this.spiritId = to.id;
+            this.mountDefaultDynamicForm(this.spiritPriority);
             this.apply();
             return;
         }
         if (isThreePhaseForm(active.form)) {
             const to = formToEndpoint(active.form);
-            if (to?.kind === "god" && this.gods.has(to.id)) {
-                this.godId = to.id;
-                const god = this.gods.get(to.id)!;
-                const resolved = god.cases?.length ? resolveCase(god) : null;
+            if (to?.kind === "spirit" && this.spirits.has(to.id)) {
+                this.spiritId = to.id;
+                const spirit = this.spirits.get(to.id)!;
+                const resolved = spirit.cases?.length ? resolveCase(spirit) : null;
                 this.activeCases = resolved ? [resolved] : [];
                 if (!resolved) this.caseRuntime.clear();
             } else {
-                this.godId = "formless";
+                this.spiritId = "formless";
                 this.resetEmotionState();
                 this.formless = true;
                 this.formlessElapsedMs = 0;
@@ -1295,25 +1295,25 @@ export class BodyRuntime {
                 this.apply();
                 return;
             }
-            this.mountDefaultDynamicForm(this.godPriority);
+            this.mountDefaultDynamicForm(this.spiritPriority);
             this.apply();
             return;
         }
-        const exit = active.form.exit?.toGod;
-        if (exit && this.gods.has(exit)) {
-            this.godId = exit;
-            const exitGod = this.gods.get(exit)!;
-            const resolved = exitGod.cases?.length ? resolveCase(exitGod) : null;
+        const exit = active.form.exit?.toSpirit;
+        if (exit && this.spirits.has(exit)) {
+            this.spiritId = exit;
+            const exitSpirit = this.spirits.get(exit)!;
+            const resolved = exitSpirit.cases?.length ? resolveCase(exitSpirit) : null;
             this.activeCases = resolved ? [resolved] : [];
             if (!resolved) this.caseRuntime.clear();
         }
-        this.mountDefaultDynamicForm(this.godPriority);
+        this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         this.resumeSpeechIfWanted();
     }
     private beginFormless(
         target: {
-            targetGodId: string;
+            targetSpiritId: string;
             targetStyleId: string;
             targetEmotionId?: string;
             targetLowerIds?: LowerSlots;
@@ -1325,7 +1325,7 @@ export class BodyRuntime {
         this.formless = true;
         this.formlessElapsedMs = 0;
         this.pendingSwitch = { ...target, priority };
-        this.godId = "formless";
+        this.spiritId = "formless";
         this.resetEmotionState();
         this.activeCases = [];
         this.faceId = null;
@@ -1341,7 +1341,7 @@ export class BodyRuntime {
         const target = this.pendingSwitch;
         const previousEmotion = this.emotionId;
         if (target?.targetEmotionId) {
-            if (this.beginGodTransition(target, target.priority)) return;
+            if (this.beginSpiritTransition(target, target.priority)) return;
         }
         this.formless = false;
         this.formlessElapsedMs = 0;
@@ -1351,7 +1351,7 @@ export class BodyRuntime {
             const emotion = this.emotions.get(target.targetEmotionId);
             if (emotion) {
                 selection = resolveEmotionSelection(
-                    this.gods,
+                    this.spirits,
                     this.lowers,
                     emotion,
                     target.targetLowerIds ?? defaultLowerIds(emotion),
@@ -1360,18 +1360,18 @@ export class BodyRuntime {
         }
         if (target && selection) {
             this.applyEmotionSelection(selection);
-            this.godPriority = target.priority;
-        } else if (target && this.gods.has(target.targetStyleId)) {
+            this.spiritPriority = target.priority;
+        } else if (target && this.spirits.has(target.targetStyleId)) {
             this.resetEmotionState();
-            const god = this.gods.get(target.targetStyleId)!;
-            this.godId = god.id;
-            this.godPriority = target.priority;
-            const resolved = god.cases?.length ? resolveCase(god) : null;
+            const spirit = this.spirits.get(target.targetStyleId)!;
+            this.spiritId = spirit.id;
+            this.spiritPriority = target.priority;
+            const resolved = spirit.cases?.length ? resolveCase(spirit) : null;
             this.activeCases = resolved ? [resolved] : [];
             if (!resolved) this.caseRuntime.clear();
         }
         if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
-        this.mountDefaultDynamicForm(this.godPriority);
+        this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
     }
     private clearActiveMotion(): void {
@@ -1381,7 +1381,7 @@ export class BodyRuntime {
         this.libraryPending = null;
         this.speechWanted = false;
         this.visualEmotionId = null;
-        this.visualPrevGodId = null;
+        this.visualPrevSpiritId = null;
         this.visualPrevCases = [];
         if (this.soloLayer) {
             this.soloLayer = null;
@@ -1389,7 +1389,7 @@ export class BodyRuntime {
             this.runtime.setDynamicsEnabled(true);
             this.runtime.setDriversEnabled(true);
         }
-        this.endGodTransition(true);
+        this.endSpiritTransition(true);
         this.assetLayer.stopFormMotion();
         this.assetLayer.stopManualMotion();
         this.assetLayer.manualExpression = null;
@@ -1399,41 +1399,41 @@ export class BodyRuntime {
         this.pendingSwitch = null;
         this.assetLayer.clearDegradedMotion();
     }
-    setGod(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
-        const god = this.gods.get(idOrAlias);
-        if (!god) return false;
-        const resolved = god.cases?.length ? resolveCase(god) : null;
-        if (god.cases?.length && !resolved) return false;
+    setSpirit(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+        const spirit = this.spirits.get(idOrAlias);
+        if (!spirit) return false;
+        const resolved = spirit.cases?.length ? resolveCase(spirit) : null;
+        if (spirit.cases?.length && !resolved) return false;
         const priority = clampPriority(options.priority);
         if (priority > this.effectivePriority()) return false;
         this.beginManualOverride();
         this.clearActiveMotion();
         this.resetEmotionState();
-        this.godId = god.id;
-        this.godPriority = priority;
+        this.spiritId = spirit.id;
+        this.spiritPriority = priority;
         if (resolved) this.activeCases = [resolved];
         else {
             this.activeCases = [];
             this.caseRuntime.clear();
         }
-        this.mountDefaultDynamicForm(this.godPriority);
+        this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         return true;
     }
-    setGods(entries: ActiveGod[], options: BodyRequestOptions = {}): boolean {
-        const resolved = resolveActiveGods(this.gods, entries);
+    setSpirits(entries: ActiveSpirit[], options: BodyRequestOptions = {}): boolean {
+        const resolved = resolveActiveSpirits(this.spirits, entries);
         if (!resolved) return false;
         const priority = clampPriority(options.priority);
         if (priority > this.effectivePriority()) return false;
         if (resolved.length === 0 && this.activeCases.length === 0) return true;
         const oldPosture = this.activeCases.find((item) => item.dimension === "posture");
         const newPosture = resolved.find((item) => item.dimension === "posture");
-        const samePosture = (oldPosture?.godId ?? "") === (newPosture?.godId ?? "") &&
+        const samePosture = (oldPosture?.spiritId ?? "") === (newPosture?.spiritId ?? "") &&
             (oldPosture?.caseId ?? "") === (newPosture?.caseId ?? "");
         if (this.activeForm && samePosture) {
             this.beginManualOverride();
             this.activeCases = resolved;
-            this.godPriority = priority;
+            this.spiritPriority = priority;
             this.apply();
             return true;
         }
@@ -1441,28 +1441,28 @@ export class BodyRuntime {
         this.clearActiveMotion();
         this.resetEmotionState();
         this.activeCases = resolved;
-        this.godId = resolved.find((c) => c.dimension === "posture")?.godId
-            ?? resolved[0]?.godId
-            ?? (this.gods.has("neutral") ? "neutral" : this.catalog.gods[0].id);
-        this.godPriority = priority;
-        this.mountDefaultDynamicForm(this.godPriority);
+        this.spiritId = resolved.find((c) => c.dimension === "posture")?.spiritId
+            ?? resolved[0]?.spiritId
+            ?? (this.spirits.has("neutral") ? "neutral" : this.catalog.spirits[0].id);
+        this.spiritPriority = priority;
+        this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         return true;
     }
-    cancelGods(): boolean {
+    cancelSpirits(): boolean {
         if (this.activeCases.length === 0) return false;
         this.beginManualOverride();
         this.clearActiveMotion();
         this.resetEmotionState();
         this.activeCases = [];
-        this.godId = this.gods.has("neutral") ? "neutral" : this.catalog.gods[0].id;
+        this.spiritId = this.spirits.has("neutral") ? "neutral" : this.catalog.spirits[0].id;
         this.clearActiveMotion();
-        this.mountDefaultDynamicForm(this.godPriority);
+        this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         return true;
     }
-    /** 直接选择情绪神默认态（UI/调试）；旧 setGod 仍为风格库语义。 */
-    setEmotionGod(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+    /** 直接选择情绪神默认态（UI/调试）；旧 setSpirit 仍为风格库语义。 */
+    setEmotionSpirit(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
         const emotion = this.emotions.get(idOrAlias);
         if (!emotion) return false;
         const priority = clampPriority(options.priority);
@@ -1474,14 +1474,14 @@ export class BodyRuntime {
         this.clearActiveMotion();
         this.applyEmotionSelection(drawn.selection);
         this.stackId = drawn.stackId;
-        this.godPriority = priority;
+        this.spiritPriority = priority;
         if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
-        this.mountDefaultDynamicForm(this.godPriority);
+        this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         return true;
     }
     /** 独立叠加神：显式 posture + expression，不带情绪默认基座/动态形（除非 stack 指定）。 */
-    setStackGod(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+    setStackSpirit(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
         const stack = this.stacks.get(idOrAlias);
         if (!stack) return false;
         const posture = this.lowers.get(stack.postureId);
@@ -1489,24 +1489,24 @@ export class BodyRuntime {
         if (!posture || !expression ||
             posture.technicalDimension !== "posture" ||
             expression.technicalDimension !== "expression") return false;
-        const postureGod = this.gods.get(posture.styleId);
-        const expressionGod = this.gods.get(expression.styleId);
-        if (!postureGod || !expressionGod) return false;
-        const postureCase = resolveCase(postureGod, posture.caseId);
-        const expressionCase = resolveCase(expressionGod, expression.caseId);
+        const postureSpirit = this.spirits.get(posture.styleId);
+        const expressionSpirit = this.spirits.get(expression.styleId);
+        if (!postureSpirit || !expressionSpirit) return false;
+        const postureCase = resolveCase(postureSpirit, posture.caseId);
+        const expressionCase = resolveCase(expressionSpirit, expression.caseId);
         if (!postureCase || !expressionCase) return false;
         const priority = clampPriority(options.priority);
         if (priority > this.effectivePriority()) return false;
-        const baseStyle = stack.baseStyle && this.gods.has(stack.baseStyle) ? stack.baseStyle : null;
-        const fallback = this.gods.has("neutral") ? "neutral" : this.catalog.gods[0].id;
+        const baseStyle = stack.baseStyle && this.spirits.has(stack.baseStyle) ? stack.baseStyle : null;
+        const fallback = this.spirits.has("neutral") ? "neutral" : this.catalog.spirits[0].id;
         const inspectHold = options.staticPose === true;
-        if (inspectHold) this.pauseAutoGod();
+        if (inspectHold) this.pauseAutoSpirit();
         this.beginManualOverride();
         this.clearActiveMotion();
         this.resetEmotionState();
         this.stackId = stack.id;
-        this.godId = baseStyle ?? fallback;
-        this.godPriority = priority;
+        this.spiritId = baseStyle ?? fallback;
+        this.spiritPriority = priority;
         this.faceId = null;
         this.activeCases = [postureCase, expressionCase];
         this.dynamicOverride = undefined;
@@ -1522,7 +1522,7 @@ export class BodyRuntime {
         return true;
     }
     /** 在当前情绪神内按技术维替换下位神（姿态/表情各一槽）。 */
-    setLowerGod(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+    setLowerSpirit(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
         const lower = this.lowers.get(idOrAlias);
         if (!lower) return false;
         const emotion = this.emotions.get(lower.emotionId);
@@ -1533,17 +1533,17 @@ export class BodyRuntime {
             ? { ...this.lowerIds }
             : defaultLowerIds(emotion);
         slots[lower.technicalDimension] = lower.id;
-        const selection = resolveEmotionSelection(this.gods, this.lowers, emotion, slots);
+        const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, slots);
         if (!selection) return false;
         const inspectHold = options.staticPose === true;
-        if (inspectHold) this.pauseAutoGod();
+        if (inspectHold) this.pauseAutoSpirit();
         this.beginManualOverride();
         this.clearActiveMotion();
         this.applyEmotionSelection(selection);
-        this.godPriority = priority;
+        this.spiritPriority = priority;
         this.stackId = null;
         this.inspectHold = inspectHold;
-        if (!inspectHold) this.mountDefaultDynamicForm(this.godPriority);
+        if (!inspectHold) this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         return true;
     }
@@ -1551,12 +1551,12 @@ export class BodyRuntime {
     releaseInspectHold(): boolean {
         if (!this.inspectHold) return false;
         this.inspectHold = false;
-        this.mountDefaultDynamicForm(this.godPriority);
+        this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         return true;
     }
     /** 清掉当前情绪神某个技术槽的下位神（调试面板全局脸等使用）。 */
-    clearLowerGod(dimension: "posture" | "expression"): boolean {
+    clearLowerSpirit(dimension: "posture" | "expression"): boolean {
         if (!this.emotionId) return false;
         const emotion = this.emotions.get(this.emotionId);
         if (!emotion || !this.lowerIds[dimension]) return false;
@@ -1564,26 +1564,26 @@ export class BodyRuntime {
         if (priority > this.effectivePriority()) return false;
         const slots: LowerSlots = { ...this.lowerIds };
         delete slots[dimension];
-        const selection = resolveEmotionSelection(this.gods, this.lowers, emotion, slots);
+        const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, slots);
         if (!selection) return false;
         this.beginManualOverride();
         this.clearActiveMotion();
         this.applyEmotionSelection(selection);
-        this.godPriority = priority;
-        this.mountDefaultDynamicForm(this.godPriority);
+        this.spiritPriority = priority;
+        this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         return true;
     }
     /** 正式情绪神切换：离开当前形/神 → 无形 → 情绪神默认态。 */
-    requestEmotionGod(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
-        const ok = this.requestEmotionGodInternal(idOrAlias, options);
+    requestEmotionSpirit(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+        const ok = this.requestEmotionSpiritInternal(idOrAlias, options);
         if (ok) this.beginManualOverride();
         return ok;
     }
-    private requestEmotionGodInternal(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+    private requestEmotionSpiritInternal(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
         if (this.inspectHold) {
             this.inspectHold = false;
-            this.mountDefaultDynamicForm(this.godPriority);
+            this.mountDefaultDynamicForm(this.spiritPriority);
             this.apply();
         }
         const emotion = this.emotions.get(idOrAlias);
@@ -1596,21 +1596,21 @@ export class BodyRuntime {
             return true;
         }
         if (!this.formless && this.emotionId === emotion.id) return true;
-        if (this.godTransition && this.godTransition.target.targetEmotionId === emotion.id) {
-            this.godTransition.target.priority = priority;
+        if (this.spiritTransition && this.spiritTransition.target.targetEmotionId === emotion.id) {
+            this.spiritTransition.target.priority = priority;
             return true;
         }
         // 目标态在请求时抽一次，但记忆只在过渡真正完成时提交；
         // 被新请求打断的过渡不消耗目标神的类内不放回记忆。
-        const sameGod = !this.formless && this.emotionId === emotion.id;
-        const baseSlots = sameGod ? this.lowerIds : defaultLowerIds(emotion);
-        const baseMemory: LowerDrawMemory = sameGod && this.lowerDrawGod === emotion.id
+        const sameSpirit = !this.formless && this.emotionId === emotion.id;
+        const baseSlots = sameSpirit ? this.lowerIds : defaultLowerIds(emotion);
+        const baseMemory: LowerDrawMemory = sameSpirit && this.lowerDrawSpirit === emotion.id
             ? { ...this.lowerDrawMemory }
             : {};
         const drawn = this.drawLowerForEmotion(emotion, baseSlots, baseMemory);
         if (!drawn) return false;
         const target = {
-            targetGodId: emotion.id,
+            targetSpiritId: emotion.id,
             targetStyleId: drawn.selection.styleId,
             targetEmotionId: emotion.id,
             targetLowerIds: drawn.selection.lowerIds,
@@ -1618,41 +1618,41 @@ export class BodyRuntime {
             targetLowerMemory: baseMemory,
             priority,
         };
-        return this.beginGodTransition(target, priority);
+        return this.beginSpiritTransition(target, priority);
     }
     /** 正式神切换：离开形/当前神 → 无形 → 目标神；中途请求先走形 exit，不瞬移。 */
-    requestGod(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
-        const ok = this.requestGodInternal(idOrAlias, options);
+    requestSpirit(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+        const ok = this.requestSpiritInternal(idOrAlias, options);
         if (ok) this.beginManualOverride();
         return ok;
     }
-    private requestGodInternal(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+    private requestSpiritInternal(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
         if (this.inspectHold) {
             this.inspectHold = false;
-            this.mountDefaultDynamicForm(this.godPriority);
+            this.mountDefaultDynamicForm(this.spiritPriority);
             this.apply();
         }
         if (this.libraryForeground) {
-            const pendingGod = this.gods.get(idOrAlias);
-            if (!pendingGod) return false;
+            const pendingSpirit = this.spirits.get(idOrAlias);
+            if (!pendingSpirit) return false;
             const priority = clampPriority(options.priority);
             if (priority > this.effectivePriority()) return false;
-            this.libraryPending = { kind: "god", id: pendingGod.id, priority };
+            this.libraryPending = { kind: "spirit", id: pendingSpirit.id, priority };
             return true;
         }
-        if (this.godTransition) this.endGodTransition(true);
-        const god = this.gods.get(idOrAlias);
-        if (!god) return false;
-        const resolved = god.cases?.length ? resolveCase(god) : null;
-        if (god.cases?.length && !resolved) return false;
+        if (this.spiritTransition) this.endSpiritTransition(true);
+        const spirit = this.spirits.get(idOrAlias);
+        if (!spirit) return false;
+        const resolved = spirit.cases?.length ? resolveCase(spirit) : null;
+        if (spirit.cases?.length && !resolved) return false;
         const priority = clampPriority(options.priority);
         if (priority > this.effectivePriority()) return false;
-        if (!this.emotionId && this.godId === god.id && this.activeForm && isDynamicForm(this.activeForm.form) &&
+        if (!this.emotionId && this.spiritId === spirit.id && this.activeForm && isDynamicForm(this.activeForm.form) &&
             !this.activeForm.forcedExit) {
             return true;
         }
         if (this.activeForm) {
-            this.pendingSwitch = { targetGodId: god.id, targetStyleId: god.id, priority };
+            this.pendingSwitch = { targetSpiritId: spirit.id, targetStyleId: spirit.id, priority };
             if (isThreePhaseForm(this.activeForm.form) && !this.activeForm.forcedExit) {
                 this.activeForm.exitCapture = this.captureActual();
                 this.activeForm.forcedExit = true;
@@ -1662,13 +1662,13 @@ export class BodyRuntime {
             return true;
         }
         if (this.formless) {
-            this.pendingSwitch = { targetGodId: god.id, targetStyleId: god.id, priority };
+            this.pendingSwitch = { targetSpiritId: spirit.id, targetStyleId: spirit.id, priority };
             this.formlessElapsedMs = 0;
             this.apply();
             return true;
         }
-        if (!this.emotionId && this.godId === god.id) return true;
-        this.beginFormless({ targetGodId: god.id, targetStyleId: god.id }, priority);
+        if (!this.emotionId && this.spiritId === spirit.id) return true;
+        this.beginFormless({ targetSpiritId: spirit.id, targetStyleId: spirit.id }, priority);
         return true;
     }
     /** 形库动作（前景形）：启动后暂停自动选神/下位重抽，逻辑神保持；完成或取消后归位。 */
@@ -1678,11 +1678,11 @@ export class BodyRuntime {
             this.recordReject("priority", "当前前景形/逻辑神优先级更高，动作被拒绝");
             return false;
         }
-        if (this.soloLayer || this.formless || this.godTransition) {
+        if (this.soloLayer || this.formless || this.spiritTransition) {
             this.recordReject("busy", "独显、无形或换神过渡中，不能启动动作形");
             return false;
         }
-        const compiled = compileLibraryForm("action", templateId, this.profile, this.libraryGodId(), {
+        const compiled = compileLibraryForm("action", templateId, this.profile, this.librarySpiritId(), {
             ignorePolicy: options.ignorePolicy === true,
         });
         if (!compiled) {
@@ -1708,29 +1708,29 @@ export class BodyRuntime {
         return this.cancelForm();
     }
     libraryActionList(options: { ignorePolicy?: boolean } = {}): LibraryActionInfo[] {
-        return listLibraryActions(this.profile, this.libraryGodId(), options);
+        return listLibraryActions(this.profile, this.librarySpiritId(), options);
     }
     /** 当前前景形库动作/说话快照；供指令桥与调试层判断是否可取消。 */
     libraryForegroundSnapshot(): { formId: string; templateId: string; kind: LibraryFormKind; label: string } | null {
         const fg = this.libraryForeground;
         return fg ? {formId: fg.formId, templateId: fg.templateId, kind: fg.kind, label: fg.label} : null;
     }
-    private libraryGodId(): string | null {
+    private librarySpiritId(): string | null {
         if (this.lowState || this.libraryForeground?.wasLowState) return null;
         if (this.visualEmotionId) return this.visualEmotionId;
         if (this.emotionId) return this.emotionId;
-        return this.gods.has(this.godId) ? this.godId : null;
+        return this.spirits.has(this.spiritId) ? this.spiritId : null;
     }
     private startLibrarySpeechInternal(priority: number): boolean {
         if (this.libraryForeground) return true;
-        if (this.soloLayer || this.formless || this.godTransition) return false;
-        const compiled = compileLibraryForm("speech", "speech", this.profile, this.libraryGodId());
+        if (this.soloLayer || this.formless || this.spiritTransition) return false;
+        const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
         if (!compiled) return false;
         return this.startLibraryForeground(compiled, priority);
     }
     private resumeSpeechIfWanted(): void {
         if (!this.speechWanted || this.libraryForeground) return;
-        const compiled = compileLibraryForm("speech", "speech", this.profile, this.libraryGodId());
+        const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
         if (compiled) this.startLibraryForeground(compiled, 0);
     }
     private startLibraryForeground(compiled: CompiledLibraryForm, priority: number): boolean {
@@ -1755,7 +1755,7 @@ export class BodyRuntime {
             priority,
             wasLowState,
         };
-        this.applyVisualGodOverride(compiled.visualGod ?? null);
+        this.applyVisualSpiritOverride(compiled.visualSpirit ?? null);
         this.apply();
         this.beginFormMotion(this.activeForm);
         return true;
@@ -1766,19 +1766,19 @@ export class BodyRuntime {
             return this.enterLibraryAction(legacy.targetId, options);
         }
         if (legacy?.kind === "emotion") {
-            return this.requestEmotionGod(legacy.targetId, { priority: options.priority });
+            return this.requestEmotionSpirit(legacy.targetId, { priority: options.priority });
         }
         if (this.libraryForeground) return false;
-        if (this.godTransition) this.endGodTransition(true);
+        if (this.spiritTransition) this.endSpiritTransition(true);
         const form = this.forms.get(idOrAlias);
         if (!form) return false;
         const priority = clampPriority(options.priority);
         if (priority > this.effectivePriority()) return false;
         const from = formFromEndpoint(form);
         if (!from) return false;
-        if (from.kind === "god" && from.id !== this.godId) return false;
+        if (from.kind === "spirit" && from.id !== this.spiritId) return false;
         if (from.kind === "formless") {
-            this.godId = "formless";
+            this.spiritId = "formless";
             this.activeCases = [];
             this.pendingSwitch = null;
         } else if (this.formless) {
@@ -1842,20 +1842,20 @@ export class BodyRuntime {
         this.brainChanges = null;
         this.streamerEvaluated = false;
         this.runtime.setDynamicsProfile(profile);
-        if (this.visualEmotionId !== null) this.clearVisualGodOverride();
-        if (this.autoGodEnabled) {
+        if (this.visualEmotionId !== null) this.clearVisualSpiritOverride();
+        if (this.autoSpiritEnabled) {
             if (this.profile === "streamer") {
                 this.streamerEvaluated = true;
                 if (this.emotionValues) {
-                    this.applyPolicyChoice(resolveStreamerGod(this.emotionValues, null, this.emotionId));
+                    this.applyPolicyChoice(resolveStreamerSpirit(this.emotionValues, null, this.emotionId));
                 }
             } else if (this.emotionValues) {
-                this.applyPolicyChoice(resolveNaturalGod(this.emotionValues, this.emotionId));
+                this.applyPolicyChoice(resolveNaturalSpirit(this.emotionValues, this.emotionId));
             }
         }
-        if (!this.godTransition && !this.formless && !this.lowState && !this.inspectHold && this.activeForm && isDynamicForm(this.activeForm.form)) {
+        if (!this.spiritTransition && !this.formless && !this.lowState && !this.inspectHold && this.activeForm && isDynamicForm(this.activeForm.form)) {
             const elapsed = this.activeForm.elapsedMs;
-            this.mountDefaultDynamicForm(this.godPriority);
+            this.mountDefaultDynamicForm(this.spiritPriority);
             if (this.activeForm) this.activeForm.elapsedMs = elapsed;
         }
         this.apply();
@@ -1888,13 +1888,13 @@ export class BodyRuntime {
         this.emotionValues = { ...values };
         this.behavior = computeBehaviorProfile(this.emotionValues);
         this.syncDynamicsMods();
-        if (this.autoGodEnabled) this.evaluateAutoGod();
+        if (this.autoSpiritEnabled) this.evaluateAutoSpirit();
         this.apply();
     }
     clearEmotions(): void {
         this.behavior = null;
         this.emotionValues = null;
-        this.autoGodEnabled = false;
+        this.autoSpiritEnabled = false;
         this.manualOverride = false;
         this.policyBaseline = null;
         this.brainChanges = null;
@@ -1904,19 +1904,19 @@ export class BodyRuntime {
         this.syncDynamicsMods();
         this.apply();
     }
-    setAutoGod(enabled: boolean): void {
+    setAutoSpirit(enabled: boolean): void {
         if (enabled) {
             // 调试手势的 priority:0 只裁定“那一次请求”，不能变成自动选神的永久锁。
-            this.godPriority = clampPriority(2);
+            this.spiritPriority = clampPriority(2);
             if (this.activeForm && isDynamicForm(this.activeForm.form)) {
                 this.activeForm.priority = 2;
             }
         }
         if (enabled && this.inspectHold) {
             this.inspectHold = false;
-            this.mountDefaultDynamicForm(this.godPriority);
+            this.mountDefaultDynamicForm(this.spiritPriority);
         }
-        this.autoGodEnabled = enabled;
+        this.autoSpiritEnabled = enabled;
         this.manualOverride = false;
         this.policyBaseline = null;
         if (enabled && !this.emotionValues) {
@@ -1931,9 +1931,9 @@ export class BodyRuntime {
             this.brainChanges = null;
             this.streamerEvaluated = this.profile === "streamer";
             if (this.profile === "streamer" && this.emotionValues) {
-                this.applyPolicyChoice(resolveStreamerGod(this.emotionValues, null, this.emotionId));
+                this.applyPolicyChoice(resolveStreamerSpirit(this.emotionValues, null, this.emotionId));
             } else if (this.emotionValues) {
-                this.applyPolicyChoice(resolveNaturalGod(this.emotionValues, this.emotionId));
+                this.applyPolicyChoice(resolveNaturalSpirit(this.emotionValues, this.emotionId));
             }
         }
         this.syncDynamicsMods();
@@ -1956,7 +1956,7 @@ export class BodyRuntime {
         this.traitBias = clamp(Number.isFinite(trait) ? trait : 0, -1, 1);
         this.behavior = null;
         this.emotionValues = null;
-        this.autoGodEnabled = false;
+        this.autoSpiritEnabled = false;
         this.emotionSelector.reset();
         this.syncDynamicsMods();
         this.apply();
@@ -1986,10 +1986,10 @@ export class BodyRuntime {
             this.lastClockMs = null;
         }
         this.caseRuntime.advance(dt);
-        if (this.godTransition) {
-            const trans = this.godTransition;
+        if (this.spiritTransition) {
+            const trans = this.spiritTransition;
             trans.elapsedMs += dt;
-            if (trans.elapsedMs >= trans.totalMs) this.finishGodTransition();
+            if (trans.elapsedMs >= trans.totalMs) this.finishSpiritTransition();
             else this.apply();
             return;
         }
@@ -2030,14 +2030,14 @@ export class BodyRuntime {
     }
     snapshot(): BodySnapshot {
         const active = this.activeForm;
-        const activeGods = this.activeCases.map((c) => ({ godId: c.godId, caseId: c.caseId, dimension: c.dimension }));
+        const activeSpirits = this.activeCases.map((c) => ({ spiritId: c.spiritId, caseId: c.caseId, dimension: c.dimension }));
         const newForm = active && isThreePhaseForm(active.form);
         return {
-            god: this.formless ? "formless" : (this.emotionId ?? this.godId),
-            ...(this.formless ? {} : { style: this.godId }),
-            ...(this.emotionId ? { emotionGod: this.emotionId, lowerGods: this.selectedLowerIds() } : {}),
-            visualEmotionGod: this.visualEmotionId ?? this.emotionId ?? null,
-            ...(activeGods.length > 0 ? { activeGods } : {}),
+            spirit: this.formless ? "formless" : (this.emotionId ?? this.spiritId),
+            ...(this.formless ? {} : { style: this.spiritId }),
+            ...(this.emotionId ? { emotionSpirit: this.emotionId, lowerSpirits: this.selectedLowerIds() } : {}),
+            visualEmotionSpirit: this.visualEmotionId ?? this.emotionId ?? null,
+            ...(activeSpirits.length > 0 ? { activeSpirits } : {}),
             form: active?.form.id ?? null,
             formElapsedMs: active?.elapsedMs,
             ...(newForm ? { formPhase: this.activePhase(active), formBasis: formBasis(active.form) } : {}),
@@ -2053,9 +2053,9 @@ export class BodyRuntime {
                 : null,
             speechActive: this.speechWanted,
             ...(this.pendingSwitch
-                ? { switchTo: this.pendingSwitch.targetGodId }
-                : this.godTransition
-                    ? { switchTo: this.godTransition.target.targetGodId }
+                ? { switchTo: this.pendingSwitch.targetSpiritId }
+                : this.spiritTransition
+                    ? { switchTo: this.spiritTransition.target.targetSpiritId }
                     : {}),
             scale: this.currentScale,
             profile: this.profile,
@@ -2064,25 +2064,25 @@ export class BodyRuntime {
             ...capabilityDiagnostics(this.runtime),
             takeover: this.takeover,
             face: this.faceId,
-            ...(this.stackId ? { stackGod: this.stackId } : {}),
+            ...(this.stackId ? { stackSpirit: this.stackId } : {}),
             ...(this.soloLayer ? { soloLayer: this.soloLayer } : {}),
             lowState: this.lowState,
-            autoGod: this.autoGodEnabled,
+            autoSpirit: this.autoSpiritEnabled,
             inspectHold: this.inspectHold,
             manualOverride: this.manualOverride,
             policyBaseline: this.policyBaseline,
         };
     }
     debugState(): Record<string, unknown> {
-        const activeGods = this.activeCases.map((c) => ({ godId: c.godId, caseId: c.caseId, dimension: c.dimension }));
+        const activeSpirits = this.activeCases.map((c) => ({ spiritId: c.spiritId, caseId: c.caseId, dimension: c.dimension }));
         return {
-            god: this.formless ? "formless" : (this.emotionId ?? this.godId),
-            style: this.godId,
-            emotionGod: this.emotionId,
-            visualEmotionGod: this.visualEmotionId ?? this.emotionId ?? null,
-            lowerGods: this.selectedLowerIds(),
-            godPriority: this.godPriority,
-            activeGods,
+            spirit: this.formless ? "formless" : (this.emotionId ?? this.spiritId),
+            style: this.spiritId,
+            emotionSpirit: this.emotionId,
+            visualEmotionSpirit: this.visualEmotionId ?? this.emotionId ?? null,
+            lowerSpirits: this.selectedLowerIds(),
+            spiritPriority: this.spiritPriority,
+            activeSpirits,
             caseState: this.caseRuntime.debug(),
             form: this.activeForm?.form.id ?? null,
             formPriority: this.activeForm?.priority ?? null,
@@ -2100,24 +2100,24 @@ export class BodyRuntime {
                 }
                 : null,
             speechActive: this.speechWanted,
-            switchTo: this.pendingSwitch?.targetGodId ?? this.godTransition?.target.targetGodId ?? null,
+            switchTo: this.pendingSwitch?.targetSpiritId ?? this.spiritTransition?.target.targetSpiritId ?? null,
             scale: this.currentScale,
             headBudget: this.headBudget,
-            transition: this.godTransition
+            transition: this.spiritTransition
                 ? {
-                    targetEmotionId: this.godTransition.target.targetEmotionId,
-                    elapsedMs: this.godTransition.elapsedMs,
-                    totalMs: this.godTransition.totalMs,
-                    headNear: this.godTransition.headNear,
-                    eyeNear: this.godTransition.eyeNear,
-                    pTrigger: this.godTransition.pTrigger,
+                    targetEmotionId: this.spiritTransition.target.targetEmotionId,
+                    elapsedMs: this.spiritTransition.elapsedMs,
+                    totalMs: this.spiritTransition.totalMs,
+                    headNear: this.spiritTransition.headNear,
+                    eyeNear: this.spiritTransition.eyeNear,
+                    pTrigger: this.spiritTransition.pTrigger,
                 }
                 : null,
             lastReject: this.lastReject ? { ...this.lastReject } : null,
             profile: this.profile,
             face: this.faceId,
             soloLayer: this.soloLayer,
-            stackGod: this.stackId,
+            stackSpirit: this.stackId,
             expressionAsset: this.assetLayer.applied,
             degradedAssets: this.assetLayer.degradedAssets(),
             ...capabilityDiagnostics(this.runtime),
@@ -2127,7 +2127,7 @@ export class BodyRuntime {
             traitBias: this.traitBias,
             emotions: this.emotionValues ? { ...this.emotionValues } : null,
             behavior: this.behavior ? { ...this.behavior } : null,
-            autoGod: this.autoGodEnabled,
+            autoSpirit: this.autoSpiritEnabled,
             inspectHold: this.inspectHold,
             lowState: this.lowState,
             logicalState: this.lowState ? "low" : this.emotionId ?? "none",
@@ -2148,7 +2148,7 @@ export class BodyRuntime {
         this.lastReject = null;
     }
     isTransitioning(): boolean {
-        return this.godTransition !== null;
+        return this.spiritTransition !== null;
     }
     /** 调试抽屉关闭时恢复进入前的身体状态（含优先级与占用锁）。 */
     debugRestore(state: BodyDebugRestore): boolean {
@@ -2156,35 +2156,35 @@ export class BodyRuntime {
         this.caseRuntime.clear();
         this.activeCases = [];
         this.resetEmotionState();
-        const emotion = state.emotionGod
-            ? this.emotions.get(state.emotionGod)
-            : (this.gods.has(state.god) ? undefined : this.emotions.get(state.god));
+        const emotion = state.emotionSpirit
+            ? this.emotions.get(state.emotionSpirit)
+            : (this.spirits.has(state.spirit) ? undefined : this.emotions.get(state.spirit));
         let restoredEmotion = false;
         if (emotion) {
             let lowerIds: LowerSlots;
-            if (state.lowerGods && state.lowerGods.length > 0) {
-                const slots = makeLowerSlots(this.lowers, state.lowerGods, emotion);
+            if (state.lowerSpirits && state.lowerSpirits.length > 0) {
+                const slots = makeLowerSlots(this.lowers, state.lowerSpirits, emotion);
                 if (!slots) return false;
                 lowerIds = slots;
             } else {
                 lowerIds = defaultLowerIds(emotion);
             }
-            const selection = resolveEmotionSelection(this.gods, this.lowers, emotion, lowerIds);
+            const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, lowerIds);
             if (!selection) return false;
             this.applyEmotionSelection(selection);
-            this.godPriority = clampPriority(state.godPriority);
+            this.spiritPriority = clampPriority(state.spiritPriority);
             restoredEmotion = true;
         } else {
-            const styleId = state.style && this.gods.has(state.style) ? state.style : state.god;
-            const god = this.gods.get(styleId);
-            if (!god) return false;
-            this.godId = god.id;
-            this.godPriority = clampPriority(state.godPriority);
+            const styleId = state.style && this.spirits.has(state.style) ? state.style : state.spirit;
+            const spirit = this.spirits.get(styleId);
+            if (!spirit) return false;
+            this.spiritId = spirit.id;
+            this.spiritPriority = clampPriority(state.spiritPriority);
         }
         this.emotionValues = state.emotions ? { ...state.emotions } : null;
         this.behavior = this.emotionValues ? computeBehaviorProfile(this.emotionValues) : null;
         this.syncDynamicsMods();
-        this.autoGodEnabled = state.autoGod === true;
+        this.autoSpiritEnabled = state.autoSpirit === true;
         this.manualOverride = false;
         this.policyBaseline = null;
         this.lowState = false;
@@ -2193,18 +2193,18 @@ export class BodyRuntime {
         this.emotionSelector.reset();
         this.behaviorClockMs = 0;
         this.faceId = state.face && this.faces.has(state.face) ? this.faces.get(state.face)!.id : null;
-        if (!restoredEmotion && state.activeGods?.length) {
-            const resolved = resolveActiveGods(this.gods, state.activeGods);
+        if (!restoredEmotion && state.activeSpirits?.length) {
+            const resolved = resolveActiveSpirits(this.spirits, state.activeSpirits);
             if (resolved) {
                 this.activeCases = resolved;
-                this.godId = resolved.find((c) => c.dimension === "posture")?.godId ?? resolved[0]?.godId ?? this.godId;
+                this.spiritId = resolved.find((c) => c.dimension === "posture")?.spiritId ?? resolved[0]?.spiritId ?? this.spiritId;
             }
         }
         const restoreForm = state.form ? this.forms.get(state.form) : undefined;
         const from = restoreForm ? formFromEndpoint(restoreForm) : null;
-        if (restoreForm && (from?.kind === "god" ? from.id === this.godId : state.god === "formless")) {
+        if (restoreForm && (from?.kind === "spirit" ? from.id === this.spiritId : state.spirit === "formless")) {
             const form = restoreForm;
-            this.activeForm = { form, elapsedMs: 0, priority: clampPriority(state.formPriority ?? this.godPriority) };
+            this.activeForm = { form, elapsedMs: 0, priority: clampPriority(state.formPriority ?? this.spiritPriority) };
             this.activeForm.capture = this.captureActual();
         }
         this.apply();

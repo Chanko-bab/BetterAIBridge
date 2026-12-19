@@ -4,7 +4,7 @@ import { validateBodyCatalog } from '../src/emotion-visual/body/catalog';
 function makeCatalog(): Record<string, unknown> {
   return {
     version: 1,
-    gods: [
+    spirits: [
       {
         id: 'g',
         label: '神',
@@ -45,76 +45,76 @@ describe('body catalog cases validation', () => {
   });
 
   it('rejects unknown or duplicate case names', () => {
-    const duplicate = makeCatalog() as { gods: any[] };
-    duplicate.gods[0].cases[1].aliases = ['抬头看远方'];
+    const duplicate = makeCatalog() as { spirits: any[] };
+    duplicate.spirits[0].cases[1].aliases = ['抬头看远方'];
     expect(errorsOf(duplicate).join('\n')).toContain('冲突');
 
-    const invalidShape = makeCatalog() as { gods: any[] };
-    invalidShape.gods[0].cases = [null];
+    const invalidShape = makeCatalog() as { spirits: any[] };
+    invalidShape.spirits[0].cases = [null];
     expect(errorsOf(invalidShape).join('\n')).toContain('必须是对象');
   });
 
   it('rejects invalid dimensions, points, durations and missing/unknown extremeCase', () => {
-    const badDimension = makeCatalog() as { gods: any[] };
-    badDimension.gods[0].cases[0].dimension = 'gesture';
+    const badDimension = makeCatalog() as { spirits: any[] };
+    badDimension.spirits[0].cases[0].dimension = 'gesture';
     expect(errorsOf(badDimension).join('\n')).toContain('dimension');
 
-    const badHead = makeCatalog() as { gods: any[] };
-    badHead.gods[0].cases[0].head = { x: 2, y: 0 };
+    const badHead = makeCatalog() as { spirits: any[] };
+    badHead.spirits[0].cases[0].head = { x: 2, y: 0 };
     expect(errorsOf(badHead).join('\n')).toContain('.head.x');
 
-    const badGaze = makeCatalog() as { gods: any[] };
-    badGaze.gods[0].cases[0].gaze = { x: 1 };
+    const badGaze = makeCatalog() as { spirits: any[] };
+    badGaze.spirits[0].cases[0].gaze = { x: 1 };
     expect(errorsOf(badGaze).join('\n')).toContain('.gaze.y');
 
-    const badDuration = makeCatalog() as { gods: any[] };
-    badDuration.gods[0].cases[0].transitionMs = 0;
+    const badDuration = makeCatalog() as { spirits: any[] };
+    badDuration.spirits[0].cases[0].transitionMs = 0;
     expect(errorsOf(badDuration).join('\n')).toContain('transitionMs');
 
-    const expressionHead = makeCatalog() as { gods: any[] };
-    expressionHead.gods[0].cases[1].head = { x: 0, y: 0 };
+    const expressionHead = makeCatalog() as { spirits: any[] };
+    expressionHead.spirits[0].cases[1].head = { x: 0, y: 0 };
     expect(errorsOf(expressionHead).join('\n')).toContain('不允许 head/gaze');
 
-    const missingExtreme = makeCatalog() as { gods: any[] };
-    delete missingExtreme.gods[0].extremeCase;
+    const missingExtreme = makeCatalog() as { spirits: any[] };
+    delete missingExtreme.spirits[0].extremeCase;
     expect(errorsOf(missingExtreme).join('\n')).toContain('extremeCase');
 
-    const unknownExtreme = makeCatalog() as { gods: any[] };
-    unknownExtreme.gods[0].extremeCase = 'missing';
+    const unknownExtreme = makeCatalog() as { spirits: any[] };
+    unknownExtreme.spirits[0].extremeCase = 'missing';
     expect(errorsOf(unknownExtreme).join('\n')).toContain('extremeCase 不存在');
 
-    const legacyWithExtreme = makeCatalog() as { gods: any[] };
-    delete legacyWithExtreme.gods[0].cases;
-    delete legacyWithExtreme.gods[0].extremeCase;
-    legacyWithExtreme.gods[0].targets = {};
-    legacyWithExtreme.gods[0].extremeCase = 'p';
+    const legacyWithExtreme = makeCatalog() as { spirits: any[] };
+    delete legacyWithExtreme.spirits[0].cases;
+    delete legacyWithExtreme.spirits[0].extremeCase;
+    legacyWithExtreme.spirits[0].targets = {};
+    legacyWithExtreme.spirits[0].extremeCase = 'p';
     expect(errorsOf(legacyWithExtreme).join('\n')).toContain('仅在定义 cases 时可用');
   });
 
   it('rejects targets outside the owning dimension and missing legacy targets', () => {
-    const postureEye = makeCatalog() as { gods: any[] };
-    postureEye.gods[0].cases[0].targets['EyeLine.x'] = 0.5;
+    const postureEye = makeCatalog() as { spirits: any[] };
+    postureEye.spirits[0].cases[0].targets['EyeLine.x'] = 0.5;
     expect(errorsOf(postureEye).join('\n')).toContain('不属于 posture');
 
-    const postureMouth = makeCatalog() as { gods: any[] };
-    postureMouth.gods[0].cases[0].targets['MouthLine.open'] = -1;
+    const postureMouth = makeCatalog() as { spirits: any[] };
+    postureMouth.spirits[0].cases[0].targets['MouthLine.open'] = -1;
     expect(errorsOf(postureMouth).join('\n')).toContain('不属于 posture');
 
-    const expressionBody = makeCatalog() as { gods: any[] };
-    expressionBody.gods[0].cases[1].targets['BodyLine.x'] = 0.2;
+    const expressionBody = makeCatalog() as { spirits: any[] };
+    expressionBody.spirits[0].cases[1].targets['BodyLine.x'] = 0.2;
     expect(errorsOf(expressionBody).join('\n')).toContain('不属于 expression');
 
-    const noTargets = makeCatalog() as { gods: any[] };
-    delete noTargets.gods[0].cases;
-    delete noTargets.gods[0].extremeCase;
+    const noTargets = makeCatalog() as { spirits: any[] };
+    delete noTargets.spirits[0].cases;
+    delete noTargets.spirits[0].extremeCase;
     expect(errorsOf(noTargets).join('\n')).toContain('targets 必须是对象');
 
-    const casesWithForms = makeCatalog() as { gods: any[]; forms: any[] };
-    casesWithForms.gods[0].forms = ['f'];
+    const casesWithForms = makeCatalog() as { spirits: any[]; forms: any[] };
+    casesWithForms.spirits[0].forms = ['f'];
     casesWithForms.forms = [{
       id: 'f', label: '形', mode: 'offset',
-      enter: { fromGod: 'g', how: { type: 'spring' } },
-      exit: { toGod: 'g', how: { type: 'spring' } },
+      enter: { fromSpirit: 'g', how: { type: 'spring' } },
+      exit: { toSpirit: 'g', how: { type: 'spring' } },
       durationMs: 500,
       curves: { 'BodyLine.x': [{ atMs: 0, value: 0 }, { atMs: 500, value: 0 }] },
     }];

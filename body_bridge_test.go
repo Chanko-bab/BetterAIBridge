@@ -13,18 +13,18 @@ import (
 func sampleBodyReport() BodyReport {
 	return BodyReport{
 		Snapshot: BodySnapshot{
-			God:      "neutral",
+			Spirit:      "neutral",
 			Profile:  "anime",
 			Takeover: "none",
 			Face:     "",
 		},
 		Vocabulary: BodyVocabulary{
-			Gods: []BodyVocabEntry{
-				{Kind: "god", ID: "neutral", Label: "自然", Aliases: []string{"平常"}},
-				{Kind: "god", ID: "confident", Label: "自信", Aliases: []string{"挺直"}},
+			Spirits: []BodyVocabEntry{
+				{Kind: "spirit", ID: "neutral", Label: "自然", Aliases: []string{"平常"}},
+				{Kind: "spirit", ID: "confident", Label: "自信", Aliases: []string{"挺直"}},
 			},
 			Forms: []BodyVocabEntry{
-				{Kind: "form", ID: "look_away", Label: "移开视线", FromGod: "neutral", ToGod: "confident", Legacy: true},
+				{Kind: "form", ID: "look_away", Label: "移开视线", FromSpirit: "neutral", ToSpirit: "confident", Legacy: true},
 			},
 			Actions: []BodyVocabEntry{
 				{Kind: "action", ID: "glance_left", Label: "移开视线", Aliases: []string{"移开视线"}},
@@ -55,8 +55,8 @@ func newBodyTestKernel(t *testing.T, snapshot BodySnapshot) *Kernel {
 func TestBodyReportStoresStateAndAppliesEvent(t *testing.T) {
 	k := &Kernel{body: NewBodyContext()}
 	report := sampleBodyReport()
-	report.Snapshot.God = "confident"
-	report.Event = &BodyEvent{ID: "god:confident", Label: "摆出自信的姿态"}
+	report.Snapshot.Spirit = "confident"
+	report.Event = &BodyEvent{ID: "spirit:confident", Label: "摆出自信的姿态"}
 	if !k.BodyReport(report) {
 		t.Fatal("事件应被 BodyContext 接受")
 	}
@@ -65,7 +65,7 @@ func TestBodyReportStoresStateAndAppliesEvent(t *testing.T) {
 		t.Fatalf("loaded 应为 true：%+v", state)
 	}
 	snapshot := state["snapshot"].(BodySnapshot)
-	if snapshot.God != "confident" {
+	if snapshot.Spirit != "confident" {
 		t.Fatalf("快照未保存：%+v", snapshot)
 	}
 	slots := state["slots"].(map[string]string)
@@ -74,8 +74,8 @@ func TestBodyReportStoresStateAndAppliesEvent(t *testing.T) {
 	}
 }
 
-func TestBodyVocabularyPromptGateAndCurrentGod(t *testing.T) {
-	k := newBodyTestKernel(t, BodySnapshot{God: "neutral", Profile: "anime", Takeover: "none"})
+func TestBodyVocabularyPromptGateAndCurrentSpirit(t *testing.T) {
+	k := newBodyTestKernel(t, BodySnapshot{Spirit: "neutral", Profile: "anime", Takeover: "none"})
 	if got := k.BodyVocabularyPrompt("今天天气怎么样"); got != "" {
 		t.Fatalf("普通聊天不应注入词表：%q", got)
 	}
@@ -97,7 +97,7 @@ func TestBodyVocabularyPromptGateAndCurrentGod(t *testing.T) {
 
 	// 当前神变成 confident 后，只能从 neutral 进入的形不应再列出。
 	report := sampleBodyReport()
-	report.Snapshot.God = "confident"
+	report.Snapshot.Spirit = "confident"
 	k.BodyReport(report)
 	got = k.BodyVocabularyPrompt("现在什么姿态")
 	if !strings.Contains(got, "当前神可进入的形：（无）") {
@@ -106,19 +106,19 @@ func TestBodyVocabularyPromptGateAndCurrentGod(t *testing.T) {
 }
 
 func TestDispatchBodyCommandValidationAndProfile(t *testing.T) {
-	k := newBodyTestKernel(t, BodySnapshot{God: "neutral", Profile: "anime", Takeover: "none"})
+	k := newBodyTestKernel(t, BodySnapshot{Spirit: "neutral", Profile: "anime", Takeover: "none"})
 	var emitted []BodyCommand
 	k.SetBodyEmitter(func(cmd BodyCommand) { emitted = append(emitted, cmd) })
 
 	// 别名归一化为正式 id。
-	if ok, reason := k.DispatchBodyCommand(BodyCommand{Kind: "god", ID: "挺直", Priority: 2, Source: "emotion"}); !ok {
-		t.Fatalf("别名 god 应通过：%s", reason)
+	if ok, reason := k.DispatchBodyCommand(BodyCommand{Kind: "spirit", ID: "挺直", Priority: 2, Source: "emotion"}); !ok {
+		t.Fatalf("别名 spirit 应通过：%s", reason)
 	}
 	if emitted[0].ID != "confident" {
-		t.Fatalf("god 别名未归一化：%+v", emitted[0])
+		t.Fatalf("spirit 别名未归一化：%+v", emitted[0])
 	}
-	if ok, _ := k.DispatchBodyCommand(BodyCommand{Kind: "god", ID: "ghost", Priority: 2}); ok {
-		t.Fatal("未知 god 应拒绝")
+	if ok, _ := k.DispatchBodyCommand(BodyCommand{Kind: "spirit", ID: "ghost", Priority: 2}); ok {
+		t.Fatal("未知 spirit 应拒绝")
 	}
 	if getBodyLastReject(k) == "" {
 		t.Fatal("拒绝原因未记录")
@@ -164,20 +164,20 @@ func TestDispatchBodyCommandValidationAndProfile(t *testing.T) {
 	}
 }
 
-func TestBodyLowerGodVocabularyAndCommand(t *testing.T) {
+func TestBodyLowerSpiritVocabularyAndCommand(t *testing.T) {
 	k := &Kernel{body: NewBodyContext()}
 	report := BodyReport{
 		Snapshot: BodySnapshot{
-			God: "joy", Style: "playful", EmotionGod: "joy",
-			LowerGods: []string{"joy_expr_playful"}, Profile: "anime", Takeover: "none",
+			Spirit: "joy", Style: "playful", EmotionSpirit: "joy",
+			LowerSpirits: []string{"joy_expr_playful"}, Profile: "anime", Takeover: "none",
 		},
 		Vocabulary: BodyVocabulary{
-			Gods: []BodyVocabEntry{
-				{Kind: "god", ID: "joy", Label: "喜悦", Aliases: []string{"开心"}},
-				{Kind: "god", ID: "calm", Label: "平静"},
+			Spirits: []BodyVocabEntry{
+				{Kind: "spirit", ID: "joy", Label: "喜悦", Aliases: []string{"开心"}},
+				{Kind: "spirit", ID: "calm", Label: "平静"},
 			},
 			Styles: []BodyVocabEntry{{Kind: "style", ID: "playful", Label: "调皮"}},
-			LowerGods: []BodyVocabEntry{
+			LowerSpirits: []BodyVocabEntry{
 				{Kind: "lower", ID: "joy_expr_playful", Label: "喜悦·俏皮的表情", Aliases: []string{"俏皮"}},
 				{Kind: "lower", ID: "joy_expr_pleasing", Label: "喜悦·抬眼陪笑的表情"},
 			},
@@ -189,8 +189,8 @@ func TestBodyLowerGodVocabularyAndCommand(t *testing.T) {
 	k.BodyReport(report)
 	state := k.BodyState()
 	vocab := state["vocabulary"].(BodyVocabulary)
-	if len(vocab.LowerGods) != 2 || vocab.LowerGods[0].Kind != "lower" {
-		t.Fatalf("lowerGods 词表未保存：%+v", vocab.LowerGods)
+	if len(vocab.LowerSpirits) != 2 || vocab.LowerSpirits[0].Kind != "lower" {
+		t.Fatalf("lowerSpirits 词表未保存：%+v", vocab.LowerSpirits)
 	}
 	prompt := k.BodyVocabularyPrompt("换个表情")
 	for _, want := range []string{"下位神", "喜悦", "风格=调皮", "喜悦·俏皮的表情", "joy_expr_playful"} {
@@ -291,12 +291,12 @@ func TestParseReplyBody(t *testing.T) {
 		},
 		{
 			name:  "只有标记不会发空气泡",
-			reply: "<<body:god:confident>>",
-			clean: "<<body:god:confident>>",
+			reply: "<<body:spirit:confident>>",
+			clean: "<<body:spirit:confident>>",
 		},
 		{
 			name:  "同一行两个标记不算",
-			reply: "嗯。\n<<body:god:confident>> <<body:face:blush>>",
+			reply: "嗯。\n<<body:spirit:confident>> <<body:face:blush>>",
 			clean: "嗯。",
 		},
 	}
@@ -312,7 +312,7 @@ func TestParseReplyBody(t *testing.T) {
 }
 
 func TestBodyEndpointsAndCORS(t *testing.T) {
-	k := newBodyTestKernel(t, BodySnapshot{God: "neutral", Profile: "anime", Takeover: "none"})
+	k := newBodyTestKernel(t, BodySnapshot{Spirit: "neutral", Profile: "anime", Takeover: "none"})
 	body, err := json.Marshal(sampleBodyReport())
 	if err != nil {
 		t.Fatal(err)
@@ -352,5 +352,17 @@ func TestBodyEndpointsAndCORS(t *testing.T) {
 	}
 	if !payload.OK || payload.Body["loaded"] != true {
 		t.Fatalf("state 内容不对：%s", srr.Body.String())
+	}
+}
+
+func TestLegacyGodCommandAcceptedAsSpirit(t *testing.T) {
+	k := newBodyTestKernel(t, BodySnapshot{Spirit: "neutral", Profile: "anime", Takeover: "none"})
+	var emitted []BodyCommand
+	k.SetBodyEmitter(func(cmd BodyCommand) { emitted = append(emitted, cmd) })
+	if ok, reason := k.DispatchBodyCommand(BodyCommand{Kind: "god", ID: "挺直", Priority: 2}); !ok {
+		t.Fatalf("入站旧 god 命令应被兼容：%s", reason)
+	}
+	if len(emitted) != 1 || emitted[0].Kind != "spirit" || emitted[0].ID != "confident" {
+		t.Fatalf("旧命令规范化失败：%+v", emitted)
 	}
 }

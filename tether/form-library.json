@@ -1,29 +1,29 @@
 {
  "schemaVersion": "form-library/1.0",
  "generatedAt": "2026-12-18",
- "note": "Three-layer form library built from reviewed action-inventory and tendency outputs. Templates hold global curves; GodFormRequirement values are ratios relative to templates with anime as the requirement baseline (disallowed anime actions use identity fallback curves); ProfileFormModifier values for realistic/streamer are ratios relative to the requirement baseline (anime profile is identity), plus per-profile allowed/reason. All allowed actions carry full line/capture/time mappings. Implementation-ready parameter layer, not yet wired into runtime.",
+ "note": "Three-layer form library built from reviewed action-inventory and tendency outputs. Templates hold global curves; SpiritFormRequirement values are ratios relative to templates with anime as the requirement baseline (disallowed anime actions use identity fallback curves); ProfileFormModifier values for realistic/streamer are ratios relative to the requirement baseline (anime profile is identity), plus per-profile allowed/reason. All allowed actions carry full line/capture/time mappings. Implementation-ready parameter layer, not yet wired into runtime.",
  "sources": {
   "actionInventory": {
    "path": "E:\\MyProgram\\_run-data\\research\\forms\\2026-12-18\\action-inventory.json",
-   "sha256": "8523d06ab4766e50e4c1263ba0e8176ae1ecf1a8e76f46bf573f3ff142599660"
+   "sha256": "89a9308f2b65c98961d4af2db6180a6a9a315f74d1adc3993eafcd16c780f2f0"
   },
   "tendencies": {
    "realistic": {
     "path": "E:\\MyProgram\\_run-data\\research\\forms\\2026-12-18\\tendency-realistic.json",
-    "sha256": "d115f6f0faef073ee51e92bf1842b865f5cb4530b11c338d6add03655ad4b6d7"
+    "sha256": "5fcd3f3ae192a80730563a3cbb2944e91a3ba87e5cda1bfbf298abc897b833d4"
    },
    "anime": {
     "path": "E:\\MyProgram\\_run-data\\research\\forms\\2026-12-18\\tendency-anime.json",
-    "sha256": "8c255541659f558f53f1059a9302cc31092a5b8cb1818f9fbde7a70029b44d46"
+    "sha256": "224931111bbb60177c443b6b0c76458c332666dc5d8040b4a8cd8770a0a526fb"
    },
    "streamer": {
     "path": "E:\\MyProgram\\_run-data\\research\\forms\\2026-12-18\\tendency-streamer.json",
-    "sha256": "ace9428aefe17f845fce4a1ab148064900defb83658720774195f4e1c2e018d5"
+    "sha256": "761dd8086e153cf013d74dd10a911586444217ddac7b8e611c765fa1644faab1"
    }
   },
   "bodyCatalog": {
    "path": "E:\\MyProgram\\BetterAIbridge-GO版\\BetterAIBridge\\tether\\body-catalog.json",
-   "sha256": "97980f5b2a6ee56c6286e23f7ac20e6bae36403cb3bd8b44591c6c01066d4bcb"
+   "sha256": "3dd0bbf148963df1233ed1c7240d69f6e235c32d5a3a00fb7b52b698c6ddfafd"
   },
   "coordinateSystem": {
    "path": "E:\\MyProgram\\BetterAIbridge-GO版\\BetterAIBridge\\tether\\coordinate-system.json",
@@ -35,7 +35,7 @@
   "anime",
   "streamer"
  ],
- "gods": [
+ "spirits": [
   "joy",
   "love",
   "pride",
@@ -91,7 +91,7 @@
     "default": true,
     "enter": {
      "from": {
-      "kind": "god",
+      "kind": "spirit",
       "id": "neutral"
      },
      "how": {
@@ -445,7 +445,7 @@
     },
     "exit": {
      "to": {
-      "kind": "god",
+      "kind": "spirit",
       "id": "neutral"
      },
      "how": {
@@ -551,7 +551,7 @@
      "phases": {
       "enter": {
        "durationMs": 300,
-       "semantic": "leave old god"
+       "semantic": "leave old spirit"
       },
       "stay": {
        "durationMs": 600,
@@ -559,7 +559,7 @@
       },
       "exit": {
        "durationMs": 300,
-       "semantic": "enter new god"
+       "semantic": "enter new spirit"
       }
      }
     },
@@ -568,7 +568,7 @@
      "phases": {
       "enter": {
        "durationMs": 300,
-       "semantic": "leave old god"
+       "semantic": "leave old spirit"
       },
       "stay": {
        "durationMs": 600,
@@ -576,7 +576,7 @@
       },
       "exit": {
        "durationMs": 300,
-       "semantic": "enter new god"
+       "semantic": "enter new spirit"
       }
      }
     },
@@ -585,7 +585,7 @@
      "phases": {
       "enter": {
        "durationMs": 300,
-       "semantic": "leave old god"
+       "semantic": "leave old spirit"
       },
       "stay": {
        "durationMs": 600,
@@ -593,7 +593,7 @@
       },
       "exit": {
        "durationMs": 300,
-       "semantic": "enter new god"
+       "semantic": "enter new spirit"
       }
      }
     },
@@ -602,7 +602,7 @@
      "phases": {
       "enter": {
        "durationMs": 300,
-       "semantic": "leave old god"
+       "semantic": "leave old spirit"
       },
       "stay": {
        "durationMs": 600,
@@ -610,7 +610,7 @@
       },
       "exit": {
        "durationMs": 300,
-       "semantic": "enter new god"
+       "semantic": "enter new spirit"
       }
      }
     }
@@ -621,7 +621,7 @@
      "phases": {
       "enter": {
        "durationMs": 300,
-       "semantic": "leave old god"
+       "semantic": "leave old spirit"
       },
       "stay": {
        "durationMs": 600,
@@ -629,7 +629,7 @@
       },
       "exit": {
        "durationMs": 300,
-       "semantic": "enter new god"
+       "semantic": "enter new spirit"
       }
      }
     },
@@ -639,7 +639,7 @@
      "phases": {
       "enter": {
        "durationMs": 300,
-       "semantic": "leave old god"
+       "semantic": "leave old spirit"
       },
       "stay": {
        "durationMs": 600,
@@ -647,7 +647,7 @@
       },
       "exit": {
        "durationMs": 300,
-       "semantic": "enter new god"
+       "semantic": "enter new spirit"
       }
      }
     },
@@ -656,7 +656,7 @@
      "phases": {
       "enter": {
        "durationMs": 300,
-       "semantic": "leave old god"
+       "semantic": "leave old spirit"
       },
       "stay": {
        "durationMs": 600,
@@ -664,7 +664,7 @@
       },
       "exit": {
        "durationMs": 300,
-       "semantic": "enter new god"
+       "semantic": "enter new spirit"
       }
      }
     },
@@ -673,7 +673,7 @@
      "phases": {
       "enter": {
        "durationMs": 300,
-       "semantic": "leave old god"
+       "semantic": "leave old spirit"
       },
       "stay": {
        "durationMs": 600,
@@ -681,7 +681,7 @@
       },
       "exit": {
        "durationMs": 300,
-       "semantic": "enter new god"
+       "semantic": "enter new spirit"
       }
      }
     }
@@ -691,7 +691,7 @@
     "exitMs": 300,
     "nearEyeMs": 260,
     "nearThreshold": 0.5,
-    "headBudgetP": "current logical god's emotion value p",
+    "headBudgetP": "current logical spirit's emotion value p",
     "captureJumpPeakNormalized": 0.08,
     "captureJumpHoldNormalized": 0.064,
     "eyeNearDenominatorNormalized": 0.8,
@@ -17722,7 +17722,7 @@
      ]
     },
     "notes": [
-     "旧 flinch 绑定旧 god 并含绝对 MouthLine.open 曲线与肩线；新模板脱绑、仅 offset（无口型）。",
+     "旧 flinch 绑定旧 spirit 并含绝对 MouthLine.open 曲线与肩线；新模板脱绑、仅 offset（无口型）。",
      "当前“大肥鱼”核心主通道可用、缺可选 DOF：核心可执行，表达力降级（见 missingOptionalDofs）。 缺可选 ShoulderLine.y：护肩缩起不可执行，受惊的“缩成一团”身体感偏弱；后撤 depth/y、压头、瞪→眯眼、挑眉、压嘴角仍能读出受惊。",
      "数值为候选初值，需实机/运行态拟合；本清单不是最终落库数据，也不写三档倾向。"
     ]
@@ -20212,7 +20212,7 @@
      ]
     },
     "notes": [
-     "旧 bounce 为旧动态/动作曲线绑定旧 god；新模板脱绑且把竖直捕线设为 y 主通道，可独立调幅（vertical.control.amplitudeScale）。",
+     "旧 bounce 为旧动态/动作曲线绑定旧 spirit；新模板脱绑且把竖直捕线设为 y 主通道，可独立调幅（vertical.control.amplitudeScale）。",
      "当前“大肥鱼”核心主通道可用、缺可选 DOF：核心可执行，表达力降级（见 missingOptionalDofs）。 缺可选 ShoulderLine.y：弹跳时耸肩/肩部弹动不可执行；弹跳感由捕线 y 的两次上浮和头、身律动承担。",
      "数值为候选初值，需实机/运行态拟合；本清单不是最终落库数据，也不写三档倾向。"
     ]
@@ -21622,7 +21622,7 @@
      ]
     },
     "notes": [
-     "旧 yawn 绝对曲线绑定旧 god 与口型；新模板仅 MouthLine.open 保持绝对（因开合本质是绝对量），其余线为 offset。",
+     "旧 yawn 绝对曲线绑定旧 spirit 与口型；新模板仅 MouthLine.open 保持绝对（因开合本质是绝对量），其余线为 offset。",
      "当前“大肥鱼”核心主通道可用、缺可选 DOF：核心可执行，表达力降级（见 missingOptionalDofs）。 缺可选 ShoulderLine.y 与右臂线（elbowR/wristR/handR）：耸肩与抬手掩口不可执行，哈欠会直接露出张大的口型（降级后社交观感较“奔放”）；可考虑在档位/神层改用 sigh 或只取眯眼仰头子集。",
      "数值为候选初值，需实机/运行态拟合；本清单不是最终落库数据，也不写三档倾向。"
     ]
@@ -22917,7 +22917,7 @@
      ]
     },
     "notes": [
-     "旧 doze 绑定旧 god，时长约 3600ms 并含 shoulder；新模板为可循环的 offset 周期，肩为可选缺失。",
+     "旧 doze 绑定旧 spirit，时长约 3600ms 并含 shoulder；新模板为可循环的 offset 周期，肩为可选缺失。",
      "当前“大肥鱼”核心主通道可用、缺可选 DOF：核心可执行，表达力降级（见 missingOptionalDofs）。 缺可选 ShoulderLine.y：垂肩/垮肩不可执行；半闭眼 + 慢点头 + 捕线 y 缓沉缓浮 + 松垮眉嘴角仍可读作打盹。",
      "数值为候选初值，需实机/运行态拟合；本清单不是最终落库数据，也不写三档倾向。"
     ]
@@ -78907,7 +78907,7 @@
      "当前“大肥鱼”所列全部通道可用；仍未经实机动作观感验证。",
      "数值为候选初值，需实机/运行态拟合；本清单不是最终落库数据，也不写三档倾向。"
     ],
-    "visualGod": "joy"
+    "visualSpirit": "joy"
    },
    "giggle_soft": {
     "id": "giggle_soft",
@@ -85608,7 +85608,7 @@
    }
   }
  },
- "godRequirements": {
+ "spiritRequirements": {
   "joy": {
    "label": "喜悦",
    "baseStyle": "playful",
@@ -85623,7 +85623,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "playful"
       },
       "how": {
@@ -85977,7 +85977,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "playful"
       },
       "how": {
@@ -88162,7 +88162,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "intimate"
       },
       "how": {
@@ -88516,7 +88516,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "intimate"
       },
       "how": {
@@ -90701,7 +90701,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "confident"
       },
       "how": {
@@ -91055,7 +91055,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "confident"
       },
       "how": {
@@ -93240,7 +93240,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "confident"
       },
       "how": {
@@ -93594,7 +93594,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "confident"
       },
       "how": {
@@ -95779,7 +95779,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "defensive"
       },
       "how": {
@@ -96133,7 +96133,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "defensive"
       },
       "how": {
@@ -98318,7 +98318,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "defensive"
       },
       "how": {
@@ -98672,7 +98672,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "defensive"
       },
       "how": {
@@ -100857,7 +100857,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "tired"
       },
       "how": {
@@ -101211,7 +101211,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "tired"
       },
       "how": {
@@ -103396,7 +103396,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "pleasing"
       },
       "how": {
@@ -103750,7 +103750,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "pleasing"
       },
       "how": {
@@ -105935,7 +105935,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "arrogant"
       },
       "how": {
@@ -106289,7 +106289,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "arrogant"
       },
       "how": {
@@ -108474,7 +108474,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "arrogant"
       },
       "how": {
@@ -108828,7 +108828,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "arrogant"
       },
       "how": {
@@ -111013,7 +111013,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "alert"
       },
       "how": {
@@ -111367,7 +111367,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "alert"
       },
       "how": {
@@ -113552,7 +113552,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "blank"
       },
       "how": {
@@ -113906,7 +113906,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "blank"
       },
       "how": {
@@ -116099,7 +116099,7 @@
      "default": true,
      "enter": {
       "from": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "neutral"
       },
       "how": {
@@ -118441,7 +118441,7 @@
      },
      "exit": {
       "to": {
-       "kind": "god",
+       "kind": "spirit",
        "id": "neutral"
       },
       "how": {
@@ -120616,7 +120616,7 @@
  "profileModifiers": {
   "realistic": {
    "label": "拟真档",
-   "byGod": {
+   "bySpirit": {
     "joy": {
      "speech": {
       "lineGains": {
@@ -134348,15 +134348,15 @@
     "verticalCaptureScale": 1.0,
     "verticalTimeScale": 1.0
    },
-   "gainReference": "relative to GodFormRequirement values (which are relative to templates); anime profile is identity and falls back to requirements",
+   "gainReference": "relative to SpiritFormRequirement values (which are relative to templates); anime profile is identity and falls back to requirements",
    "sourceSummary": {
     "allowedActions": 434,
-    "pattern": "ratios relative to anime requirement baseline per god/action and speech; allowed per action"
+    "pattern": "ratios relative to anime requirement baseline per spirit/action and speech; allowed per action"
    }
   },
   "anime": {
    "label": "动漫档",
-   "byGod": {},
+   "bySpirit": {},
    "dynamic": {
     "source": "calmUnspoken.modulation",
     "lineGains": {
@@ -134382,11 +134382,11 @@
     "verticalTimeScale": 1.0
    },
    "identity": true,
-   "gainReference": "relative to GodFormRequirement values (which are relative to templates); anime profile is identity and falls back to requirements"
+   "gainReference": "relative to SpiritFormRequirement values (which are relative to templates); anime profile is identity and falls back to requirements"
   },
   "streamer": {
    "label": "主播档",
-   "byGod": {
+   "bySpirit": {
     "joy": {
      "speech": {
       "lineGains": {
@@ -216644,10 +216644,10 @@
     "verticalCaptureScale": 2.0,
     "verticalTimeScale": 0.5
    },
-   "gainReference": "relative to GodFormRequirement values (which are relative to templates); anime profile is identity and falls back to requirements",
+   "gainReference": "relative to SpiritFormRequirement values (which are relative to templates); anime profile is identity and falls back to requirements",
    "sourceSummary": {
     "allowedActions": 790,
-    "pattern": "ratios relative to anime requirement baseline per god/action and speech; allowed per action"
+    "pattern": "ratios relative to anime requirement baseline per spirit/action and speech; allowed per action"
    }
   }
  },
@@ -216692,7 +216692,7 @@
  "audit": {
   "actionCount": 78,
   "templateActionCount": 78,
-  "godCount": 13,
+  "spiritCount": 13,
   "requirementActionCounts": {
    "joy": 78,
    "love": 78,
@@ -216743,8 +216743,8 @@
   "warningsSample": [],
   "layerSemantics": {
    "templates": "global shapes and baseline keyframes; action templates 78, dynamic natural_flow, speech from anime/calm.speaking, formless mechanism",
-   "godRequirements": "numbers are relative to the global template (anime baseline per god/action/speech); curveOverride for legacy dynamic forms; allowed is anime baseline; disallowed anime actions carry identity numeric fallback",
-   "profileModifiers": "realistic/streamer numeric ratios are relative to the godRequirement baseline per god/action/speech and carry explicit allowed/reason; anime identity; dynamic/formless profile modifiers are global; streamer allowed actions and speaking additionally carry captureLayers with every source layer preserved (layer count/order/kind/parameters + normalized amplitudes), and runtime must consume those layers for seeded multi-layer capture instead of reducing vertical capture to the scalar captureGains.y",
+   "spiritRequirements": "numbers are relative to the global template (anime baseline per spirit/action/speech); curveOverride for legacy dynamic forms; allowed is anime baseline; disallowed anime actions carry identity numeric fallback",
+   "profileModifiers": "realistic/streamer numeric ratios are relative to the spiritRequirement baseline per spirit/action/speech and carry explicit allowed/reason; anime identity; dynamic/formless profile modifiers are global; streamer allowed actions and speaking additionally carry captureLayers with every source layer preserved (layer count/order/kind/parameters + normalized amplitudes), and runtime must consume those layers for seeded multi-layer capture instead of reducing vertical capture to the scalar captureGains.y",
    "profileOmissionRule": "a template line omitted by an allowed profile is encoded as gain 0 (not 1); counted in profileOmittedTemplateLinesEncodedAsZero"
   }
  }

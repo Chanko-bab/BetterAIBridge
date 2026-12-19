@@ -26,7 +26,7 @@ function normAt(rt: CoordRuntime, key: string): number {
 
 const overlapCatalog: BodyCatalog = {
     version: 1,
-    gods: [
+    spirits: [
         {
             id: "posture", label: "姿态神", extremeCase: "p_ext",
             face: {
@@ -94,17 +94,17 @@ describe("expression 下位神与姿态神重叠", () => {
     it("目录允许 expression 情况，但只允许四类表情线", () => {
         expect(validateBodyCatalog(overlapCatalog)).toEqual([]);
         const bad = structuredClone(overlapCatalog) as BodyCatalog;
-        (bad.gods[1].cases![0].targets as Record<string, number>)["HeadLine.x"] = 0.1;
+        (bad.spirits[1].cases![0].targets as Record<string, number>)["HeadLine.x"] = 0.1;
         expect(validateBodyCatalog(bad).join("\n")).toContain("不属于 expression");
     });
 
     it("姿态神 + 表情神同时生效：表情四线覆盖显式值，非四线面部只来自当前基座风格", () => {
         const { body, rt } = setup();
-        expect(body.setGods([{ godId: "posture" }, { godId: "expr" }])).toBe(true);
+        expect(body.setSpirits([{ spiritId: "posture" }, { spiritId: "expr" }])).toBe(true);
         step(body, rt, 300);
-        expect(body.snapshot().activeGods).toEqual([
-            { godId: "posture", caseId: "p_ext", dimension: "posture" },
-            { godId: "expr", caseId: "e_ext", dimension: "expression" },
+        expect(body.snapshot().activeSpirits).toEqual([
+            { spiritId: "posture", caseId: "p_ext", dimension: "posture" },
+            { spiritId: "expr", caseId: "e_ext", dimension: "expression" },
         ]);
         expect(normAt(rt, "HeadLine.y")).toBeCloseTo(1, 5);
         expect(normAt(rt, "EyeLine.x")).toBeCloseTo(0.5, 5);
@@ -120,10 +120,10 @@ describe("expression 下位神与姿态神重叠", () => {
 
     it("单独选中表情神保留其 EyeLine 等旧脸部基线，并叠加 expression 情况", () => {
         const { body, rt } = setup();
-        expect(body.setGods([{ godId: "expr" }])).toBe(true);
+        expect(body.setSpirits([{ spiritId: "expr" }])).toBe(true);
         step(body, rt, 300);
         const s = solveIntensity(0, 0, "anime");
-        expect(body.snapshot().activeGods).toEqual([{ godId: "expr", caseId: "e_ext", dimension: "expression" }]);
+        expect(body.snapshot().activeSpirits).toEqual([{ spiritId: "expr", caseId: "e_ext", dimension: "expression" }]);
         expect(normAt(rt, "EyeLine.x")).toBeCloseTo(-0.7 * s, 5);
         expect(normAt(rt, "BrowLine.L")).toBeCloseTo(0.1, 5);
         expect(normAt(rt, "LeftEyeLine.y")).toBeCloseTo(-0.3 * s, 5);
@@ -131,9 +131,9 @@ describe("expression 下位神与姿态神重叠", () => {
 
     it("取消表情神后恢复姿态神旧脸，四线受控值线性回落", () => {
         const { body, rt } = setup();
-        body.setGods([{ godId: "posture" }, { godId: "expr" }]);
+        body.setSpirits([{ spiritId: "posture" }, { spiritId: "expr" }]);
         step(body, rt, 300);
-        expect(body.setGods([{ godId: "posture" }])).toBe(true);
+        expect(body.setSpirits([{ spiritId: "posture" }])).toBe(true);
         step(body, rt, 300);
         const s = solveIntensity(0, 0, "anime");
         expect(normAt(rt, "LeftEyeLine.y")).toBeCloseTo(-0.8 * s, 5);
@@ -144,14 +144,14 @@ describe("expression 下位神与姿态神重叠", () => {
 
     it("主目录每个神都有 expression 下位神，extremeCase 仍指向 posture", () => {
         expect(validateBodyCatalog(bodyCatalog)).toEqual([]);
-        for (const god of bodyCatalog.gods) {
-            const cases = god.cases ?? [];
+        for (const spirit of bodyCatalog.spirits) {
+            const cases = spirit.cases ?? [];
             const posture = cases.filter((c) => c.dimension === "posture");
             const expression = cases.filter((c) => c.dimension === "expression");
             expect(posture.length).toBeGreaterThan(0);
             expect(expression.length).toBeGreaterThanOrEqual(1);
-            expect(expression.some((c) => c.id === `expr_${god.id}`)).toBe(true);
-            expect(cases.find((c) => c.id === god.extremeCase)?.dimension).toBe("posture");
+            expect(expression.some((c) => c.id === `expr_${spirit.id}`)).toBe(true);
+            expect(cases.find((c) => c.id === spirit.extremeCase)?.dimension).toBe("posture");
         }
     });
 });

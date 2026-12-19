@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把按图拍表的 61 条视觉归类导入身体目录的 emotionGods / lowerGods，并补齐 5 个表情。
+"""把按图拍表的 61 条视觉归类导入身体目录的 emotionSpirits / lowerSpirits，并补齐 5 个表情。
 
 一次性迁移脚本：输出固化到 tether/body-catalog.json；运行时只读目录。
 """
@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "tether" / "body-catalog.json"
 CSV_PATH = Path(r"C:\Users\杨智\Desktop\按图拍表\归类清单.csv")
-REPORT = ROOT / "docs" / "plans" / "2026-12-16-emotion-god-migration-report.md"
+REPORT = ROOT / "docs" / "plans" / "2026-12-16-emotion-spirit-migration-report.md"
 
 EMOTIONS = [
     ("joy", "喜悦", "playful", "bouncy_sway", "joy_expr_playful", "joy_pose_NE_NE"),
@@ -162,16 +162,16 @@ CALM_REMOVE_EXPRESSIONS = {"expr_lazy", "expr_focused"}
 
 def main() -> None:
     catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
-    styles = {g["id"]: g for g in catalog["gods"]}
+    styles = {g["id"]: g for g in catalog["spirits"]}
     cases = {
         (g["id"], c["id"]): c
-        for g in catalog["gods"]
+        for g in catalog["spirits"]
         for c in g.get("cases", [])
     }
 
     # 每次脚本执行都从原 61 条 cases 开始，避免重复追加 authored 表情。
     authored_case_ids = {(item["styleId"], item["caseId"]) for item in AUTHORED}
-    for g in catalog["gods"]:
+    for g in catalog["spirits"]:
         g["cases"] = [c for c in g.get("cases", []) if (g["id"], c["id"]) not in authored_case_ids]
     for item in AUTHORED:
         style = styles[item["styleId"]]
@@ -186,7 +186,7 @@ def main() -> None:
         cases[(item["styleId"], item["caseId"])] = style["cases"][-1]
 
     rows = list(csv.DictReader(CSV_PATH.open(encoding="utf-8-sig")))
-    lower_gods: list[dict] = []
+    lower_spirits: list[dict] = []
     by_emotion: dict[str, list[str]] = {e[0]: [] for e in EMOTIONS}
     used_ids: dict[str, int] = {}
     skipped: list[str] = []
@@ -240,7 +240,7 @@ def main() -> None:
             "sourceDir": source_dir,
             "sourceFile": raw_name,
         }
-        lower_gods.append(entry)
+        lower_spirits.append(entry)
         by_emotion[emotion_id].append(lower_id)
 
     for item in AUTHORED:
@@ -255,7 +255,7 @@ def main() -> None:
             "technicalDimension": "expression",
             "provenance": "authored",
         }
-        lower_gods.append(entry)
+        lower_spirits.append(entry)
         by_emotion[item["emotionId"]].append(lower_id)
 
     for item in AUTHORED_POSTURES:
@@ -270,12 +270,12 @@ def main() -> None:
             "technicalDimension": "posture",
             "provenance": "authored",
         }
-        lower_gods.append(entry)
+        lower_spirits.append(entry)
         by_emotion[item["emotionId"]].append(lower_id)
 
-    emotion_gods = []
+    emotion_spirits = []
     for emotion_id, label, base_style, default_dynamic, default_expression, default_posture in EMOTIONS:
-        emotion_gods.append(
+        emotion_spirits.append(
             {
                 "id": emotion_id,
                 "label": label,
@@ -284,13 +284,13 @@ def main() -> None:
                 "defaultDynamic": default_dynamic,
                 "defaultExpression": default_expression,
                 "defaultPosture": default_posture,
-                "lowerGods": by_emotion[emotion_id],
+                "lowerSpirits": by_emotion[emotion_id],
             }
         )
 
-    stack_gods = []
+    stack_spirits = []
     lower_by_emotion: dict[str, list[dict]] = {e[0]: [] for e in EMOTIONS}
-    for lower in lower_gods:
+    for lower in lower_spirits:
         lower_by_emotion[lower["emotionId"]].append(lower)
     for emotion_id, label, _base_style, _default_dynamic, _default_expression, _default_posture in EMOTIONS:
         postures = [l for l in lower_by_emotion[emotion_id] if l["technicalDimension"] == "posture"]
@@ -299,7 +299,7 @@ def main() -> None:
             for expression in expressions:
                 def short(value: str) -> str:
                     return value.split("·", 1)[1] if "·" in value else value
-                stack_gods.append(
+                stack_spirits.append(
                     {
                         "id": f"{emotion_id}_stack_{posture['caseId']}_{expression['caseId']}",
                         "label": f"{label}·{short(posture['label'])} × {short(expression['label'])}",
@@ -310,30 +310,30 @@ def main() -> None:
                     }
                 )
 
-    catalog["emotionGods"] = emotion_gods
-    catalog["lowerGods"] = lower_gods
-    catalog["stackGods"] = stack_gods
+    catalog["emotionSpirits"] = emotion_spirits
+    catalog["lowerSpirits"] = lower_spirits
+    catalog["stackSpirits"] = stack_spirits
     CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    counts = Counter(e["emotionId"] for e in lower_gods)
+    counts = Counter(e["emotionId"] for e in lower_spirits)
     unique_cases = len(cases)
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(
         "# 情绪神迁移报告（2026-12-16）\n\n"
         f"- 输入：`{CSV_PATH}`（{len(rows)} 行）\n"
-        f"- 导入 lowerGod：{sum(1 for e in lower_gods if e['provenance'] == 'directory')} 条\n"
-        f"- 补写 authored lowerGod：{sum(1 for e in lower_gods if e['provenance'] == 'authored')} 条\n"
+        f"- 导入 lowerSpirit：{sum(1 for e in lower_spirits if e['provenance'] == 'directory')} 条\n"
+        f"- 补写 authored lowerSpirit：{sum(1 for e in lower_spirits if e['provenance'] == 'authored')} 条\n"
         f"- 目录参数 case 总数：{unique_cases}（旧 {unique_cases - len(AUTHORED)} + 补写 {len(AUTHORED)}）\n"
         f"- 情绪分组：{', '.join(f'{k}={v}' for k, v in counts.items())}\n"
         f"- 跳过（舍弃）：{', '.join(skipped) or '无'}\n"
         f"- 未匹配：{', '.join(missing) or '无'}\n"
         "- 空情绪初始补齐：anger / fear / envy / surprise 各 1 条默认表情；shame 追加 1 条默认表情。\n"
-        "- 命名：lowerGod id = `<emotionId>_<caseId>`，同情绪同 case 的第二解读追加 `_2`；本次无重复 case。\n"
+        "- 命名：lowerSpirit id = `<emotionId>_<caseId>`，同情绪同 case 的第二解读追加 `_2`；本次无重复 case。\n"
         "- 维度一致：visualDimension 始终等于 technicalDimension；姿态名称统一以“姿态”结尾。\n",
         encoding="utf-8",
     )
     print(
-        f"emotionGods={len(emotion_gods)} lowerGods={len(lower_gods)} stackGods={len(stack_gods)} cases={unique_cases} "
+        f"emotionSpirits={len(emotion_spirits)} lowerSpirits={len(lower_spirits)} stackSpirits={len(stack_spirits)} cases={unique_cases} "
         f"counts={dict(counts)} skipped={skipped} missing={missing}"
     )
 

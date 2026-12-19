@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-    GOD_TRANSITION_NEAR_EYE_MS,
-    computeGodTransitionFrame,
+    SPIRIT_TRANSITION_NEAR_EYE_MS,
+    computeSpiritTransitionFrame,
     type TransitionSnapshot,
-} from "../src/emotion-visual/body/god-transition";
+} from "../src/emotion-visual/body/spirit-transition";
 import { libraryFormlessConfig } from "../src/emotion-visual/body/form-library";
 
 const start: TransitionSnapshot = {
@@ -13,8 +13,8 @@ const start: TransitionSnapshot = {
     eyelids: { left: 0, right: 0 },
 };
 
-function frame(overrides: Partial<Parameters<typeof computeGodTransitionFrame>[0]> = {}) {
-    return computeGodTransitionFrame({
+function frame(overrides: Partial<Parameters<typeof computeSpiritTransitionFrame>[0]> = {}) {
+    return computeSpiritTransitionFrame({
         elapsedMs: 0,
         totalMs: 1200,
         pNow: 0.5,
@@ -51,8 +51,8 @@ describe("通用无形曲线", () => {
 
     it("默认曲线下 nearEyeMs 与近距视线节奏保持一致", () => {
         const cfg = libraryFormlessConfig("anime")!;
-        expect(cfg.nearEyeMs).toBe(GOD_TRANSITION_NEAR_EYE_MS);
-        const half = frame({ elapsedMs: GOD_TRANSITION_NEAR_EYE_MS / 2, eyeNear: true });
+        expect(cfg.nearEyeMs).toBe(SPIRIT_TRANSITION_NEAR_EYE_MS);
+        const half = frame({ elapsedMs: SPIRIT_TRANSITION_NEAR_EYE_MS / 2, eyeNear: true });
         expect(half.eye.x).toBeCloseTo(0.5, 5);
     });
 });

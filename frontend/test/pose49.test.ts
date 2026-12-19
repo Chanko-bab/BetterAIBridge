@@ -65,25 +65,25 @@ describe("旧 49 姿态表映射", () => {
 
     it("候选目录通过校验：12 神、49 条 posture case、neutral 含中性 case、extremeCase 可解析", () => {
         expect(validateBodyCatalog(candidate)).toEqual([]);
-        expect(candidate.gods).toHaveLength(12);
+        expect(candidate.spirits).toHaveLength(12);
         expect(candidate.forms).toEqual([]);
-        expect(candidate.gods.map((g) => g.id)).toEqual(bodyCatalog.gods.map((g) => g.id));
-        const allCases = candidate.gods.flatMap((g) => g.cases ?? []);
+        expect(candidate.spirits.map((g) => g.id)).toEqual(bodyCatalog.spirits.map((g) => g.id));
+        const allCases = candidate.spirits.flatMap((g) => g.cases ?? []);
         expect(allCases).toHaveLength(49);
         expect(new Set(allCases.map((c) => c.id)).size).toBe(49);
         const poseIds = new Set(pose49.poses.map((p) => p.id));
-        for (const god of candidate.gods) {
-            expect(god.id in Object.fromEntries(bodyCatalog.gods.map((g) => [g.id, true]))).toBe(true);
-            expect((god.cases ?? []).length).toBeGreaterThan(0);
-            expect(god.extremeCase).toBeTruthy();
-            expect((god.cases ?? []).some((c) => c.id === god.extremeCase)).toBe(true);
-            for (const c of god.cases ?? []) {
+        for (const spirit of candidate.spirits) {
+            expect(spirit.id in Object.fromEntries(bodyCatalog.spirits.map((g) => [g.id, true]))).toBe(true);
+            expect((spirit.cases ?? []).length).toBeGreaterThan(0);
+            expect(spirit.extremeCase).toBeTruthy();
+            expect((spirit.cases ?? []).some((c) => c.id === spirit.extremeCase)).toBe(true);
+            for (const c of spirit.cases ?? []) {
                 expect(c.dimension).toBe("posture");
                 expect(poseIds.has(c.id)).toBe(true);
                 expect(c.targets).toBeUndefined();
             }
         }
-        const neutral = candidate.gods.find((g) => g.id === "neutral");
+        const neutral = candidate.spirits.find((g) => g.id === "neutral");
         expect(neutral?.cases).toEqual([
             { id: "pose_C_C", label: "正视前方", dimension: "posture", head: { x: 0, y: 0 }, gaze: { x: 0, y: 0 } },
         ]);
@@ -92,16 +92,16 @@ describe("旧 49 姿态表映射", () => {
 
     it("主目录已合并 12 神/20 形/2 脸与 49 条下位神，每神 case 与候选一致", () => {
         expect(validateBodyCatalog(bodyCatalog)).toEqual([]);
-        expect(bodyCatalog.gods).toHaveLength(12);
+        expect(bodyCatalog.spirits).toHaveLength(12);
         expect(bodyCatalog.forms).toHaveLength(32);
         expect(bodyCatalog.faces).toHaveLength(2);
-        expect(bodyCatalog.gods.flatMap((g) => g.cases ?? [])).toHaveLength(66);
-        for (const god of bodyCatalog.gods) {
-            const cases = god.cases ?? [];
-            expect(cases.filter((c) => c.dimension === "posture")).toEqual(candidate.gods.find((g) => g.id === god.id)?.cases);
+        expect(bodyCatalog.spirits.flatMap((g) => g.cases ?? [])).toHaveLength(66);
+        for (const spirit of bodyCatalog.spirits) {
+            const cases = spirit.cases ?? [];
+            expect(cases.filter((c) => c.dimension === "posture")).toEqual(candidate.spirits.find((g) => g.id === spirit.id)?.cases);
             expect(cases.filter((c) => c.dimension === "expression").length).toBeGreaterThanOrEqual(1);
         }
-        expect(bodyCatalog.gods.map((g) => g.extremeCase)).toEqual(candidate.gods.map((g) => g.extremeCase));
+        expect(bodyCatalog.spirits.map((g) => g.extremeCase)).toEqual(candidate.spirits.map((g) => g.extremeCase));
         expect(JSON.stringify(bodyCatalog)).toContain("pose_C_C");
     });
 });

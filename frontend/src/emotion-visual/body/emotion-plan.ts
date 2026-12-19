@@ -3,12 +3,12 @@
  * 执行层仍使用旧的风格/形算法；本模块只产出“有效基座 + 激活 case”。
  */
 import { resolveCase, type ResolvedCase } from "./case-plan";
-import type { BodyDimension, EmotionGodSpec, GodSpec, LowerGodSpec } from "./types";
+import type { BodyDimension, EmotionSpiritSpec, SpiritSpec, LowerSpiritSpec } from "./types";
 
 export type LowerSlots = Partial<Record<BodyDimension, string>>;
 
 export interface EmotionSelection {
-    emotion: EmotionGodSpec;
+    emotion: EmotionSpiritSpec;
     /** 有效基座风格：姿态槽 ?? 表情槽 ?? baseStyle。 */
     styleId: string;
     lowerIds: LowerSlots;
@@ -17,14 +17,14 @@ export interface EmotionSelection {
     dynamicId?: string;
 }
 
-export function defaultLowerIds(emotion: EmotionGodSpec): LowerSlots {
+export function defaultLowerIds(emotion: EmotionSpiritSpec): LowerSlots {
     return { posture: emotion.defaultPosture, expression: emotion.defaultExpression };
 }
 
 export function makeLowerSlots(
-    lowers: Map<string, LowerGodSpec>,
+    lowers: Map<string, LowerSpiritSpec>,
     ids: readonly string[] | undefined,
-    fallback?: EmotionGodSpec,
+    fallback?: EmotionSpiritSpec,
 ): LowerSlots | null {
     if (ids && ids.length > 0) {
         const slots: LowerSlots = {};
@@ -40,13 +40,13 @@ export function makeLowerSlots(
 }
 
 /**
- * 把 lowerGod 槽位解析成有效风格与 case；任一引用不成立则整体失败。
+ * 把 lowerSpirit 槽位解析成有效风格与 case；任一引用不成立则整体失败。
  * 槽位与分组都按 technicalDimension 区分；visualDimension 与它保持一致，只做冗余校验。
  */
 export function resolveEmotionSelection(
-    gods: Map<string, GodSpec>,
-    lowers: Map<string, LowerGodSpec>,
-    emotion: EmotionGodSpec,
+    spirits: Map<string, SpiritSpec>,
+    lowers: Map<string, LowerSpiritSpec>,
+    emotion: EmotionSpiritSpec,
     lowerIds: LowerSlots,
 ): EmotionSelection | null {
     const posture = lowerIds.posture ? lowers.get(lowerIds.posture) : undefined;
@@ -60,13 +60,13 @@ export function resolveEmotionSelection(
     }
     // 基座只来自情绪神自身；下位神的旧风格只是它 case 的宿主，不能把旧脸/旧体态带进基座。
     const styleId = emotion.baseStyle;
-    if (!gods.has(styleId)) return null;
+    if (!spirits.has(styleId)) return null;
     const cases: ResolvedCase[] = [];
     for (const lower of [posture, expression]) {
         if (!lower) continue;
-        const god = gods.get(lower.styleId);
-        if (!god) return null;
-        const resolved = resolveCase(god, lower.caseId);
+        const spirit = spirits.get(lower.styleId);
+        if (!spirit) return null;
+        const resolved = resolveCase(spirit, lower.caseId);
         if (!resolved || resolved.dimension !== lower.technicalDimension) return null;
         cases.push(resolved);
     }

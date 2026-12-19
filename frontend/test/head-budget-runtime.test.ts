@@ -24,7 +24,7 @@ function newBody(options: ConstructorParameters<typeof BodyRuntime>[1] = {}) {
     const body = new BodyRuntime(rt, {
         profile: "anime",
         formlessMs: 50,
-        initialGod: "joy",
+        initialSpirit: "joy",
         ...options,
     });
     return { body, rt };
@@ -70,17 +70,17 @@ describe("BodyRuntime 头线物理幅度", () => {
     it("动态形关闭与显式姿态走 ±p 带，显式动作形放开 p 头线预算", () => {
         const { body, rt } = newBody({ dynamicForms: false });
         body.setEmotions(joyValues(7000));
-        body.setEmotionGod("joy");
+        body.setEmotionSpirit("joy");
         step(body, rt, 100);
         expect(headBudget(body)?.factor).toBeCloseTo(0.30, 6);
         expect(rt.debugDynamics()?.headBand?.x).toMatchObject({ min: -0.3, max: 0.3 });
 
-        expect(body.setLowerGod("joy_pose_N_NW")).toBe(true);
+        expect(body.setLowerSpirit("joy_pose_N_NW")).toBe(true);
         step(body, rt, 32);
         expect(headBudget(body)?.factor).toBeCloseTo(0.30, 6);
         expect(rt.debugDynamics()?.headBand?.x).toMatchObject({ min: -0.3, max: 0.3 });
 
-        expect(body.clearLowerGod("posture")).toBe(true);
+        expect(body.clearLowerSpirit("posture")).toBe(true);
         expect(body.enterForm("wink", { priority: 0 })).toBe(true);
         step(body, rt, 32);
         expect(headBudget(body)).toBeNull();
@@ -90,7 +90,7 @@ describe("BodyRuntime 头线物理幅度", () => {
     it("joy 7000 动态形 stay 连续采样均在 ±p 内且有实际头线运动", () => {
         const { body, rt } = newBody();
         body.setEmotions(joyValues(7000));
-        body.setEmotionGod("joy");
+        body.setEmotionSpirit("joy");
         step(body, rt, 800);
         expect(body.snapshot().formPhase).toBe("stay");
         const budget = headBudget(body)!;
@@ -115,9 +115,9 @@ describe("BodyRuntime 头线物理幅度", () => {
     it("显式姿态也仍有头线运动（不钉在带边）", () => {
         const { body, rt } = newBody();
         body.setEmotions(joyValues(7000));
-        body.setEmotionGod("joy");
+        body.setEmotionSpirit("joy");
         step(body, rt, 700);
-        expect(body.setLowerGod("joy_pose_N_NW")).toBe(true);
+        expect(body.setLowerSpirit("joy_pose_N_NW")).toBe(true);
         step(body, rt, 32);
         const xs: number[] = [];
         for (let i = 0; i < 120; i++) {
@@ -134,7 +134,7 @@ describe("BodyRuntime 头线物理幅度", () => {
     it("直写绕过 p 上限", () => {
         const { body, rt } = newBody();
         body.setEmotions(joyValues(7000));
-        body.setEmotionGod("joy");
+        body.setEmotionSpirit("joy");
         step(body, rt, 800);
         const budget = headBudget(body)!;
         expect(0.9).toBeGreaterThan(budget.max.x);
@@ -148,7 +148,7 @@ describe("BodyRuntime 头线物理幅度", () => {
     it("debugState 不再暴露已删除的调试预算字段", () => {
         const { body } = newBody();
         body.setEmotions(joyValues(7000));
-        body.setEmotionGod("joy");
+        body.setEmotionSpirit("joy");
         body.tick(16);
         const dbg = body.debugState() as Record<string, unknown>;
         expect("debugHeadBudget" in dbg).toBe(false);

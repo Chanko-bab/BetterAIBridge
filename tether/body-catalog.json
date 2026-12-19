@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "gods": [
+  "spirits": [
     {
       "id": "neutral",
       "label": "自然",
@@ -1286,13 +1286,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "neutral",
+        "fromSpirit": "neutral",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "confident",
+        "toSpirit": "confident",
         "how": {
           "type": "spring"
         }
@@ -1346,13 +1346,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "neutral",
+        "fromSpirit": "neutral",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "neutral",
+        "toSpirit": "neutral",
         "how": {
           "type": "spring"
         }
@@ -1459,13 +1459,13 @@
       ],
       "mode": "absolute",
       "enter": {
-        "fromGod": "confident",
+        "fromSpirit": "confident",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "neutral",
+        "toSpirit": "neutral",
         "how": {
           "type": "spring"
         }
@@ -1518,7 +1518,7 @@
       "mode": "offset",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "confident"
         },
         "how": {
@@ -1656,7 +1656,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "confident"
         },
         "how": {
@@ -1862,13 +1862,13 @@
       ],
       "mode": "absolute",
       "enter": {
-        "fromGod": "arrogant",
+        "fromSpirit": "arrogant",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "arrogant",
+        "toSpirit": "arrogant",
         "how": {
           "type": "spring"
         }
@@ -2048,13 +2048,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "pleasing",
+        "fromSpirit": "pleasing",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "pleasing",
+        "toSpirit": "pleasing",
         "how": {
           "type": "spring"
         }
@@ -2274,13 +2274,13 @@
       ],
       "mode": "absolute",
       "enter": {
-        "fromGod": "pleasing",
+        "fromSpirit": "pleasing",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "pleasing",
+        "toSpirit": "pleasing",
         "how": {
           "type": "spring"
         }
@@ -2478,13 +2478,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "alert",
+        "fromSpirit": "alert",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "alert",
+        "toSpirit": "alert",
         "how": {
           "type": "cut"
         }
@@ -2639,13 +2639,13 @@
       ],
       "mode": "absolute",
       "enter": {
-        "fromGod": "alert",
+        "fromSpirit": "alert",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "defensive",
+        "toSpirit": "defensive",
         "how": {
           "type": "spring"
         }
@@ -2897,13 +2897,13 @@
       ],
       "mode": "absolute",
       "enter": {
-        "fromGod": "lazy",
+        "fromSpirit": "lazy",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "lazy",
+        "toSpirit": "lazy",
         "how": {
           "type": "spring"
         }
@@ -3173,13 +3173,13 @@
       ],
       "mode": "absolute",
       "enter": {
-        "fromGod": "defensive",
+        "fromSpirit": "defensive",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "defensive",
+        "toSpirit": "defensive",
         "how": {
           "type": "spring"
         }
@@ -3467,13 +3467,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "focused",
+        "fromSpirit": "focused",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "focused",
+        "toSpirit": "focused",
         "how": {
           "type": "spring"
         }
@@ -3670,13 +3670,13 @@
       ],
       "mode": "absolute",
       "enter": {
-        "fromGod": "tired",
+        "fromSpirit": "tired",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "tired",
+        "toSpirit": "tired",
         "how": {
           "type": "spring"
         }
@@ -3914,13 +3914,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "tired",
+        "fromSpirit": "tired",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "tired",
+        "toSpirit": "tired",
         "how": {
           "type": "cut"
         }
@@ -4143,13 +4143,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "intimate",
+        "fromSpirit": "intimate",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "intimate",
+        "toSpirit": "intimate",
         "how": {
           "type": "spring"
         }
@@ -4368,13 +4368,13 @@
       ],
       "mode": "absolute",
       "enter": {
-        "fromGod": "intimate",
+        "fromSpirit": "intimate",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "intimate",
+        "toSpirit": "intimate",
         "how": {
           "type": "spring"
         }
@@ -4616,13 +4616,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "playful",
+        "fromSpirit": "playful",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "playful",
+        "toSpirit": "playful",
         "how": {
           "type": "spring"
         }
@@ -4766,13 +4766,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "playful",
+        "fromSpirit": "playful",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "playful",
+        "toSpirit": "playful",
         "how": {
           "type": "cut"
         }
@@ -4971,13 +4971,13 @@
       ],
       "mode": "offset",
       "enter": {
-        "fromGod": "blank",
+        "fromSpirit": "blank",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "blank",
+        "toSpirit": "blank",
         "how": {
           "type": "cut"
         }
@@ -5172,13 +5172,13 @@
       ],
       "mode": "absolute",
       "enter": {
-        "fromGod": "blank",
+        "fromSpirit": "blank",
         "how": {
           "type": "spring"
         }
       },
       "exit": {
-        "toGod": "alert",
+        "toSpirit": "alert",
         "how": {
           "type": "spring"
         }
@@ -5439,7 +5439,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "neutral"
         },
         "how": {
@@ -5793,7 +5793,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "neutral"
         },
         "how": {
@@ -5884,7 +5884,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "confident"
         },
         "how": {
@@ -6238,7 +6238,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "confident"
         },
         "how": {
@@ -6329,7 +6329,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "arrogant"
         },
         "how": {
@@ -6683,7 +6683,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "arrogant"
         },
         "how": {
@@ -6774,7 +6774,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "pleasing"
         },
         "how": {
@@ -7128,7 +7128,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "pleasing"
         },
         "how": {
@@ -7219,7 +7219,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "alert"
         },
         "how": {
@@ -7573,7 +7573,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "alert"
         },
         "how": {
@@ -7664,7 +7664,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "lazy"
         },
         "how": {
@@ -8018,7 +8018,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "lazy"
         },
         "how": {
@@ -8109,7 +8109,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "defensive"
         },
         "how": {
@@ -8463,7 +8463,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "defensive"
         },
         "how": {
@@ -8554,7 +8554,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "tired"
         },
         "how": {
@@ -8908,7 +8908,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "tired"
         },
         "how": {
@@ -8999,7 +8999,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "focused"
         },
         "how": {
@@ -9353,7 +9353,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "focused"
         },
         "how": {
@@ -9444,7 +9444,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "intimate"
         },
         "how": {
@@ -9798,7 +9798,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "intimate"
         },
         "how": {
@@ -9889,7 +9889,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "playful"
         },
         "how": {
@@ -10243,7 +10243,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "playful"
         },
         "how": {
@@ -10334,7 +10334,7 @@
       "basis": "transition",
       "enter": {
         "from": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "blank"
         },
         "how": {
@@ -10688,7 +10688,7 @@
       },
       "exit": {
         "to": {
-          "kind": "god",
+          "kind": "spirit",
           "id": "blank"
         },
         "how": {
@@ -10794,7 +10794,7 @@
       }
     }
   ],
-  "emotionGods": [
+  "emotionSpirits": [
     {
       "id": "joy",
       "label": "喜悦",
@@ -10803,7 +10803,7 @@
       "defaultDynamic": "bouncy_sway",
       "defaultExpression": "joy_expr_playful",
       "defaultPosture": "joy_pose_NE_NE",
-      "lowerGods": [
+      "lowerSpirits": [
         "joy_expr_pleasing",
         "joy_pose_N_NW",
         "joy_pose_NE_NE",
@@ -10822,7 +10822,7 @@
       "defaultDynamic": "tender_sway",
       "defaultExpression": "love_expr_intimate",
       "defaultPosture": "love_pose_W_C",
-      "lowerGods": [
+      "lowerSpirits": [
         "love_pose_E_C",
         "love_pose_W_C",
         "love_expr_intimate"
@@ -10836,7 +10836,7 @@
       "defaultDynamic": "firm_breath",
       "defaultExpression": "pride_expr_confident",
       "defaultPosture": "pride_pose_N_C",
-      "lowerGods": [
+      "lowerSpirits": [
         "pride_pose_N_C",
         "pride_pose_N_N",
         "pride_pose_NE_N",
@@ -10851,7 +10851,7 @@
       "defaultDynamic": "firm_breath",
       "defaultExpression": "anger_expr_anger",
       "defaultPosture": "anger_pose_N_NE",
-      "lowerGods": [
+      "lowerSpirits": [
         "anger_expr_anger",
         "anger_pose_N_NE"
       ]
@@ -10864,7 +10864,7 @@
       "defaultDynamic": "guarded_brace",
       "defaultExpression": "anxiety_expr_defensive",
       "defaultPosture": "anxiety_pose_E_E",
-      "lowerGods": [
+      "lowerSpirits": [
         "anxiety_expr_alert",
         "anxiety_pose_C_SE",
         "anxiety_pose_C_SW",
@@ -10883,7 +10883,7 @@
       "defaultDynamic": "guarded_brace",
       "defaultExpression": "fear_expr_fear",
       "defaultPosture": "fear_pose_E_S",
-      "lowerGods": [
+      "lowerSpirits": [
         "fear_pose_S_E",
         "fear_pose_S_SE",
         "fear_pose_S_SW",
@@ -10900,7 +10900,7 @@
       "defaultDynamic": "weary_droop",
       "defaultExpression": "sadness_expr_tired",
       "defaultPosture": "sadness_pose_S_S",
-      "lowerGods": [
+      "lowerSpirits": [
         "sadness_pose_SE_SE",
         "sadness_pose_SE_S",
         "sadness_pose_S_S",
@@ -10918,7 +10918,7 @@
       "defaultDynamic": "eager_lean",
       "defaultExpression": "shame_expr_shame",
       "defaultPosture": "shame_pose_SE_C",
-      "lowerGods": [
+      "lowerSpirits": [
         "shame_pose_SE_C",
         "shame_pose_S_C",
         "shame_pose_SW_C",
@@ -10933,7 +10933,7 @@
       "defaultDynamic": "aloof_drift",
       "defaultExpression": "disgust_expr_arrogant",
       "defaultPosture": "disgust_pose_N_W",
-      "lowerGods": [
+      "lowerSpirits": [
         "disgust_pose_N_NE",
         "disgust_pose_N_E",
         "disgust_pose_N_W",
@@ -10953,7 +10953,7 @@
       "defaultDynamic": "aloof_drift",
       "defaultExpression": "envy_expr_envy",
       "defaultPosture": "envy_pose_NE_C",
-      "lowerGods": [
+      "lowerSpirits": [
         "envy_expr_envy",
         "envy_pose_NE_C"
       ]
@@ -10966,7 +10966,7 @@
       "defaultDynamic": "vigil_tense",
       "defaultExpression": "surprise_expr_surprise",
       "defaultPosture": "surprise_pose_C_NE",
-      "lowerGods": [
+      "lowerSpirits": [
         "surprise_expr_surprise",
         "surprise_pose_C_NE"
       ]
@@ -10979,7 +10979,7 @@
       "defaultDynamic": "vacant_drift",
       "defaultExpression": "confusion_expr_blank",
       "defaultPosture": "confusion_pose_E_SE",
-      "lowerGods": [
+      "lowerSpirits": [
         "confusion_pose_NW_N",
         "confusion_pose_E_SE",
         "confusion_pose_SW_W",
@@ -10994,13 +10994,13 @@
       "defaultDynamic": "natural_flow",
       "defaultExpression": "calm_expr_neutral",
       "defaultPosture": "calm_pose_C_C",
-      "lowerGods": [
+      "lowerSpirits": [
         "calm_pose_C_C",
         "calm_expr_neutral"
       ]
     }
   ],
-  "lowerGods": [
+  "lowerSpirits": [
     {
       "id": "calm_pose_C_C",
       "label": "平静·正视前方的姿态",
@@ -11716,7 +11716,7 @@
       "provenance": "authored"
     }
   ],
-  "stackGods": [
+  "stackSpirits": [
     {
       "id": "joy_stack_pose_N_NW_expr_pleasing",
       "label": "喜悦·偏头俏望的姿态 × 抬眼陪笑的表情",

@@ -9,24 +9,24 @@ function fakeRuntime(): CoordRuntime {
     return new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
 }
 
-describe("形库 visualGod 覆盖", () => {
-    it("形内 visualGod 覆盖视觉神与头线 p，逻辑神不动，结束后按最新逻辑神归位", () => {
+describe("形库 visualSpirit 覆盖", () => {
+    it("形内 visualSpirit 覆盖视觉神与头线 p，逻辑神不动，结束后按最新逻辑神归位", () => {
         const body = new BodyRuntime(fakeRuntime(), { profile: "realistic", formlessMs: 50, dynamicForms: true });
         const values = createDebugEmotionValues();
         values.joy = 8000;
         body.setEmotions(values);
-        body.setAutoGod(false);
-        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        body.setAutoSpirit(false);
+        expect(body.setEmotionSpirit("calm", { priority: 0 })).toBe(true);
         const duration = body.libraryActionList({ ignorePolicy: true })
             .find((a) => a.id === "laugh_big")!.durationMs;
         expect(body.enterLibraryAction("laugh_big", { priority: 0, ignorePolicy: true })).toBe(true);
-        expect(body.snapshot().emotionGod).toBe("calm");
-        expect(body.snapshot().visualEmotionGod).toBe("joy");
+        expect(body.snapshot().emotionSpirit).toBe("calm");
+        expect(body.snapshot().visualEmotionSpirit).toBe("joy");
         expect(body.debugState().headBudget?.p).toBeCloseTo(0.5, 2);
         body.tick(duration + 1);
         body.tick(10_000);
-        expect(body.snapshot().emotionGod).toBe("calm");
-        expect(body.snapshot().visualEmotionGod).toBe("calm");
+        expect(body.snapshot().emotionSpirit).toBe("calm");
+        expect(body.snapshot().visualEmotionSpirit).toBe("calm");
         expect(body.snapshot().libraryForm).toBeNull();
     });
 
@@ -35,15 +35,15 @@ describe("形库 visualGod 覆盖", () => {
         const values = createDebugEmotionValues();
         values.joy = 8000;
         body.setEmotions(values);
-        body.setAutoGod(false);
-        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        body.setAutoSpirit(false);
+        expect(body.setEmotionSpirit("calm", { priority: 0 })).toBe(true);
         const duration = body.libraryActionList({ ignorePolicy: true })
             .find((a) => a.id === "laugh_big")!.durationMs;
         expect(body.enterLibraryAction("laugh_big", { priority: 0, ignorePolicy: true })).toBe(true);
-        expect(body.requestEmotionGod("pride", { priority: 0 })).toBe(true);
+        expect(body.requestEmotionSpirit("pride", { priority: 0 })).toBe(true);
         body.tick(duration + 1);
         body.tick(10_000);
-        expect(body.snapshot().emotionGod).toBe("pride");
-        expect(body.snapshot().visualEmotionGod).toBe("pride");
+        expect(body.snapshot().emotionSpirit).toBe("pride");
+        expect(body.snapshot().visualEmotionSpirit).toBe("pride");
     });
 });

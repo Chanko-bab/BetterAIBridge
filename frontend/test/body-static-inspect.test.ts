@@ -5,7 +5,7 @@ import { cs } from "../src/emotion-visual/tether/coordinateSystem";
 import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
 import { caseTargetsForScale, resolveCase } from "../src/emotion-visual/body/case-plan";
 import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
-import type { GodSpec } from "../src/emotion-visual/body";
+import type { SpiritSpec } from "../src/emotion-visual/body";
 
 function fakeHost(): { host: RuntimeHost; values: Map<string, number> } {
     const values = new Map<string, number>();
@@ -58,14 +58,14 @@ function step(body: BodyRuntime, rt: CoordRuntime, ms: number): void {
 
 describe("姿态语义缩放与静态提线核对", () => {
     it("语义 case 缩放时用 G-H 重算眼线，头部乘 p 不会带偏世界视线", () => {
-        const god: GodSpec = {
+        const spirit: SpiritSpec = {
             id: "g", label: "g",
             cases: [{
                 id: "pose_N_NW", label: "头正·眼左上", dimension: "posture",
                 head: { x: 0, y: 1 }, gaze: { x: -1, y: 1 },
             }],
         };
-        const resolved = resolveCase(god, "pose_N_NW")!;
+        const resolved = resolveCase(spirit, "pose_N_NW")!;
         expect(resolved.semantic).toBeDefined();
         const scaled = caseTargetsForScale(resolved, (_c, key) =>
             key === "HeadLine.x" || key === "HeadLine.y" ? 0.3 : 0.8);
@@ -81,19 +81,19 @@ describe("姿态语义缩放与静态提线核对", () => {
         const values = createDebugEmotionValues();
         for (const key of Object.keys(values) as Array<keyof typeof values>) values[key] = 5000;
         const { body, rt } = makeBody({
-            initialGod: "calm",
+            initialSpirit: "calm",
             emotions: values,
-            autoGod: true,
+            autoSpirit: true,
             dynamicForms: true,
         });
         step(body, rt, 100);
-        expect(body.snapshot().autoGod).toBe(true);
+        expect(body.snapshot().autoSpirit).toBe(true);
         expect(body.snapshot().form).not.toBeNull();
 
-        expect(body.setLowerGod("disgust_pose_NW_C", { priority: 0, staticPose: true })).toBe(true);
+        expect(body.setLowerSpirit("disgust_pose_NW_C", { priority: 0, staticPose: true })).toBe(true);
         step(body, rt, 300);
         expect(body.snapshot().inspectHold).toBe(true);
-        expect(body.snapshot().autoGod).toBe(false);
+        expect(body.snapshot().autoSpirit).toBe(false);
         expect(body.snapshot().form).toBeNull();
         expect(body.debugState().headBudget).toBeNull();
         // H=(-1,1), G=(0,0) → H 满幅 (-1,1)，E=G-H=(1,-1)。
@@ -105,13 +105,13 @@ describe("姿态语义缩放与静态提线核对", () => {
         expect(normAt(rt, "HeadLine.x") + normAt(rt, "EyeLine.x")).toBeCloseTo(0, 4);
         expect(normAt(rt, "HeadLine.y") + normAt(rt, "EyeLine.y")).toBeCloseTo(0, 4);
 
-        const expression = body.catalog.lowerGods!.find((l) =>
+        const expression = body.catalog.lowerSpirits!.find((l) =>
             l.emotionId === "disgust" && l.technicalDimension === "expression")!;
-        expect(body.setLowerGod(expression.id, { priority: 0, staticPose: true })).toBe(true);
+        expect(body.setLowerSpirit(expression.id, { priority: 0, staticPose: true })).toBe(true);
         step(body, rt, 300);
         expect(body.snapshot().inspectHold).toBe(true);
         expect(body.snapshot().form).toBeNull();
-        expect(body.snapshot().lowerGods).toContain("disgust_pose_NW_C");
+        expect(body.snapshot().lowerSpirits).toContain("disgust_pose_NW_C");
         expect(normAt(rt, "HeadLine.x")).toBeCloseTo(-1, 4);
 
         expect(body.releaseInspectHold()).toBe(true);
@@ -125,8 +125,8 @@ describe("姿态语义缩放与静态提线核对", () => {
         for (const key of Object.keys(values) as Array<keyof typeof values>) values[key] = 5000;
         values.joy = 7000;
         const { body, rt } = makeBody({ emotions: values, dynamicForms: false });
-        expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
-        expect(body.setLowerGod("joy_pose_N_NW", { priority: 0 })).toBe(true);
+        expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
+        expect(body.setLowerSpirit("joy_pose_N_NW", { priority: 0 })).toBe(true);
         step(body, rt, 300);
         expect(body.snapshot().inspectHold).toBeFalsy();
         expect(body.debugState().headBudget?.factor).toBeCloseTo(0.3, 6);
@@ -137,16 +137,16 @@ describe("姿态语义缩放与静态提线核对", () => {
         expect(eyeX).toBeLessThan(-0.5);
         // H=(0,1), G=(-1,1)：世界 G.y = H'.y + E.y 应等于 G.x 的幅度（-eyeX）。
         expect(headY + eyeY).toBeCloseTo(-eyeX, 4);
-        expect(bodyCatalog.lowerGods?.length).toBe(61);
+        expect(bodyCatalog.lowerSpirits?.length).toBe(61);
     });
 
     it("动态层开启时静态核对仍精确显示 H/G，不叠加动态残差", () => {
         const values = createDebugEmotionValues();
         for (const key of Object.keys(values) as Array<keyof typeof values>) values[key] = 5000;
-        const { body, rt } = makeDynamicsBody({ initialGod: "calm", emotions: values, autoGod: false });
+        const { body, rt } = makeDynamicsBody({ initialSpirit: "calm", emotions: values, autoSpirit: false });
         body.tick(16);
         rt.tick(0.016);
-        expect(body.setLowerGod("disgust_pose_NW_C", { priority: 0, staticPose: true })).toBe(true);
+        expect(body.setLowerSpirit("disgust_pose_NW_C", { priority: 0, staticPose: true })).toBe(true);
         for (let i = 0; i < 25; i += 1) {
             body.tick(16);
             rt.tick(0.016);
@@ -162,10 +162,10 @@ describe("姿态语义缩放与静态提线核对", () => {
 
     it("只看姿态时头线不乘情绪 p；5000 值也被单层独显保留", () => {
         const values = createDebugEmotionValues();
-        const { body, rt } = makeBody({ initialGod: "joy", emotions: values, autoGod: false, dynamicForms: false });
+        const { body, rt } = makeBody({ initialSpirit: "joy", emotions: values, autoSpirit: false, dynamicForms: false });
         body.setEmotions(values);
-        expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
-        expect(body.setLowerGod("joy_pose_N_NW", { priority: 0 })).toBe(true);
+        expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
+        expect(body.setLowerSpirit("joy_pose_N_NW", { priority: 0 })).toBe(true);
         expect(body.setSoloLayer("posture")).toBe(true);
         step(body, rt, 300);
         expect(body.snapshot().soloLayer).toBe("posture");

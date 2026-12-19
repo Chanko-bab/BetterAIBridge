@@ -103,7 +103,7 @@ export interface Live2DStageHandle {
     setDynamicsAuthority(authority: Record<string, number>): void;
     /** 动态拟真调试快照（归一化 DOF 空间） */
     debugDynamics(): DynamicsDebug | null;
-    /** 阶段 1 身体层：setGod/enterForm/setFace/setIntensity/snapshot/debugState */
+    /** 阶段 1 身体层：setSpirit/enterForm/setFace/setIntensity/snapshot/debugState */
     body(): BodyRuntime;
     debugMouthRaw(): { rms: number; db: number; target: number; level: number };
     debugParams(): string[];

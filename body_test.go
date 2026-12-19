@@ -20,7 +20,7 @@ func TestBodyContextDefaultLines(t *testing.T) {
 func TestBodyContextSlotsShift(t *testing.T) {
 	b := NewBodyContext()
 	at := time.Date(2026, 12, 15, 10, 0, 0, 0, time.Local)
-	if !b.Apply(BodyEvent{ID: "god:confident", Label: "站得挺直", At: at}) {
+	if !b.Apply(BodyEvent{ID: "spirit:confident", Label: "站得挺直", At: at}) {
 		t.Fatal("第一次事件应生效")
 	}
 	got := b.PromptBlock()

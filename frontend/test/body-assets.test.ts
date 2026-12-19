@@ -39,21 +39,21 @@ function fakeAssets(expressions: string[], motions: string[]) {
 function assetCatalog(): BodyCatalog {
     return {
         version: 1,
-        gods: [
+        spirits: [
             { id: "g1", label: "一", targets: {}, expressionAsset: "smile" },
             { id: "g2", label: "二", targets: {}, expressionAsset: "sad" },
             { id: "g3", label: "三", targets: {} },
         ],
         forms: [
             {
-                id: "ef", label: "表情形", enter: { fromGod: "g1", how: { type: "spring" } },
-                exit: { toGod: "g1", how: { type: "spring" } }, durationMs: 1000,
+                id: "ef", label: "表情形", enter: { fromSpirit: "g1", how: { type: "spring" } },
+                exit: { toSpirit: "g1", how: { type: "spring" } }, durationMs: 1000,
                 curves: { "HeadLine.y": [{ atMs: 0, value: 0.1 }] },
                 asset: { kind: "engineExpr", id: "happy", play: "toggle" },
             },
             {
-                id: "mf", label: "动作形", enter: { fromGod: "g1", how: { type: "spring" } },
-                exit: { toGod: "g2", how: { type: "spring" } }, durationMs: 5000,
+                id: "mf", label: "动作形", enter: { fromSpirit: "g1", how: { type: "spring" } },
+                exit: { toSpirit: "g2", how: { type: "spring" } }, durationMs: 5000,
                 curves: { "HeadLine.y": [{ atMs: 0, value: 0.1 }] },
                 asset: { kind: "engineMotion", id: "wave:0", play: "once" },
             },
@@ -86,14 +86,14 @@ describe("BodyRuntime 资产通道", () => {
     it("神的 expressionAsset 是 toggle：切神替换、无资产清掉，持续保持不重复调用", () => {
         const assets = fakeAssets(["smile", "sad"], []);
         const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialGod: "g1", assets: assets.port });
+        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialSpirit: "g1", assets: assets.port });
         expect(body.snapshot().expressionAsset).toBe("smile");
         body.tick(100);
         expect(assets.shown).toEqual(["smile"]);
-        body.setGod("g2");
+        body.setSpirit("g2");
         expect(assets.shown).toEqual(["smile", "sad"]);
         expect(body.snapshot().expressionAsset).toBe("sad");
-        body.setGod("g3");
+        body.setSpirit("g3");
         expect(assets.shown).toEqual(["smile", "sad", null]);
         expect(body.snapshot().expressionAsset).toBeNull();
     });
@@ -101,7 +101,7 @@ describe("BodyRuntime 资产通道", () => {
     it("资产表情脸覆盖神表情，切换回普通过脸恢复神表情，setFace(null) 清掉", () => {
         const assets = fakeAssets(["smile", "sad", "happy"], []);
         const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialGod: "g1", assets: assets.port });
+        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialSpirit: "g1", assets: assets.port });
         expect(assets.shown).toEqual(["smile"]);
         body.setFace("fa");
         expect(body.snapshot().expressionAsset).toBe("happy");
@@ -115,7 +115,7 @@ describe("BodyRuntime 资产通道", () => {
     it("形自带表情只在形期间生效，形结束恢复，且不重复调用", () => {
         const assets = fakeAssets(["smile", "happy"], []);
         const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialGod: "g1", assets: assets.port });
+        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialSpirit: "g1", assets: assets.port });
         expect(body.enterForm("ef")).toBe(true);
         expect(assets.shown).toEqual(["smile", "happy"]);
         body.tick(999);
@@ -125,24 +125,24 @@ describe("BodyRuntime 资产通道", () => {
         expect(body.snapshot().form).toBeNull();
     });
 
-    it("形自带 motion 是 once：进入时播放，播完触发退出并进入 exit.toGod", async () => {
+    it("形自带 motion 是 once：进入时播放，播完触发退出并进入 exit.toSpirit", async () => {
         const assets = fakeAssets(["smile", "sad"], ["wave:0"]);
         const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialGod: "g1", assets: assets.port });
+        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialSpirit: "g1", assets: assets.port });
         expect(body.enterForm("mf")).toBe(true);
         expect(assets.played).toEqual(["wave:0"]);
         assets.pending.resolve(true);
         await Promise.resolve();
         await Promise.resolve();
         expect(body.snapshot().form).toBeNull();
-        expect(body.snapshot().god).toBe("g2");
+        expect(body.snapshot().spirit).toBe("g2");
         expect(body.snapshot().expressionAsset).toBe("sad");
     });
 
     it("缺资源时降级：不报错、不调用资产通道，形按 durationMs 正常走完", () => {
         const assets = fakeAssets([], []);
         const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialGod: "g1", assets: assets.port });
+        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialSpirit: "g1", assets: assets.port });
         expect(body.snapshot().expressionAsset).toBeNull();
         expect(body.snapshot().degradedAssets).toContain("expr:smile");
         expect(body.enterForm("mf")).toBe(true);
@@ -150,22 +150,22 @@ describe("BodyRuntime 资产通道", () => {
         expect(body.snapshot().degradedAssets).toContain("motion:wave:0");
         body.tick(5000);
         expect(body.snapshot().form).toBeNull();
-        expect(body.snapshot().god).toBe("g2");
+        expect(body.snapshot().spirit).toBe("g2");
     });
 
     it("motion 被取消/抢占时调用 stop，旧 Promise 不再完成新形", async () => {
         const assets = fakeAssets(["smile", "sad"], ["wave:0"]);
         const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialGod: "g1", assets: assets.port });
+        const body = new BodyRuntime(rt, { catalog: assetCatalog(), initialSpirit: "g1", assets: assets.port });
         expect(body.enterForm("mf")).toBe(true);
         expect(body.cancelForm()).toBe(true);
         expect(assets.stops()).toBe(1);
-        expect(body.snapshot().god).toBe("g2");
+        expect(body.snapshot().spirit).toBe("g2");
         assets.pending.resolve(true);
         await Promise.resolve();
         await Promise.resolve();
         expect(body.snapshot().form).toBeNull();
-        expect(body.snapshot().god).toBe("g2");
+        expect(body.snapshot().spirit).toBe("g2");
     });
 });
 

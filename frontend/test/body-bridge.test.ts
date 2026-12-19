@@ -60,15 +60,15 @@ describe("身体词汇表与快照", () => {
     it("词汇表来自目录与能力：排除 utility 表情，动作标 once，形带 from/to 神", () => {
         const { stage } = fakeStage();
         const vocab = buildBodyVocabulary(stage);
-        expect(vocab.gods.map((g) => g.id)).toHaveLength(13);
-        expect(vocab.gods.slice(0, 2).map((g) => g.id)).toEqual(["joy", "love"]);
-        expect(vocab.gods.at(-1)?.id).toBe("calm");
+        expect(vocab.spirits.map((g) => g.id)).toHaveLength(13);
+        expect(vocab.spirits.slice(0, 2).map((g) => g.id)).toEqual(["joy", "love"]);
+        expect(vocab.spirits.at(-1)?.id).toBe("calm");
         expect(vocab.styles.map((g) => g.id)).toHaveLength(12);
         expect(vocab.styles.slice(0, 2).map((g) => g.id)).toEqual(["neutral", "confident"]);
-        expect(vocab.lowerGods).toHaveLength(61);
+        expect(vocab.lowerSpirits).toHaveLength(61);
         expect(vocab.forms.find((f) => f.id === "look_away")).toMatchObject({
-            fromGod: "neutral",
-            toGod: "confident",
+            fromSpirit: "neutral",
+            toSpirit: "confident",
             label: "移开视线",
             legacy: true,
         });
@@ -95,7 +95,7 @@ describe("身体词汇表与快照", () => {
         const { stage } = fakeStage();
         const snap = buildBodySnapshot(stage);
         expect(snap).toMatchObject({
-            god: "neutral",
+            spirit: "neutral",
             form: "",
             face: "",
             profile: "anime",
@@ -131,8 +131,8 @@ describe("身体命令应用", () => {
 
     it("神/形/脸/自带表情/动作/档位都走 BodyRuntime 并给出可读事件", async () => {
         const { stage, body, setDynamicsProfile, assets } = fakeStage();
-        expect(applyBodyCommand(stage, { kind: "god", id: "confident", priority: 2 }).ok).toBe(true);
-        expect(body.snapshot().god).toBe("confident");
+        expect(applyBodyCommand(stage, { kind: "spirit", id: "confident", priority: 2 }).ok).toBe(true);
+        expect(body.snapshot().spirit).toBe("confident");
 
         const form = applyBodyCommand(stage, { kind: "form", id: "stand_tall", priority: 2 });
         expect(form.ok).toBe(true);
@@ -165,13 +165,13 @@ describe("身体命令应用", () => {
 
     it("未知 id、缺资产与低优先级抢占被拒绝且不改状态", () => {
         const { stage, body } = fakeStage();
-        expect(applyBodyCommand(stage, { kind: "god", id: "ghost", priority: 0 }).ok).toBe(false);
-        expect(applyBodyCommand(stage, { kind: "god", id: "confident", priority: 3 }).ok).toBe(false);
-        expect(body.snapshot().god).toBe("neutral");
+        expect(applyBodyCommand(stage, { kind: "spirit", id: "ghost", priority: 0 }).ok).toBe(false);
+        expect(applyBodyCommand(stage, { kind: "spirit", id: "confident", priority: 3 }).ok).toBe(false);
+        expect(body.snapshot().spirit).toBe("neutral");
         expect(applyBodyCommand(stage, { kind: "face", id: "soft_smile", priority: 0 }).ok).toBe(true);
-        expect(applyBodyCommand(stage, { kind: "god", id: "confident", priority: 0 }).ok).toBe(true);
+        expect(applyBodyCommand(stage, { kind: "spirit", id: "confident", priority: 0 }).ok).toBe(true);
         // 当前神优先级为 0（主动机），自动源 P2 不能再抢占
-        expect(applyBodyCommand(stage, { kind: "god", id: "confident", priority: 2 }).ok).toBe(false);
+        expect(applyBodyCommand(stage, { kind: "spirit", id: "confident", priority: 2 }).ok).toBe(false);
         expect(body.snapshot().face).toBe("soft_smile");
     });
 
@@ -202,14 +202,14 @@ describe("BodyBridge 上报", () => {
             expect(calls[0].url).toBe("http://127.0.0.1:1234/body/report");
             expect(calls[0].payload.event).toBeUndefined();
             const first = calls[0].payload as { snapshot: Record<string, unknown>; vocabulary: Record<string, unknown> };
-            expect(first.snapshot.god).toBe("neutral");
+            expect(first.snapshot.spirit).toBe("neutral");
             expect(first.snapshot.form).toBe("");
             expect(Array.isArray((first.vocabulary as { assets?: unknown[] }).assets)).toBe(true);
 
-            expect(await bridge.handleCommand({ kind: "god", id: "confident", priority: 0, source: "active" })).toBe(true);
+            expect(await bridge.handleCommand({ kind: "spirit", id: "confident", priority: 0, source: "active" })).toBe(true);
             expect(calls).toHaveLength(2);
             expect((calls[1].payload.event as { label: string }).label).toBe("摆出自信的姿态");
-            expect((calls[1].payload.snapshot as { god: string }).god).toBe("confident");
+            expect((calls[1].payload.snapshot as { spirit: string }).spirit).toBe("confident");
             // 命令后快照变了，最后一次 key 已记录
             await bridge.flush(false);
             expect(calls).toHaveLength(2);
@@ -222,7 +222,7 @@ describe("BodyBridge 上报", () => {
             await bridge.flush(false);
             expect(calls).toHaveLength(4);
             expect(calls[3].payload.event).toBeTruthy();
-            expect((calls[3].payload.snapshot as { god: string }).god).toBe("confident");
+            expect((calls[3].payload.snapshot as { spirit: string }).spirit).toBe("confident");
             expect((calls[3].payload.event as { label: string }).label).toBe("摆出自信的姿态");
         } finally {
             bridge.stop();
@@ -269,17 +269,25 @@ describe("BodyBridge 上报", () => {
         });
         try {
             bridge.suspend();
-            expect(await bridge.handleCommand({ kind: "god", id: "confident", priority: 0, source: "active" })).toBe(false);
+            expect(await bridge.handleCommand({ kind: "spirit", id: "confident", priority: 0, source: "active" })).toBe(false);
             await bridge.flush(true);
             expect(calls).toHaveLength(0);
-            expect(body.snapshot().god).toBe("neutral");
+            expect(body.snapshot().spirit).toBe("neutral");
 
-            body.setGod("confident", { priority: 0 });
+            body.setSpirit("confident", { priority: 0 });
             bridge.resume();
             await vi.waitFor(() => expect(calls).toHaveLength(1));
-            expect((calls[0] as { snapshot: { god: string } }).snapshot.god).toBe("confident");
+            expect((calls[0] as { snapshot: { spirit: string } }).snapshot.spirit).toBe("confident");
         } finally {
             bridge.stop();
         }
+    });
+});
+
+describe("术语兼容", () => {
+    it("入站旧 god 命令仍执行，状态规范为 spirit", () => {
+        const { stage, body } = fakeStage();
+        expect(applyBodyCommand(stage, { kind: "god", id: "confident", priority: 0 }).ok).toBe(true);
+        expect(body.snapshot().spirit).toBe("confident");
     });
 });

@@ -1,7 +1,7 @@
 /**
  * 职责：Go↔TS 身体桥，上报舞台词汇/快照并执行内核身体命令。
  * 为什么是一个概念：词汇表、快照与命令都服务于同一条“内核 ↔ 身体状态”同步链路；
- * 命令校验与动作执行仍委托 BodyRuntime（优先级、fromGod、资产降级都在那里）。
+ * 命令校验与动作执行仍委托 BodyRuntime（优先级、fromSpirit、资产降级都在那里）。
  * 边界：词汇表只报此刻真正存在的资产；事件只报可读短句，供 prompt 的“刚刚/现在”两行使用。
  */
 
@@ -27,16 +27,16 @@ export interface BodyVocabEntry {
     id: string;
     label: string;
     aliases?: string[];
-    fromGod?: string;
-    toGod?: string;
+    fromSpirit?: string;
+    toSpirit?: string;
     play?: string;
     legacy?: boolean;
 }
 
 export interface BodyVocabulary {
-    gods: BodyVocabEntry[];
+    spirits: BodyVocabEntry[];
     styles: BodyVocabEntry[];
-    lowerGods: BodyVocabEntry[];
+    lowerSpirits: BodyVocabEntry[];
     forms: BodyVocabEntry[];
     actions: BodyVocabEntry[];
     speech: BodyVocabEntry[];
@@ -45,10 +45,10 @@ export interface BodyVocabulary {
 }
 
 export interface BodySnapshotPayload {
-    god: string;
+    spirit: string;
     style?: string;
-    emotionGod?: string;
-    lowerGods?: string[];
+    emotionSpirit?: string;
+    lowerSpirits?: string[];
     form: string;
     formElapsedMs?: number;
     scale: number;
@@ -79,16 +79,16 @@ function aliasesOf(spec: {aliases?: string[]}): string[] | undefined {
 /** 按当前舞台实际能力构建词表（神/形/脸来自目录，自带表情/动作来自能力探测）。 */
 export function buildBodyVocabulary(stage: Live2DStageHandle): BodyVocabulary {
     const catalog = stage.body().catalog;
-    const emotionSpecs = catalog.emotionGods ?? [];
-    const gods: BodyVocabEntry[] = (emotionSpecs.length > 0 ? emotionSpecs : catalog.gods).map((g) => {
+    const emotionSpecs = catalog.emotionSpirits ?? [];
+    const spirits: BodyVocabEntry[] = (emotionSpecs.length > 0 ? emotionSpecs : catalog.spirits).map((g) => {
         const aliases = aliasesOf(g);
-        return {kind: "god", id: g.id, label: g.label || g.id, ...(aliases ? {aliases} : {})};
+        return {kind: "spirit", id: g.id, label: g.label || g.id, ...(aliases ? {aliases} : {})};
     });
-    const styles: BodyVocabEntry[] = catalog.gods.map((g) => {
+    const styles: BodyVocabEntry[] = catalog.spirits.map((g) => {
         const aliases = aliasesOf(g);
         return {kind: "style", id: g.id, label: g.label || g.id, ...(aliases ? {aliases} : {})};
     });
-    const lowerGods: BodyVocabEntry[] = (catalog.lowerGods ?? []).map((g) => {
+    const lowerSpirits: BodyVocabEntry[] = (catalog.lowerSpirits ?? []).map((g) => {
         const aliases = aliasesOf(g);
         return {kind: "lower", id: g.id, label: g.label || g.id, ...(aliases ? {aliases} : {})};
     });
@@ -100,8 +100,8 @@ export function buildBodyVocabulary(stage: Live2DStageHandle): BodyVocabulary {
             label: f.label || f.id,
             legacy: true,
             ...(aliases ? {aliases} : {}),
-            ...(f.enter?.fromGod ? {fromGod: f.enter.fromGod} : {}),
-            ...(f.exit?.toGod ? {toGod: f.exit.toGod} : {}),
+            ...(f.enter?.fromSpirit ? {fromSpirit: f.enter.fromSpirit} : {}),
+            ...(f.exit?.toSpirit ? {toSpirit: f.exit.toSpirit} : {}),
         };
     });
     const body = stage.body();
@@ -133,7 +133,7 @@ export function buildBodyVocabulary(stage: Live2DStageHandle): BodyVocabulary {
     for (const m of caps.motions) {
         assets.push({kind: "motion", id: m.id, label: m.id, play: "once"});
     }
-    return {gods, styles, lowerGods, forms, actions, speech, faces, assets};
+    return {spirits, styles, lowerSpirits, forms, actions, speech, faces, assets};
 }
 
 export function buildBodySnapshot(stage: Live2DStageHandle): BodySnapshotPayload {
@@ -142,10 +142,10 @@ export function buildBodySnapshot(stage: Live2DStageHandle): BodySnapshotPayload
     const activeForm = s.form ? body.catalog.forms.find((f) => f.id === s.form) : undefined;
     const dynamic = activeForm ? isDynamicForm(activeForm) : false;
     return {
-        god: s.god,
+        spirit: s.spirit,
         ...(s.style ? {style: s.style} : {}),
-        ...(s.emotionGod ? {emotionGod: s.emotionGod} : {}),
-        ...(s.lowerGods && s.lowerGods.length > 0 ? {lowerGods: [...s.lowerGods]} : {}),
+        ...(s.emotionSpirit ? {emotionSpirit: s.emotionSpirit} : {}),
+        ...(s.lowerSpirits && s.lowerSpirits.length > 0 ? {lowerSpirits: [...s.lowerSpirits]} : {}),
         form: dynamic ? "" : s.form ?? "",
         ...(!dynamic && s.formElapsedMs !== undefined ? {formElapsedMs: s.formElapsedMs} : {}),
         scale: s.scale,
@@ -157,19 +157,19 @@ export function buildBodySnapshot(stage: Live2DStageHandle): BodySnapshotPayload
     };
 }
 
-function resolveGod(stage: Live2DStageHandle, id: string) {
+function resolveSpirit(stage: Live2DStageHandle, id: string) {
     const cat = stage.body().catalog;
-    return cat.gods.find((g) => g.id === id || (g.aliases || []).includes(id));
+    return cat.spirits.find((g) => g.id === id || (g.aliases || []).includes(id));
 }
 
-function resolveEmotionGod(stage: Live2DStageHandle, id: string) {
+function resolveEmotionSpirit(stage: Live2DStageHandle, id: string) {
     const cat = stage.body().catalog;
-    return (cat.emotionGods ?? []).find((g) => g.id === id || (g.aliases || []).includes(id));
+    return (cat.emotionSpirits ?? []).find((g) => g.id === id || (g.aliases || []).includes(id));
 }
 
-function resolveLowerGod(stage: Live2DStageHandle, id: string) {
+function resolveLowerSpirit(stage: Live2DStageHandle, id: string) {
     const cat = stage.body().catalog;
-    return (cat.lowerGods ?? []).find((g) => g.id === id || (g.aliases || []).includes(id));
+    return (cat.lowerSpirits ?? []).find((g) => g.id === id || (g.aliases || []).includes(id));
 }
 
 function resolveForm(stage: Live2DStageHandle, id: string) {
@@ -182,11 +182,11 @@ function resolveFace(stage: Live2DStageHandle, id: string) {
     return cat.faces.find((f) => f.id === id || (f.aliases || []).includes(id));
 }
 
-function godEvent(stage: Live2DStageHandle, godId: string): BodyEvent {
-    const emotion = resolveEmotionGod(stage, godId);
-    if (emotion) return {id: `god:${emotion.id}`, label: `换成${emotion.label}的神情`};
-    const god = resolveGod(stage, godId);
-    return {id: `god:${godId}`, label: god ? `摆出${god.label}的姿态` : "换了个姿态"};
+function spiritEvent(stage: Live2DStageHandle, spiritId: string): BodyEvent {
+    const emotion = resolveEmotionSpirit(stage, spiritId);
+    if (emotion) return {id: `spirit:${emotion.id}`, label: `换成${emotion.label}的神情`};
+    const spirit = resolveSpirit(stage, spiritId);
+    return {id: `spirit:${spiritId}`, label: spirit ? `摆出${spirit.label}的姿态` : "换了个姿态"};
 }
 
 function exprLabel(stage: Live2DStageHandle, id: string): string {
@@ -195,7 +195,9 @@ function exprLabel(stage: Live2DStageHandle, id: string): string {
 
 /** 应用一条身体命令；只做本地执行，上报由调用方负责。 */
 export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): ApplyBodyResult {
-    const kind = String(cmd?.kind || "").toLowerCase().trim();
+    const rawKind = String(cmd?.kind || "").toLowerCase().trim();
+    // Deprecated alias: older kernels emitted <<body:god:...>>; accept inbound only.
+    const kind = rawKind === "god" ? "spirit" : rawKind;
     const id = String(cmd?.id || "").trim();
     if (!kind || !id) return {ok: false};
     const priority = typeof cmd.priority === "number" && Number.isFinite(cmd.priority) ? cmd.priority : 0;
@@ -205,40 +207,40 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
         body.recordReject(code, reason);
         return {ok: false, code, reason};
     };
-    if (body.isTransitioning() && kind !== "god") {
+    if (body.isTransitioning() && kind !== "spirit") {
         return reject("body_busy_transition", "换神过渡中，暂不接受其他身体命令");
     }
 
     switch (kind) {
-        case "god": {
-            const emotion = resolveEmotionGod(stage, id);
+        case "spirit": {
+            const emotion = resolveEmotionSpirit(stage, id);
             if (emotion) {
-                if (!body.requestEmotionGod(emotion.id, {priority})) {
+                if (!body.requestEmotionSpirit(emotion.id, {priority})) {
                     return reject("emotion_switch_rejected", "当前无法切换到该情绪神");
                 }
                 body.clearReject();
-                return {ok: true, event: godEvent(stage, emotion.id)};
+                return {ok: true, event: spiritEvent(stage, emotion.id)};
             }
-            const god = resolveGod(stage, id);
-            if (!god) return reject("unknown_god", "没有这个神");
-            if (!body.setGod(god.id, {priority})) {
-                return reject("god_switch_rejected", "当前无法切换到该风格神");
+            const spirit = resolveSpirit(stage, id);
+            if (!spirit) return reject("unknown_spirit", "没有这个神");
+            if (!body.setSpirit(spirit.id, {priority})) {
+                return reject("spirit_switch_rejected", "当前无法切换到该风格神");
             }
             body.clearReject();
-            return {ok: true, event: godEvent(stage, body.snapshot().god)};
+            return {ok: true, event: spiritEvent(stage, body.snapshot().spirit)};
         }
         case "lower": {
-            const lower = resolveLowerGod(stage, id);
+            const lower = resolveLowerSpirit(stage, id);
             if (!lower) return {ok: false};
-            if (!body.setLowerGod(lower.id, {priority})) return {ok: false};
-            return {ok: true, event: godEvent(stage, body.snapshot().god)};
+            if (!body.setLowerSpirit(lower.id, {priority})) return {ok: false};
+            return {ok: true, event: spiritEvent(stage, body.snapshot().spirit)};
         }
         case "form": {
             if (clear) {
                 const before = body.snapshot();
                 if (!before.form) return {ok: true};
                 if (!body.cancelForm()) return {ok: false};
-                return {ok: true, event: godEvent(stage, body.snapshot().god)};
+                return {ok: true, event: spiritEvent(stage, body.snapshot().spirit)};
             }
             const legacy = resolveLegacyFormAlias(id);
             if (legacy?.kind === "action") {
@@ -251,13 +253,13 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
                 return {ok: true, event: {id: `action:${action.id}`, label: `做出${action.label}的动作`}};
             }
             if (legacy?.kind === "emotion") {
-                const emotion = resolveEmotionGod(stage, legacy.targetId);
-                if (!emotion) return reject("unknown_god", "没有这个神");
-                if (!body.requestEmotionGod(emotion.id, {priority})) {
+                const emotion = resolveEmotionSpirit(stage, legacy.targetId);
+                if (!emotion) return reject("unknown_spirit", "没有这个神");
+                if (!body.requestEmotionSpirit(emotion.id, {priority})) {
                     return reject("emotion_switch_rejected", "当前无法切换到该情绪神");
                 }
                 body.clearReject();
-                return {ok: true, event: godEvent(stage, emotion.id)};
+                return {ok: true, event: spiritEvent(stage, emotion.id)};
             }
             const form = resolveForm(stage, id);
             if (!form) return {ok: false};
@@ -335,7 +337,7 @@ export interface BodyBridgeOptions {
 
 function stateKey(s: BodySnapshotPayload): string {
     return JSON.stringify([
-        s.god, s.style, s.emotionGod, s.lowerGods, s.form, s.face,
+        s.spirit, s.style, s.emotionSpirit, s.lowerSpirits, s.form, s.face,
         s.expressionAsset, s.profile, s.takeover, s.scale, s.degradedAssets,
     ]);
 }
@@ -447,11 +449,11 @@ export class BodyBridge {
 
     private deriveEvent(prev: BodySnapshotPayload | null, cur: BodySnapshotPayload): BodyEvent | undefined {
         if (!prev) return undefined;
-        if (prev.god !== cur.god) return godEvent(this.stage, cur.god);
-        if (prev.style !== cur.style || JSON.stringify(prev.lowerGods) !== JSON.stringify(cur.lowerGods)) {
-            return godEvent(this.stage, cur.emotionGod ?? cur.god);
+        if (prev.spirit !== cur.spirit) return spiritEvent(this.stage, cur.spirit);
+        if (prev.style !== cur.style || JSON.stringify(prev.lowerSpirits) !== JSON.stringify(cur.lowerSpirits)) {
+            return spiritEvent(this.stage, cur.emotionSpirit ?? cur.spirit);
         }
-        if (prev.form && !cur.form) return godEvent(this.stage, cur.god);
+        if (prev.form && !cur.form) return spiritEvent(this.stage, cur.spirit);
         if (prev.face !== cur.face) {
             if (!cur.face) return {id: "face:none", label: "收起了表情"};
             return {id: `face:${cur.face}`, label: resolveFace(this.stage, cur.face)?.label || cur.face};

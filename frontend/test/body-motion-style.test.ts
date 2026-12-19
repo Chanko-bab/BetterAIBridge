@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { BodyRuntime, bodyCatalog, validateBodyCatalog } from "../src/emotion-visual/body";
 import { applyFormPath, motionPathScale } from "../src/emotion-visual/body/form-plan";
-import { buildGodBaseNorms } from "../src/emotion-visual/body/legacy-plan";
+import { buildSpiritBaseNorms } from "../src/emotion-visual/body/legacy-plan";
 import { buildManagedDofs } from "../src/emotion-visual/body/managed";
-import type { BodyCatalog, FaceSpec, FormSpec, GodSpec } from "../src/emotion-visual/body";
+import type { BodyCatalog, FaceSpec, FormSpec, SpiritSpec } from "../src/emotion-visual/body";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 
@@ -121,9 +121,9 @@ describe("动态形 motion 路径与链增益", () => {
         expect(legacy.get("BodyLine.x")).toBeCloseTo(0.8, 6);
     });
 
-    it("buildGodBaseNorms 用 headScale 缩放头线目标，其他目标与脸仍用 scale", () => {
+    it("buildSpiritBaseNorms 用 headScale 缩放头线目标，其他目标与脸仍用 scale", () => {
         const managed = buildManagedDofs().list;
-        const god: GodSpec = {
+        const spirit: SpiritSpec = {
             id: "test",
             label: "测试",
             targets: {
@@ -137,9 +137,9 @@ describe("动态形 motion 路径与链增益", () => {
             label: "测试脸",
             targets: { "FaceRedLine.red": 0.6 },
         };
-        const norms = buildGodBaseNorms({
+        const norms = buildSpiritBaseNorms({
             managed,
-            god,
+            spirit,
             face,
             scale: 0.8,
             headScale: 0.2,
@@ -170,7 +170,7 @@ describe("动态形 motion 路径与链增益", () => {
         expect(body.snapshot().form).toBe("natural_flow");
         expect(body.snapshot().formKind).toBe("dynamic");
         expect(spy).toHaveBeenLastCalledWith(1);
-        body.requestGod("confident", { priority: 2 });
+        body.requestSpirit("confident", { priority: 2 });
         body.tick(4000);
         body.tick(4000);
         expect(body.snapshot().form).toBe("firm_breath");

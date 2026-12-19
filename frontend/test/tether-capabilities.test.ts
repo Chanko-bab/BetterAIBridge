@@ -125,7 +125,7 @@ describe("提线能力与别名", () => {
         const present = new Set(allParamIds());
         for (const param of DAFEIYU_MISSING_PARAMS) present.delete(param);
         const rt = new CoordRuntime(hostFor(present));
-        const body = new BodyRuntime(rt, { initialGod: "confident" });
+        const body = new BodyRuntime(rt, { initialSpirit: "confident" });
 
         expect(body.debugState().missingDofs).toEqual(expect.arrayContaining(DAFEIYU_MISSING_KEYS));
         expect((body.debugState().missingDofs as string[]).length).toBe(10);
@@ -141,7 +141,7 @@ describe("提线能力与别名", () => {
         present.delete("ParamShoulderY");
         present.add("ParamShoulder");
         const rt = new CoordRuntime(hostFor(present));
-        const body = new BodyRuntime(rt, { initialGod: "confident" });
+        const body = new BodyRuntime(rt, { initialSpirit: "confident" });
         expect(body.debugState().mappedAliases).toContainEqual({
             key: "ShoulderLine.y",
             std: "ParamShoulderY",

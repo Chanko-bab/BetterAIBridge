@@ -6,15 +6,15 @@
 import type { Live2DStageHandle } from "../../live2d-stage";
 import type { BodyRuntime } from "../body/runtime";
 import type {
-    ActiveGod,
+    ActiveSpirit,
     BodyDebugRestore,
     BodyDimension,
-    EmotionGodSpec,
+    EmotionSpiritSpec,
     FormPhase,
-    LowerGodSpec,
+    LowerSpiritSpec,
 } from "../body/types";
 import type { ProfileName } from "../tether/dynamics";
-import { formFromGodId, isDynamicForm } from "../body/form-plan";
+import { formFromSpiritId, isDynamicForm } from "../body/form-plan";
 import type { HeadBudget } from "../body/head-budget";
 import {
     DEBUG_EMOTION_BASELINE,
@@ -75,34 +75,34 @@ const LIBRARY_CATEGORY_LABELS: Record<string, string> = {
 function captureState(body: BodyRuntime): BodyDebugRestore {
     const snap = body.snapshot();
     const dbg = body.debugState();
-    const godPriority = typeof dbg.godPriority === "number" ? dbg.godPriority : 2;
+    const spiritPriority = typeof dbg.spiritPriority === "number" ? dbg.spiritPriority : 2;
     const formPriority = typeof dbg.formPriority === "number" ? dbg.formPriority : null;
-    const emotionGods = body.catalog.emotionGods ?? [];
-    const knownEmotion = (id: string | undefined): id is string => !!id && emotionGods.some((e) => e.id === id);
-    const knownStyle = (id: string | undefined): id is string => !!id && body.catalog.gods.some((g) => g.id === id);
-    const knownGod = (id: string | undefined): id is string => knownEmotion(id) || knownStyle(id);
-    const god = knownGod(snap.god)
-        ? snap.god
-        : knownGod(snap.switchTo)
+    const emotionSpirits = body.catalog.emotionSpirits ?? [];
+    const knownEmotion = (id: string | undefined): id is string => !!id && emotionSpirits.some((e) => e.id === id);
+    const knownStyle = (id: string | undefined): id is string => !!id && body.catalog.spirits.some((g) => g.id === id);
+    const knownSpirit = (id: string | undefined): id is string => knownEmotion(id) || knownStyle(id);
+    const spirit = knownSpirit(snap.spirit)
+        ? snap.spirit
+        : knownSpirit(snap.switchTo)
             ? snap.switchTo
-            : (emotionGods[0]?.id ?? body.catalog.gods[0]?.id ?? "neutral");
+            : (emotionSpirits[0]?.id ?? body.catalog.spirits[0]?.id ?? "neutral");
     const style = knownStyle(snap.style) ? snap.style : undefined;
-    const emotionGod = knownEmotion(snap.emotionGod) ? snap.emotionGod : undefined;
+    const emotionSpirit = knownEmotion(snap.emotionSpirit) ? snap.emotionSpirit : undefined;
     const emotions = dbg.emotions && typeof dbg.emotions === "object"
         ? (dbg.emotions as DebugEmotionValues)
         : null;
     return {
-        god,
+        spirit,
         ...(style ? { style } : {}),
-        ...(emotionGod ? { emotionGod } : {}),
-        ...(snap.lowerGods?.length ? { lowerGods: [...snap.lowerGods] } : {}),
-        godPriority,
-        ...(snap.activeGods?.length ? { activeGods: snap.activeGods } : {}),
+        ...(emotionSpirit ? { emotionSpirit } : {}),
+        ...(snap.lowerSpirits?.length ? { lowerSpirits: [...snap.lowerSpirits] } : {}),
+        spiritPriority,
+        ...(snap.activeSpirits?.length ? { activeSpirits: snap.activeSpirits } : {}),
         form: snap.form,
         formPriority,
         face: snap.face,
         emotions,
-        autoGod: dbg.autoGod === true,
+        autoSpirit: dbg.autoSpirit === true,
     };
 }
 
@@ -153,12 +153,12 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             </div>
         </div>
         <div class="bd-block">
-            <div class="bd-title">神（情绪 / 风格） <span class="bd-sub" data-bd-god-now></span></div>
+            <div class="bd-title">神（情绪 / 风格） <span class="bd-sub" data-bd-spirit-now></span></div>
             <div class="bd-sub" data-bd-switch-now></div>
             <div class="bd-sub" data-bd-transition-now></div>
             <div class="bd-sub" data-bd-reject-now></div>
             <label class="bd-check"><input type="checkbox" data-bd-direct> 直切（调试对照，不经过无形）</label>
-            <div class="bd-god-list" data-bd-gods></div>
+            <div class="bd-spirit-list" data-bd-spirits></div>
         </div>
         <div class="bd-block">
             <div class="bd-title">全局脸（自带表情，仅在无表情下位神时生效）</div>
@@ -170,11 +170,11 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
                 <label class="bd-check"><input type="checkbox" data-bd-auto> 情绪自动选神（行为驱动）</label>
                 <button class="btn" type="button" data-bd-emo-reset>归中</button>
             </div>
-            <div class="bd-emo-now" data-bd-emo-god></div>
+            <div class="bd-emo-now" data-bd-emo-spirit></div>
             <div class="bd-emo-list" data-bd-emo-list></div>
         </div>`;
 
-    const godsWrap = el.querySelector<HTMLElement>("[data-bd-gods]")!;
+    const spiritsWrap = el.querySelector<HTMLElement>("[data-bd-spirits]")!;
     const facesWrap = el.querySelector<HTMLElement>("[data-bd-faces]")!;
     const profilesWrap = el.querySelector<HTMLElement>("[data-bd-profiles]")!;
     const eyesWrap = el.querySelector<HTMLElement>("[data-bd-eyes]")!;
@@ -182,13 +182,13 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
     const poseCountNow = el.querySelector<HTMLElement>("[data-bd-pose-count]")!;
     const budgetNow = el.querySelector<HTMLElement>("[data-bd-budget-now]")!;
     const emoList = el.querySelector<HTMLElement>("[data-bd-emo-list]")!;
-    const godNow = el.querySelector<HTMLElement>("[data-bd-god-now]")!;
+    const spiritNow = el.querySelector<HTMLElement>("[data-bd-spirit-now]")!;
     const switchNow = el.querySelector<HTMLElement>("[data-bd-switch-now]")!;
     const transitionNow = el.querySelector<HTMLElement>("[data-bd-transition-now]")!;
     const rejectNow = el.querySelector<HTMLElement>("[data-bd-reject-now]")!;
     const directBox = el.querySelector<HTMLInputElement>("[data-bd-direct]")!;
     const profileNow = el.querySelector<HTMLElement>("[data-bd-profile-now]")!;
-    const emoNow = el.querySelector<HTMLElement>("[data-bd-emo-god]")!;
+    const emoNow = el.querySelector<HTMLElement>("[data-bd-emo-spirit]")!;
     const autoBox = el.querySelector<HTMLInputElement>("[data-bd-auto]")!;
     const libraryNow = el.querySelector<HTMLElement>("[data-bd-library-now]")!;
     const libraryCount = el.querySelector<HTMLElement>("[data-bd-library-count]")!;
@@ -217,7 +217,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             const body = deps.getStage()?.body();
             if (!body) return;
             body.setEmotions({ ...values });
-            body.setAutoGod(autoBox.checked);
+            body.setAutoSpirit(autoBox.checked);
             refresh();
         });
     }
@@ -225,7 +225,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
     autoBox.addEventListener("change", () => {
         const body = deps.getStage()?.body();
         if (!body) return;
-        body.setAutoGod(autoBox.checked);
+        body.setAutoSpirit(autoBox.checked);
         refresh();
     });
 
@@ -233,7 +233,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
     let savedIntensity: { emotion: number; trait: number } | null = null;
     let savedProfile: ProfileName | null = null;
     let timer: number | null = null;
-    let lastGods = "";
+    let lastSpirits = "";
     let lastFaces = "";
     let lastProfiles = "";
     let lastEmoSig = "";
@@ -249,27 +249,27 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         const body = stage.body();
         const snap = body.snapshot();
         const catalog = body.catalog;
-        const emotionGods = catalog.emotionGods ?? [];
-        const lowerMap = new Map<string, LowerGodSpec>((catalog.lowerGods ?? []).map((l) => [l.id, l]));
-        const currentEmotion = snap.emotionGod ? emotionGods.find((e) => e.id === snap.emotionGod) : undefined;
-        const styleId = snap.style ?? (snap.emotionGod ? currentEmotion?.baseStyle : (catalog.gods.some((g) => g.id === snap.god) ? snap.god : undefined));
-        const activeStyle = styleId ? catalog.gods.find((g) => g.id === styleId) : undefined;
+        const emotionSpirits = catalog.emotionSpirits ?? [];
+        const lowerMap = new Map<string, LowerSpiritSpec>((catalog.lowerSpirits ?? []).map((l) => [l.id, l]));
+        const currentEmotion = snap.emotionSpirit ? emotionSpirits.find((e) => e.id === snap.emotionSpirit) : undefined;
+        const styleId = snap.style ?? (snap.emotionSpirit ? currentEmotion?.baseStyle : (catalog.spirits.some((g) => g.id === snap.spirit) ? snap.spirit : undefined));
+        const activeStyle = styleId ? catalog.spirits.find((g) => g.id === styleId) : undefined;
         const activeStyleLabel = activeStyle?.label ?? styleId ?? "无";
         const formSpec = snap.form ? catalog.forms.find((f) => f.id === snap.form) : undefined;
         const libraryForm = snap.libraryForm ?? null;
         const targetLabel = snap.switchTo
-            ? (emotionGods.find((e) => e.id === snap.switchTo)?.label
-                ?? catalog.gods.find((g) => g.id === snap.switchTo)?.label
+            ? (emotionSpirits.find((e) => e.id === snap.switchTo)?.label
+                ?? catalog.spirits.find((g) => g.id === snap.switchTo)?.label
                 ?? snap.switchTo)
             : "";
-        const lowerNames = (snap.lowerGods ?? []).map((id) => lowerMap.get(id)?.label ?? id);
+        const lowerNames = (snap.lowerSpirits ?? []).map((id) => lowerMap.get(id)?.label ?? id);
         if (currentEmotion) {
-            godNow.textContent = `情绪：${currentEmotion.label} · 风格：${activeStyleLabel}${lowerNames.length ? ` · 下位神：${lowerNames.join(" / ")}` : ""}`;
-        } else if (snap.stackGod) {
-            const stack = (catalog.stackGods ?? []).find((s) => s.id === snap.stackGod);
-            godNow.textContent = `叠加神：${stack?.label ?? snap.stackGod}${snap.soloLayer ? ` · 独显：${dimLabel(snap.soloLayer)}` : ""}`;
+            spiritNow.textContent = `情绪：${currentEmotion.label} · 风格：${activeStyleLabel}${lowerNames.length ? ` · 下位神：${lowerNames.join(" / ")}` : ""}`;
+        } else if (snap.stackSpirit) {
+            const stack = (catalog.stackSpirits ?? []).find((s) => s.id === snap.stackSpirit);
+            spiritNow.textContent = `叠加神：${stack?.label ?? snap.stackSpirit}${snap.soloLayer ? ` · 独显：${dimLabel(snap.soloLayer)}` : ""}`;
         } else {
-            godNow.textContent = `${snap.god === "formless" ? "无形" : `风格：${activeStyleLabel}`}${lowerNames.length ? ` · 下位神：${lowerNames.join(" / ")}` : ""}`;
+            spiritNow.textContent = `${snap.spirit === "formless" ? "无形" : `风格：${activeStyleLabel}`}${lowerNames.length ? ` · 下位神：${lowerNames.join(" / ")}` : ""}`;
         }
         switchNow.textContent = snap.formless
             ? `无形（无神目标）${targetLabel ? ` · 切向 ${targetLabel}` : ""}`
@@ -294,7 +294,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         };
         const tr = dbg.transition;
         transitionNow.textContent = tr
-            ? `换神中 → ${emotionGods.find((e) => e.id === tr.targetEmotionId)?.label ?? tr.targetEmotionId} · ${Math.round(tr.elapsedMs)}/${tr.totalMs}ms · 头${tr.headNear ? "近" : "远"} · 眼${tr.eyeNear ? "近" : "远"} · p=${Math.round(tr.pTrigger * 100)}%`
+            ? `换神中 → ${emotionSpirits.find((e) => e.id === tr.targetEmotionId)?.label ?? tr.targetEmotionId} · ${Math.round(tr.elapsedMs)}/${tr.totalMs}ms · 头${tr.headNear ? "近" : "远"} · 眼${tr.eyeNear ? "近" : "远"} · p=${Math.round(tr.pTrigger * 100)}%`
             : "";
         rejectNow.textContent = dbg.lastReject
             ? `上次拒绝：${dbg.lastReject.code} · ${dbg.lastReject.reason}`
@@ -308,9 +308,9 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             ).join("");
         }
 
-        const selectedLower = new Set(snap.lowerGods ?? []);
+        const selectedLower = new Set(snap.lowerSpirits ?? []);
         const inspectHold = snap.inspectHold === true;
-        const lowerList = catalog.lowerGods ?? [];
+        const lowerList = catalog.lowerSpirits ?? [];
         const activePosture = lowerList.find((l) => selectedLower.has(l.id) && l.technicalDimension === "posture");
         const activePose = activePosture ? parsePoseCase(activePosture.caseId) : null;
         if (activePosture && activePosture.id !== lastActivePostureId) {
@@ -338,8 +338,8 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
                 const lower = cell.lower;
                 if (!lower) return `<div class="bd-pose-cell is-empty">${dir}<span class="bd-pose-name">—</span></div>`;
                 const active = selectedLower.has(lower.id);
-                const emotionLabel = catalog.emotionGods?.find((e) => e.id === lower.emotionId)?.label ?? lower.emotionId;
-                return `<button type="button" class="bd-pose-cell bd-btn ${active ? "is-active" : ""}" data-bd-lower-god="${esc(lower.id)}" title="${esc(lower.id)} · ${esc(emotionLabel)} · ${esc(lower.label)}">${dir}<span class="bd-pose-name">${esc(lower.label)}</span><small>${esc(emotionLabel)}</small></button>`;
+                const emotionLabel = catalog.emotionSpirits?.find((e) => e.id === lower.emotionId)?.label ?? lower.emotionId;
+                return `<button type="button" class="bd-pose-cell bd-btn ${active ? "is-active" : ""}" data-bd-lower-spirit="${esc(lower.id)}" title="${esc(lower.id)} · ${esc(emotionLabel)} · ${esc(lower.label)}">${dir}<span class="bd-pose-name">${esc(lower.label)}</span><small>${esc(emotionLabel)}</small></button>`;
             }).join("");
             el.querySelector<HTMLElement>("[data-bd-clear-posture]")!.style.display = activePosture ? "" : "none";
             el.querySelector<HTMLElement>("[data-bd-release-inspect]")!.style.display = inspectHold ? "" : "none";
@@ -401,23 +401,23 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             speechButton.textContent = snap.speechActive ? "停止模拟说话" : "模拟说话";
             libraryCancelButton.disabled = !libraryForm;
         }
-        const renderEmotion = (e: EmotionGodSpec): string => {
-            const current = snap.emotionGod === e.id;
+        const renderEmotion = (e: EmotionSpiritSpec): string => {
+            const current = snap.emotionSpirit === e.id;
             const target = snap.switchTo === e.id;
-            const baseStyle = catalog.gods.find((g) => g.id === e.baseStyle);
+            const baseStyle = catalog.spirits.find((g) => g.id === e.baseStyle);
             const defaultDynamic = catalog.forms.find((f) => f.id === e.defaultDynamic);
             const defaultExpression = lowerMap.get(e.defaultExpression);
-            const specs = e.lowerGods
+            const specs = e.lowerSpirits
                 .map((id) => lowerMap.get(id))
-                .filter((l): l is LowerGodSpec => !!l);
-            const chip = (l: LowerGodSpec): string => {
+                .filter((l): l is LowerSpiritSpec => !!l);
+            const chip = (l: LowerSpiritSpec): string => {
                 const active = selectedLower.has(l.id);
                 const technical = dimLabel(l.technicalDimension);
                 const lines = expressionLineLabels(l, catalog);
                 const tags = [
                     ...(lines.length ? [`提线:${lines.join(" / ")}`] : []),
                 ];
-                return `<button type="button" class="bd-btn ${active ? "is-active" : ""}" data-bd-lower-god="${esc(l.id)}" title="${esc(l.id)} · 风格 ${esc(l.styleId)}/${esc(l.caseId)} · 维度 ${technical}${lines.length ? ` · 提线 ${lines.join(" / ")}` : ""}">${esc(l.label)}${tags.length ? ` <small>${esc(tags.join(" · "))}</small>` : ""}</button>`;
+                return `<button type="button" class="bd-btn ${active ? "is-active" : ""}" data-bd-lower-spirit="${esc(l.id)}" title="${esc(l.id)} · 风格 ${esc(l.styleId)}/${esc(l.caseId)} · 维度 ${technical}${lines.length ? ` · 提线 ${lines.join(" / ")}` : ""}">${esc(l.label)}${tags.length ? ` <small>${esc(tags.join(" · "))}</small>` : ""}</button>`;
             };
             const postureList = specs.filter((l) => l.technicalDimension === "posture");
             const expressionList = specs.filter((l) => l.technicalDimension === "expression");
@@ -432,7 +432,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             let formBlock = "";
             if (current) {
                 const fromStyle = styleId ?? e.baseStyle;
-                const styleForms = catalog.forms.filter((f) => formFromGodId(f) === fromStyle);
+                const styleForms = catalog.forms.filter((f) => formFromSpiritId(f) === fromStyle);
                 const dynamicForms = styleForms.filter((f) => isDynamicForm(f));
                 const actionForms = styleForms.filter((f) => !isDynamicForm(f));
                 const phase = snap.formPhase ? ` · ${FORM_PHASE_LABELS[snap.formPhase]}` : "";
@@ -456,9 +456,9 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
                 ...(current ? ["当前"] : []),
                 ...(target ? ["目标"] : []),
             ].join(" · ");
-            return `<section class="bd-god-card ${current ? "is-current" : ""}" data-bd-emotion-card="${esc(e.id)}">
-                <div class="bd-god-head">
-                    <button type="button" class="bd-god-name ${current ? "is-active" : ""}" data-bd-emotion-god="${esc(e.id)}" title="${esc(e.id)}">${esc(e.label)}</button>
+            return `<section class="bd-spirit-card ${current ? "is-current" : ""}" data-bd-emotion-card="${esc(e.id)}">
+                <div class="bd-spirit-head">
+                    <button type="button" class="bd-spirit-name ${current ? "is-active" : ""}" data-bd-emotion-spirit="${esc(e.id)}" title="${esc(e.id)}">${esc(e.label)}</button>
                     ${badges ? `<span class="bd-sub">${esc(badges)}</span>` : ""}
                 </div>
                 <div class="bd-emotion-meta">基座 ${esc(baseStyle?.label ?? e.baseStyle)} · 默认动态形 ${esc(defaultDynamic?.label ?? e.defaultDynamic)} · 默认表情 ${esc(defaultExpression?.label ?? e.defaultExpression)}</div>
@@ -467,15 +467,15 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             </section>`;
         };
 
-        const legacyButtons = catalog.gods.map((g) => {
-            const active = !snap.emotionGod && (snap.style === g.id || snap.god === g.id);
-            return `<button type="button" class="bd-btn ${active ? "is-active" : ""}" data-bd-god="${esc(g.id)}" title="${esc(g.id)}">${esc(g.label)}</button>`;
+        const legacyButtons = catalog.spirits.map((g) => {
+            const active = !snap.emotionSpirit && (snap.style === g.id || snap.spirit === g.id);
+            return `<button type="button" class="bd-btn ${active ? "is-active" : ""}" data-bd-spirit="${esc(g.id)}" title="${esc(g.id)}">${esc(g.label)}</button>`;
         }).join("");
         const legacyBlock = `<div class="bd-lower-row">
             <div class="bd-lower-title">旧风格库（兼容） <span class="bd-sub">有效风格：${esc(activeStyleLabel)}</span></div>
             <div class="bd-lower-list">${legacyButtons}</div>
         </div>`;
-        const stackGods = catalog.stackGods ?? [];
+        const stackSpirits = catalog.stackSpirits ?? [];
         const soloLayer = snap.soloLayer ?? "";
         const soloBlock = `<div class="bd-lower-row" data-bd-solo-row>
             <div class="bd-lower-title">分层独显 <span class="bd-sub">只看当前一层，其余停用</span></div>
@@ -485,50 +485,50 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
                 <button type="button" class="bd-btn ${soloLayer === "expression" ? "is-active" : ""}" data-bd-solo="expression">只看表情</button>
             </div>
         </div>`;
-        const stackButtons = stackGods.map((s) => {
-            const active = snap.stackGod === s.id;
-            return `<button type="button" class="bd-btn ${active ? "is-active" : ""}" data-bd-stack-god="${esc(s.id)}" title="${esc(s.id)}">${esc(s.label)}</button>`;
+        const stackButtons = stackSpirits.map((s) => {
+            const active = snap.stackSpirit === s.id;
+            return `<button type="button" class="bd-btn ${active ? "is-active" : ""}" data-bd-stack-spirit="${esc(s.id)}" title="${esc(s.id)}">${esc(s.label)}</button>`;
         }).join("");
-        const stackBlock = stackGods.length
+        const stackBlock = stackSpirits.length
             ? `<details class="bd-stack-details" data-bd-stack-details>
-                <summary>叠加神（姿态 × 表情） <span class="bd-sub">${stackGods.length} 个 · 显式组合，不套默认姿态</span></summary>
+                <summary>叠加神（姿态 × 表情） <span class="bd-sub">${stackSpirits.length} 个 · 显式组合，不套默认姿态</span></summary>
                 <div class="bd-lower-list bd-stack-list" data-bd-stack-list>${stackButtons}</div>
             </details>`
             : "";
 
-        const godSig = [
-            snap.god,
+        const spiritSig = [
+            snap.spirit,
             snap.style ?? "",
-            snap.emotionGod ?? "",
-            snap.stackGod ?? "",
+            snap.emotionSpirit ?? "",
+            snap.stackSpirit ?? "",
             snap.soloLayer ?? "",
-            (snap.lowerGods ?? []).join(","),
-            (snap.activeGods ?? []).map((c) => `${c.dimension}:${c.godId}:${c.caseId}`).join(","),
+            (snap.lowerSpirits ?? []).join(","),
+            (snap.activeSpirits ?? []).map((c) => `${c.dimension}:${c.spiritId}:${c.caseId}`).join(","),
             snap.form ?? "",
             snap.formPhase ?? "",
             snap.formless ? "formless" : "",
             snap.switchTo ?? "",
             snap.face ?? "",
-            catalog.gods.map((g) => [
+            catalog.spirits.map((g) => [
                 g.id,
                 g.label,
                 g.expressionLabel ?? "",
                 Object.keys(g.face ?? {}).length,
                 (g.cases ?? []).map((c) => `${c.id}:${c.dimension}:${c.label}`).join(","),
             ].join("~")).join("|"),
-            catalog.forms.map((f) => `${f.id}:${f.label}:${formFromGodId(f)}`).join(","),
-            emotionGods.map((e) => `${e.id}:${e.label}:${e.baseStyle}:${e.defaultDynamic}:${e.defaultExpression}:${e.lowerGods.join(",")}`).join("|"),
-            (catalog.lowerGods ?? []).map((l) => `${l.id}:${l.label}:${l.visualDimension}:${l.technicalDimension}:${l.styleId}:${l.caseId}`).join("|"),
-            (catalog.stackGods ?? []).map((s) => `${s.id}:${s.label}:${s.postureId}:${s.expressionId}`).join("|"),
+            catalog.forms.map((f) => `${f.id}:${f.label}:${formFromSpiritId(f)}`).join(","),
+            emotionSpirits.map((e) => `${e.id}:${e.label}:${e.baseStyle}:${e.defaultDynamic}:${e.defaultExpression}:${e.lowerSpirits.join(",")}`).join("|"),
+            (catalog.lowerSpirits ?? []).map((l) => `${l.id}:${l.label}:${l.visualDimension}:${l.technicalDimension}:${l.styleId}:${l.caseId}`).join("|"),
+            (catalog.stackSpirits ?? []).map((s) => `${s.id}:${s.label}:${s.postureId}:${s.expressionId}`).join("|"),
         ].join("#");
-        if (godSig !== lastGods) {
-            lastGods = godSig;
-            const emotionOnly = emotionGods.filter((e) => e.kind === "emotion");
-            const calmOnly = emotionGods.filter((e) => e.kind === "calm");
+        if (spiritSig !== lastSpirits) {
+            lastSpirits = spiritSig;
+            const emotionOnly = emotionSpirits.filter((e) => e.kind === "emotion");
+            const calmOnly = emotionSpirits.filter((e) => e.kind === "calm");
             const calmSection = calmOnly.length
                 ? `<div class="bd-emotion-section" data-bd-emotion-section="calm"><span class="bd-lower-title">平静状态</span><span class="bd-sub">无明确情绪时的基线，不是第 13 个情绪神</span></div>`
                 : "";
-            godsWrap.innerHTML = soloBlock + emotionOnly.map(renderEmotion).join("") + calmSection + calmOnly.map(renderEmotion).join("") + stackBlock + legacyBlock;
+            spiritsWrap.innerHTML = soloBlock + emotionOnly.map(renderEmotion).join("") + calmSection + calmOnly.map(renderEmotion).join("") + stackBlock + legacyBlock;
         }
         const faceSig = `${snap.face}|${catalog.faces.map((f) => `${f.id}:${f.label}`).join(",")}`;
         if (faceSig !== lastFaces) {
@@ -540,16 +540,16 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
                 ),
             ].join("");
         }
-        const emoSig = `${snap.god}|${snap.style ?? ""}|${snap.emotionGod ?? ""}|${(snap.lowerGods ?? []).join(",")}|${snap.face ?? ""}`;
+        const emoSig = `${snap.spirit}|${snap.style ?? ""}|${snap.emotionSpirit ?? ""}|${(snap.lowerSpirits ?? []).join(",")}|${snap.face ?? ""}`;
         if (emoSig !== lastEmoSig) {
             lastEmoSig = emoSig;
-            const baseGod = catalog.gods.find((g) => g.id === styleId) ?? catalog.gods.find((g) => g.id === snap.god);
-            const linked = new Set(baseGod?.emotion ?? []);
+            const baseSpirit = catalog.spirits.find((g) => g.id === styleId) ?? catalog.spirits.find((g) => g.id === snap.spirit);
+            const linked = new Set(baseSpirit?.emotion ?? []);
             el.querySelectorAll<HTMLElement>("[data-bd-emo-row]").forEach((row) => {
                 row.classList.toggle("is-linked", linked.has(row.dataset.bdEmoRow ?? ""));
             });
-            const tags = (baseGod?.emotion ?? []).map((key) => esc(emoLabel(key))).join(" / ");
-            const name = currentEmotion?.label ?? baseGod?.label ?? snap.god;
+            const tags = (baseSpirit?.emotion ?? []).map((key) => esc(emoLabel(key))).join(" / ");
+            const name = currentEmotion?.label ?? baseSpirit?.label ?? snap.spirit;
             emoNow.innerHTML = `当前神：<strong>${esc(name)}</strong>${tags ? ` · 关联情绪 ${tags}` : " · 无关联情绪"}`;
         }
     };
@@ -583,7 +583,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             }
         }
         autoBox.checked = false;
-        body.setAutoGod(false);
+        body.setAutoSpirit(false);
         body.setEmotions({ ...values });
         refresh();
         stop();
@@ -602,7 +602,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         saved = null;
         savedIntensity = null;
         savedProfile = null;
-        lastGods = lastFaces = lastProfiles = lastEmoSig = "";
+        lastSpirits = lastFaces = lastProfiles = lastEmoSig = "";
         lastPoseSignature = lastBudgetText = "";
         lastLibrarySig = "";
         lastActivePostureId = null;
@@ -611,7 +611,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
 
     el.addEventListener("click", (ev) => {
         const target = (ev.target as HTMLElement | null)?.closest<HTMLElement>(
-            "[data-bd-eye],[data-bd-clear-posture],[data-bd-release-inspect],[data-bd-emotion-god],[data-bd-lower-god],[data-bd-solo],[data-bd-stack-god],[data-bd-god],[data-bd-form],[data-bd-form-cancel],[data-bd-face],[data-bd-profile],[data-bd-emo-reset],[data-bd-library-action],[data-bd-speech],[data-bd-library-cancel]",
+            "[data-bd-eye],[data-bd-clear-posture],[data-bd-release-inspect],[data-bd-emotion-spirit],[data-bd-lower-spirit],[data-bd-solo],[data-bd-stack-spirit],[data-bd-spirit],[data-bd-form],[data-bd-form-cancel],[data-bd-face],[data-bd-profile],[data-bd-emo-reset],[data-bd-library-action],[data-bd-speech],[data-bd-library-cancel]",
         );
         if (!target) return;
         const body = deps.getStage()?.body();
@@ -622,7 +622,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             return;
         }
         if (target.hasAttribute("data-bd-clear-posture")) {
-            body.clearLowerGod("posture");
+            body.clearLowerSpirit("posture");
             refresh();
             return;
         }
@@ -631,32 +631,32 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             refresh();
             return;
         }
-        if (target.dataset.bdEmotionGod) {
-            const emotionId = target.dataset.bdEmotionGod;
+        if (target.dataset.bdEmotionSpirit) {
+            const emotionId = target.dataset.bdEmotionSpirit;
             if (!directBox.checked) {
-                body.requestEmotionGod(emotionId, { priority: 0 });
+                body.requestEmotionSpirit(emotionId, { priority: 0 });
             } else {
-                body.setEmotionGod(emotionId, { priority: 0 });
+                body.setEmotionSpirit(emotionId, { priority: 0 });
             }
-        } else if (target.dataset.bdLowerGod) {
-            const lower = body.catalog.lowerGods?.find((l) => l.id === target.dataset.bdLowerGod);
+        } else if (target.dataset.bdLowerSpirit) {
+            const lower = body.catalog.lowerSpirits?.find((l) => l.id === target.dataset.bdLowerSpirit);
             if (!lower) return;
             if (lower.technicalDimension === "expression") body.setFace(null);
-            body.setLowerGod(lower.id, { priority: 0, staticPose: true });
+            body.setLowerSpirit(lower.id, { priority: 0, staticPose: true });
         } else if (target.hasAttribute("data-bd-solo")) {
             const layer = (target.dataset.bdSolo || null) as BodyDimension | null;
             if (!body.setSoloLayer(layer)) body.recordReject("solo_layer_rejected", "当前无法切换分层独显");
-        } else if (target.dataset.bdStackGod) {
-            if (!body.setStackGod(target.dataset.bdStackGod, { priority: 0, staticPose: true })) {
-                body.recordReject("stack_god_rejected", "叠加神切换失败");
+        } else if (target.dataset.bdStackSpirit) {
+            if (!body.setStackSpirit(target.dataset.bdStackSpirit, { priority: 0, staticPose: true })) {
+                body.recordReject("stack_spirit_rejected", "叠加神切换失败");
             }
-        } else if (target.dataset.bdGod) {
-            const godId = target.dataset.bdGod;
+        } else if (target.dataset.bdSpirit) {
+            const spiritId = target.dataset.bdSpirit;
             if (!directBox.checked) {
-                body.requestGod(godId, { priority: 0 });
+                body.requestSpirit(spiritId, { priority: 0 });
             } else {
                 body.setFace(null);
-                body.setGod(godId, { priority: 0 });
+                body.setSpirit(spiritId, { priority: 0 });
             }
         } else if (target.dataset.bdForm) {
             const formId = target.dataset.bdForm;
@@ -667,14 +667,14 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             else {
                 const form = body.catalog.forms.find((f) => f.id === formId);
                 if (!form) return;
-                const fromGod = formFromGodId(form);
-                const effectiveStyle = snap.style ?? snap.god;
-                if (fromGod && effectiveStyle !== fromGod) {
-                    if (snap.emotionGod || snap.formless) return;
-                    const expr = snap.activeGods?.find((c) => c.dimension === "expression");
-                    const entries: ActiveGod[] = [{ godId: fromGod }];
-                    if (expr) entries.push({ godId: expr.godId, caseId: expr.caseId });
-                    if (!body.setGods(entries, { priority: 0 })) body.setGod(fromGod, { priority: 0 });
+                const fromSpirit = formFromSpiritId(form);
+                const effectiveStyle = snap.style ?? snap.spirit;
+                if (fromSpirit && effectiveStyle !== fromSpirit) {
+                    if (snap.emotionSpirit || snap.formless) return;
+                    const expr = snap.activeSpirits?.find((c) => c.dimension === "expression");
+                    const entries: ActiveSpirit[] = [{ spiritId: fromSpirit }];
+                    if (expr) entries.push({ spiritId: expr.spiritId, caseId: expr.caseId });
+                    if (!body.setSpirits(entries, { priority: 0 })) body.setSpirit(fromSpirit, { priority: 0 });
                 }
                 body.enterForm(formId, { priority: 0 });
             }
@@ -696,9 +696,9 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             const faceId = target.dataset.bdFace || null;
             if (faceId) {
                 const snap = body.snapshot();
-                const expressionLower = (body.catalog.lowerGods ?? []).find((l) =>
-                    snap.lowerGods?.includes(l.id) && l.technicalDimension === "expression");
-                if (snap.emotionGod && expressionLower) body.clearLowerGod("expression");
+                const expressionLower = (body.catalog.lowerSpirits ?? []).find((l) =>
+                    snap.lowerSpirits?.includes(l.id) && l.technicalDimension === "expression");
+                if (snap.emotionSpirit && expressionLower) body.clearLowerSpirit("expression");
             }
             body.setFace(faceId);
         } else if (target.dataset.bdProfile) {
@@ -712,7 +712,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
                 if (label) label.textContent = String(DEBUG_EMOTION_BASELINE);
             }
             body.setEmotions({ ...values });
-            body.setAutoGod(autoBox.checked);
+            body.setAutoSpirit(autoBox.checked);
         }
         refresh();
     });

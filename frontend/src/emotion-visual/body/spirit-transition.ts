@@ -17,7 +17,7 @@ export interface TransitionSnapshot {
     eyelids: { left: number; right: number };
 }
 
-export interface GodTransitionParams {
+export interface SpiritTransitionParams {
     elapsedMs: number;
     totalMs: number;
     pNow: number;
@@ -41,7 +41,7 @@ export interface GodTransitionParams {
     nearEyeMs?: number;
 }
 
-export interface GodTransitionFrame {
+export interface SpiritTransitionFrame {
     phase: "enter" | "formless" | "exit";
     head: TransitionVec;
     eye: TransitionVec;
@@ -50,14 +50,14 @@ export interface GodTransitionFrame {
     blinkClosed: boolean;
 }
 
-export const GOD_TRANSITION_MS = 1200;
-export const GOD_TRANSITION_EXIT_MS = 300;
+export const SPIRIT_TRANSITION_MS = 1200;
+export const SPIRIT_TRANSITION_EXIT_MS = 300;
 /** 近距视线接近普通落点所需的时间（远距走强制眨眼，不受此限）。 */
-export const GOD_TRANSITION_NEAR_EYE_MS = 260;
-export const GOD_TRANSITION_NEAR_THRESHOLD = 0.5;
-export const GOD_TRANSITION_NEAR_DENOM = 0.8;
-export const GOD_CAPTURE_JUMP_PEAK = 0.08;
-export const GOD_CAPTURE_JUMP_HOLD = 0.064;
+export const SPIRIT_TRANSITION_NEAR_EYE_MS = 260;
+export const SPIRIT_TRANSITION_NEAR_THRESHOLD = 0.5;
+export const SPIRIT_TRANSITION_NEAR_DENOM = 0.8;
+export const SPIRIT_CAPTURE_JUMP_PEAK = 0.08;
+export const SPIRIT_CAPTURE_JUMP_HOLD = 0.064;
 /** 主播档远距换神时，竖直捕线相对普通远距的幅度与时间修饰（初始可调值）。 */
 export const STREAMER_CAPTURE_VERTICAL_AMP = 2;
 export const STREAMER_CAPTURE_VERTICAL_TIME = 0.5;
@@ -90,12 +90,12 @@ function lerpVec(from: TransitionVec, to: TransitionVec, u: number): TransitionV
 }
 
 /** 距离以视觉最大范围 80% 为 1 归一化；任一轴达到 50% 即视为远距。 */
-export function classifyGodDistance(start: TransitionVec, target: TransitionVec): { near: boolean; distance: number } {
+export function classifySpiritDistance(start: TransitionVec, target: TransitionVec): { near: boolean; distance: number } {
     const distance = Math.max(
-        Math.abs(target.x - start.x) / GOD_TRANSITION_NEAR_DENOM,
-        Math.abs(target.y - start.y) / GOD_TRANSITION_NEAR_DENOM,
+        Math.abs(target.x - start.x) / SPIRIT_TRANSITION_NEAR_DENOM,
+        Math.abs(target.y - start.y) / SPIRIT_TRANSITION_NEAR_DENOM,
     );
-    return { near: distance < GOD_TRANSITION_NEAR_THRESHOLD, distance };
+    return { near: distance < SPIRIT_TRANSITION_NEAR_THRESHOLD, distance };
 }
 
 /** 捕线跳跃的分段包络：0→1（u=.25）→0.8（u=.45）保持→退出归零。 */
@@ -103,18 +103,18 @@ export function captureJumpEnvelope(u: number): number {
     return sampleFormlessCurve(DEFAULT_FORMLESS_CURVES.captureFar, u);
 }
 
-export function computeGodTransitionFrame(params: GodTransitionParams): GodTransitionFrame {
+export function computeSpiritTransitionFrame(params: SpiritTransitionParams): SpiritTransitionFrame {
     const total = Math.max(1, params.totalMs);
     const u = clamp01(params.elapsedMs / total);
     const configuredEnter = params.phaseEnterMs;
     const configuredStay = params.phaseStayMs;
     const configuredExit = params.phaseExitMs;
-    const exitStart = clamp01(1 - (configuredExit ?? GOD_TRANSITION_EXIT_MS) / total);
+    const exitStart = clamp01(1 - (configuredExit ?? SPIRIT_TRANSITION_EXIT_MS) / total);
     const enterEnd = configuredEnter !== undefined ? clamp01(configuredEnter / total) : 0.45;
     const formlessEnd = configuredStay !== undefined
         ? clamp01(((configuredEnter ?? 0) + configuredStay) / total)
         : exitStart;
-    const phase: GodTransitionFrame["phase"] = u < enterEnd ? "enter" : u < Math.max(enterEnd, formlessEnd) ? "formless" : "exit";
+    const phase: SpiritTransitionFrame["phase"] = u < enterEnd ? "enter" : u < Math.max(enterEnd, formlessEnd) ? "formless" : "exit";
     const curves = params.curves ?? DEFAULT_FORMLESS_CURVES;
     const eased = smooth(u);
     const headEased = sampleFormlessCurve(curves.head, u);
@@ -135,7 +135,7 @@ export function computeGodTransitionFrame(params: GodTransitionParams): GodTrans
     };
     const nearEyeMs = params.nearEyeMs !== undefined && Number.isFinite(params.nearEyeMs) && params.nearEyeMs > 0
         ? params.nearEyeMs
-        : GOD_TRANSITION_NEAR_EYE_MS;
+        : SPIRIT_TRANSITION_NEAR_EYE_MS;
     let eye = params.eyeNear
         ? lerpVec(params.start.eye, eyeTarget, sampleFormlessCurve(curves.eyeNear, params.elapsedMs / nearEyeMs))
         : lerpVec(params.start.eye, eyeTarget, eased);
@@ -189,7 +189,7 @@ export function computeGodTransitionFrame(params: GodTransitionParams): GodTrans
             dy /= mag;
         }
         const env = sampleFormlessCurve(curves.captureFar, u);
-        const amp = GOD_CAPTURE_JUMP_PEAK * env;
+        const amp = SPIRIT_CAPTURE_JUMP_PEAK * env;
         const verticalScale = params.verticalCaptureScale ?? (params.profile === "streamer" ? STREAMER_CAPTURE_VERTICAL_AMP : 1);
         const verticalTime = params.verticalTimeScale ?? (params.profile === "streamer" ? STREAMER_CAPTURE_VERTICAL_TIME : 1);
         if (Math.abs(dy) >= Math.abs(dx) && (verticalScale !== 1 || verticalTime !== 1)) {
@@ -198,7 +198,7 @@ export function computeGodTransitionFrame(params: GodTransitionParams): GodTrans
             const fastEnv = sampleFormlessCurve(curves.captureFar, fastU);
             capture = {
                 x: clamp(baseCapture.x + dx * amp, -1, 1),
-                y: clamp(baseCapture.y + dy * GOD_CAPTURE_JUMP_PEAK * verticalScale * fastEnv, -1, 1),
+                y: clamp(baseCapture.y + dy * SPIRIT_CAPTURE_JUMP_PEAK * verticalScale * fastEnv, -1, 1),
             };
             return { phase, head, eye, capture, eyelids, blinkClosed };
         }

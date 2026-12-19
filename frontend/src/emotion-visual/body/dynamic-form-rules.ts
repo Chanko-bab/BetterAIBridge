@@ -85,7 +85,7 @@ export function checkDynamicForm(entry: Rec, where: string, errors: string[]): v
     const to = exit && isRec(exit.to) ? exit.to : undefined;
     if (!from || !to) {
         errors.push(`${where} 动态形必须提供 enter.from 和 exit.to 端点`);
-    } else if (from.kind !== "god" || to.kind !== "god" || from.id !== to.id) {
+    } else if (from.kind !== "spirit" || to.kind !== "spirit" || from.id !== to.id) {
         errors.push(`${where} 动态形 enter.from/exit.to 必须是同一个神`);
     }
 
