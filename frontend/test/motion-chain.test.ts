@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { dynamicsConfig, validateDynamicsConfig } from "../src/tether/dynamics/config";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { MotionChain } from "../src/tether/dynamics/motion-chain";
-import type { DynamicsConfig, MotionChainConfig } from "../src/tether/dynamics/types";
+import { dynamicsConfig, validateDynamicsConfig } from "../src/emotion-visual/tether/dynamics/config";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { MotionChain } from "../src/emotion-visual/tether/dynamics/motion-chain";
+import type { DynamicsConfig, MotionChainConfig } from "../src/emotion-visual/tether/dynamics/types";
 
 function freshConfig(): DynamicsConfig {
     return JSON.parse(JSON.stringify(dynamicsConfig)) as DynamicsConfig;

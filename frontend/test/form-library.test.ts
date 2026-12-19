@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { cs } from "../src/tether/coordinateSystem";
-import { BodyRuntime } from "../src/live2d/body";
-import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { cs } from "../src/emotion-visual/tether/coordinateSystem";
+import { BodyRuntime } from "../src/emotion-visual/body";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
 import rawLibrary from "../../tether/form-library.json";
 import {
     compileLibraryDynamic,
@@ -13,7 +13,7 @@ import {
     resolveLibraryVisualGod,
     sampleFormlessCurve,
     FORM_LIBRARY_SCHEMA_VERSION,
-} from "../src/live2d/body/form-library";
+} from "../src/emotion-visual/body/form-library";
 
 function fakeRuntime(): CoordRuntime {
     const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };

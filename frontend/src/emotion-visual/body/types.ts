@@ -1,4 +1,4 @@
-import type { ProfileName } from "../../tether/dynamics";
+import type { ProfileName } from "../tether/dynamics";
 import type { DebugEmotionKey, DebugEmotionValues } from "./debug-emotion";
 
 export type TransitionType = "spring" | "curve" | "cut";

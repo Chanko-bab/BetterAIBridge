@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { createDrivers } from "../src/tether/dynamics/drivers";
-import { GazeChain, type GazeChainTuning } from "../src/tether/dynamics/gaze-chain";
-import { dynamicsConfig, validateDynamicsConfig } from "../src/tether/dynamics/config";
-import type { DynamicsConfig, DynamicsMods } from "../src/tether/dynamics/types";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { createDrivers } from "../src/emotion-visual/tether/dynamics/drivers";
+import { GazeChain, type GazeChainTuning } from "../src/emotion-visual/tether/dynamics/gaze-chain";
+import { dynamicsConfig, validateDynamicsConfig } from "../src/emotion-visual/tether/dynamics/config";
+import type { DynamicsConfig, DynamicsMods } from "../src/emotion-visual/tether/dynamics/types";
 
 function freshConfig(): DynamicsConfig {
     return JSON.parse(JSON.stringify(dynamicsConfig)) as DynamicsConfig;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { BodyRuntime, bodyCatalog, validateBodyCatalog } from "../src/live2d/body";
-import type { BodyCatalog } from "../src/live2d/body";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { BodyRuntime, bodyCatalog, validateBodyCatalog } from "../src/emotion-visual/body";
+import type { BodyCatalog } from "../src/emotion-visual/body";
 
 function fakeRuntime(): CoordRuntime {
     const host: RuntimeHost = {

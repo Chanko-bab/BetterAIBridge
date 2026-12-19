@@ -1,8 +1,8 @@
 import {describe, expect, it} from "vitest";
-import {AI_ADOPT_CONFIDENCE, mergeWiringRows, parseWiringResult} from "../src/tether/wiring/merge";
-import type {WiringRow} from "../src/tether/wiring/merge";
-import type {WiringManifest} from "../src/tether/wiring/manifest";
-import type {ProbeRow} from "../src/tether/probe";
+import {AI_ADOPT_CONFIDENCE, mergeWiringRows, parseWiringResult} from "../src/emotion-visual/tether/wiring/merge";
+import type {WiringRow} from "../src/emotion-visual/tether/wiring/merge";
+import type {WiringManifest} from "../src/emotion-visual/tether/wiring/manifest";
+import type {ProbeRow} from "../src/emotion-visual/tether/probe";
 
 const manifest = {
     params: [{id: "ParamAngleX"}, {id: "ParamBodyAngleZ"}],

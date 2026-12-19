@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cs, resolve, validate } from "../src/tether/coordinateSystem";
-import { CoordRuntime, DEFAULT_GAINS, DEFAULT_OFFSETS } from "../src/tether/runtime";
+import { cs, resolve, validate } from "../src/emotion-visual/tether/coordinateSystem";
+import { CoordRuntime, DEFAULT_GAINS, DEFAULT_OFFSETS } from "../src/emotion-visual/tether/runtime";
 
 describe("FaceRedLine 提线层", () => {
     it("以提线层追加，不改十线几何框架", () => {

@@ -5,14 +5,14 @@
  * 把运行时与叠层接起来，并把「提线 → 空间」的位移回灌交给注入的 setOffset。
  */
 
-import { CoordRuntime } from "../tether/runtime";
-import { DynamicsLayer, type DynamicsDebug, type ProfileName } from "../tether/dynamics";
-import { BodyRuntime } from "./body";
-import type { BodyAssetPort } from "./body";
-import { makeStageAdapter } from "../tether/stageAdapter";
-import { mountDebugOverlay, type DebugOverlayHandle } from "../tether/debugOverlay";
-import type { RegionSpec } from "../tether/inputMap";
-import type { DofCalib } from "../tether/coordinateSystem";
+import { CoordRuntime } from "../emotion-visual/tether/runtime";
+import { DynamicsLayer, type DynamicsDebug, type ProfileName } from "../emotion-visual/tether/dynamics";
+import { BodyRuntime } from "../emotion-visual/body";
+import type { BodyAssetPort } from "../emotion-visual/body";
+import { makeStageAdapter } from "../emotion-visual/tether/stageAdapter";
+import { mountDebugOverlay, type DebugOverlayHandle } from "../emotion-visual/tether/debugOverlay";
+import type { RegionSpec } from "../emotion-visual/tether/inputMap";
+import type { DofCalib } from "../emotion-visual/tether/coordinateSystem";
 import type { InternalModel } from "./session";
 
 export interface TetherDeps {

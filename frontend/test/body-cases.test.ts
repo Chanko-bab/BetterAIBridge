@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateBodyCatalog } from '../src/live2d/body/catalog';
+import { validateBodyCatalog } from '../src/emotion-visual/body/catalog';
 
 function makeCatalog(): Record<string, unknown> {
   return {

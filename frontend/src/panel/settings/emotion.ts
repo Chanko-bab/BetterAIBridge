@@ -1,7 +1,7 @@
 // 设置 · 情绪底色：只有 style=自定义 的智能体有这一区，数值由保姆生成、界面只读。
 import {AppService} from "../../../bindings/betteraibridge";
 import {EMOTION_LABELS, esc, toast} from "../core";
-import {formatSeedValue} from "../emotion-display";
+import {formatSeedValue} from "../../emotion-visual/ui/emotion-display";
 import type {SettingsCtx} from "./context";
 import type {CustomStyleProfile} from "../types";
 

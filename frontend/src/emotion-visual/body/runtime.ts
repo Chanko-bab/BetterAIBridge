@@ -2,9 +2,9 @@
  * 身体运行时：把神的慢姿态与形的快动作换算成 27 DOF 目标并写入提线运行时。
  * case 模式走线性直接覆盖，legacy 神/形保持原弹簧路径。
  */
-import { CoordRuntime, capabilityDiagnostics } from "../../tether/runtime";
-import { dynamicsConfig } from "../../tether/dynamics";
-import type { ProfileName } from "../../tether/dynamics";
+import { CoordRuntime, capabilityDiagnostics } from "../tether/runtime";
+import { dynamicsConfig } from "../tether/dynamics";
+import type { ProfileName } from "../tether/dynamics";
 import { BodyAssetLayer } from "./asset-layer";
 import { bodyCatalog as defaultCatalog, validateBodyCatalog } from "./catalog";
 import { clamp, clampPriority } from "./curve";

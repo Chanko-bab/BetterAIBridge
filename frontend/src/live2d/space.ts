@@ -9,7 +9,7 @@
  * - `setRefresh`：本空间改完画布尺寸后，回调提线的叠层刷新（overlay.refresh）。
  */
 
-import type { RegionSpec } from "../tether/inputMap";
+import type { RegionSpec } from "../emotion-visual/tether/inputMap";
 import type { ViewSettings } from "./types";
 
 /** 模型缩到舞台的 94%，留一点呼吸空间 */

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { dynamicsConfig } from "../src/tether/dynamics/config";
-import type { DynamicsHeadBand } from "../src/tether/dynamics";
-import type { DynamicsConfig } from "../src/tether/dynamics/types";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { dynamicsConfig } from "../src/emotion-visual/tether/dynamics/config";
+import type { DynamicsHeadBand } from "../src/emotion-visual/tether/dynamics";
+import type { DynamicsConfig } from "../src/emotion-visual/tether/dynamics/types";
 
 const DT = 1 / 60;
 

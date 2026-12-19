@@ -2,7 +2,7 @@
 // 返回设置由调用方传入的 reload 完成，避免本文件反向依赖 page.ts。
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, fmtBytes, settle} from "../core";
-import {emotionBarGeometry, formatSigned, rawToEmotionDisplay} from "../emotion-display";
+import {emotionBarGeometry, formatSigned, rawToEmotionDisplay} from "../../emotion-visual/ui/emotion-display";
 import type {PanelCtx} from "../shell";
 import {bindDebug, debugSection} from "./detail-debug";
 

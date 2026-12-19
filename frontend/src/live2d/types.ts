@@ -7,10 +7,10 @@
  * 以及后续 `motion/expression/voice/micro/space/tether/probe/frame/stage`。
  */
 
-import type { ParamInfo, Shot } from "../tether/probe";
-import type { DofCalib } from "../tether/coordinateSystem";
-import type { DynamicsDebug, ProfileName } from "../tether/dynamics/types";
-import type { BodyRuntime } from "./body";
+import type { ParamInfo, Shot } from "../emotion-visual/tether/probe";
+import type { DofCalib } from "../emotion-visual/tether/coordinateSystem";
+import type { DynamicsDebug, ProfileName } from "../emotion-visual/tether/dynamics/types";
+import type { BodyRuntime } from "../emotion-visual/body";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
 

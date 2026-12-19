@@ -3,7 +3,7 @@
  * 与 coordinate-system.json 同一原则：唯一事实源在 JSON，消费层只读。
  */
 
-import raw from "../../../../tether/dynamics.json";
+import raw from "../../../../../tether/dynamics.json";
 import { cs } from "../coordinateSystem";
 import { driverKindMap, parseCouplingSource } from "./couplings";
 import type {

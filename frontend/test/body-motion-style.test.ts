@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { BodyRuntime, bodyCatalog, validateBodyCatalog } from "../src/live2d/body";
-import { applyFormPath, motionPathScale } from "../src/live2d/body/form-plan";
-import { buildGodBaseNorms } from "../src/live2d/body/legacy-plan";
-import { buildManagedDofs } from "../src/live2d/body/managed";
-import type { BodyCatalog, FaceSpec, FormSpec, GodSpec } from "../src/live2d/body";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
+import { BodyRuntime, bodyCatalog, validateBodyCatalog } from "../src/emotion-visual/body";
+import { applyFormPath, motionPathScale } from "../src/emotion-visual/body/form-plan";
+import { buildGodBaseNorms } from "../src/emotion-visual/body/legacy-plan";
+import { buildManagedDofs } from "../src/emotion-visual/body/managed";
+import type { BodyCatalog, FaceSpec, FormSpec, GodSpec } from "../src/emotion-visual/body";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 
 function dynamicForm(catalog: BodyCatalog): FormSpec {
     return catalog.forms.find((form) => form.kind === "dynamic" && form.default)!;

@@ -2,7 +2,7 @@
  * 换神过渡的纯计算：输入当前快照与目标静态视线，输出该时刻的头/眼/捕线姿态。
  * 三阶段仅表示节奏：进入 → 无形 → 退出；连续插值不制造无动态形状态。
  */
-import type { ProfileName } from "../../tether/dynamics";
+import type { ProfileName } from "../tether/dynamics";
 import { DEFAULT_FORMLESS_CURVES, sampleFormlessCurve, type FormlessCurves } from "./form-library";
 
 export interface TransitionVec {

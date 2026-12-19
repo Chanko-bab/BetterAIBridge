@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import rawLibrary from "../../tether/form-library.json";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { BodyRuntime } from "../src/live2d/body";
-import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
-import { BodyBridge, applyBodyCommand, buildBodySnapshot, buildBodyVocabulary } from "../src/live2d/body/bridge";
-import { resolveLegacyFormAlias, resolveLibraryForm } from "../src/live2d/body/form-library";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { BodyRuntime } from "../src/emotion-visual/body";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { BodyBridge, applyBodyCommand, buildBodySnapshot, buildBodyVocabulary } from "../src/emotion-visual/body/bridge";
+import { resolveLegacyFormAlias, resolveLibraryForm } from "../src/emotion-visual/body/form-library";
 import type { Live2DStageHandle } from "../src/live2d/types";
 
 function fakeRuntime(): CoordRuntime {

@@ -1,5 +1,5 @@
-import { cs } from "../../tether/coordinateSystem";
-import { restGeometry } from "../../tether/runtime";
+import { cs } from "../tether/coordinateSystem";
+import { restGeometry } from "../tether/runtime";
 import { clamp } from "./curve";
 
 export interface ManagedDof {

@@ -1,8 +1,8 @@
 // 标定入口：预提取（秒级）→ 已有存档则回显 → 否则「开始对接」走深提取 → 结果页。
 // 三个视图各自在 calib-saved / calib-result / calib-ai 里，这里只做编排与状态传递。
-import {checkCalib, toCalib} from "../../tether/probe";
-import type {ProbeTable} from "../../tether/probe";
-import {runDeepExtract, runPreExtract} from "../../tether/probeRunner";
+import {checkCalib, toCalib} from "../../emotion-visual/tether/probe";
+import type {ProbeTable} from "../../emotion-visual/tether/probe";
+import {runDeepExtract, runPreExtract} from "../../emotion-visual/tether/probeRunner";
 import type {Live2DModelInfo} from "../../../bindings/betteraibridge/models";
 import {esc, toast} from "../core";
 import {calibKey, closeCalibModals, live2dModelName, loadSavedTable} from "./storage";

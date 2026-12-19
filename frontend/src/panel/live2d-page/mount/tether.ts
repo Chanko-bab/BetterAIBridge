@@ -1,8 +1,8 @@
 // 立绘页「提线」侧栏：21 行冻结参数 + 3 条提线层，一条线一块，拖动即写回舞台。
 // 与画布上的几何框架双向同步（画布拖动 → 滑条回写）。
 import type {Live2DStageHandle} from "../../../live2d-stage";
-import {cs, dofByKey} from "../../../tether/coordinateSystem";
-import {restGeometry} from "../../../tether/runtime";
+import {cs, dofByKey} from "../../../emotion-visual/tether/coordinateSystem";
+import {restGeometry} from "../../../emotion-visual/tether/runtime";
 import {
     eyeWorldLimits,
     eyeWorldOf,
@@ -10,9 +10,9 @@ import {
     solveEyeDrag,
     solveHeadDrag,
     type Vec2,
-} from "../../../tether/worldEye";
+} from "../../../emotion-visual/tether/worldEye";
 import {toast} from "../../core";
-import {createBodyDebug} from "./body-debug";
+import {createBodyDebug} from "../../../emotion-visual/debug/body-debug";
 
 export const DOF_CN: Record<string, string> = {
     x: "x", y: "y", depth: "前倾", tilt: "歪头",

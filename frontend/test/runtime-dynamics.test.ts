@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import type { DofCalib } from "../src/tether/coordinateSystem";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import type { DofCalib } from "../src/emotion-visual/tether/coordinateSystem";
 
 function fakeHost(): { host: RuntimeHost; values: Map<string, number> } {
     const values = new Map<string, number>();

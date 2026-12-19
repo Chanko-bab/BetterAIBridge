@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import {
     BodyRuntime,
     bodyCatalog,
@@ -8,11 +8,11 @@ import {
     resolveEmotionSelection,
     resolveVisualEmotionGod,
     validateBodyCatalog,
-} from "../src/live2d/body";
-import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
-import type { BodyCatalog, BodyDebugRestore, LowerGodSpec } from "../src/live2d/body";
-import { fillCatalogMaps, fillEmotionMaps } from "../src/live2d/body/catalog-maps";
-import { applyBodyCommand, buildBodySnapshot, buildBodyVocabulary } from "../src/live2d/body/bridge";
+} from "../src/emotion-visual/body";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import type { BodyCatalog, BodyDebugRestore, LowerGodSpec } from "../src/emotion-visual/body";
+import { fillCatalogMaps, fillEmotionMaps } from "../src/emotion-visual/body/catalog-maps";
+import { applyBodyCommand, buildBodySnapshot, buildBodyVocabulary } from "../src/emotion-visual/body/bridge";
 import type { Live2DStageHandle } from "../src/live2d/types";
 
 function fakeHost(): RuntimeHost {

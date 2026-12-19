@@ -9,7 +9,7 @@
 
 import type { BootedRenderer } from "./boot";
 import type { InternalModel } from "./session";
-import type { ParamInfo, Shot } from "../tether/probe";
+import type { ParamInfo, Shot } from "../emotion-visual/tether/probe";
 
 /** 定帧时间戳：固定值即可，只用于喂引擎（此处不推进时间） */
 const PROBE_CLOCK = 1000;

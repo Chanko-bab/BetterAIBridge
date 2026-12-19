@@ -8,7 +8,7 @@ import {
     headLimits,
     solveEyeDrag,
     solveHeadDrag,
-} from "../src/tether/worldEye";
+} from "../src/emotion-visual/tether/worldEye";
 
 describe("眼线几何范围", () => {
     it("头线活动 ±30/±20，眼线相对头线中心 ±28/±18，眼点世界范围 ±58/±38", () => {

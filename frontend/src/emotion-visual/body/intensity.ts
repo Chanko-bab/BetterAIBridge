@@ -1,5 +1,5 @@
-import { dynamicsConfig } from "../../tether/dynamics";
-import type { ProfileName } from "../../tether/dynamics";
+import { dynamicsConfig } from "../tether/dynamics";
+import type { ProfileName } from "../tether/dynamics";
 
 function clamp(v: number, lo: number, hi: number): number {
     return Math.min(hi, Math.max(lo, v));

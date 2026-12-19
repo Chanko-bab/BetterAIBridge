@@ -1,11 +1,11 @@
 // AI 补全（保姆）：生成探测包 → 让视觉模型逐行看图 → 合并回标定表。
 // 只处理「结果页已渲染」之后的三个按钮，不负责页面结构。
 import {Call} from "@wailsio/runtime";
-import {checkCalib, finalize, toCalib} from "../../tether/probe";
-import type {ProbeTable} from "../../tether/probe";
-import {buildPrompt} from "../../tether/wiring/prompt";
-import {capturePairs} from "../../tether/wiring/capture";
-import {mergeWiringRows, parseWiringResult} from "../../tether/wiring/merge";
+import {checkCalib, finalize, toCalib} from "../../emotion-visual/tether/probe";
+import type {ProbeTable} from "../../emotion-visual/tether/probe";
+import {buildPrompt} from "../../emotion-visual/tether/wiring/prompt";
+import {capturePairs} from "../../emotion-visual/tether/wiring/capture";
+import {mergeWiringRows, parseWiringResult} from "../../emotion-visual/tether/wiring/merge";
 import {toast} from "../core";
 import {calibKey} from "./storage";
 import type {CalibCtx} from "./calib-context";

@@ -3,8 +3,8 @@ import {
     GOD_TRANSITION_NEAR_EYE_MS,
     computeGodTransitionFrame,
     type TransitionSnapshot,
-} from "../src/live2d/body/god-transition";
-import { libraryFormlessConfig } from "../src/live2d/body/form-library";
+} from "../src/emotion-visual/body/god-transition";
+import { libraryFormlessConfig } from "../src/emotion-visual/body/form-library";
 
 const start: TransitionSnapshot = {
     head: { x: 0, y: 0 },

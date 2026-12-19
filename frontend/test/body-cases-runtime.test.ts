@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { cs } from "../src/tether/coordinateSystem";
-import { BodyRuntime, solveIntensity, validateBodyCatalog } from "../src/live2d/body";
-import type { BodyCatalog, BodyRuntimeOptions } from "../src/live2d/body";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { cs } from "../src/emotion-visual/tether/coordinateSystem";
+import { BodyRuntime, solveIntensity, validateBodyCatalog } from "../src/emotion-visual/body";
+import type { BodyCatalog, BodyRuntimeOptions } from "../src/emotion-visual/body";
 
 function fakeHost(hasParam: (id: string) => boolean = () => true): { host: RuntimeHost; values: Map<string, number> } {
     const values = new Map<string, number>();

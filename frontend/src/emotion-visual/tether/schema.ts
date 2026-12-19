@@ -6,7 +6,7 @@
  * 职责：加载 JSON → 校验 → 提供类型化内存形态与按 id 查表。
  * 不负责"几何值怎么变成 Live2D 参数"——那在 resolve.ts。
  */
-import rawJson from "../../../tether/coordinate-system.json";
+import rawJson from "../../../../tether/coordinate-system.json";
 import type { Dof, FrameId, FrameSpec, LineId, LineSpec } from "./types";
 
 export interface CoordSystem {

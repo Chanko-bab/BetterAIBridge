@@ -3,7 +3,7 @@
  * expression / motion 通道。能力检查在调用方；这里只做转发与复位。
  */
 
-import { parseMotionId, type MotionCapability } from "../motion";
+import { parseMotionId, type MotionCapability } from "../../live2d/motion";
 import type { BodyAssetPort } from "./types";
 
 export interface BodyAssetAdapterDeps {

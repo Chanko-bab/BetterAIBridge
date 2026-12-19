@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyCatalog } from "../src/live2d/body";
+import { bodyCatalog } from "../src/emotion-visual/body";
 import {
     EYE_ORDER,
     HEAD_LAYOUT,
@@ -7,7 +7,7 @@ import {
     expressionLineLabels,
     parsePoseCase,
     postureVisualCount,
-} from "../src/live2d/body/visual-layer";
+} from "../src/emotion-visual/body/visual-layer";
 
 describe("调试抽屉视觉层姿态分组", () => {
     const lowers = bodyCatalog.lowerGods ?? [];

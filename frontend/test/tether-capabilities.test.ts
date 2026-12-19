@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { cs } from "../src/tether/coordinateSystem";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { BodyRuntime } from "../src/live2d/body";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { cs } from "../src/emotion-visual/tether/coordinateSystem";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { BodyRuntime } from "../src/emotion-visual/body";
 
 const DAFEIYU_MISSING_KEYS = [
     "ShoulderLine.y",

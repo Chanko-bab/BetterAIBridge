@@ -1,7 +1,7 @@
 // 设置 · 详细页里的「情绪调试（开发）」：只给开发看的分段/半衰期/曲线，读数不写回。
 import {AppService} from "../../../bindings/betteraibridge";
 import {EMOTION_LABELS, drawEmotionChart, esc, settle} from "../core";
-import {formatSigned} from "../emotion-display";
+import {formatSigned} from "../../emotion-visual/ui/emotion-display";
 
 type EmotionDebugView = {
     style?: string;

@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { BodyRuntime, type BodyAssetPort } from "../src/live2d/body";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { BodyRuntime, type BodyAssetPort } from "../src/emotion-visual/body";
 import {
     BodyBridge,
     applyBodyCommand,
     buildBodySnapshot,
     buildBodyVocabulary,
-} from "../src/live2d/body/bridge";
+} from "../src/emotion-visual/body/bridge";
 import type { Live2DStageHandle } from "../src/live2d/types";
 
 function fakeHost(): RuntimeHost {

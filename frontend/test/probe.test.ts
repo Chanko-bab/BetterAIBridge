@@ -7,9 +7,9 @@ import {
     preExtract,
     toCalib,
     toMarkdown,
-} from "../src/tether/probe";
-import type {ParamInfo, ProbeRow} from "../src/tether/probe";
-import {cs} from "../src/tether/coordinateSystem";
+} from "../src/emotion-visual/tether/probe";
+import type {ParamInfo, ProbeRow} from "../src/emotion-visual/tether/probe";
+import {cs} from "../src/emotion-visual/tether/coordinateSystem";
 
 const totalDofs = cs.lines.reduce((n, line) => n + line.dofs.length, 0);
 

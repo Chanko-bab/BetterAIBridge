@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { BodyRuntime, bodyCatalog } from "../src/live2d/body";
-import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
 import {
     GOD_TRANSITION_NEAR_EYE_MS,
     classifyGodDistance,
     computeGodTransitionFrame,
     transitionBlinkScale,
     type TransitionSnapshot,
-} from "../src/live2d/body/god-transition";
+} from "../src/emotion-visual/body/god-transition";
 
 function fakeHost(): RuntimeHost {
     return { hasParam: () => true, writeParam: () => undefined };

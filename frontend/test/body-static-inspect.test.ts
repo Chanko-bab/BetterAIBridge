@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { cs } from "../src/tether/coordinateSystem";
-import { BodyRuntime, bodyCatalog } from "../src/live2d/body";
-import { caseTargetsForScale, resolveCase } from "../src/live2d/body/case-plan";
-import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
-import type { GodSpec } from "../src/live2d/body";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { cs } from "../src/emotion-visual/tether/coordinateSystem";
+import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
+import { caseTargetsForScale, resolveCase } from "../src/emotion-visual/body/case-plan";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import type { GodSpec } from "../src/emotion-visual/body";
 
 function fakeHost(): { host: RuntimeHost; values: Map<string, number> } {
     const values = new Map<string, number>();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { BodyRuntime, bodyCatalog } from "../src/live2d/body";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
 import {
     computeBehaviorProfile,
     resolveEmotionGod,
@@ -9,11 +9,11 @@ import {
     resolveStreamerGod,
     rollLowerGod,
     EmotionSelector,
-} from "../src/live2d/body/behavior";
-import { IdleLayer } from "../src/live2d/body/idle-layer";
-import { CaseRuntime } from "../src/live2d/body/case-runtime";
-import { resolveCase } from "../src/live2d/body/case-plan";
-import { createDebugEmotionValues, type DebugEmotionValues } from "../src/live2d/body/debug-emotion";
+} from "../src/emotion-visual/body/behavior";
+import { IdleLayer } from "../src/emotion-visual/body/idle-layer";
+import { CaseRuntime } from "../src/emotion-visual/body/case-runtime";
+import { resolveCase } from "../src/emotion-visual/body/case-plan";
+import { createDebugEmotionValues, type DebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
 
 function values(overrides: Partial<DebugEmotionValues> = {}): DebugEmotionValues {
     return { ...createDebugEmotionValues(), ...overrides };

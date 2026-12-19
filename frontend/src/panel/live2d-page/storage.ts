@@ -1,8 +1,8 @@
 // 立绘的本地状态：标定表的读写、标定/接线模态的互斥关闭、剪贴板兜底。
 // 这些函数不需要页面闭包，搬出来给 live2d.ts 和两个模态共用。
-import {parseProbeTable, toCalib} from "../../tether/probe";
-import type {ProbeTable} from "../../tether/probe";
-import type {DofCalib} from "../../tether/coordinateSystem";
+import {parseProbeTable, toCalib} from "../../emotion-visual/tether/probe";
+import type {ProbeTable} from "../../emotion-visual/tether/probe";
+import type {DofCalib} from "../../emotion-visual/tether/coordinateSystem";
 import type {Live2DModelInfo} from "../../../bindings/betteraibridge/models";
 import type {Live2DStageHandle} from "../../live2d-stage";
 

@@ -3,8 +3,8 @@ import {
     DEBUG_EMOTION_KEYS,
     createDebugEmotionValues,
     projectEmotionGod,
-} from "../src/live2d/body/debug-emotion";
-import type { GodSpec } from "../src/live2d/body/types";
+} from "../src/emotion-visual/body/debug-emotion";
+import type { GodSpec } from "../src/emotion-visual/body/types";
 
 const gods: GodSpec[] = [
     { id: "neutral", label: "自然", targets: {}, emotion: [] },

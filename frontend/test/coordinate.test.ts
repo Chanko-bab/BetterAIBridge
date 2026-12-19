@@ -6,8 +6,8 @@ import {
     resolve,
     serializeCoordState,
     validate,
-} from "../src/tether/coordinateSystem";
-import type {CoordState, DofCalib} from "../src/tether/coordinateSystem";
+} from "../src/emotion-visual/tether/coordinateSystem";
+import type {CoordState, DofCalib} from "../src/emotion-visual/tether/coordinateSystem";
 
 const pickDof = (() => {
     const line = cs.lines.find((l) => l.dofs.some((d) => d.param.target !== "stage"))!;

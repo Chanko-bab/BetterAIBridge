@@ -1,7 +1,7 @@
 // 接线模态：不跑像素深提取，只把人的判断（参数 / 负号）写进标定表并立即生效。
-import {finalize, toCalib} from "../../tether/probe";
-import type {ProbeTable} from "../../tether/probe";
-import {runPreExtract} from "../../tether/probeRunner";
+import {finalize, toCalib} from "../../emotion-visual/tether/probe";
+import type {ProbeTable} from "../../emotion-visual/tether/probe";
+import {runPreExtract} from "../../emotion-visual/tether/probeRunner";
 import type {Live2DModelInfo} from "../../../bindings/betteraibridge/models";
 import type {Live2DStageHandle} from "../../live2d-stage";
 import {esc, toast} from "../core";

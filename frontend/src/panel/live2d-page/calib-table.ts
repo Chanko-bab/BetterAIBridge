@@ -1,5 +1,5 @@
 // 标定表的渲染片段：已存标定与深提取结果共用同一张表。
-import type {ProbeTable} from "../../tether/probe";
+import type {ProbeTable} from "../../emotion-visual/tether/probe";
 import {esc} from "../core";
 
 /** 一行一条「线·DOF → 绑定参数」。 */

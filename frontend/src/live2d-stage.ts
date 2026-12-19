@@ -6,13 +6,13 @@
  * 不认智能体、不认页面、不认 AppService，立绘页怎么摆由调用方决定。
  */
 
-import { mapHeadCapture, mapGaze } from "./tether/inputMap";
-import type { DofCalib } from "./tether/coordinateSystem";
+import { mapHeadCapture, mapGaze } from "./emotion-visual/tether/inputMap";
+import type { DofCalib } from "./emotion-visual/tether/coordinateSystem";
 import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/boot";
 import { idHandleName, openSession } from "./live2d/session";
 import { createExpression } from "./live2d/expression";
 import { createMotion, motionCapabilities } from "./live2d/motion";
-import { createBodyAssetPort } from "./live2d/body/assets";
+import { createBodyAssetPort } from "./emotion-visual/body/assets";
 import { createFrame } from "./live2d/frame";
 import { createProbe } from "./live2d/probe";
 import { createShell } from "./live2d/shell";

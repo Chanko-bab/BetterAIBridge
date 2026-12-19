@@ -1,6 +1,6 @@
 // 深提取的结果页：判定（通过/部分完成）+ 标定表 + 待确认行 + 复制 + AI 补全入口。
-import {summarize, toMarkdown} from "../../tether/probe";
-import type {CalibCheck, ProbeTable} from "../../tether/probe";
+import {summarize, toMarkdown} from "../../emotion-visual/tether/probe";
+import type {CalibCheck, ProbeTable} from "../../emotion-visual/tether/probe";
 import {esc, toast} from "../core";
 import {copyText} from "./storage";
 import {tableHtmlOf} from "./calib-table";

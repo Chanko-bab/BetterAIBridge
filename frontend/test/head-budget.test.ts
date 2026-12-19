@@ -6,8 +6,8 @@ import {
     computeHeadBudget,
     headAmplitudeFactor,
     isHeadLineKey,
-} from "../src/live2d/body";
-import type { BehaviorProfile } from "../src/live2d/body/behavior";
+} from "../src/emotion-visual/body";
+import type { BehaviorProfile } from "../src/emotion-visual/body/behavior";
 
 function behavior(primaryValue: number): BehaviorProfile {
     return { primaryValue } as BehaviorProfile;

@@ -4,7 +4,7 @@ import {
     formatSigned,
     rawToEmotionDisplay,
     seedToDisplay,
-} from "../src/panel/emotion-display";
+} from "../src/emotion-visual/ui/emotion-display";
 
 describe("情绪显示轴", () => {
     it("内部值转为中心化显示值", () => {

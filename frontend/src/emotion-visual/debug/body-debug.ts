@@ -3,8 +3,8 @@
  * 主显 12 情绪神 + 平静；旧 12 风格库保留兼容入口。边界：只调用 BodyRuntime 公开接口并展示目录。
  */
 
-import type { Live2DStageHandle } from "../../../live2d-stage";
-import type { BodyRuntime } from "../../../live2d/body/runtime";
+import type { Live2DStageHandle } from "../../live2d-stage";
+import type { BodyRuntime } from "../body/runtime";
 import type {
     ActiveGod,
     BodyDebugRestore,
@@ -12,10 +12,10 @@ import type {
     EmotionGodSpec,
     FormPhase,
     LowerGodSpec,
-} from "../../../live2d/body/types";
-import type { ProfileName } from "../../../tether/dynamics";
-import { formFromGodId, isDynamicForm } from "../../../live2d/body/form-plan";
-import type { HeadBudget } from "../../../live2d/body/head-budget";
+} from "../body/types";
+import type { ProfileName } from "../tether/dynamics";
+import { formFromGodId, isDynamicForm } from "../body/form-plan";
+import type { HeadBudget } from "../body/head-budget";
 import {
     DEBUG_EMOTION_BASELINE,
     DEBUG_EMOTION_KEYS,
@@ -23,7 +23,7 @@ import {
     createDebugEmotionValues,
     type DebugEmotionKey,
     type DebugEmotionValues,
-} from "../../../live2d/body/debug-emotion";
+} from "../body/debug-emotion";
 import {
     EYE_LABELS,
     HEAD_LABELS,
@@ -32,8 +32,8 @@ import {
     parsePoseCase,
     postureVisualCount,
     type PoseDirection,
-} from "../../../live2d/body/visual-layer";
-import { EMOTION_LABELS, esc } from "../../core";
+} from "../body/visual-layer";
+import { EMOTION_LABELS, esc } from "../../panel/core";
 
 export interface BodyDebugDeps {
     getStage: () => Live2DStageHandle | null;

@@ -5,8 +5,8 @@
  * 边界：词汇表只报此刻真正存在的资产；事件只报可读短句，供 prompt 的“刚刚/现在”两行使用。
  */
 
-import type {Live2DStageHandle} from "../types";
-import type {ProfileName} from "../../tether/dynamics/types";
+import type {Live2DStageHandle} from "../../live2d/types";
+import type {ProfileName} from "../tether/dynamics/types";
 import { isDynamicForm } from "./form-plan";
 import { librarySpeechInfo, resolveLegacyFormAlias } from "./form-library";
 

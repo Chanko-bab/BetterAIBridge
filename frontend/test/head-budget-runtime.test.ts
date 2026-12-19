@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
-import { DynamicsLayer } from "../src/tether/dynamics";
-import { BodyRuntime } from "../src/live2d/body";
-import type { HeadBudget } from "../src/live2d/body/head-budget";
-import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
+import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
+import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { BodyRuntime } from "../src/emotion-visual/body";
+import type { HeadBudget } from "../src/emotion-visual/body/head-budget";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
 
 function fakeHost(): RuntimeHost {
     return { hasParam: () => true, writeParam: () => undefined };

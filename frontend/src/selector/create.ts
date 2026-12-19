@@ -2,7 +2,7 @@
 import {AppService} from "../../bindings/betteraibridge";
 import type {AgentView, CustomStyleProfile} from "../panel/types";
 import {esc, errText, toast, EMOTION_LABELS} from "../panel/core";
-import {formatSeedValue} from "../panel/emotion-display";
+import {formatSeedValue} from "../emotion-visual/ui/emotion-display";
 import {bindWindowButtons, titlebarMarkup} from "../panel/chrome";
 import {RACES} from "./context";
 

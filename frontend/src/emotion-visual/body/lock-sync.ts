@@ -1,4 +1,4 @@
-import type { CoordRuntime } from "../../tether/runtime";
+import type { CoordRuntime } from "../tether/runtime";
 
 /** 只向动态层下发变化的锁定权限；返回新的锁定集合。 */
 export function syncDynamicsLocks(

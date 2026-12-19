@@ -1,6 +1,6 @@
 // 已存标定的回显：只读事实 + 清除 / 改一行 / 重新标定三个出口。
-import {checkCalib, summarize} from "../../tether/probe";
-import type {ProbeTable} from "../../tether/probe";
+import {checkCalib, summarize} from "../../emotion-visual/tether/probe";
+import type {ProbeTable} from "../../emotion-visual/tether/probe";
 import {toast} from "../core";
 import {esc} from "../core";
 import {clearCalib} from "./storage";

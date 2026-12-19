@@ -3,7 +3,7 @@
  * 边界：只产出三段 FormSpec / 允许列表，不写参数、不碰运行时状态。
  */
 import rawLibrary from "../../../../tether/form-library.json";
-import type { ProfileName } from "../../tether/dynamics";
+import type { ProfileName } from "../tether/dynamics";
 import { sampleCurve } from "./curve";
 import type { CurveKeyframe, FormMotionStyle, FormPath, FormPhase, FormSpec, TransitionSpec } from "./types";
 

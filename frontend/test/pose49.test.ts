@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bodyCatalog, validateBodyCatalog } from "../src/live2d/body";
-import type { BodyCatalog } from "../src/live2d/body";
+import { bodyCatalog, validateBodyCatalog } from "../src/emotion-visual/body";
+import type { BodyCatalog } from "../src/emotion-visual/body";
 import pose49Raw from "../../tether/pose49.json";
 import candidateRaw from "../../tether/body-catalog.pose49.json";
 
