@@ -3,6 +3,7 @@ import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
 import { DynamicsLayer } from "../src/tether/dynamics";
 import { BodyRuntime } from "../src/live2d/body";
 import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
+import rawLibrary from "../../tether/form-library.json";
 import {
     compileLibraryDynamic,
     compileLibraryForm,
@@ -31,6 +32,35 @@ function pathKeys(form: { enter: { path?: Record<string, unknown> }; stay?: { pa
 }
 
 describe("三层形库编译", () => {
+    it("平静动态形使用 31.5s 曲线捕线且幅度/接缝不回归", () => {
+        const raw = rawLibrary as any;
+        const base = raw.templates.dynamic.legacyCurves.stay.path as Record<string, { value: number }[]>;
+        const range = (ks: { value: number }[]) =>
+            Math.max(...ks.map((k) => k.value)) - Math.min(...ks.map((k) => k.value));
+        for (const [profile, stayMs] of [["realistic", 36225], ["anime", 25200]] as const) {
+            const compiled = compileLibraryDynamic("calm", profile, "neutral")!;
+            const path = compiled.form.stay!.path!;
+            expect(compiled.form.stay!.durationMs).toBe(stayMs);
+            const x = path["CaptureLine.x"]!;
+            const y = path["CaptureLine.y"]!;
+            const tilt = path["CaptureLine.tilt"]!;
+            expect(x.length).toBeGreaterThanOrEqual(33);
+            expect(tilt.length).toBeGreaterThanOrEqual(33);
+            expect(x.at(-1)!.value).toBeCloseTo(x[0]!.value, 6);
+            expect(y.at(-1)!.value).toBeCloseTo(y[0]!.value, 6);
+            expect(tilt.at(-1)!.value).toBeCloseTo(tilt[0]!.value, 6);
+            const captureGains = (raw.profileModifiers[profile].dynamic?.captureGains ?? {}) as Record<string, number>;
+            for (const key of ["CaptureLine.x", "CaptureLine.y", "CaptureLine.depth", "CaptureLine.tilt"]) {
+                const gain = captureGains[key.replace("CaptureLine.", "")] ?? 1;
+                expect(range(path[key]!) / gain).toBeCloseTo(range(base[key]), 2);
+            }
+            expect(path["HeadLine.x"]!.length).toBe(25);
+            const xPeak = x.reduce((a, b) => (b.value > a.value ? b : a));
+            const yPeak = y.reduce((a, b) => (b.value > a.value ? b : a));
+            expect(Math.abs(xPeak.atMs - yPeak.atMs)).toBeGreaterThan(500);
+        }
+    });
+
     it("唯一动态模板按神曲线覆盖 + 档位修饰编译，并保留旧动态形 id", () => {
         const calm = compileLibraryDynamic("calm", "realistic", "neutral");
         expect(calm).not.toBeNull();
