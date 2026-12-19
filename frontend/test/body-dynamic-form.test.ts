@@ -92,14 +92,14 @@ describe("BodyRuntime 动态形", () => {
         expect(body.snapshot().formPhase).toBe("stay");
     });
 
-    it("动作形结束后回到当前神的默认动态形", () => {
+    it("旧动作别名进入形库前景，结束后回到当前神的默认动态形", () => {
         const body = new BodyRuntime(fakeRuntime());
         expect(body.enterForm("look_away")).toBe(true);
-        expect(body.snapshot().form).toBe("look_away");
-        body.tick(1_600);
+        expect(body.snapshot().form).toBe("lib_action_glance_left");
+        body.tick(10_000);
         const after = body.snapshot();
-        expect(after.god).toBe("confident");
-        expect(after.form).toBe("firm_breath");
+        expect(after.god).toBe("neutral");
+        expect(after.form).toBe("natural_flow");
         expect(after.formKind).toBe("dynamic");
     });
 

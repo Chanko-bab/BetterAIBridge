@@ -135,33 +135,38 @@ describe("BodyRuntime", () => {
         expect(Number.isFinite(rt.state().FaceRedLine.red)).toBe(true);
     });
 
-    it("形自然播完进入 exit.toGod（可与 enter.fromGod 不同），不回零", () => {
+    it("旧动作形别名进入形库前景，播完后保持逻辑神", () => {
         const { host } = fakeHost();
         const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
         const body = new BodyRuntime(rt, { dynamicForms: false });
         expect(body.enterForm("look_away")).toBe(true);
-        expect(body.snapshot().form).toBe("look_away");
+        expect(body.snapshot().form).toBe("lib_action_glance_left");
         body.tick(100);
         expect(body.snapshot().formElapsedMs).toBeCloseTo(100, 3);
-        body.tick(1400);
+        body.tick(10000);
         expect(body.snapshot().form).toBeNull();
-        expect(body.snapshot().god).toBe("confident");
-        const target = normOf("HeadLine.y", rt.targetState().HeadLine.y);
-        expect(target).toBeGreaterThan(0.05);
-        expect(rt.targetState().HeadLine.y).toBeGreaterThan(0);
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.snapshot().god).toBe("neutral");
     });
 
-    it("enter.fromGod 不符或未知 id 被拒绝且不改变状态", () => {
+    it("未知 id 被拒绝；旧动作别名走形库；自定义形仍校验 enter.fromGod", () => {
         const rt = new CoordRuntime(fakeHost().host);
         const body = new BodyRuntime(rt, { dynamicForms: false });
         expect(body.setGod("ghost")).toBe(false);
         expect(body.enterForm("ghost")).toBe(false);
         expect(body.setFace("ghost")).toBe(false);
-        // 当前是 neutral，stand_tall 需要 confident
-        expect(body.enterForm("stand_tall")).toBe(false);
+        expect(body.enterForm("stand_tall")).toBe(true);
+        expect(body.snapshot().form).toBe("lib_action_stand_tall");
+        expect(body.cancelLibraryForeground()).toBe(true);
+        body.tick(1200);
         expect(body.snapshot().god).toBe("neutral");
         expect(body.snapshot().form).toBeNull();
         expect(rt.targetState().HeadLine.y).toBeCloseTo(0, 6);
+
+        const rt2 = new CoordRuntime(fakeHost().host);
+        const custom = new BodyRuntime(rt2, { catalog: miniCatalog, initialGod: "g2", dynamicForms: false });
+        expect(custom.enterForm("off")).toBe(false);
+        expect(custom.snapshot().god).toBe("g2");
     });
 
     it("offset 叠神基线，absolute 覆盖基线，表情叠加也按强度缩放", () => {
@@ -233,15 +238,15 @@ describe("BodyRuntime", () => {
         expect(degraded.snapshot().god).toBe("confident");
     });
 
-    it("接管冻结时不推进形时间、不重设目标；恢复后继续", () => {
+    it("接管冻结时不推进自定义形时间、不重设目标；恢复后继续", () => {
         const { host } = fakeHost();
         const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { dynamicForms: false });
-        expect(body.enterForm("look_away")).toBe(true);
+        const body = new BodyRuntime(rt, { catalog: miniCatalog, initialGod: "g1", dynamicForms: false });
+        expect(body.enterForm("off")).toBe(true);
         body.setPaused(true);
         body.setTakeover("manual");
         body.tick(5000);
-        expect(body.snapshot().form).toBe("look_away");
+        expect(body.snapshot().form).toBe("off");
         expect(body.snapshot().formElapsedMs).toBe(0);
         expect(body.snapshot().takeover).toBe("manual");
         body.setPaused(false);
@@ -249,34 +254,36 @@ describe("BodyRuntime", () => {
         body.tick(100);
         expect(body.snapshot().formElapsedMs).toBeCloseTo(100, 3);
         body.tick(1400);
-        expect(body.snapshot().god).toBe("confident");
+        expect(body.snapshot().god).toBe("g1");
     });
 
-    it("形完成/取消不污染神的优先级，高优先级形结束后低优先级来源可恢复默认神", () => {
+    it("自定义形完成/取消不污染神的优先级，结束后神切换仍可用", () => {
         const rt = new CoordRuntime(fakeHost().host, undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { dynamicForms: false });
-        expect(body.enterForm("look_away", { priority: 0 })).toBe(true);
+        const body = new BodyRuntime(rt, { catalog: miniCatalog, initialGod: "g1", dynamicForms: false });
+        expect(body.enterForm("off", { priority: 0 })).toBe(true);
         body.tick(1500);
         expect(body.snapshot().form).toBeNull();
-        expect(body.snapshot().god).toBe("confident");
-        expect(body.setGod("neutral")).toBe(true);
+        expect(body.snapshot().god).toBe("g1");
+        expect(body.setGod("g2")).toBe(true);
 
-        expect(body.enterForm("look_away", { priority: 0 })).toBe(true);
+        expect(body.setGod("g1")).toBe(true);
+        expect(body.enterForm("off", { priority: 0 })).toBe(true);
         expect(body.cancelForm()).toBe(true);
-        expect(body.setGod("neutral")).toBe(true);
+        expect(body.setGod("g2")).toBe(true);
     });
 
-    it("residualLock 在形结束/取消后释放，authority 恢复为 1", () => {
+    it("自定义形的 residualLock 在形结束/取消后释放，authority 恢复为 1", () => {
         const rt = new CoordRuntime(fakeHost().host, undefined, undefined, {}, new DynamicsLayer());
-        const body = new BodyRuntime(rt, { dynamicForms: false });
-        expect(body.setGod("intimate")).toBe(true);
-        expect(body.enterForm("nuzzle")).toBe(true);
+        const catalog = structuredClone(miniCatalog);
+        catalog.forms[0].residualLock = ["CaptureLine.tilt"];
+        const body = new BodyRuntime(rt, { catalog, initialGod: "g1", dynamicForms: false });
+        expect(body.enterForm("off")).toBe(true);
         expect(rt.debugDynamics()?.authority["CaptureLine.tilt"]).toBe(0);
 
         expect(body.cancelForm()).toBe(true);
         expect(rt.debugDynamics()?.authority["CaptureLine.tilt"]).toBe(1);
 
-        expect(body.enterForm("nuzzle")).toBe(true);
+        expect(body.enterForm("off")).toBe(true);
         body.tick(1400);
         expect(body.snapshot().form).toBeNull();
         expect(rt.debugDynamics()?.authority["CaptureLine.tilt"]).toBe(1);

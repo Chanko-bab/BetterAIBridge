@@ -70,6 +70,7 @@ describe("身体词汇表与快照", () => {
             fromGod: "neutral",
             toGod: "confident",
             label: "移开视线",
+            legacy: true,
         });
         expect(vocab.faces.map((f) => f.id)).toEqual(["soft_smile", "blush"]);
         expect(vocab.assets).toEqual([
@@ -135,7 +136,8 @@ describe("身体命令应用", () => {
 
         const form = applyBodyCommand(stage, { kind: "form", id: "stand_tall", priority: 2 });
         expect(form.ok).toBe(true);
-        expect(form.event?.label).toBe("站直");
+        expect(form.event?.id).toBe("action:stand_tall");
+        expect(form.event?.label).toContain("站直");
 
         const face = applyBodyCommand(stage, { kind: "face", id: "blush", priority: 2 });
         expect(face.ok).toBe(true);
@@ -213,15 +215,15 @@ describe("BodyBridge 上报", () => {
             expect(calls).toHaveLength(2);
 
             expect(await bridge.handleCommand({ kind: "form", id: "stand_tall", priority: 0 })).toBe(true);
-            expect(body.snapshot().form).toBe("stand_tall");
+            expect(body.snapshot().form).toBe("lib_action_stand_tall");
             body.tick(1700);
             expect(body.snapshot().form).toBeNull();
             // 自然完成：轮询发现变化并自动补事件（离开 confident，回到 neutral）
             await bridge.flush(false);
             expect(calls).toHaveLength(4);
             expect(calls[3].payload.event).toBeTruthy();
-            expect((calls[3].payload.snapshot as { god: string }).god).toBe("neutral");
-            expect((calls[3].payload.event as { label: string }).label).toBe("摆出自然的姿态");
+            expect((calls[3].payload.snapshot as { god: string }).god).toBe("confident");
+            expect((calls[3].payload.event as { label: string }).label).toBe("摆出自信的姿态");
         } finally {
             bridge.stop();
         }

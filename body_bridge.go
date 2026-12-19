@@ -43,6 +43,7 @@ type BodyVocabEntry struct {
 	FromGod string   `json:"fromGod,omitempty"`
 	ToGod   string   `json:"toGod,omitempty"`
 	Play    string   `json:"play,omitempty"`
+	Legacy  bool     `json:"legacy,omitempty"`
 }
 
 type BodyVocabulary struct {
@@ -289,7 +290,7 @@ func bodyAliasText(e BodyVocabEntry) string {
 
 func renderBodyVocabulary(snapshot BodySnapshot, vocab BodyVocabulary) string {
 	var b strings.Builder
-	b.WriteString("需要改变身体时，只在回复最后单独一行写 <<body:类型:id>>（类型=god/lower/form/action/speech/face/expr/profile；例 <<body:form:look_away>>、<<body:action:small_nod>>）。")
+	b.WriteString("需要改变身体时，只在回复最后单独一行写 <<body:类型:id>>（类型=god/lower/form/action/speech/face/expr/profile；例 <<body:god:confident>>、<<body:action:small_nod>>）。")
 	b.WriteString("每轮最多一个；只用下列 id；关闭脸/表情用 id=none，结束形用 <<body:form:none>>，结束形库动作/说话用 <<body:action:none>>，说话开关 <<body:speech:on>> / <<body:speech:off>>。不给数字参数，不解释标记，不需要时不要写。\n")
 	styleID := snapshot.Style
 	if styleID == "" {
@@ -322,6 +323,9 @@ func renderBodyVocabulary(snapshot BodySnapshot, vocab BodyVocabulary) string {
 	b.WriteString("\n当前神可进入的形：")
 	forms := 0
 	for _, e := range vocab.Forms {
+		if e.Legacy {
+			continue
+		}
 		if e.FromGod != "" && styleID != "" && e.FromGod != styleID {
 			continue
 		}

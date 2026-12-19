@@ -216651,6 +216651,44 @@
    }
   }
  },
+ "legacyFormAliases": {
+  "actions": {
+   "look_away": "glance_left",
+   "small_nod": "small_nod",
+   "stand_tall": "stand_tall",
+   "chin_raise": "chin_raise",
+   "scoff": "scoff_side",
+   "plead": "plead_up",
+   "bow": "bow",
+   "scan": "glance_around",
+   "flinch": "flinch",
+   "stretch": "stretch",
+   "shield": "hands_to_chest",
+   "ponder": "ponder_thought",
+   "yawn": "yawn",
+   "doze": "doze",
+   "nuzzle": "nuzzle_soft",
+   "giggle": "giggle_soft",
+   "wink": "wink_right",
+   "bounce": "bounce",
+   "daze": "float_sway",
+   "snap_out": "wide_eyes"
+  },
+  "dynamic": {
+   "natural_flow": "calm",
+   "firm_breath": "pride",
+   "aloof_drift": "disgust",
+   "eager_lean": "shame",
+   "vigil_tense": "surprise",
+   "languid_sink": "calm",
+   "guarded_brace": "anxiety",
+   "weary_droop": "sadness",
+   "still_focus": "calm",
+   "tender_sway": "love",
+   "bouncy_sway": "joy",
+   "vacant_drift": "confusion"
+  }
+ },
  "audit": {
   "actionCount": 78,
   "templateActionCount": 78,
@@ -216697,6 +216735,10 @@
     "tilt": 13
    },
    "layers": 2487
+  },
+  "legacyFormAliases": {
+   "actions": 20,
+   "dynamic": 12
   },
   "warningsSample": [],
   "layerSemantics": {

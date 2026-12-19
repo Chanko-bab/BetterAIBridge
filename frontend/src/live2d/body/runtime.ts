@@ -90,6 +90,7 @@ import {
     compileLibraryForm,
     libraryFormlessConfig,
     listLibraryActions,
+    resolveLegacyFormAlias,
     type CompiledLibraryForm,
     type LibraryActionInfo,
     type LibraryFormKind,
@@ -1696,6 +1697,13 @@ export class BodyRuntime {
         return true;
     }
     enterForm(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+        const legacy = resolveLegacyFormAlias(idOrAlias);
+        if (legacy?.kind === "action") {
+            return this.enterLibraryAction(legacy.targetId, options);
+        }
+        if (legacy?.kind === "emotion") {
+            return this.requestEmotionGod(legacy.targetId, { priority: options.priority });
+        }
         if (this.libraryForeground) return false;
         if (this.godTransition) this.endGodTransition(true);
         const form = this.forms.get(idOrAlias);

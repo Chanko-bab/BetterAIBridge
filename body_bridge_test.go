@@ -24,7 +24,11 @@ func sampleBodyReport() BodyReport {
 				{Kind: "god", ID: "confident", Label: "自信", Aliases: []string{"挺直"}},
 			},
 			Forms: []BodyVocabEntry{
-				{Kind: "form", ID: "look_away", Label: "移开视线", FromGod: "neutral", ToGod: "confident"},
+				{Kind: "form", ID: "look_away", Label: "移开视线", FromGod: "neutral", ToGod: "confident", Legacy: true},
+			},
+			Actions: []BodyVocabEntry{
+				{Kind: "action", ID: "glance_left", Label: "移开视线", Aliases: []string{"移开视线"}},
+				{Kind: "action", ID: "small_nod", Label: "轻点头", Aliases: []string{"轻点头"}},
 			},
 			Faces: []BodyVocabEntry{
 				{Kind: "face", ID: "soft_smile", Label: "浅笑", Aliases: []string{"微笑"}},
@@ -83,6 +87,9 @@ func TestBodyVocabularyPromptGateAndCurrentGod(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("词表缺少 %q：%s", want, got)
 		}
+	}
+	if strings.Contains(got, "look_away") {
+		t.Fatalf("旧形不应在提示词中重复列举：%s", got)
 	}
 	if utf8.RuneCountInString(got) > bodyVocabPromptBudgetRunes {
 		t.Fatalf("词表超预算：%d", utf8.RuneCountInString(got))

@@ -4,6 +4,7 @@ import { DynamicsLayer } from "../src/tether/dynamics";
 import { cs } from "../src/tether/coordinateSystem";
 import { BodyRuntime, bodyCatalog, validateBodyCatalog } from "../src/live2d/body";
 import type { BodyCatalog, BodyDebugRestore } from "../src/live2d/body";
+import { compileLibraryForm } from "../src/live2d/body/form-library";
 
 function fakeHost(): { host: RuntimeHost; values: Map<string, number> } {
     const values = new Map<string, number>();
@@ -273,7 +274,7 @@ describe("形三段与无形切换", () => {
         expect(body.snapshot().god).toBe("g2");
     });
 
-    it("生产目录 chin_raise 已迁移为三段形，并能按 enter→stay→exit 播完", () => {
+    it("生产目录 chin_raise 旧 ID 进入形库动作，并按 enter→stay→exit 播完", () => {
         const form = bodyCatalog.forms.find((f) => f.id === "chin_raise");
         expect(form?.enter.from).toEqual({ kind: "god", id: "confident" });
         expect(form?.exit.to).toEqual({ kind: "god", id: "confident" });
@@ -284,13 +285,16 @@ describe("形三段与无形切换", () => {
         const { host } = fakeHost();
         const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
         const body = new BodyRuntime(rt, { initialGod: "confident" });
+        const compiled = compileLibraryForm("action", "chin_raise", body.snapshot().profile, "confident");
+        expect(compiled).not.toBeNull();
         expect(body.enterForm("chin_raise")).toBe(true);
+        expect(body.snapshot().form).toBe("lib_action_chin_raise");
         expect(body.snapshot().formPhase).toBe("enter");
-        body.tick(350);
+        body.tick((compiled!.form.enter.how.durationMs ?? 0) + 1);
         expect(body.snapshot().formPhase).toBe("stay");
-        body.tick(600);
+        body.tick((compiled!.form.stay?.durationMs ?? 0) + 1);
         expect(body.snapshot().formPhase).toBe("exit");
-        body.tick(250);
+        body.tick((compiled!.form.exit.how.durationMs ?? 0) + 1);
         expect(body.snapshot().form).toBe("firm_breath");
         expect(body.snapshot().formPhase).toBe("enter");
         expect(body.snapshot().god).toBe("confident");

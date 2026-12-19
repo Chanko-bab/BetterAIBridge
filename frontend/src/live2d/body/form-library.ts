@@ -124,6 +124,10 @@ interface FormLibraryRaw {
     };
     godRequirements?: Record<string, Requirement>;
     profileModifiers?: Record<string, ProfileModifier>;
+    legacyFormAliases?: {
+        actions?: Record<string, string>;
+        dynamic?: Record<string, string>;
+    };
 }
 
 const library = rawLibrary as unknown as FormLibraryRaw;
@@ -690,4 +694,35 @@ export function librarySpeechInfo(): { id: string; label: string; allowed: boole
 
 export function isLibraryFormId(formId: string): boolean {
     return formId.startsWith("lib_action_") || formId.startsWith("lib_speech_");
+}
+
+export type LegacyFormAlias =
+    | { kind: "action"; targetId: string }
+    | { kind: "emotion"; targetId: string };
+
+/** 旧动作形 ID → 形库动作模板；允许直接传入新模板 ID。 */
+export function resolveLibraryForm(id: string, expected: "action" | "speech"): string | null {
+    const key = id.trim();
+    if (!key) return null;
+    if (expected === "speech") {
+        const speech = library.templates.speech;
+        return speech && (key === speech.id || key === "speech") ? speech.id : null;
+    }
+    const target = library.legacyFormAliases?.actions?.[key] ?? key;
+    return library.templates.actions?.[target] ? target : null;
+}
+
+/** 旧 20 动作形 / 旧 12 动态形统一兼容入口。 */
+export function resolveLegacyFormAlias(id: string): LegacyFormAlias | null {
+    const key = id.trim();
+    if (!key) return null;
+    const action = library.legacyFormAliases?.actions?.[key];
+    if (typeof action === "string" && library.templates.actions?.[action]) {
+        return { kind: "action", targetId: action };
+    }
+    const emotion = library.legacyFormAliases?.dynamic?.[key];
+    if (typeof emotion === "string" && library.godRequirements?.[emotion]) {
+        return { kind: "emotion", targetId: emotion };
+    }
+    return null;
 }

@@ -8,7 +8,7 @@
 import type {Live2DStageHandle} from "../types";
 import type {ProfileName} from "../../tether/dynamics/types";
 import { isDynamicForm } from "./form-plan";
-import { librarySpeechInfo } from "./form-library";
+import { librarySpeechInfo, resolveLegacyFormAlias } from "./form-library";
 
 export interface BodyCommand {
     kind: string;
@@ -30,6 +30,7 @@ export interface BodyVocabEntry {
     fromGod?: string;
     toGod?: string;
     play?: string;
+    legacy?: boolean;
 }
 
 export interface BodyVocabulary {
@@ -97,6 +98,7 @@ export function buildBodyVocabulary(stage: Live2DStageHandle): BodyVocabulary {
             kind: "form",
             id: f.id,
             label: f.label || f.id,
+            legacy: true,
             ...(aliases ? {aliases} : {}),
             ...(f.enter?.fromGod ? {fromGod: f.enter.fromGod} : {}),
             ...(f.exit?.toGod ? {toGod: f.exit.toGod} : {}),
@@ -237,6 +239,25 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
                 if (!before.form) return {ok: true};
                 if (!body.cancelForm()) return {ok: false};
                 return {ok: true, event: godEvent(stage, body.snapshot().god)};
+            }
+            const legacy = resolveLegacyFormAlias(id);
+            if (legacy?.kind === "action") {
+                const action = body.libraryActionList().find((a) => a.id === legacy.targetId && a.allowed);
+                if (!action) return reject("unknown_action", "当前神/档位没有这个动作");
+                if (!body.enterLibraryAction(action.id, {priority})) {
+                    return reject("action_rejected", "当前无法进入该动作");
+                }
+                body.clearReject();
+                return {ok: true, event: {id: `action:${action.id}`, label: `做出${action.label}的动作`}};
+            }
+            if (legacy?.kind === "emotion") {
+                const emotion = resolveEmotionGod(stage, legacy.targetId);
+                if (!emotion) return reject("unknown_god", "没有这个神");
+                if (!body.requestEmotionGod(emotion.id, {priority})) {
+                    return reject("emotion_switch_rejected", "当前无法切换到该情绪神");
+                }
+                body.clearReject();
+                return {ok: true, event: godEvent(stage, emotion.id)};
             }
             const form = resolveForm(stage, id);
             if (!form) return {ok: false};
