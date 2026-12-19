@@ -154,6 +154,10 @@ export class BodyRuntime {
     private readonly stacks = new Map<string, StackGodSpec>();
     private godId = "";
     private emotionId: string | null = null;
+    /** 形内 visualGod 临时覆盖的视觉情绪神；逻辑神仍由 emotionId/lowerIds 保存。 */
+    private visualEmotionId: string | null = null;
+    private visualPrevGodId: string | null = null;
+    private visualPrevCases: ResolvedCase[] = [];
     private stackId: string | null = null;
     private lowerIds: LowerSlots = {};
     private dynamicOverride: string | undefined;
@@ -316,6 +320,47 @@ export class BodyRuntime {
         this.dynamicOverride = undefined;
         this.lowerDrawGod = null;
         this.lowerDrawMemory = {};
+        this.visualEmotionId = null;
+        this.visualPrevGodId = null;
+        this.visualPrevCases = [];
+    }
+    /** 形库 visualGod 覆盖：只换渲染用的 godId/activeCases，不改逻辑情绪与下位槽。 */
+    private applyVisualGodOverride(id: string | null): void {
+        if (!id) {
+            this.clearVisualGodOverride();
+            return;
+        }
+        const emotion = this.emotions.get(id);
+        if (!emotion) return;
+        const selection = resolveEmotionSelection(this.gods, this.lowers, emotion, defaultLowerIds(emotion));
+        if (!selection) return;
+        if (this.visualEmotionId === null) {
+            this.visualPrevGodId = this.godId;
+            this.visualPrevCases = this.activeCases;
+        }
+        this.visualEmotionId = emotion.id;
+        this.godId = selection.styleId;
+        this.activeCases = selection.cases;
+        if (selection.cases.length === 0) this.caseRuntime.clear();
+    }
+    /** 清掉视觉覆盖并恢复逻辑神的渲染态（不抽下位、不启动无形）。 */
+    private clearVisualGodOverride(): void {
+        if (this.visualEmotionId === null) return;
+        this.visualEmotionId = null;
+        const emotion = this.emotionId ? this.emotions.get(this.emotionId) : undefined;
+        const selection = emotion
+            ? resolveEmotionSelection(this.gods, this.lowers, emotion, this.lowerIds)
+            : null;
+        if (selection) {
+            this.godId = selection.styleId;
+            this.activeCases = selection.cases;
+            if (selection.cases.length === 0) this.caseRuntime.clear();
+        } else if (this.visualPrevGodId !== null) {
+            this.godId = this.visualPrevGodId;
+            this.activeCases = this.visualPrevCases;
+        }
+        this.visualPrevGodId = null;
+        this.visualPrevCases = [];
     }
     private drawLowerForEmotion(
         emotion: EmotionGodSpec,
@@ -569,6 +614,7 @@ export class BodyRuntime {
     }
     /** 当前视觉神的头线 p 取值：换神看目标神；calm 取 12 情绪最大；低态为 0。 */
     private visualEmotionValue(): number {
+        if (this.visualEmotionId) return this.emotionValueOf(this.visualEmotionId);
         const targetEmotion = this.godTransition?.target.targetEmotionId ?? this.pendingSwitch?.targetEmotionId;
         if (targetEmotion) return this.emotionValueOf(targetEmotion);
         if (this.emotionId) return this.emotionValueOf(this.emotionId);
@@ -666,7 +712,10 @@ export class BodyRuntime {
         // 自动头线幅度只看行为 p，对所有自动来源（动态形/姿态/表情/换神）同源生效；
         // 显式动作/说话形是“形”，不受情绪 p 预算与头线带截断；只保留物理量程限幅。
         // 参数直调走 direct 层，不经过这里，因此仍可使用 100% 物理量程。
-        const budget = this.inspectHold || this.lowState || this.libraryForeground || explicitForm
+        const visualOverride = this.visualEmotionId !== null;
+        const budget = this.inspectHold || this.lowState
+            || (this.libraryForeground && !visualOverride)
+            || (explicitForm && !visualOverride)
             ? null
             : computeHeadBudget(this.behavior, this.visualEmotionValue());
         this.headBudget = budget;
@@ -1064,10 +1113,16 @@ export class BodyRuntime {
             ? this.libraryForeground
             : null;
         if (library) {
+            const hadVisualOverride = this.visualEmotionId !== null;
+            const logicalEmotionId = this.emotionId;
+            const logicalLowerIds: LowerSlots = { ...this.lowerIds };
+            const logicalStackId = this.stackId;
+            const logicalLowerMemory: LowerDrawMemory = { ...this.lowerDrawMemory };
             this.libraryForeground = null;
             this.assetLayer.stopFormMotion();
             this.activeForm = null;
             this.assetLayer.clearDegradedMotion();
+            this.clearVisualGodOverride();
             if (this.speechWanted && this.startLibrarySpeechInternal(library.priority)) return;
             const pending = this.libraryPending;
             if (pending) {
@@ -1093,6 +1148,24 @@ export class BodyRuntime {
                 if (target.targetEmotionId && this.beginGodTransition(target, target.priority)) return;
                 this.beginFormless(target, target.priority);
                 return;
+            }
+            if (hadVisualOverride && logicalEmotionId) {
+                const emotion = this.emotions.get(logicalEmotionId);
+                const selection = emotion
+                    ? resolveEmotionSelection(this.gods, this.lowers, emotion, logicalLowerIds)
+                    : null;
+                if (emotion && selection) {
+                    const target: PendingSwitch = {
+                        targetGodId: emotion.id,
+                        targetStyleId: selection.styleId,
+                        targetEmotionId: emotion.id,
+                        targetLowerIds: logicalLowerIds,
+                        targetStackId: logicalStackId,
+                        targetLowerMemory: logicalLowerMemory,
+                        priority: this.godPriority,
+                    };
+                    if (this.beginGodTransition(target, this.godPriority)) return;
+                }
             }
             const emotion = this.emotionId ? this.emotions.get(this.emotionId) : undefined;
             if (emotion) {
@@ -1242,6 +1315,9 @@ export class BodyRuntime {
         this.libraryForeground = null;
         this.libraryPending = null;
         this.speechWanted = false;
+        this.visualEmotionId = null;
+        this.visualPrevGodId = null;
+        this.visualPrevCases = [];
         if (this.soloLayer) {
             this.soloLayer = null;
             this.soloSavedForm = null;
@@ -1574,6 +1650,7 @@ export class BodyRuntime {
     }
     private libraryGodId(): string | null {
         if (this.lowState || this.libraryForeground?.wasLowState) return null;
+        if (this.visualEmotionId) return this.visualEmotionId;
         if (this.emotionId) return this.emotionId;
         return this.gods.has(this.godId) ? this.godId : null;
     }
@@ -1611,6 +1688,7 @@ export class BodyRuntime {
             priority,
             wasLowState,
         };
+        this.applyVisualGodOverride(compiled.visualGod ?? null);
         this.apply();
         this.beginFormMotion(this.activeForm);
         return true;
@@ -1690,6 +1768,7 @@ export class BodyRuntime {
         this.brainChanges = null;
         this.streamerEvaluated = false;
         this.runtime.setDynamicsProfile(profile);
+        if (this.visualEmotionId !== null) this.clearVisualGodOverride();
         if (this.autoGodEnabled) {
             if (this.profile === "streamer") {
                 this.streamerEvaluated = true;
@@ -1876,6 +1955,7 @@ export class BodyRuntime {
             god: this.formless ? "formless" : (this.emotionId ?? this.godId),
             ...(this.formless ? {} : { style: this.godId }),
             ...(this.emotionId ? { emotionGod: this.emotionId, lowerGods: this.selectedLowerIds() } : {}),
+            visualEmotionGod: this.visualEmotionId ?? this.emotionId ?? null,
             ...(activeGods.length > 0 ? { activeGods } : {}),
             form: active?.form.id ?? null,
             formElapsedMs: active?.elapsedMs,
@@ -1918,6 +1998,7 @@ export class BodyRuntime {
             god: this.formless ? "formless" : (this.emotionId ?? this.godId),
             style: this.godId,
             emotionGod: this.emotionId,
+            visualEmotionGod: this.visualEmotionId ?? this.emotionId ?? null,
             lowerGods: this.selectedLowerIds(),
             godPriority: this.godPriority,
             activeGods,

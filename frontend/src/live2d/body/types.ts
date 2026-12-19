@@ -218,6 +218,8 @@ export interface BodySnapshot {
     style?: string;
     /** 当前情绪神 ID（仅情绪层激活时）。 */
     emotionGod?: string;
+    /** 当前视觉呈现情绪神（形内 visualGod 覆盖时为被覆盖神，未覆盖时同 emotionGod）。 */
+    visualEmotionGod: string | null;
     /** 当前叠加神 ID（仅叠加神激活时）。 */
     stackGod?: string;
     /** 当前激活的下位神 ID（默认表情也会出现在这里）。 */

@@ -15,6 +15,7 @@ interface RawTemplate {
     id: string;
     kind?: string;
     label?: string;
+    visualGod?: string;
     category?: string;
     summary?: string;
     durationMs?: number;
@@ -37,6 +38,7 @@ interface RawDynamicCurves {
 interface RawDynamicTemplate {
     id: string;
     label?: string;
+    visualGod?: string;
     sourceFormId?: string;
     mode?: "offset" | "absolute";
     basis?: "delta" | "transition";
@@ -47,6 +49,7 @@ interface RawDynamicTemplate {
 interface Modifier {
     allowed?: boolean;
     reason?: string;
+    visualGod?: string;
     lineGains?: Record<string, number>;
     captureGains?: Record<string, number>;
     phaseTimeScales?: Partial<Record<FormPhase, number>>;
@@ -72,6 +75,7 @@ interface RawCaptureLayerSet {
 interface Requirement {
     allowed?: boolean;
     reason?: string;
+    visualGod?: string;
     lineGains?: Record<string, number>;
     captureGains?: Record<string, number>;
     phaseTimeScales?: Partial<Record<FormPhase, number>>;
@@ -81,6 +85,7 @@ interface Requirement {
     formless?: Modifier;
 }
 interface ProfileModifier {
+    visualGod?: string;
     dynamic?: Modifier;
     formless?: Modifier & {
         blinkDurationScale?: number;
@@ -119,6 +124,7 @@ export interface CompiledLibraryForm {
     kind: LibraryFormKind;
     label: string;
     category: string;
+    visualGod: string | null;
 }
 export interface CompiledLibraryDynamic {
     form: FormSpec;
@@ -127,10 +133,36 @@ export interface CompiledLibraryDynamic {
     label: string;
     category: string;
     sourceFormId: string;
+    visualGod: string | null;
 }
 export interface LibraryPolicyOptions {
     /** 调试入口可放开神的动作策略；模板缺失/档位不存在仍会拒绝。 */
     ignorePolicy?: boolean;
+}
+
+/** 形库 visualGod 优先级：档位修饰 > 神要求 > 模板；只接受当前库内存在的情绪神 id。 */
+export function resolveLibraryVisualGod(src: {
+    template?: string | null;
+    requirement?: string | null;
+    modifier?: string | null;
+    validGods: ReadonlySet<string>;
+}): string | null {
+    for (const value of [src.modifier, src.requirement, src.template]) {
+        if (typeof value === "string" && src.validGods.has(value)) return value;
+    }
+    return null;
+}
+
+function configuredValidGods(): Set<string> {
+    return new Set(Object.keys(library.godRequirements ?? {}));
+}
+
+function modifierVisualGod(mods: Modifier[]): string | null {
+    let out: string | null = null;
+    for (const mod of mods) {
+        if (typeof mod.visualGod === "string" && mod.visualGod.length > 0) out = mod.visualGod;
+    }
+    return out;
 }
 
 const PHASES: FormPhase[] = ["enter", "stay", "exit"];
@@ -372,6 +404,13 @@ export function compileLibraryDynamic(
     const templateId = template.id;
     const sourceFormId = req?.legacyFormId ?? template.sourceFormId ?? "natural_flow";
     const label = curves.label || template.label || sourceFormId;
+    const validGods = configuredValidGods();
+    const visualGod = resolveLibraryVisualGod({
+        template: typeof template.visualGod === "string" ? template.visualGod : null,
+        requirement: typeof req?.visualGod === "string" ? req.visualGod : null,
+        modifier: modifierVisualGod(mods),
+        validGods,
+    });
     const style = styleId ?? "neutral";
     const from = curves.enter?.from ?? { kind: "god" as const, id: style };
     const to = curves.exit?.to ?? { kind: "god" as const, id: style };
@@ -413,6 +452,7 @@ export function compileLibraryDynamic(
         label,
         category: "常驻动态形",
         sourceFormId,
+        visualGod,
     };
 }
 
@@ -475,6 +515,16 @@ export function compileLibraryForm(
     const stayPath = buildPath(template, kind, "stay", lineGains, captureGains, captureLayers);
     const exitPath = buildPath(template, kind, "exit", lineGains, captureGains, captureLayers);
     const label = template.label || templateId;
+    const req = godId ? library.godRequirements?.[godId] : undefined;
+    const reqVisualGod = kind === "speech"
+        ? (typeof req?.visualGod === "string" ? req.visualGod : (typeof req?.speech?.visualGod === "string" ? req.speech.visualGod : null))
+        : (typeof req?.visualGod === "string" ? req.visualGod : (typeof req?.actions?.[templateId]?.visualGod === "string" ? req.actions[templateId].visualGod : null));
+    const visualGod = resolveLibraryVisualGod({
+        template: typeof template.visualGod === "string" ? template.visualGod : null,
+        requirement: reqVisualGod,
+        modifier: modifierVisualGod(mods),
+        validGods: configuredValidGods(),
+    });
     const form: FormSpec = {
         id: `lib_${kind}_${templateId}`,
         label,
@@ -492,6 +542,7 @@ export function compileLibraryForm(
         kind,
         label,
         category: template.category || (kind === "speech" ? "说话" : "动作"),
+        visualGod,
     };
 }
 

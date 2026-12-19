@@ -9,6 +9,7 @@ import {
     compileLibraryForm,
     libraryFormlessConfig,
     listLibraryActions,
+    resolveLibraryVisualGod,
     FORM_LIBRARY_SCHEMA_VERSION,
 } from "../src/live2d/body/form-library";
 
@@ -129,6 +130,28 @@ describe("三层形库编译", () => {
         expect(pathKeys(allowed!.form).length).toBeGreaterThan(0);
         expect(compileLibraryForm("action", "chin_raise", "realistic", "calm")).toBeNull();
         expect(compileLibraryForm("action", "not-a-template", "realistic", "calm")).toBeNull();
+    });
+
+    it("形库支持 visualGod 且档位覆盖神要求覆盖模板", () => {
+        const compiled = compileLibraryForm("action", "laugh_big", "realistic", "calm", { ignorePolicy: true });
+        expect(compiled?.visualGod).toBe("joy");
+
+        const validGods = new Set(["calm", "joy", "pride"]);
+        expect(resolveLibraryVisualGod({
+            template: "joy",
+            requirement: "pride",
+            modifier: "calm",
+            validGods,
+        })).toBe("calm");
+        expect(resolveLibraryVisualGod({
+            template: "joy",
+            requirement: "pride",
+            validGods,
+        })).toBe("pride");
+        expect(resolveLibraryVisualGod({
+            template: "not_a_god",
+            validGods,
+        })).toBe(null);
     });
 
     it("编译说话形时永不写入嘴型线", () => {

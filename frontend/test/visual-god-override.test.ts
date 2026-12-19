@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
+import { DynamicsLayer } from "../src/tether/dynamics";
+import { BodyRuntime } from "../src/live2d/body";
+import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
+
+function fakeRuntime(): CoordRuntime {
+    const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };
+    return new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
+}
+
+describe("形库 visualGod 覆盖", () => {
+    it("形内 visualGod 覆盖视觉神与头线 p，逻辑神不动，结束后按最新逻辑神归位", () => {
+        const body = new BodyRuntime(fakeRuntime(), { profile: "realistic", formlessMs: 50, dynamicForms: true });
+        const values = createDebugEmotionValues();
+        values.joy = 8000;
+        body.setEmotions(values);
+        body.setAutoGod(false);
+        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        const duration = body.libraryActionList({ ignorePolicy: true })
+            .find((a) => a.id === "laugh_big")!.durationMs;
+        expect(body.enterLibraryAction("laugh_big", { priority: 0, ignorePolicy: true })).toBe(true);
+        expect(body.snapshot().emotionGod).toBe("calm");
+        expect(body.snapshot().visualEmotionGod).toBe("joy");
+        expect(body.debugState().headBudget?.p).toBeCloseTo(0.5, 2);
+        body.tick(duration + 1);
+        body.tick(10_000);
+        expect(body.snapshot().emotionGod).toBe("calm");
+        expect(body.snapshot().visualEmotionGod).toBe("calm");
+        expect(body.snapshot().libraryForm).toBeNull();
+    });
+
+    it("覆盖期间逻辑神变化，前景结束后归位到最新逻辑神", () => {
+        const body = new BodyRuntime(fakeRuntime(), { profile: "realistic", formlessMs: 50, dynamicForms: true });
+        const values = createDebugEmotionValues();
+        values.joy = 8000;
+        body.setEmotions(values);
+        body.setAutoGod(false);
+        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        const duration = body.libraryActionList({ ignorePolicy: true })
+            .find((a) => a.id === "laugh_big")!.durationMs;
+        expect(body.enterLibraryAction("laugh_big", { priority: 0, ignorePolicy: true })).toBe(true);
+        expect(body.requestEmotionGod("pride", { priority: 0 })).toBe(true);
+        body.tick(duration + 1);
+        body.tick(10_000);
+        expect(body.snapshot().emotionGod).toBe("pride");
+        expect(body.snapshot().visualEmotionGod).toBe("pride");
+    });
+});
