@@ -10,6 +10,7 @@ import {
     libraryFormlessConfig,
     listLibraryActions,
     resolveLibraryVisualGod,
+    sampleFormlessCurve,
     FORM_LIBRARY_SCHEMA_VERSION,
 } from "../src/live2d/body/form-library";
 
@@ -312,5 +313,16 @@ describe("BodyRuntime 形库前景形", () => {
         expect(body.libraryActionList({ ignorePolicy: true }).every((a) => a.allowed)).toBe(true);
         expect(body.enterLibraryAction("chin_raise", { priority: 0, ignorePolicy: true })).toBe(true);
         expect(body.snapshot().libraryForm?.templateId).toBe("chin_raise");
+    });
+
+    it("载入通用无形曲线与 nearEyeMs，并保持三档机制值", () => {
+        const cfg = libraryFormlessConfig("anime")!;
+        expect(cfg.nearEyeMs).toBe(260);
+        expect(cfg.blinkDurationScale).toBe(1.6);
+        expect(sampleFormlessCurve(cfg.curves.head, 0)).toBe(0);
+        expect(sampleFormlessCurve(cfg.curves.head, 1)).toBe(1);
+        expect(sampleFormlessCurve(cfg.curves.captureNear, 0.5)).toBeCloseTo(0.12, 6);
+        expect(sampleFormlessCurve(cfg.curves.captureFar, 0.25)).toBeCloseTo(1, 6);
+        expect(sampleFormlessCurve(cfg.curves.captureFar, 0.45)).toBeCloseTo(0.8, 6);
     });
 });

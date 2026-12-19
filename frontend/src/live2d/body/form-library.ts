@@ -8,6 +8,25 @@ import { sampleCurve } from "./curve";
 import type { CurveKeyframe, FormMotionStyle, FormPath, FormPhase, FormSpec, TransitionSpec } from "./types";
 
 type Rec = Record<string, unknown>;
+export interface FormlessCurve {
+    kind: "smoothstep" | "sine" | "piecewise";
+    amplitude?: number;
+    points?: Array<[number, number]>;
+}
+export interface FormlessCurves {
+    head: FormlessCurve;
+    eyeNear: FormlessCurve;
+    captureNear: FormlessCurve;
+    captureFar: FormlessCurve;
+    eyeFarBlink: FormlessCurve;
+}
+export const DEFAULT_FORMLESS_CURVES: FormlessCurves = {
+    head: { kind: "smoothstep" },
+    eyeNear: { kind: "smoothstep" },
+    captureNear: { kind: "sine", amplitude: 0.12 },
+    captureFar: { kind: "piecewise", points: [[0, 0], [0.25, 1], [0.45, 0.8], [0.8, 0.8], [1, 0]] },
+    eyeFarBlink: { kind: "sine" },
+};
 interface RawCurve {
     phases?: Partial<Record<FormPhase, { durationMs?: number; keyframes?: CurveKeyframe[] }>>;
 }
@@ -23,6 +42,8 @@ interface RawTemplate {
     phases?: Partial<Record<FormPhase, { durationMs?: number }>>;
     lines?: Record<string, RawCurve>;
     capture?: Record<string, RawCurve>;
+    mechanism?: { nearEyeMs?: number } & Rec;
+    curves?: Partial<FormlessCurves>;
 }
 interface RawDynamicCurves {
     id?: string;
@@ -456,12 +477,102 @@ export function compileLibraryDynamic(
     };
 }
 
-/** 无形模板的机制配置（三段时长/档位眨眼与竖直捕线倍率），不包含曲线。 */
+let warnedMissingFormlessCurves = false;
+function cloneCurve(curve: FormlessCurve): FormlessCurve {
+    if (curve.kind === "piecewise") {
+        return { kind: "piecewise", points: (curve.points ?? []).map(([x, y]) => [x, y]) };
+    }
+    if (curve.kind === "sine" && curve.amplitude !== undefined) {
+        return { kind: "sine", amplitude: curve.amplitude };
+    }
+    return { kind: curve.kind };
+}
+function validCurve(curve: unknown): curve is FormlessCurve {
+    if (!curve || typeof curve !== "object") return false;
+    const c = curve as Rec;
+    if (c.kind === "smoothstep") return true;
+    if (c.kind === "sine") return c.amplitude === undefined || (num(c.amplitude) !== undefined && (c.amplitude as number) >= 0);
+    if (c.kind === "piecewise") {
+        const pts = c.points;
+        if (!Array.isArray(pts) || pts.length < 2) return false;
+        let last = -1;
+        for (const p of pts) {
+            if (!Array.isArray(p) || p.length !== 2 || num(p[0]) === undefined || num(p[1]) === undefined) return false;
+            const u = p[0] as number;
+            if (u < 0 || u > 1 || u <= last) return false;
+            last = u;
+        }
+        const firstU = (pts[0] as number[])[0] as number;
+        const lastU = (pts[pts.length - 1] as number[])[0] as number;
+        return Math.abs(firstU) < 1e-9 && Math.abs(lastU - 1) < 1e-9;
+    }
+    return false;
+}
+function normalizedFormlessCurves(raw: unknown): FormlessCurves {
+    if (!raw || typeof raw !== "object") {
+        if (!warnedMissingFormlessCurves) {
+            warnedMissingFormlessCurves = true;
+            console.warn("form-library: 无形模板缺少 curves，使用旧默认曲线");
+        }
+        return {
+            head: cloneCurve(DEFAULT_FORMLESS_CURVES.head),
+            eyeNear: cloneCurve(DEFAULT_FORMLESS_CURVES.eyeNear),
+            captureNear: cloneCurve(DEFAULT_FORMLESS_CURVES.captureNear),
+            captureFar: cloneCurve(DEFAULT_FORMLESS_CURVES.captureFar),
+            eyeFarBlink: cloneCurve(DEFAULT_FORMLESS_CURVES.eyeFarBlink),
+        };
+    }
+    const rec = raw as Rec;
+    const keys: (keyof FormlessCurves)[] = ["head", "eyeNear", "captureNear", "captureFar", "eyeFarBlink"];
+    if (!keys.every((key) => validCurve(rec[key]))) {
+        if (!warnedMissingFormlessCurves) {
+            warnedMissingFormlessCurves = true;
+            console.warn("form-library: 无形模板 curves 不完整或非法，使用旧默认曲线");
+        }
+        return normalizedFormlessCurves(null);
+    }
+    return {
+        head: cloneCurve(rec.head as FormlessCurve),
+        eyeNear: cloneCurve(rec.eyeNear as FormlessCurve),
+        captureNear: cloneCurve(rec.captureNear as FormlessCurve),
+        captureFar: cloneCurve(rec.captureFar as FormlessCurve),
+        eyeFarBlink: cloneCurve(rec.eyeFarBlink as FormlessCurve),
+    };
+}
+/** 采样通用无形曲线；u 先夹到 [0,1]。 */
+export function sampleFormlessCurve(curve: FormlessCurve | undefined, u: number): number {
+    const t = clamp01(u);
+    if (!curve) return t;
+    if (curve.kind === "smoothstep") return t * t * (3 - 2 * t);
+    if (curve.kind === "sine") {
+        const amp = curve.amplitude !== undefined && Number.isFinite(curve.amplitude) ? curve.amplitude : 1;
+        return amp * Math.sin(Math.PI * t);
+    }
+    const pts = Array.isArray(curve.points) ? curve.points : [];
+    if (pts.length === 0) return 0;
+    if (t <= pts[0][0]) return pts[0][1];
+    for (let i = 1; i < pts.length; i += 1) {
+        const [x1, y1] = pts[i];
+        const [x0, y0] = pts[i - 1];
+        if (t <= x1) {
+            const span = x1 - x0;
+            return span <= 0 ? y1 : y0 + (y1 - y0) * ((t - x0) / span);
+        }
+    }
+    return pts[pts.length - 1][1];
+}
+function clamp01(v: number): number {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** 无形模板的机制配置（三段时长/档位眨眼与竖直捕线倍率）及形状曲线。 */
 export function libraryFormlessConfig(profile: ProfileName): {
     templateId: string;
     enterMs: number;
     stayMs: number;
     exitMs: number;
+    nearEyeMs: number;
+    curves: FormlessCurves;
     blinkDurationScale: number;
     verticalCaptureScale: number;
     verticalTimeScale: number;
@@ -475,11 +586,14 @@ export function libraryFormlessConfig(profile: ProfileName): {
     };
     const scale = (value: number | undefined, fallback = 1): number =>
         value !== undefined && Number.isFinite(value) ? value : fallback;
+    const nearEyeMs = num(template.mechanism?.nearEyeMs);
     return {
         templateId: template.id,
         enterMs: phase("enter", 300),
         stayMs: phase("stay", 600),
         exitMs: phase("exit", 300),
+        nearEyeMs: nearEyeMs !== undefined && nearEyeMs > 0 ? nearEyeMs : 260,
+        curves: normalizedFormlessCurves(template.curves),
         blinkDurationScale: scale(prof?.blinkDurationScale),
         verticalCaptureScale: scale(prof?.verticalCaptureScale),
         verticalTimeScale: scale(prof?.verticalTimeScale),

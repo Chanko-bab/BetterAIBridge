@@ -795,6 +795,8 @@ export class BodyRuntime {
                 phaseExitMs: formless.exitMs,
                 verticalCaptureScale: formless.verticalCaptureScale,
                 verticalTimeScale: formless.verticalTimeScale,
+                curves: formless.curves,
+                nearEyeMs: formless.nearEyeMs,
             } : {}),
         });
         this.currentScale = this.scaleNow();

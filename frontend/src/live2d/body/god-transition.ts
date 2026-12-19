@@ -3,6 +3,7 @@
  * 三阶段仅表示节奏：进入 → 无形 → 退出；连续插值不制造无动态形状态。
  */
 import type { ProfileName } from "../../tether/dynamics";
+import { DEFAULT_FORMLESS_CURVES, sampleFormlessCurve, type FormlessCurves } from "./form-library";
 
 export interface TransitionVec {
     x: number;
@@ -34,6 +35,10 @@ export interface GodTransitionParams {
     /** 形库无形模板的档位竖直捕线机制参数；缺省沿用 profile 的旧硬编码。 */
     verticalCaptureScale?: number;
     verticalTimeScale?: number;
+    /** 形库无形模板的形状曲线；缺省沿用内置默认曲线。 */
+    curves?: FormlessCurves;
+    /** 近距视线到位时长；缺省 260ms。 */
+    nearEyeMs?: number;
 }
 
 export interface GodTransitionFrame {
@@ -95,11 +100,7 @@ export function classifyGodDistance(start: TransitionVec, target: TransitionVec)
 
 /** 捕线跳跃的分段包络：0→1（u=.25）→0.8（u=.45）保持→退出归零。 */
 export function captureJumpEnvelope(u: number): number {
-    const t = clamp01(u);
-    if (t < 0.25) return t / 0.25;
-    if (t < 0.45) return 1 - 0.2 * ((t - 0.25) / 0.20);
-    if (t < 0.8) return 0.8;
-    return 0.8 * (1 - (t - 0.8) / 0.20);
+    return sampleFormlessCurve(DEFAULT_FORMLESS_CURVES.captureFar, u);
 }
 
 export function computeGodTransitionFrame(params: GodTransitionParams): GodTransitionFrame {
@@ -114,7 +115,9 @@ export function computeGodTransitionFrame(params: GodTransitionParams): GodTrans
         ? clamp01(((configuredEnter ?? 0) + configuredStay) / total)
         : exitStart;
     const phase: GodTransitionFrame["phase"] = u < enterEnd ? "enter" : u < Math.max(enterEnd, formlessEnd) ? "formless" : "exit";
+    const curves = params.curves ?? DEFAULT_FORMLESS_CURVES;
     const eased = smooth(u);
+    const headEased = sampleFormlessCurve(curves.head, u);
     const pNow = clamp(params.pNow, 0, 0.8);
     const blinkScale = transitionBlinkScale(params.profile, params.blinkDurationScale);
     const blinkMs = Math.max(40, 140 * blinkScale);
@@ -124,14 +127,17 @@ export function computeGodTransitionFrame(params: GodTransitionParams): GodTrans
         x: clamp(params.headStatic.x * pNow, -pNow, pNow),
         y: clamp(params.headStatic.y * pNow, -pNow, pNow),
     };
-    const head = lerpVec(params.start.head, headTarget, eased);
+    const head = lerpVec(params.start.head, headTarget, headEased);
 
     const eyeTarget = {
         x: clamp(params.eyeStatic.x, -1, 1),
         y: clamp(params.eyeStatic.y, -1, 1),
     };
+    const nearEyeMs = params.nearEyeMs !== undefined && Number.isFinite(params.nearEyeMs) && params.nearEyeMs > 0
+        ? params.nearEyeMs
+        : GOD_TRANSITION_NEAR_EYE_MS;
     let eye = params.eyeNear
-        ? lerpVec(params.start.eye, eyeTarget, smooth(params.elapsedMs / GOD_TRANSITION_NEAR_EYE_MS))
+        ? lerpVec(params.start.eye, eyeTarget, sampleFormlessCurve(curves.eyeNear, params.elapsedMs / nearEyeMs))
         : lerpVec(params.start.eye, eyeTarget, eased);
     let eyelids = {
         left: lerp(params.start.eyelids.left, 0, eased),
@@ -151,7 +157,7 @@ export function computeGodTransitionFrame(params: GodTransitionParams): GodTrans
         // 远距：先强制闭合眨眼，在闭合瞬间把眼线跳到目标，再按档案速度睁开。
         if (params.elapsedMs < blinkMs) {
             const b = clamp01(params.elapsedMs / blinkMs);
-            const lid = -Math.sin(Math.PI * b);
+            const lid = -sampleFormlessCurve(curves.eyeFarBlink, b);
             eyelids = { left: lid, right: lid };
             eye = b >= 0.5 ? eyeTarget : { ...params.start.eye };
             blinkClosed = b > 0 && b < 1;
@@ -169,7 +175,7 @@ export function computeGodTransitionFrame(params: GodTransitionParams): GodTrans
         y: headTarget.y - params.start.head.y,
     };
     if (params.headNear) {
-        const follow = 0.12 * Math.sin(Math.PI * u);
+        const follow = sampleFormlessCurve(curves.captureNear, u);
         capture = {
             x: clamp(baseCapture.x + headDelta.x * 0.35 * follow, -1, 1),
             y: clamp(baseCapture.y + headDelta.y * follow, -1, 1),
@@ -182,14 +188,14 @@ export function computeGodTransitionFrame(params: GodTransitionParams): GodTrans
             dx /= mag;
             dy /= mag;
         }
-        const env = captureJumpEnvelope(u);
+        const env = sampleFormlessCurve(curves.captureFar, u);
         const amp = GOD_CAPTURE_JUMP_PEAK * env;
         const verticalScale = params.verticalCaptureScale ?? (params.profile === "streamer" ? STREAMER_CAPTURE_VERTICAL_AMP : 1);
         const verticalTime = params.verticalTimeScale ?? (params.profile === "streamer" ? STREAMER_CAPTURE_VERTICAL_TIME : 1);
         if (Math.abs(dy) >= Math.abs(dx) && (verticalScale !== 1 || verticalTime !== 1)) {
             // 无形模板的竖直远距捕线：档位可调幅度与速度；未配置时保持旧的分档常量。
             const fastU = verticalTime > 0 ? clamp01(u / verticalTime) : 1;
-            const fastEnv = captureJumpEnvelope(fastU);
+            const fastEnv = sampleFormlessCurve(curves.captureFar, fastU);
             capture = {
                 x: clamp(baseCapture.x + dx * amp, -1, 1),
                 y: clamp(baseCapture.y + dy * GOD_CAPTURE_JUMP_PEAK * verticalScale * fastEnv, -1, 1),

@@ -711,6 +711,46 @@
      "streamer": 0.5
     }
    },
+   "curves": {
+    "head": {
+     "kind": "smoothstep"
+    },
+    "eyeNear": {
+     "kind": "smoothstep"
+    },
+    "captureNear": {
+     "kind": "sine",
+     "amplitude": 0.12
+    },
+    "captureFar": {
+     "kind": "piecewise",
+     "points": [
+      [
+       0,
+       0
+      ],
+      [
+       0.25,
+       1
+      ],
+      [
+       0.45,
+       0.8
+      ],
+      [
+       0.8,
+       0.8
+      ],
+      [
+       1,
+       0
+      ]
+     ]
+    },
+    "eyeFarBlink": {
+     "kind": "sine"
+    }
+   },
    "captureNotes": "all four capture channels are explicit; streamer vertical is larger/faster"
   },
   "speech": {
