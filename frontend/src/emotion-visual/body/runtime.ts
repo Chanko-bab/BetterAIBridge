@@ -55,6 +55,17 @@ import { fillCatalogMaps, fillEmotionMaps } from "./catalog-maps";
 import { computeHeadBudget, headAmplitudeFactor, isHeadLineKey, type HeadBudget } from "./head-budget";
 import { createSpeechOverlay, speechOverlayNorms, tickSpeechOverlay, type SpeechOverlay } from "./speech-layer";
 import {
+    advanceMicroAction,
+    computeMicroDistance,
+    createMicroAction,
+    microActionActive,
+    microOffsets,
+    selectMicroAction,
+    type MicroAction,
+    type MicroBoundary,
+    type MicroDistance,
+} from "./micro-actions";
+import {
     classifySpiritDistance,
     computeSpiritTransitionFrame,
     SPIRIT_TRANSITION_MS,
@@ -106,6 +117,10 @@ interface ActiveForm {
     exitCapture?: Map<string, number>;
     /** 进入显式形前若处于情绪层，完成后恢复该选择。 */
     baseEmotion?: { emotionId: string; lowerIds: LowerSlots };
+    /** 进入此形前的有效距离；完成时据此决定是否触发 enter 小动作。 */
+    microDistance?: MicroDistance;
+    /** 用户取消/打断的形结束后不补 enter 小动作。 */
+    microCanceled?: boolean;
 }
 interface PendingSwitch {
     targetSpiritId: string;
@@ -115,6 +130,7 @@ interface PendingSwitch {
     targetStackId?: string | null;
     targetLowerMemory?: LowerDrawMemory;
     priority: number;
+    microDistance?: MicroDistance;
 }
 interface SpiritTransitionState {
     target: PendingSwitch & { targetEmotionId: string; targetLowerIds: LowerSlots };
@@ -128,6 +144,7 @@ interface SpiritTransitionState {
     eyeNear: boolean;
     driverWasEnabled: boolean;
     formlessConfig: ReturnType<typeof libraryFormlessConfig>;
+    microDistance: MicroDistance;
 }
 interface LibraryForegroundState {
     formId: string;
@@ -185,6 +202,7 @@ export class BodyRuntime {
     private readonly assetLayer: BodyAssetLayer;
     private readonly caseRuntime: CaseRuntime;
     private readonly drawRng: () => number;
+    private readonly microRng: () => number;
     private behavior: BehaviorProfile | null = null;
     private emotionValues: DebugEmotionValues | null = null;
     private autoSpiritEnabled = false;
@@ -202,6 +220,7 @@ export class BodyRuntime {
     private libraryPending: LibraryPendingSwitch | null = null;
     private speechWanted = false;
     private speechOverlay: SpeechOverlay | null = null;
+    private microAction: MicroAction | null = null;
     private readonly calmActionRange: [number, number];
     private readonly calmActionIds: string[];
     private calmIdleMs = 0;
@@ -241,6 +260,7 @@ export class BodyRuntime {
             write: (values) => this.runtime.setDirectNorms(values, !this.inspectHold),
         });
         this.drawRng = options.rng ?? Math.random;
+        this.microRng = options.microRng ?? Math.random;
         this.spiritPriority = clampPriority(options.initialSpiritPriority ?? 2);
         const initialEmotion = options.initialSpirit
             ? this.emotions.get(options.initialSpirit)
@@ -637,12 +657,104 @@ export class BodyRuntime {
         const plan = caseExpressionAsset(this.spirits, cases, face, this.faceId);
         syncExpressionCandidates(this.assetLayer, plan.ownerAsset, null, plan.faceAssetId);
     }
+    private microKeyAvailable(key: string): boolean {
+        if (!this.managedByKey.has(key)) return false;
+        if (this.isDofAvailable && !this.isDofAvailable(key)) return false;
+        return true;
+    }
+    private microContextAllowed(): boolean {
+        return !this.paused && this.takeover === "none" && !this.inspectHold && !this.soloLayer && !this.lowState;
+    }
+    private formDrivesEyelids(form: FormSpec): boolean {
+        return formCurveKeys(form).some((key) => key === "LeftEyeLine.y" || key === "RightEyeLine.y");
+    }
+    /** 把显式形各段路径相对起点 capture 的最大头/眼位移换算成边界小动作距离。 */
+    private formMicroDistance(form: FormSpec, capture: Map<string, number>, scale: number): MicroDistance {
+        const keys = ["HeadLine.x", "HeadLine.y", "EyeLine.x", "EyeLine.y"] as const;
+        const startNorm: Record<string, number> = {};
+        for (const key of keys) startNorm[key] = clamp(capture.get(key) ?? 0, -1, 1);
+        const delta: Record<string, number> = {};
+        for (const key of keys) delta[key] = 0;
+        const absolute = form.mode === "absolute";
+        for (const path of [form.enter.path, form.stay?.path, form.exit.path, form.curves]) {
+            if (!path) continue;
+            for (const key of keys) {
+                const curve = path[key];
+                if (!curve || curve.length === 0) continue;
+                for (const keyframe of curve) {
+                    const effective = absolute
+                        ? keyframe.value * scale
+                        : startNorm[key] + keyframe.value * scale;
+                    const d = clamp(effective, -1, 1) - startNorm[key];
+                    if (Math.abs(d) > Math.abs(delta[key])) delta[key] = d;
+                }
+            }
+        }
+        const start = {
+            head: {x: startNorm["HeadLine.x"], y: startNorm["HeadLine.y"]},
+            eye: {x: startNorm["EyeLine.x"], y: startNorm["EyeLine.y"]},
+        };
+        const after = {
+            head: {x: start.head.x + delta["HeadLine.x"], y: start.head.y + delta["HeadLine.y"]},
+            eye: {x: start.eye.x + delta["EyeLine.x"], y: start.eye.y + delta["EyeLine.y"]},
+        };
+        return computeMicroDistance(start, after);
+    }
+    private startMicroBoundary(
+        boundary: MicroBoundary,
+        distance: MicroDistance,
+        options: { eyelidsExplicit?: boolean } = {},
+    ): void {
+        this.microAction = null;
+        if (!this.microContextAllowed()) return;
+        const id = selectMicroAction(boundary, distance, {
+            rng: this.microRng,
+            isAvailable: (key) => this.microKeyAvailable(key),
+            eyelidsExplicit: options.eyelidsExplicit === true || !!this.speechOverlay,
+        });
+        if (id) this.microAction = createMicroAction(id, boundary, distance);
+    }
+    private switchMicroDistance(target: PendingSwitch, start = this.captureTransitionSnapshot()): MicroDistance {
+        const emotion = target.targetEmotionId ? this.emotions.get(target.targetEmotionId) : undefined;
+        if (emotion) {
+            const selection = resolveEmotionSelection(
+                this.spirits,
+                this.lowers,
+                emotion,
+                target.targetLowerIds ?? defaultLowerIds(emotion),
+            );
+            const staticGaze = selection ? this.transitionStaticGaze(selection) : null;
+            if (staticGaze) {
+                const p = headAmplitudeFactor(this.emotionValueOf(emotion.id));
+                return computeMicroDistance(
+                    {head: start.head, eye: start.eye},
+                    {head: {x: staticGaze.head.x * p, y: staticGaze.head.y * p}, eye: staticGaze.eye},
+                );
+            }
+        }
+        const spirit = this.spirits.get(target.targetStyleId);
+        if (!spirit) return computeMicroDistance({head: start.head, eye: start.eye}, {head: start.head, eye: start.eye});
+        const base = buildSpiritBaseNorms({managed: this.managed, spirit, scale: 1, headScale: 1});
+        return computeMicroDistance(
+            {head: start.head, eye: start.eye},
+            {
+                head: {
+                    x: clamp(base.get("HeadLine.x") ?? 0, -1, 1),
+                    y: clamp(base.get("HeadLine.y") ?? 0, -1, 1),
+                },
+                eye: {
+                    x: clamp(base.get("EyeLine.x") ?? 0, -1, 1),
+                    y: clamp(base.get("EyeLine.y") ?? 0, -1, 1),
+                },
+            },
+        );
+    }
     private apply(): void {
         if (this.paused) return;
         this.syncMotionBudget();
         if (this.soloLayer) {
             this.applySolo();
-            this.caseRuntime.apply(this.speechOverlayOffsets());
+            this.caseRuntime.apply(this.overlayOffsets());
             return;
         }
         if (this.spiritTransition) {
@@ -651,7 +763,7 @@ export class BodyRuntime {
         }
         if (this.formless) {
             this.applyFormless();
-            this.caseRuntime.apply(this.speechOverlayOffsets());
+            this.caseRuntime.apply(this.overlayOffsets());
             return;
         }
         if (this.lowState) {
@@ -660,16 +772,16 @@ export class BodyRuntime {
         }
         if (this.activeForm && isThreePhaseForm(this.activeForm.form)) {
             this.applyThreePhaseForm();
-            this.caseRuntime.apply(this.speechOverlayOffsets());
+            this.caseRuntime.apply(this.overlayOffsets());
             return;
         }
         if (this.activeCases.length > 0) {
             this.applyCases();
-            this.caseRuntime.apply(this.speechOverlayOffsets());
+            this.caseRuntime.apply(this.overlayOffsets());
             return;
         }
         this.applyLegacy();
-        this.caseRuntime.apply(this.speechOverlayOffsets());
+        this.caseRuntime.apply(this.overlayOffsets());
     }
     /** 当前帧说话叠加（归一化增量）；只保留本模型可写的提线，不含 MouthLine。 */
     private speechOverlayOffsets(): Record<string, number> {
@@ -682,9 +794,19 @@ export class BodyRuntime {
         }
         return out;
     }
+    /** speechOverlay 与小动作统一合成；Track 层与基础层共用这一份增量。 */
+    private overlayOffsets(): Record<string, number> {
+        const out = this.speechOverlayOffsets();
+        if (!this.microAction) return out;
+        for (const [key, delta] of Object.entries(microOffsets(this.microAction))) {
+            if (!this.microKeyAvailable(key)) continue;
+            out[key] = (out[key] ?? 0) + delta;
+        }
+        return out;
+    }
     /** 在目标层叠上说话增量后写入；caseRuntime 的轨道用同一份偏移单独叠加。 */
     private writeTargets(norms: Map<string, number>): void {
-        const offsets = this.speechOverlayOffsets();
+        const offsets = this.overlayOffsets();
         for (const [key, delta] of Object.entries(offsets)) {
             const base = norms.get(key);
             if (base !== undefined) norms.set(key, clamp(base + delta, -1, 1));
@@ -737,6 +859,7 @@ export class BodyRuntime {
         if (this.soloLayer === layer) return true;
         if (layer !== null) {
             if (this.spiritTransition || this.formless || this.libraryForeground) return false;
+            this.microAction = null;
             this.pauseAutoSpirit();
             if (this.activeForm) {
                 this.soloSavedForm = this.activeForm;
@@ -748,6 +871,7 @@ export class BodyRuntime {
             this.runtime.setDriversEnabled(false);
             this.soloLayer = layer;
         } else {
+            this.microAction = null;
             this.soloLayer = null;
             this.runtime.setDynamicsEnabled(true);
             this.runtime.setDriversEnabled(true);
@@ -912,7 +1036,7 @@ export class BodyRuntime {
         if (!trans.eyeNear) {
             // 动态层弹簧/限速跟不上 140ms 级的闭眼，近距仍需常驻眨眼驱动；
             // 远距强制眨眼直接覆盖最终输出，保证在闭眼点确实合上再切视线。
-            const offsets = this.speechOverlayOffsets();
+            const offsets = this.overlayOffsets();
             this.runtime.setDirectNorm("LeftEyeLine.y", clamp(frame.eyelids.left + (offsets["LeftEyeLine.y"] ?? 0), -1, 1));
             this.runtime.setDirectNorm("RightEyeLine.y", clamp(frame.eyelids.right + (offsets["RightEyeLine.y"] ?? 0), -1, 1));
         }
@@ -954,6 +1078,10 @@ export class BodyRuntime {
         };
         const headDistance = classifySpiritDistance(start.head, headTargetAtTrigger);
         const eyeDistance = classifySpiritDistance(start.eye, staticGaze.eye);
+        const microDistance = computeMicroDistance(
+            {head: start.head, eye: start.eye},
+            {head: headTargetAtTrigger, eye: staticGaze.eye},
+        );
         this.endSpiritTransition(true);
         this.formless = false;
         this.formlessElapsedMs = 0;
@@ -989,7 +1117,9 @@ export class BodyRuntime {
             eyeNear: eyeDistance.near,
             driverWasEnabled,
             formlessConfig,
+            microDistance,
         };
+        this.startMicroBoundary("exit", microDistance, {eyelidsExplicit: !eyeDistance.near});
         this.apply();
         return true;
     }
@@ -1025,6 +1155,7 @@ export class BodyRuntime {
             this.spiritPriority = target.priority;
         }
         if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
+        this.startMicroBoundary("enter", trans.microDistance);
         this.apply();
     }
     private activePhase(active: ActiveForm): FormPhase {
@@ -1197,6 +1328,16 @@ export class BodyRuntime {
         const library = this.libraryForeground && this.libraryForeground.formId === active.form.id
             ? this.libraryForeground
             : null;
+        const returningLow = !!library && (library.wasLowState || this.libraryPending?.kind === "low");
+        const nextBoundaryPending = !!this.pendingSwitch || !!this.libraryPending || returningLow
+            || this.visualEmotionId !== null;
+        if (active.microCanceled) {
+            this.microAction = null;
+        } else if (active.microDistance && !nextBoundaryPending) {
+            this.startMicroBoundary("enter", active.microDistance, {
+                eyelidsExplicit: this.formDrivesEyelids(active.form),
+            });
+        }
         if (library) {
             const hadVisualOverride = this.visualEmotionId !== null;
             const logicalEmotionId = this.emotionId;
@@ -1344,7 +1485,9 @@ export class BodyRuntime {
         this.lowState = false;
         this.formless = true;
         this.formlessElapsedMs = 0;
-        this.pendingSwitch = { ...target, priority };
+        const pending: PendingSwitch = { ...target, priority };
+        pending.microDistance = this.switchMicroDistance(pending);
+        this.pendingSwitch = pending;
         this.spiritId = "formless";
         this.resetEmotionState();
         this.activeCases = [];
@@ -1355,6 +1498,7 @@ export class BodyRuntime {
         this.assetLayer.manualExpression = null;
         this.assetLayer.clearDegradedMotion();
         this.caseRuntime.clear();
+        this.startMicroBoundary("exit", pending.microDistance);
         this.apply();
     }
     private finishFormless(): void {
@@ -1392,11 +1536,14 @@ export class BodyRuntime {
         }
         if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
         this.mountDefaultDynamicForm(this.spiritPriority);
+        if (target?.microDistance) this.startMicroBoundary("enter", target.microDistance);
+        else this.microAction = null;
         this.apply();
     }
     private clearActiveMotion(): void {
         this.inspectHold = false;
         this.lowState = false;
+        this.microAction = null;
         this.libraryForeground = null;
         this.libraryPending = null;
         this.visualEmotionId = null;
@@ -1770,8 +1917,11 @@ export class BodyRuntime {
         this.formless = false;
         this.formlessElapsedMs = 0;
         const form = compiled.form;
+        const capture = this.captureActual();
+        const microDistance = this.formMicroDistance(form, capture, 1);
         this.activeForm = { form, elapsedMs: 0, priority };
-        this.activeForm.capture = this.captureActual();
+        this.activeForm.capture = capture;
+        this.activeForm.microDistance = microDistance;
         this.libraryForeground = {
             formId: form.id,
             templateId: compiled.templateId,
@@ -1781,6 +1931,8 @@ export class BodyRuntime {
             wasLowState,
         };
         this.applyVisualSpiritOverride(compiled.visualSpirit ?? null);
+        if (wasLowState) this.microAction = null;
+        else this.startMicroBoundary("exit", microDistance, {eyelidsExplicit: this.formDrivesEyelids(form)});
         this.apply();
         this.beginFormMotion(this.activeForm);
         return true;
@@ -1818,21 +1970,33 @@ export class BodyRuntime {
         const baseEmotion = this.emotionId
             ? { emotionId: this.emotionId, lowerIds: { ...this.lowerIds } }
             : undefined;
+        const capture = this.captureActual();
+        const microDistance = this.formMicroDistance(
+            form,
+            capture,
+            this.behavior !== null ? 1 : this.scaleNow(),
+        );
+        const fromLow = this.lowState;
         this.activeForm = {
             form,
             elapsedMs: 0,
             priority,
             ...(baseEmotion ? { baseEmotion } : {}),
+            microDistance,
         };
-        this.activeForm.capture = this.captureActual();
+        this.activeForm.capture = capture;
         this.assetLayer.clearDegradedMotion();
         this.caseRuntime.clear();
+        if (fromLow) this.microAction = null;
+        else this.startMicroBoundary("exit", microDistance, {eyelidsExplicit: this.formDrivesEyelids(form)});
         this.apply();
         this.beginFormMotion(this.activeForm);
         return true;
     }
     cancelForm(): boolean {
         if (!this.activeForm) return false;
+        this.microAction = null;
+        this.activeForm.microCanceled = true;
         if (isThreePhaseForm(this.activeForm.form)) {
             if (!this.activeForm.forcedExit) {
                 this.activeForm.exitCapture = this.captureActual();
@@ -1860,6 +2024,7 @@ export class BodyRuntime {
     }
     setProfile(profile: ProfileName): boolean {
         if (!dynamicsConfig.profiles[profile]) return false;
+        this.microAction = null;
         this.profile = profile;
         this.manualOverride = false;
         this.policyBaseline = null;
@@ -1989,13 +2154,19 @@ export class BodyRuntime {
         if (this.paused === paused) return;
         this.paused = paused;
         this.lastClockMs = null;
-        if (paused) this.caseRuntime.clear();
+        if (paused) {
+            this.microAction = null;
+            this.caseRuntime.clear();
+        }
         else this.apply();
     }
     setTakeover(takeover: "none" | "manual" | "probe"): void {
         if (this.takeover === takeover) return;
         this.takeover = takeover;
-        if (takeover !== "none") this.caseRuntime.clear();
+        if (takeover !== "none") {
+            this.microAction = null;
+            this.caseRuntime.clear();
+        }
         else this.apply();
     }
     tick(dtMs?: number): void {
@@ -2011,6 +2182,10 @@ export class BodyRuntime {
         }
         this.caseRuntime.advance(dt);
         if (this.speechOverlay) tickSpeechOverlay(this.speechOverlay, dt);
+        if (this.microAction) {
+            advanceMicroAction(this.microAction, dt);
+            if (!microActionActive(this.microAction)) this.microAction = null;
+        }
         if (this.spiritTransition) {
             const trans = this.spiritTransition;
             trans.elapsedMs += dt;
@@ -2080,6 +2255,16 @@ export class BodyRuntime {
             ...(this.speechOverlay
                 ? { speechOverlay: { templateId: this.speechOverlay.compiled.templateId, energy: this.speechOverlay.energy } }
                 : {}),
+            ...(this.microAction
+                ? {
+                    microAction: {
+                        id: this.microAction.id,
+                        boundary: this.microAction.boundary,
+                        elapsedMs: this.microAction.elapsedMs,
+                        durationMs: this.microAction.durationMs,
+                    },
+                }
+                : {}),
             ...(this.pendingSwitch
                 ? { switchTo: this.pendingSwitch.targetSpiritId }
                 : this.spiritTransition
@@ -2130,6 +2315,16 @@ export class BodyRuntime {
             speechActive: this.speechWanted,
             ...(this.speechOverlay
                 ? { speechOverlay: { templateId: this.speechOverlay.compiled.templateId, energy: this.speechOverlay.energy } }
+                : {}),
+            ...(this.microAction
+                ? {
+                    microAction: {
+                        id: this.microAction.id,
+                        boundary: this.microAction.boundary,
+                        elapsedMs: this.microAction.elapsedMs,
+                        durationMs: this.microAction.durationMs,
+                    },
+                }
                 : {}),
             switchTo: this.pendingSwitch?.targetSpiritId ?? this.spiritTransition?.target.targetSpiritId ?? null,
             scale: this.currentScale,
