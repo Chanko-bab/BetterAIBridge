@@ -10,6 +10,7 @@ import {
     compileLibraryForm,
     libraryFormlessConfig,
     listLibraryActions,
+    pathDurationMs,
     resolveLibraryVisualSpirit,
     sampleFormlessCurve,
     FORM_LIBRARY_SCHEMA_VERSION,
@@ -59,7 +60,7 @@ describe("三层形库编译", () => {
         const base = raw.templates.dynamic.legacyCurves.stay.path as Record<string, { value: number }[]>;
         const range = (ks: { value: number }[]) =>
             Math.max(...ks.map((k) => k.value)) - Math.min(...ks.map((k) => k.value));
-        for (const [profile, stayMs] of [["realistic", 36225], ["anime", 25200]] as const) {
+        for (const [profile, stayMs] of [["realistic", 36225], ["anime", 31500]] as const) {
             const compiled = compileLibraryDynamic("calm", profile, "neutral")!;
             const path = compiled.form.stay!.path!;
             expect(compiled.form.stay!.durationMs).toBe(stayMs);
@@ -197,6 +198,25 @@ describe("三层形库编译", () => {
         expect(enterPeak(realistic)).toBeGreaterThan(0);
         expect(enterPeak(realistic)).not.toBe(enterPeak(anime));
         expect(streamer.form.enter.path).toBeDefined();
+    });
+
+    it("形相位不被缩短，路径末关键帧与实际相位时长对齐", () => {
+        const compiled = compileLibraryForm("action", "chin_raise", "anime", "confident", { ignorePolicy: true })!;
+        expect(compiled.form.enter.how.durationMs).toBe(360);
+        expect(compiled.form.stay?.durationMs).toBe(620);
+        expect(compiled.form.exit.how.durationMs).toBe(300);
+        expect(pathDurationMs(compiled.form.enter.path)).toBe(360);
+        expect(pathDurationMs(compiled.form.stay?.path)).toBe(620);
+        expect(pathDurationMs(compiled.form.exit.path)).toBe(300);
+        const anger = compileLibraryForm("action", "chin_raise", "anime", "anger", { ignorePolicy: true })!;
+        expect(anger.form.enter.how.durationMs).toBe(360);
+        expect(anger.form.stay?.durationMs).toBe(620);
+        expect(anger.form.exit.how.durationMs).toBe(300);
+        const dynamic = compileLibraryDynamic("anger", "anime", "anger")!;
+        expect(dynamic.form.enter.how.durationMs).toBe(750);
+        expect(dynamic.form.stay?.durationMs).toBe(8500);
+        expect(dynamic.form.exit.how.durationMs).toBe(750);
+        expect(pathDurationMs(dynamic.form.enter.path)).toBe(750);
     });
 
     it("主播档说话形按 captureLayers 叠合多通道捕线", () => {

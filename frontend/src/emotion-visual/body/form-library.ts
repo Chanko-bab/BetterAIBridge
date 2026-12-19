@@ -5,7 +5,10 @@
 import rawLibrary from "../../../../tether/form-library.json";
 import type { ProfileName } from "../tether/dynamics";
 import { sampleCurve } from "./curve";
+import { retimePath } from "./form-plan";
 import type { CurveKeyframe, FormMotionStyle, FormPath, FormPhase, FormSpec, TransitionSpec } from "./types";
+
+export { pathDurationMs, retimePath } from "./form-plan";
 
 type Rec = Record<string, unknown>;
 export interface FormlessCurve {
@@ -422,9 +425,9 @@ export function compileLibraryDynamic(
     const baseStay = num(curves.stay?.durationMs) ?? num(template.phases?.stay?.durationMs) ?? 0;
     const baseExit = num(curves.exit?.how?.durationMs) ?? num(template.phases?.exit?.durationMs) ?? 800;
     const durations: Record<FormPhase, number> = {
-        enter: Math.max(1, Math.round(baseEnter * timeScales.enter)),
-        stay: Math.max(1, Math.round(baseStay * timeScales.stay)),
-        exit: Math.max(1, Math.round(baseExit * timeScales.exit)),
+        enter: Math.max(1, baseEnter, Math.round(baseEnter * timeScales.enter)),
+        stay: Math.max(1, baseStay, Math.round(baseStay * timeScales.stay)),
+        exit: Math.max(1, baseExit, Math.round(baseExit * timeScales.exit)),
     };
     const templateId = template.id;
     const sourceFormId = req?.legacyFormId ?? template.sourceFormId ?? "natural_flow";
@@ -457,17 +460,17 @@ export function compileLibraryDynamic(
         enter: {
             from,
             how: enterHow,
-            path: scaledPath(curves.enter?.path, lineGains, captureGains),
+            path: retimePath(scaledPath(curves.enter?.path, lineGains, captureGains), durations.enter),
         },
         stay: {
             durationMs: durations.stay,
             loop: curves.stay?.loop ?? true,
-            path: scaledPath(curves.stay?.path, lineGains, captureGains),
+            path: retimePath(scaledPath(curves.stay?.path, lineGains, captureGains), durations.stay),
         },
         exit: {
             to,
             how: exitHow,
-            path: scaledPath(curves.exit?.path, lineGains, captureGains),
+            path: retimePath(scaledPath(curves.exit?.path, lineGains, captureGains), durations.exit),
         },
     };
     return {
@@ -624,14 +627,17 @@ export function compileLibraryForm(
     }
     const timeScales = mergeTimes(mods.map((m) => m.phaseTimeScales));
     const captureLayers = collectCaptureLayers(mods);
+    const baseEnter = num(template.phases?.enter?.durationMs) ?? num(template.durationMs) ?? 0;
+    const baseStay = num(template.phases?.stay?.durationMs) ?? num(template.durationMs) ?? 0;
+    const baseExit = num(template.phases?.exit?.durationMs) ?? num(template.durationMs) ?? 0;
     const durations: Record<FormPhase, number> = {
-        enter: Math.max(1, Math.round((num(template.phases?.enter?.durationMs) ?? num(template.durationMs) ?? 0) * timeScales.enter)),
-        stay: Math.max(1, Math.round((num(template.phases?.stay?.durationMs) ?? num(template.durationMs) ?? 0) * timeScales.stay)),
-        exit: Math.max(1, Math.round((num(template.phases?.exit?.durationMs) ?? num(template.durationMs) ?? 0) * timeScales.exit)),
+        enter: Math.max(1, baseEnter, Math.round(baseEnter * timeScales.enter)),
+        stay: Math.max(1, baseStay, Math.round(baseStay * timeScales.stay)),
+        exit: Math.max(1, baseExit, Math.round(baseExit * timeScales.exit)),
     };
-    const enterPath = buildPath(template, kind, "enter", lineGains, captureGains, captureLayers);
-    const stayPath = buildPath(template, kind, "stay", lineGains, captureGains, captureLayers);
-    const exitPath = buildPath(template, kind, "exit", lineGains, captureGains, captureLayers);
+    const enterPath = retimePath(buildPath(template, kind, "enter", lineGains, captureGains, captureLayers), durations.enter);
+    const stayPath = retimePath(buildPath(template, kind, "stay", lineGains, captureGains, captureLayers), durations.stay);
+    const exitPath = retimePath(buildPath(template, kind, "exit", lineGains, captureGains, captureLayers), durations.exit);
     const label = template.label || templateId;
     const req = spiritId ? library.spiritRequirements?.[spiritId] : undefined;
     const reqVisualSpirit = kind === "speech"

@@ -112,6 +112,22 @@ export function pathDurationMs(path: FormPath | undefined): number {
     return max;
 }
 
+/** 把整条路径的关键帧时间缩放到实际相位时长；数值与相对形状不变。 */
+export function retimePath(path: FormPath | undefined, durationMs: number): FormPath | undefined {
+    if (!path) return undefined;
+    const from = pathDurationMs(path);
+    if (from <= 0 || durationMs <= 0) {
+        return Object.fromEntries(Object.entries(path).map(([key, curve]) => [key, curve.map((k) => ({ ...k }))]));
+    }
+    const scale = durationMs / from;
+    return Object.fromEntries(
+        Object.entries(path).map(([key, curve]) => [
+            key,
+            curve.map((k) => ({ ...k, atMs: Math.round(k.atMs * scale) })),
+        ]),
+    );
+}
+
 export function transitionDurationMs(how: TransitionSpec, path?: FormPath): number {
     if (how.type === "cut") return 0;
     if (how.durationMs !== undefined) return Math.max(0, how.durationMs);
