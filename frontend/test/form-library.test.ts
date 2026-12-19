@@ -264,22 +264,28 @@ describe("BodyRuntime 形库前景形", () => {
         expect(body.snapshot().emotionSpirit).toBe("joy");
     });
 
-    it("说话在动作期间排队，动作结束后才播放；停止说话后退出前景并归位", () => {
+    it("说话叠加与动作同时播放；停止说话不清掉动作，动作结束自行归位", () => {
         const body = makeBody();
         const allowed = body.libraryActionList().find((a) => a.allowed)!;
         expect(body.enterLibraryAction(allowed.id, { priority: 0 })).toBe(true);
         expect(body.setSpeechActive(true)).toBe(true);
         expect(body.snapshot().libraryForm?.kind).toBe("action");
         expect(body.snapshot().speechActive).toBe(true);
+        expect(body.snapshot().speechOverlay?.templateId).toBe("speech");
 
+        body.tick(300);
+        expect(body.snapshot().libraryForm?.kind).toBe("action");
+        expect(body.snapshot().speechOverlay?.templateId).toBe("speech");
         body.tick(20_000);
-        expect(body.snapshot().libraryForm).toMatchObject({ kind: "speech", templateId: "speech" });
-        expect(body.snapshot().form).toBe("lib_speech_speech");
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.snapshot().form).not.toBe("lib_speech_speech");
+        expect(body.snapshot().speechActive).toBe(true);
 
         expect(body.setSpeechActive(false)).toBe(true);
         body.tick(20_000);
         expect(body.snapshot().libraryForm).toBeNull();
         expect(body.snapshot().speechActive).toBe(false);
+        expect(body.snapshot().speechOverlay).toBeUndefined();
         expect(body.snapshot().formKind).toBe("dynamic");
     });
 

@@ -24,7 +24,7 @@ import {openWiringModal} from "./live2d-page/wiring";
 import {mountBackgroundBox} from "./live2d-page/mount/background";
 import {mountTetherSliders} from "./live2d-page/mount/tether";
 import {mountViewControls} from "./live2d-page/mount/view";
-import {onVoicePlaybackChange} from "./voice";
+import {getVoiceAnalyser, onVoicePlaybackChange} from "./voice";
 
 let activeBodyBridge: BodyBridge | null = null;
 let bodyCommandBound = false;
@@ -217,7 +217,12 @@ export function createLive2DPage(ctx: PanelCtx) {
         live2dBodyBridge?.stop();
         if (live2dVoiceUnsub) live2dVoiceUnsub();
         live2dVoiceUnsub = onVoicePlaybackChange((playing) => {
-            if (live2dStage === handle && live2dStage.isReady) live2dStage.body().setSpeechActive(playing);
+            live2dVoicePlaying = playing;
+            live2dVoiceAnalyser = playing ? getVoiceAnalyser() : null;
+            if (live2dStage === handle && live2dStage.isReady) {
+                live2dStage.setVoiceAnalyser(live2dVoiceAnalyser, live2dVoicePlaying);
+                live2dStage.body().setSpeechAudio(live2dVoiceAnalyser, live2dVoicePlaying);
+            }
         });
         ensureBodyCommandListener();
         const bridge = new BodyBridge({
@@ -247,6 +252,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 live2dStage.attach(stage);
                 live2dStage.setPaused(false);
                 live2dStage.setVoiceAnalyser(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
+                live2dStage.body().setSpeechAudio(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
                 stage.classList.add("is-live");
                 if (!live2dBodyBridge) startBodyBridge(live2dStage);
                 syncEmotionFeed();
@@ -301,6 +307,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 });
             }
             handle.setVoiceAnalyser(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
+            handle.body().setSpeechAudio(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
             stage.classList.remove("is-loading");
             stage.classList.add("is-live");
             if (caption) caption.textContent = "站立 · 待机";

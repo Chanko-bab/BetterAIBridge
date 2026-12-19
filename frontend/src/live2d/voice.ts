@@ -2,16 +2,24 @@
  * Live2D 语音嘴型：analyser → dBFS → 目标值 → 每帧缓动写入。
  *
  * 只负责"声音有多大、嘴该张多开"；怎么把值写进模型由 `session.ts` 的 `MouthWiring` 提供。
- * 这个文件**不**认识表情、动作、探测，也不管谁在播放音频。
+ * 播放结束不保留固定尾音；平波时叠加集中可调的可见张合。
  */
 
 import type { MouthWiring } from "./session";
 
-/** analyser 的时域 RMS 转嘴型目标：人声 RMS 跨度很大，直接线性放大会顶满，改 dBFS 映射。 */
 const DB_FLOOR = -46;
 const DB_SPAN = 40;
-/** 静音计时：连续 120 ms 没有音量就直接闭嘴，不等缓动衰减。 */
-const SILENT_MS = 120;
+/** 起口/收口缓动系数。 */
+const ATTACK = 0.7;
+const RELEASE = 0.5;
+/** 平波检测窗口与门限；窗口内目标几乎不变就视为平波。 */
+const FLAT_WINDOW_MS = 140;
+const FLAT_EPS = 0.03;
+/** 平波可见张合常量：频率 Hz、相对深度、静音基线。 */
+const FLAT_FREQ_HZ = 6.5;
+const FLAT_DEPTH = 0.28;
+const FLAT_SILENCE_BASE = 0.1;
+const FLAT_SILENCE_DEPTH = 0.18;
 
 export interface MouthDebug {
     rms: number;
@@ -33,13 +41,10 @@ export function createVoice(mouth: MouthWiring | null): Voice {
     let analyser: AnalyserNode | null = null;
     let playing = false;
     let level = 0;
-    let silentSince = 0;
-    /** 语音口型占用期间才写嘴型；没人说话时让出通道，语义层（动态/表情/动作）自己控制嘴型。 */
-    let holding = false;
-    /** 播放结束后的静音尾截止时间（ms）；尾期继续写嘴型，到点后再释放通道。 */
-    let tailUntil = 0;
-    let lastDebug: MouthDebug = {rms: 0, db: -120, target: 0, level: 0};
+    let needZeroWrite = false;
+    let lastDebug: MouthDebug = { rms: 0, db: -120, target: 0, level: 0 };
     let samples: Float32Array<ArrayBuffer> | null = null;
+    const targets: { t: number; target: number }[] = [];
 
     const readLevel = (): number => {
         if (!playing || !analyser) return 0;
@@ -52,12 +57,12 @@ export function createVoice(mouth: MouthWiring | null): Voice {
             for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
             const rms = Math.sqrt(sum / samples.length);
             if (rms < 1e-5) {
-                lastDebug = {rms, db: -120, target: 0, level};
+                lastDebug = { rms, db: -120, target: 0, level };
                 return 0;
             }
             const db = 20 * Math.log10(rms);
             const target = Math.min(1, Math.max(0, (db - DB_FLOOR) / DB_SPAN));
-            lastDebug = {rms, db, target, level};
+            lastDebug = { rms, db, target, level };
             return target;
         } catch {
             return 0;
@@ -66,43 +71,50 @@ export function createVoice(mouth: MouthWiring | null): Voice {
 
     return {
         setAnalyser(next, isPlaying) {
+            const wasOccupied = playing || needZeroWrite || level > 0;
             analyser = next;
-            const nextPlaying = isPlaying && !!next;
-            if (nextPlaying) {
-                playing = true;
-                holding = true;
-                silentSince = 0;
-                tailUntil = 0;
-            } else if (playing) {
-                // 播放刚结束：不立即归零，保留 120ms 静音尾并继续占用嘴型通道。
-                playing = false;
-                const now = performance.now();
-                silentSince = now;
-                tailUntil = now + SILENT_MS;
-            } else {
-                playing = false;
+            playing = isPlaying && !!next;
+            targets.length = 0;
+            if (playing) {
+                needZeroWrite = false;
+                return;
+            }
+            if (wasOccupied) {
+                level = 0;
+                needZeroWrite = true;
             }
         },
         tick() {
             if (!mouth) return;
-            // 未被语音占用：不写嘴型（避免把语义层/动态层设定的嘴型每帧覆盖成 0）
-            if (!playing && !holding) return;
+            if (!playing) {
+                if (!needZeroWrite) return;
+                level = 0;
+                mouth.set(0);
+                needZeroWrite = false;
+                return;
+            }
             const target = readLevel();
             const now = performance.now();
-            // 起口快、收口也快：0.32 让 150 ms 归零，避免停顿处半张嘴
-            level += (target - level) * (target > level ? 0.6 : 0.32);
-            if (target > 0.01) silentSince = 0;
-            else if (!silentSince) silentSince = now;
-            if (!playing) {
-                // 尾期：到点后强制收口（若缓动还没到 0），本帧写 0 后释放。
-                if (now >= tailUntil) level = 0;
-            } else if (target === 0 && silentSince && now - silentSince >= SILENT_MS) {
-                level = 0;
+            targets.push({ t: now, target });
+            while (targets.length > 1 && targets[0].t < now - FLAT_WINDOW_MS) targets.shift();
+            let lo = target;
+            let hi = target;
+            for (const item of targets) {
+                if (item.target < lo) lo = item.target;
+                if (item.target > hi) hi = item.target;
             }
+            const flat = hi - lo <= FLAT_EPS;
+            const wave = 0.5 - 0.5 * Math.cos((now / 1000) * Math.PI * 2 * FLAT_FREQ_HZ);
+            let desired = target;
+            if (flat) {
+                desired = target <= 0.02
+                    ? FLAT_SILENCE_BASE + FLAT_SILENCE_DEPTH * wave
+                    : target * (1 - FLAT_DEPTH + FLAT_DEPTH * wave);
+            }
+            level += (desired - level) * (desired > level ? ATTACK : RELEASE);
             if (level < 0.004) level = 0;
+            lastDebug.level = level;
             mouth.set(level);
-            // 停说后坚持占用满静音尾（即使嘴型早已是 0），到点写完最后一个 0 再释放。
-            if (!playing && now >= tailUntil) holding = false;
         },
         level() {
             if (!mouth) return 0;

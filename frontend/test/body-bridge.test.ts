@@ -123,10 +123,13 @@ describe("身体命令应用", () => {
 
         const speech = applyBodyCommand(stage, { kind: "speech", id: "on", priority: 0 });
         expect(speech.ok).toBe(true);
-        expect(body.snapshot().form).toBe("lib_speech_speech");
+        expect(body.snapshot().form).not.toBe("lib_speech_speech");
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.snapshot().speechOverlay?.templateId).toBe("speech");
         expect(applyBodyCommand(stage, { kind: "speech", id: "off", priority: 0 }).ok).toBe(true);
         body.tick(1200);
         expect(body.snapshot().form).toBeNull();
+        expect(body.snapshot().speechOverlay).toBeUndefined();
     });
 
     it("神/形/脸/自带表情/动作/档位都走 BodyRuntime 并给出可读事件", async () => {

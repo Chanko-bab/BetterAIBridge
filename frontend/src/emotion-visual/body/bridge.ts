@@ -286,7 +286,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
             if (!on && id !== "off" && id !== "stop" && id !== "false" && !clear) {
                 return reject("unknown_speech", "说话指令只接受 on/off");
             }
-            if (!body.setSpeechActive(on)) return reject("speech_rejected", "当前无法进入说话形");
+            if (!body.setSpeechActive(on)) return reject("speech_rejected", "当前无法开启说话叠加层");
             body.clearReject();
             return {
                 ok: true,

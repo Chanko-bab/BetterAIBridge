@@ -117,7 +117,7 @@ function dimLabel(dimension: BodyDimension): string {
 export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
     const el = document.createElement("div");
     el.className = "bd-panel";
-    el.innerHTML = `<div class="bd-hint" data-bd-hint>情绪神 = 基座 + 默认姿态 + 默认表情 + 默认动态形；姿态是 H（头线位置）× G（视线世界位置）的组合。调试姿态为静态核对：暂停动态形与自动选神，直接按所选 H/G 满幅显示，不经过情绪 p。自动运行时头线才按情绪 p（≤5000 为 0，7000/7500/8500/10000 = 30%/40%/60%/80%）缩放，眼/捕/身不乘 p；显式动作/说话形不受 p 限制</div>
+    el.innerHTML = `<div class="bd-hint" data-bd-hint>情绪神 = 基座 + 默认姿态 + 默认表情 + 默认动态形；姿态是 H（头线位置）× G（视线世界位置）的组合。调试姿态为静态核对：暂停动态形与自动选神，直接按所选 H/G 满幅显示，不经过情绪 p。自动运行时头线才按情绪 p（≤5000 为 0，7000/7500/8500/10000 = 30%/40%/60%/80%）缩放，眼/捕/身不乘 p；显式动作形不受 p 限制；说话为独立叠加层，不占前景</div>
         <div class="bd-block">
             <div class="bd-title">档位（皮套自动） <span class="bd-sub" data-bd-profile-now></span></div>
             <div class="bd-faces" data-bd-profiles></div>
@@ -135,17 +135,17 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         </div>
         <div class="bd-block">
             <div class="bd-title">头线最大幅度 <span class="bd-sub" data-bd-budget-now></span></div>
-            <div class="bd-sub">自动运行时：p×物理量程（x±30° / y±20°），p：≤5000 为 0，7000/7500/8500/10000 = 30/40/60/80%；头线乘 p 时世界视线 G 不变，眼/捕/身本身不乘 p。静态核对与显式动作/说话形不受 p 限制；参数直调 100%</div>
+            <div class="bd-sub">自动运行时：p×物理量程（x±30° / y±20°），p：≤5000 为 0，7000/7500/8500/10000 = 30/40/60/80%；头线乘 p 时世界视线 G 不变，眼/捕/身本身不乘 p。静态核对与显式动作形不受 p 限制；说话叠加层不占前景，其增量单独写入；参数直调 100%</div>
         </div>
         <div class="bd-block">
-            <div class="bd-title">形库前景（动作 / 说话） <span class="bd-sub" data-bd-library-now></span></div>
-            <div class="bd-sub">按部位分组，调试入口全部可点（不受当前神的动作倾向限制）；说话可由真实语音或下方按钮触发</div>
+            <div class="bd-title">形库前景（动作）与说话叠加 <span class="bd-sub" data-bd-library-now></span></div>
+            <div class="bd-sub">按部位分组，调试入口全部可点（不受当前神的动作倾向限制）；说话为独立叠加层，可由真实语音或下方按钮触发，不占前景、不打断动作</div>
             <details class="bd-stack-details">
                 <summary>形库动作 <span class="bd-sub" data-bd-library-count></span></summary>
                 <div class="bd-lower-list bd-stack-list" data-bd-library-actions></div>
             </details>
             <div class="bd-lower-row">
-                <div class="bd-lower-title">说话与前景控制</div>
+                <div class="bd-lower-title">说话叠加与前景控制</div>
                 <div class="bd-lower-list">
                     <button type="button" class="bd-btn" data-bd-speech>模拟说话</button>
                     <button type="button" class="bd-btn bd-cancel" data-bd-library-cancel>取消前景形</button>
@@ -349,18 +349,22 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             ? "静态核对中：头线 H 与视线 G 满幅直接显示，不走 p 预算，动态形已暂停"
             : budget
             ? `当前 p=${Math.round(budget.factor * 100)}% · 允许 ±${budget.degrees.x.toFixed(1)}° / ±${budget.degrees.y.toFixed(1)}°（归一化 ±${budget.factor.toFixed(2)}）`
-            : (snap.formKind === "action" || snap.formKind === "speech")
-                ? "当前是显式形（动作 / 说话），不使用 p 预算，按物理量程"
-                : "当前无行为数据（自动头线按满幅兜底）";
+            : snap.formKind === "action"
+                ? "当前是显式动作形，不使用 p 预算，按物理量程；说话叠加层另计"
+                : snap.speechOverlay
+                    ? "当前有说话叠加层（不占前景），基底预算照常；叠加增量单独写入"
+                    : "当前无行为数据（自动头线按满幅兜底）";
         if (budgetText !== lastBudgetText) {
             lastBudgetText = budgetText;
             budgetNow.textContent = budgetText;
         }
         libraryNow.textContent = libraryForm
-            ? `${libraryForm.kind === "speech" ? "说话" : "动作"}：${libraryForm.label}${snap.formPhase ? ` · ${FORM_PHASE_LABELS[snap.formPhase]}` : ""}`
-            : snap.speechActive
-                ? "说话态待开始"
-                : "无";
+            ? `${libraryForm.kind === "speech" ? "旧说话前景" : "动作"}：${libraryForm.label}${snap.formPhase ? ` · ${FORM_PHASE_LABELS[snap.formPhase]}` : ""}`
+            : snap.speechOverlay
+                ? `说话叠加：${snap.speechOverlay.templateId} · 能量 ${snap.speechOverlay.energy.toFixed(2)}`
+                : snap.speechActive
+                    ? "说话叠加准备中"
+                    : "无";
         const libraryActions = body.libraryActionList({ ignorePolicy: true });
         const librarySig = [
             snap.profile,
@@ -368,6 +372,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             libraryForm?.kind ?? "",
             libraryForm?.templateId ?? "",
             snap.speechActive ? "1" : "",
+            snap.speechOverlay?.templateId ?? "",
         ].join("|");
         if (librarySig !== lastLibrarySig) {
             lastLibrarySig = librarySig;

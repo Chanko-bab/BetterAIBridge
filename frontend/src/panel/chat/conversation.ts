@@ -6,7 +6,6 @@ import {esc, toast} from "../core";
 import type {ChatMessage, HistoryTurn, ChatReply} from "../types";
 import type {ChatVoice} from "./voice";
 import {playVoiceBase64} from "./voice";
-import {setChatSpeakingFallback} from "../voice";
 
 // 输出节奏：每段整段弹出（160ms 淡入）；两段之间停 1.5 秒。
 const SEG_GAP_MS = 1500;
@@ -104,9 +103,7 @@ export const createConversation = (
                 paint();
                 if (ackOn) void AppService.AckReplySegment(state.id, i).catch(() => {});
                 void AppService.SetChatActivity("speaking", true);
-                setChatSpeakingFallback(true);
                 await playVoiceBase64(speech.audio, speech.mime);
-                setChatSpeakingFallback(false);
                 void AppService.SetChatActivity("speaking", false);
                 if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
             } else {

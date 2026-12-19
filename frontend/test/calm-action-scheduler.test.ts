@@ -40,21 +40,20 @@ describe("平静专属动作调度", () => {
         expect(body.snapshot().libraryForm).toMatchObject({ templateId: "small_nod", kind: "action" });
     });
 
-    it("前景形期间暂停计时，结束后继续累计", () => {
+    it("前景形期间暂停计时，结束后继续累计；说话叠加不阻塞", () => {
         const { body } = newBody();
         body.tick(60);
-        expect(body.setSpeechActive(true)).toBe(true);
-        expect(body.snapshot().libraryForm?.kind).toBe("speech");
+        expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
         body.tick(1000);
-        expect(body.snapshot().libraryForm?.kind).toBe("speech");
-
-        expect(body.setSpeechActive(false)).toBe(true);
-        body.tick(2000);
         expect(body.snapshot().libraryForm).toBeNull();
+
+        expect(body.setSpeechActive(true)).toBe(true);
         body.tick(39);
         expect(body.snapshot().libraryForm).toBeNull();
         body.tick(1);
         expect(body.snapshot().libraryForm).toMatchObject({ templateId: "small_nod", kind: "action" });
+        expect(body.snapshot().speechOverlay?.templateId).toBe("speech");
+        expect(body.setSpeechActive(false)).toBe(true);
     });
 
     it("离开平静会清空调度计时，低态不触发", () => {

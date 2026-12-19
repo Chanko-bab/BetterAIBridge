@@ -5,11 +5,11 @@ let voiceFinish: (() => void) | null = null;
 let voiceCtx: AudioContext | null = null;
 let voiceRaf = 0;
 let voicePlaying = false;
-let chatSpeakingFallback = false;
+let voiceAnalyser: AnalyserNode | null = null;
 let publishedSpeech = false;
 const voicePlaybackListeners = new Set<(playing: boolean) => void>();
 const publishSpeech = () => {
-    const active = voicePlaying || chatSpeakingFallback;
+    const active = voicePlaying;
     if (active === publishedSpeech) return;
     publishedSpeech = active;
     for (const listener of voicePlaybackListeners) {
@@ -19,18 +19,17 @@ const publishSpeech = () => {
 const setVoicePlaying = (playing: boolean) => {
     if (voicePlaying === playing) return;
     voicePlaying = playing;
+    if (!playing) voiceAnalyser = null;
     publishSpeech();
 };
-/** 聊天 activity 的 speaking 兜底：没有实际音频起播事件时也能进入说话形。 */
-export const setChatSpeakingFallback = (active: boolean) => {
-    if (chatSpeakingFallback === active) return;
-    chatSpeakingFallback = active;
-    publishSpeech();
-};
+/** 当前真实播放音频的 analyser；未播放、结束、停止或失败时一律返回 null。 */
+export const getVoiceAnalyser = (): AnalyserNode | null => (voicePlaying ? voiceAnalyser : null);
+/** 旧聊天 speaking 兜底入口保留为空实现；说话层只认真实 TTS 播放态。 */
+export const setChatSpeakingFallback = (_active: boolean) => { /* 不再参与播放态发布 */ };
 /** 订阅真实语音播放态；回调会立即收到当前状态。 */
 export const onVoicePlaybackChange = (listener: (playing: boolean) => void): (() => void) => {
     voicePlaybackListeners.add(listener);
-    try { listener(voicePlaying || chatSpeakingFallback); } catch { /* 忽略初始通知异常 */ }
+    try { listener(voicePlaying); } catch { /* 忽略初始通知异常 */ }
     return () => { voicePlaybackListeners.delete(listener); };
 };
 export const VOICE_BARS = 12;
@@ -55,6 +54,7 @@ export const stopVoicePlayback = () => {
         try { voiceAudio.pause(); } catch { /* 已经停了 */ }
         voiceAudio = null;
     }
+    voiceAnalyser = null;
     // 暂停不会触发 ended：手动收尾，否则等音频的调用会一直挂着。
     const finish = voiceFinish;
     voiceFinish = null;
@@ -69,12 +69,14 @@ export const playVoiceBase64 = (b64: string, mime: string, onStart?: (seconds: n
     const url = URL.createObjectURL(new Blob([bytes], {type: mime || "audio/mpeg"}));
     const audio = new Audio(url);
     voiceAudio = audio;
+    let analyser: AnalyserNode | null = null;
     showVoiceWave(true);
     const finish = () => {
         if (voiceFinish === finish) voiceFinish = null;
         URL.revokeObjectURL(url);
         if (voiceAudio === audio) {
             voiceAudio = null;
+            if (voiceAnalyser === analyser) voiceAnalyser = null;
             showVoiceWave(false);
         }
         if (!voiceAudio) setVoicePlaying(false);
@@ -84,7 +86,9 @@ export const playVoiceBase64 = (b64: string, mime: string, onStart?: (seconds: n
     audio.onended = finish;
     audio.onerror = finish;
     audio.onplaying = () => {
-        if (voiceAudio === audio) setVoicePlaying(true);
+        if (voiceAudio !== audio) return;
+        voiceAnalyser = analyser;
+        setVoicePlaying(true);
     };
     let reported = false;
     const reportStart = () => {
@@ -98,13 +102,14 @@ export const playVoiceBase64 = (b64: string, mime: string, onStart?: (seconds: n
     try {
         voiceCtx = voiceCtx || new AudioContext();
         const src = voiceCtx.createMediaElementSource(audio);
-        const analyser = voiceCtx.createAnalyser();
-        analyser.fftSize = 256;
-        src.connect(analyser);
-        analyser.connect(voiceCtx.destination);
-        const data = new Uint8Array(analyser.frequencyBinCount);
+        const nextAnalyser = voiceCtx.createAnalyser();
+        nextAnalyser.fftSize = 256;
+        analyser = nextAnalyser;
+        src.connect(nextAnalyser);
+        nextAnalyser.connect(voiceCtx.destination);
+        const data = new Uint8Array(nextAnalyser.frequencyBinCount);
         const tick = () => {
-            analyser.getByteFrequencyData(data);
+            nextAnalyser.getByteFrequencyData(data);
             const bars: number[] = [];
             const span = Math.max(1, Math.floor(data.length / VOICE_BARS / 2));
             for (let i = 0; i < VOICE_BARS; i += 1) {
@@ -121,7 +126,6 @@ export const playVoiceBase64 = (b64: string, mime: string, onStart?: (seconds: n
         /* 波形不可用不影响播放 */
     }
     void audio.play().then(() => {
-        if (voiceAudio === audio) setVoicePlaying(true);
         reportStart();
     }).catch(finish);
 });

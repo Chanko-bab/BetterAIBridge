@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { onVoicePlaybackChange, playVoiceBase64, setChatSpeakingFallback, stopVoicePlayback } from "../src/panel/voice";
+import { getVoiceAnalyser, onVoicePlaybackChange, playVoiceBase64, setChatSpeakingFallback, stopVoicePlayback } from "../src/panel/voice";
 
 class FakeAudio {
     static instances: FakeAudio[] = [];
@@ -20,6 +20,7 @@ describe("面板语音播放态订阅", () => {
         FakeAudio.instances = [];
         vi.stubGlobal("Audio", FakeAudio);
         vi.stubGlobal("document", { getElementById: () => null });
+        vi.stubGlobal("cancelAnimationFrame", vi.fn());
         vi.stubGlobal("AudioContext", class {
             constructor() { throw new Error("waveform unavailable in test"); }
         });
@@ -41,6 +42,7 @@ describe("面板语音播放态订阅", () => {
         const playing = playVoiceBase64(btoa("fake-mp3"), "audio/mpeg");
         expect(FakeAudio.instances).toHaveLength(1);
         await Promise.resolve();
+        FakeAudio.instances[0].onplaying?.();
         expect(events).toEqual([false, true]);
 
         FakeAudio.instances[0].onended?.();
@@ -50,6 +52,7 @@ describe("面板语音播放态订阅", () => {
         unsub();
         const second = playVoiceBase64(btoa("fake-mp3"), "audio/mpeg");
         await Promise.resolve();
+        FakeAudio.instances[1].onplaying?.();
         expect(events).toEqual([false, true, false]);
         stopVoicePlayback();
         await second;
@@ -61,6 +64,7 @@ describe("面板语音播放态订阅", () => {
         const unsub = onVoicePlaybackChange((playing) => events.push(playing));
         const playing = playVoiceBase64(btoa("fake-mp3"), "audio/mpeg");
         await Promise.resolve();
+        FakeAudio.instances[0].onplaying?.();
         expect(events).toEqual([false, true]);
 
         stopVoicePlayback();
@@ -70,17 +74,44 @@ describe("面板语音播放态订阅", () => {
         unsub();
     });
 
-    it("聊天 speaking 兜底可独立驱动播放态，音频结束不提前关掉兜底", async () => {
+    it("聊天 speaking 兜底不再触发播放态", async () => {
         const events: boolean[] = [];
         const unsub = onVoicePlaybackChange((playing) => events.push(playing));
         setChatSpeakingFallback(true);
+        expect(events).toEqual([false]);
+        setChatSpeakingFallback(false);
+        expect(events).toEqual([false]);
+        unsub();
+    });
+
+    it("真实播放时暴露 analyser，结束或手动停止后立即清空", async () => {
+        const analyser = {
+            fftSize: 256,
+            frequencyBinCount: 128,
+            getByteFrequencyData: vi.fn(),
+            getFloatTimeDomainData: vi.fn(),
+        };
+        vi.stubGlobal("AudioContext", class {
+            destination = {};
+            createMediaElementSource() { return { connect: vi.fn() }; }
+            createAnalyser() { return { ...analyser, connect: vi.fn() }; }
+        });
+        vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
         const playing = playVoiceBase64(btoa("fake-mp3"), "audio/mpeg");
+        expect(getVoiceAnalyser()).toBeNull();
         await Promise.resolve();
+        FakeAudio.instances[0].onplaying?.();
+        expect(getVoiceAnalyser()).not.toBeNull();
         FakeAudio.instances[0].onended?.();
         await playing;
-        expect(events).toEqual([false, true]);
-        setChatSpeakingFallback(false);
-        expect(events).toEqual([false, true, false]);
-        unsub();
+        expect(getVoiceAnalyser()).toBeNull();
+
+        const second = playVoiceBase64(btoa("fake-mp3"), "audio/mpeg");
+        await Promise.resolve();
+        FakeAudio.instances[1].onplaying?.();
+        expect(getVoiceAnalyser()).not.toBeNull();
+        stopVoicePlayback();
+        await second;
+        expect(getVoiceAnalyser()).toBeNull();
     });
 });

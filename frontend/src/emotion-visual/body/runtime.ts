@@ -53,6 +53,7 @@ import { caseExpressionAsset, syncExpressionCandidates } from "./expression-plan
 import { syncDynamicsLocks } from "./lock-sync";
 import { fillCatalogMaps, fillEmotionMaps } from "./catalog-maps";
 import { computeHeadBudget, headAmplitudeFactor, isHeadLineKey, type HeadBudget } from "./head-budget";
+import { createSpeechOverlay, speechOverlayNorms, tickSpeechOverlay, type SpeechOverlay } from "./speech-layer";
 import {
     classifySpiritDistance,
     computeSpiritTransitionFrame,
@@ -200,6 +201,7 @@ export class BodyRuntime {
     private libraryForeground: LibraryForegroundState | null = null;
     private libraryPending: LibraryPendingSwitch | null = null;
     private speechWanted = false;
+    private speechOverlay: SpeechOverlay | null = null;
     private readonly calmActionRange: [number, number];
     private readonly calmActionIds: string[];
     private calmIdleMs = 0;
@@ -557,7 +559,7 @@ export class BodyRuntime {
             this.calmActionDueMs = minMs + (maxMs - minMs) * clamp(this.drawRng(), 0, 0.999999);
         }
         if (this.libraryForeground || this.spiritTransition || this.formless || this.inspectHold ||
-            this.soloLayer || this.speechWanted) return;
+            this.soloLayer) return;
         if (this.activeForm && !isDynamicForm(this.activeForm.form)) return;
         this.calmIdleMs += dt;
         if (this.calmIdleMs < this.calmActionDueMs) return;
@@ -598,7 +600,7 @@ export class BodyRuntime {
             this.autoActionDueMs = this.sampleAutoActionInterval();
         }
         if (this.libraryForeground || this.spiritTransition || this.formless || this.inspectHold ||
-            this.soloLayer || this.speechWanted) return;
+            this.soloLayer) return;
         if (this.activeForm && !isDynamicForm(this.activeForm.form)) return;
         this.autoActionElapsedMs += dt;
         if (this.autoActionElapsedMs < this.autoActionDueMs) return;
@@ -640,7 +642,7 @@ export class BodyRuntime {
         this.syncMotionBudget();
         if (this.soloLayer) {
             this.applySolo();
-            this.caseRuntime.apply();
+            this.caseRuntime.apply(this.speechOverlayOffsets());
             return;
         }
         if (this.spiritTransition) {
@@ -649,7 +651,7 @@ export class BodyRuntime {
         }
         if (this.formless) {
             this.applyFormless();
-            this.caseRuntime.apply();
+            this.caseRuntime.apply(this.speechOverlayOffsets());
             return;
         }
         if (this.lowState) {
@@ -658,16 +660,36 @@ export class BodyRuntime {
         }
         if (this.activeForm && isThreePhaseForm(this.activeForm.form)) {
             this.applyThreePhaseForm();
-            this.caseRuntime.apply();
+            this.caseRuntime.apply(this.speechOverlayOffsets());
             return;
         }
         if (this.activeCases.length > 0) {
             this.applyCases();
-            this.caseRuntime.apply();
+            this.caseRuntime.apply(this.speechOverlayOffsets());
             return;
         }
         this.applyLegacy();
-        this.caseRuntime.apply();
+        this.caseRuntime.apply(this.speechOverlayOffsets());
+    }
+    /** 当前帧说话叠加（归一化增量）；只保留本模型可写的提线，不含 MouthLine。 */
+    private speechOverlayOffsets(): Record<string, number> {
+        if (!this.speechOverlay) return {};
+        const out: Record<string, number> = {};
+        for (const [key, delta] of speechOverlayNorms(this.speechOverlay)) {
+            if (!this.managedByKey.has(key)) continue;
+            if (this.isDofAvailable && !this.isDofAvailable(key)) continue;
+            out[key] = delta;
+        }
+        return out;
+    }
+    /** 在目标层叠上说话增量后写入；caseRuntime 的轨道用同一份偏移单独叠加。 */
+    private writeTargets(norms: Map<string, number>): void {
+        const offsets = this.speechOverlayOffsets();
+        for (const [key, delta] of Object.entries(offsets)) {
+            const base = norms.get(key);
+            if (base !== undefined) norms.set(key, clamp(base + delta, -1, 1));
+        }
+        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
     }
     /** 当前视觉神的头线 p 取值：换神看目标神；calm 取 12 情绪最大；低态为 0。 */
     private visualEmotionValue(): number {
@@ -691,7 +713,7 @@ export class BodyRuntime {
         this.lockKeys = syncDynamicsLocks(this.runtime, this.lockKeys, new Set(lock));
         const norms = buildRestNorms(this.managed);
         if (this.profile === "streamer") norms["HeadLine.y"] = -0.18;
-        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
+        this.writeTargets(norms);
     }
     private enterLowState(): void {
         if (this.lowState) return;
@@ -760,7 +782,7 @@ export class BodyRuntime {
         }
         this.caseRuntime.setPlan(plan);
         const norms = buildRestNorms(this.managed);
-        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
+        this.writeTargets(norms);
     }
     private syncMotionBudget(): void {
         const active = this.activeForm;
@@ -793,7 +815,7 @@ export class BodyRuntime {
         this.lockKeys = syncDynamicsLocks(this.runtime, this.lockKeys, new Set());
         this.caseRuntime.setPlan({});
         const norms = buildRestNorms(this.managed);
-        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
+        this.writeTargets(norms);
     }
     private captureTransitionSnapshot(): TransitionSnapshot {
         return {
@@ -890,10 +912,11 @@ export class BodyRuntime {
         if (!trans.eyeNear) {
             // 动态层弹簧/限速跟不上 140ms 级的闭眼，近距仍需常驻眨眼驱动；
             // 远距强制眨眼直接覆盖最终输出，保证在闭眼点确实合上再切视线。
-            this.runtime.setDirectNorm("LeftEyeLine.y", frame.eyelids.left);
-            this.runtime.setDirectNorm("RightEyeLine.y", frame.eyelids.right);
+            const offsets = this.speechOverlayOffsets();
+            this.runtime.setDirectNorm("LeftEyeLine.y", clamp(frame.eyelids.left + (offsets["LeftEyeLine.y"] ?? 0), -1, 1));
+            this.runtime.setDirectNorm("RightEyeLine.y", clamp(frame.eyelids.right + (offsets["RightEyeLine.y"] ?? 0), -1, 1));
         }
-        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
+        this.writeTargets(norms);
         this.caseRuntime.setPlan({});
     }
     private releaseTransitionEyeOverrides(): void {
@@ -1003,7 +1026,6 @@ export class BodyRuntime {
         }
         if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
         this.apply();
-        this.resumeSpeechIfWanted();
     }
     private activePhase(active: ActiveForm): FormPhase {
         if (active.forcedExit) return "exit";
@@ -1083,7 +1105,7 @@ export class BodyRuntime {
             const duration = exitDurationMs(form);
             blendFromCapture(norms, formCurveKeys(form), active.exitCapture, duration > 0 ? local / duration : 1);
         }
-        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
+        this.writeTargets(norms);
         this.caseRuntime.setPlan({});
     }
     private applyLegacy(): void {
@@ -1105,7 +1127,7 @@ export class BodyRuntime {
             headScale: this.headScaleNow(),
             formScale: active && !isDynamicForm(active.form) && this.behavior !== null ? 1 : undefined,
         });
-        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
+        this.writeTargets(norms);
         this.caseRuntime.setPlan({});
     }
     private applyCases(): void {
@@ -1144,7 +1166,7 @@ export class BodyRuntime {
                 scale: s,
                 headScale: this.headScaleNow(),
             });
-        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
+        this.writeTargets(norms);
     }
     private applyCaseForm(): void {
         const spirit = this.spirits.get(this.spiritId);
@@ -1167,7 +1189,7 @@ export class BodyRuntime {
             headScale: this.headScaleNow(),
             caseScale: (c, key) => this.caseScale(c, key),
         });
-        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
+        this.writeTargets(norms);
     }
     private completeForm(): void {
         const active = this.activeForm;
@@ -1186,7 +1208,6 @@ export class BodyRuntime {
             this.activeForm = null;
             this.assetLayer.clearDegradedMotion();
             this.clearVisualSpiritOverride();
-            if (this.speechWanted && this.startLibrarySpeechInternal(library.priority)) return;
             const pending = this.libraryPending;
             if (pending) {
                 this.libraryPending = null;
@@ -1309,7 +1330,6 @@ export class BodyRuntime {
         }
         this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
-        this.resumeSpeechIfWanted();
     }
     private beginFormless(
         target: {
@@ -1379,7 +1399,6 @@ export class BodyRuntime {
         this.lowState = false;
         this.libraryForeground = null;
         this.libraryPending = null;
-        this.speechWanted = false;
         this.visualEmotionId = null;
         this.visualPrevSpiritId = null;
         this.visualPrevCases = [];
@@ -1691,20 +1710,38 @@ export class BodyRuntime {
         }
         return this.startLibraryForeground(compiled, priority);
     }
-    /** 真实语音播放态 / 调试模拟说话。动作在播时延后，动作结束后续播说话形。 */
-    setSpeechActive(active: boolean): boolean {
+    /** 真实 TTS 音频驱动说话叠加层；不占用前景形，动作/换神/独显/无形/低态都可共存。 */
+    setSpeechAudio(analyser: AnalyserNode | null, active: boolean): boolean {
         if (!active) {
+            this.speechOverlay = null;
             this.speechWanted = false;
-            if (this.libraryForeground?.kind === "speech" && this.activeForm) return this.cancelForm();
+            this.apply();
             return true;
         }
+        const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
+        if (!compiled) return false;
+        this.speechOverlay = createSpeechOverlay(compiled, analyser);
         this.speechWanted = true;
-        if (this.libraryForeground) return true;
-        return this.startLibrarySpeechInternal(0);
+        this.apply();
+        return true;
+    }
+    /** 调试模拟说话：不带 analyser 的固定包络叠加，同样不占前景。 */
+    setSpeechActive(active: boolean): boolean {
+        if (!active) {
+            this.speechOverlay = null;
+            this.speechWanted = false;
+            this.apply();
+            return true;
+        }
+        const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
+        if (!compiled) return false;
+        this.speechOverlay = createSpeechOverlay(compiled, null);
+        this.speechWanted = true;
+        this.apply();
+        return true;
     }
     cancelLibraryForeground(): boolean {
         if (!this.libraryForeground) return false;
-        this.speechWanted = false;
         return this.cancelForm();
     }
     libraryActionList(options: { ignorePolicy?: boolean } = {}): LibraryActionInfo[] {
@@ -1720,18 +1757,6 @@ export class BodyRuntime {
         if (this.visualEmotionId) return this.visualEmotionId;
         if (this.emotionId) return this.emotionId;
         return this.spirits.has(this.spiritId) ? this.spiritId : null;
-    }
-    private startLibrarySpeechInternal(priority: number): boolean {
-        if (this.libraryForeground) return true;
-        if (this.soloLayer || this.formless || this.spiritTransition) return false;
-        const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
-        if (!compiled) return false;
-        return this.startLibraryForeground(compiled, priority);
-    }
-    private resumeSpeechIfWanted(): void {
-        if (!this.speechWanted || this.libraryForeground) return;
-        const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
-        if (compiled) this.startLibraryForeground(compiled, 0);
     }
     private startLibraryForeground(compiled: CompiledLibraryForm, priority: number): boolean {
         this.inspectHold = false;
@@ -1808,7 +1833,6 @@ export class BodyRuntime {
     }
     cancelForm(): boolean {
         if (!this.activeForm) return false;
-        if (this.libraryForeground?.kind === "speech") this.speechWanted = false;
         if (isThreePhaseForm(this.activeForm.form)) {
             if (!this.activeForm.forcedExit) {
                 this.activeForm.exitCapture = this.captureActual();
@@ -1986,6 +2010,7 @@ export class BodyRuntime {
             this.lastClockMs = null;
         }
         this.caseRuntime.advance(dt);
+        if (this.speechOverlay) tickSpeechOverlay(this.speechOverlay, dt);
         if (this.spiritTransition) {
             const trans = this.spiritTransition;
             trans.elapsedMs += dt;
@@ -2052,6 +2077,9 @@ export class BodyRuntime {
                 }
                 : null,
             speechActive: this.speechWanted,
+            ...(this.speechOverlay
+                ? { speechOverlay: { templateId: this.speechOverlay.compiled.templateId, energy: this.speechOverlay.energy } }
+                : {}),
             ...(this.pendingSwitch
                 ? { switchTo: this.pendingSwitch.targetSpiritId }
                 : this.spiritTransition
@@ -2100,6 +2128,9 @@ export class BodyRuntime {
                 }
                 : null,
             speechActive: this.speechWanted,
+            ...(this.speechOverlay
+                ? { speechOverlay: { templateId: this.speechOverlay.compiled.templateId, energy: this.speechOverlay.energy } }
+                : {}),
             switchTo: this.pendingSwitch?.targetSpiritId ?? this.spiritTransition?.target.targetSpiritId ?? null,
             scale: this.currentScale,
             headBudget: this.headBudget,

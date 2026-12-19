@@ -236,8 +236,10 @@ export interface BodySnapshot {
     formless?: boolean;
     /** 当前形库前景形（动作/说话）；底层神与下位神仍保持逻辑状态。 */
     libraryForm?: { templateId: string; kind: "action" | "speech"; label: string } | null;
-    /** 真实语音/模拟说话是否仍期望说话形。 */
+    /** 真实语音/模拟说话是否开启说话叠加层。 */
     speechActive?: boolean;
+    /** TTS 说话叠加层诊断：与前景形、独显、低态可同时存在。 */
+    speechOverlay?: { templateId: string; energy: number };
     /** 正在前往的目标神（包括无形过渡中）。 */
     switchTo?: string;
     /** 情绪神换神过渡（三阶段）中的诊断信息。 */

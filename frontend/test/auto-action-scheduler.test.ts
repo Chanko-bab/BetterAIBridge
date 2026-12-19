@@ -57,19 +57,18 @@ describe("非平静情绪神自动动作调度", () => {
         expect(body.snapshot().emotionSpirit).toBe("joy");
     });
 
-    it("前景形/说话期间暂停计时，释放后继续累计", () => {
+    it("前景形期间暂停计时，释放后继续累计；说话叠加不阻塞自动动作", () => {
         const { body } = makeBody({ autoActionIds: ["small_nod", "nod_deep"] });
         body.tick(600);
+        expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
         expect(body.setSpeechActive(true)).toBe(true);
-        body.tick(1000);
-        expect(body.snapshot().libraryForm?.kind).toBe("speech");
-        expect(body.setSpeechActive(false)).toBe(true);
-        body.tick(5000);
-        expect(body.snapshot().libraryForm).toBeNull();
-        body.tick(399);
-        expect(body.snapshot().libraryForm).toBeNull();
-        body.tick(1);
+        body.tick(100);
         expect(body.snapshot().libraryForm?.kind).toBe("action");
+        expect(body.snapshot().speechOverlay?.templateId).toBe("speech");
+        expect(body.setSpeechActive(false)).toBe(true);
+        body.tick(20_000);
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.snapshot().speechOverlay).toBeUndefined();
     });
 
     it("连续触发不重复上一个动作，切神/低态清空记忆与计时", () => {
