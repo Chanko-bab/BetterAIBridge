@@ -159,4 +159,16 @@ describe("姿态语义缩放与静态提线核对", () => {
         expect(normAt(rt, "HeadLine.x") + normAt(rt, "EyeLine.x")).toBeCloseTo(0, 4);
         expect(normAt(rt, "HeadLine.y") + normAt(rt, "EyeLine.y")).toBeCloseTo(0, 4);
     });
+
+    it("只看姿态时头线不乘情绪 p；5000 值也被单层独显保留", () => {
+        const values = createDebugEmotionValues();
+        const { body, rt } = makeBody({ initialGod: "joy", emotions: values, autoGod: false, dynamicForms: false });
+        body.setEmotions(values);
+        expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+        expect(body.setLowerGod("joy_pose_N_NW", { priority: 0 })).toBe(true);
+        expect(body.setSoloLayer("posture")).toBe(true);
+        step(body, rt, 300);
+        expect(body.snapshot().soloLayer).toBe("posture");
+        expect(normAt(rt, "HeadLine.y")).toBeCloseTo(1, 4);
+    });
 });

@@ -402,4 +402,29 @@ describe("身体运行时接入", () => {
         expect(body.snapshot().god).toBe("love");
         expect(body.snapshot().style).toBe("intimate");
     });
+
+    it("调试手动选神后重新开启自动选神，可按当前情绪值切神", () => {
+        const { body } = createRuntime(bodyCatalog, { formlessMs: 100, dynamicForms: false });
+        body.setAutoGod(false);
+        body.setEmotions(values({ joy: 10000 }));
+        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        body.setAutoGod(true);
+        expect(body.snapshot().switchTo).toBe("joy");
+        body.tick(600);
+        body.tick(600);
+        expect(body.snapshot().god).toBe("joy");
+    });
+
+    it("自动已开启时调试手动选神后拖高情绪，自动选神仍能接管", () => {
+        const { body } = createRuntime(bodyCatalog, { formlessMs: 100, dynamicForms: false });
+        body.setEmotions(createDebugEmotionValues());
+        body.setAutoGod(true);
+        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        body.setEmotions(values({ joy: 10000 }));
+        body.setAutoGod(true);
+        expect(body.snapshot().switchTo).toBe("joy");
+        body.tick(600);
+        body.tick(600);
+        expect(body.snapshot().god).toBe("joy");
+    });
 });

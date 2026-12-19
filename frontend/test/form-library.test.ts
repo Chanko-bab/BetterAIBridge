@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
 import { DynamicsLayer } from "../src/tether/dynamics";
+import { cs } from "../src/tether/coordinateSystem";
 import { BodyRuntime } from "../src/live2d/body";
 import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
 import rawLibrary from "../../tether/form-library.json";
@@ -27,6 +28,25 @@ function makeBody(profile: "realistic" | "anime" | "streamer" = "realistic"): Bo
     body.setAutoGod(false);
     expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
     return body;
+}
+
+function makeBodyWithRuntime(profile: "realistic" | "anime" | "streamer" = "realistic") {
+    const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };
+    const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
+    const body = new BodyRuntime(rt, { profile, formlessMs: 50, dynamicForms: true });
+    return { body, rt };
+}
+
+function normAt(rt: CoordRuntime, key: string): number {
+    const dot = key.indexOf(".");
+    const lineId = key.slice(0, dot);
+    const dofKey = key.slice(dot + 1);
+    const line = cs.lines.find((item) => item.id === lineId);
+    const dof = line?.dofs.find((item) => item.key === dofKey);
+    if (!dof) throw new Error(`unknown dof: ${key}`);
+    const [lo, hi] = dof.range;
+    const state = rt.state()[lineId as keyof ReturnType<CoordRuntime["state"]>] as Record<string, number> | undefined;
+    return ((state?.[dofKey] ?? 0) - (lo + hi) / 2) / ((hi - lo) / 2);
 }
 
 function pathKeys(form: { enter: { path?: Record<string, unknown> }; stay?: { path?: Record<string, unknown> }; exit: { path?: Record<string, unknown> } }): string[] {
@@ -324,5 +344,24 @@ describe("BodyRuntime 形库前景形", () => {
         expect(sampleFormlessCurve(cfg.curves.captureNear, 0.5)).toBeCloseTo(0.12, 6);
         expect(sampleFormlessCurve(cfg.curves.captureFar, 0.25)).toBeCloseTo(1, 6);
         expect(sampleFormlessCurve(cfg.curves.captureFar, 0.45)).toBeCloseTo(0.8, 6);
+    });
+
+    it("calm 动态形在 10000 情绪值下头线具有可见峰峰值", () => {
+        const { body, rt } = makeBodyWithRuntime("realistic");
+        const values = createDebugEmotionValues();
+        values.joy = 10000;
+        body.setEmotions(values);
+        body.setAutoGod(false);
+        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (let i = 0; i < 400; i += 1) {
+            body.tick(16);
+            rt.tick(0.016);
+            const y = normAt(rt, "HeadLine.y");
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+        }
+        expect(maxY - minY).toBeGreaterThanOrEqual(0.02);
     });
 });

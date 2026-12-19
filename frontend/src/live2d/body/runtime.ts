@@ -448,6 +448,7 @@ export class BodyRuntime {
     /** case 目标也走情绪幅度；头线使用与基座相同的 p 物理范围缩放。 */
     private caseScale(c: ResolvedCase, key?: string): number {
         if (this.inspectHold) return 1;
+        if (this.soloLayer === "posture" && key && isHeadLineKey(key)) return 1;
         if (!this.behavior) return 1;
         const profile = profileGain(this.profile);
         if (this.headBudget && key && isHeadLineKey(key)) {
@@ -771,6 +772,7 @@ export class BodyRuntime {
         // 参数直调走 direct 层，不经过这里，因此仍可使用 100% 物理量程。
         const visualOverride = this.visualEmotionId !== null;
         const budget = this.inspectHold || this.lowState
+            || this.soloLayer !== null
             || (this.libraryForeground && !visualOverride)
             || (explicitForm && !visualOverride)
             ? null
@@ -1903,7 +1905,13 @@ export class BodyRuntime {
         this.apply();
     }
     setAutoGod(enabled: boolean): void {
-        if (enabled && this.autoGodEnabled) return;
+        if (enabled) {
+            // 调试手势的 priority:0 只裁定“那一次请求”，不能变成自动选神的永久锁。
+            this.godPriority = clampPriority(2);
+            if (this.activeForm && isDynamicForm(this.activeForm.form)) {
+                this.activeForm.priority = 2;
+            }
+        }
         if (enabled && this.inspectHold) {
             this.inspectHold = false;
             this.mountDefaultDynamicForm(this.godPriority);

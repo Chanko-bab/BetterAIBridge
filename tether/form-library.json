@@ -116120,21 +116120,21 @@
        "HeadLine.x": [
         {
          "atMs": 0,
-         "value": 0
+         "value": 0.0
         },
         {
          "atMs": 800,
-         "value": -0.0083
+         "value": -0.0249
         }
        ],
        "HeadLine.y": [
         {
          "atMs": 0,
-         "value": 0
+         "value": 0.0
         },
         {
          "atMs": 800,
-         "value": 0.0203
+         "value": 0.0609
         }
        ],
        "CaptureLine.depth": [
@@ -116286,205 +116286,205 @@
        "HeadLine.x": [
         {
          "atMs": 0,
-         "value": -0.0083
+         "value": -0.0249
         },
         {
          "atMs": 1313,
-         "value": 0.026
+         "value": 0.078
         },
         {
          "atMs": 2625,
-         "value": 0.048
+         "value": 0.144
         },
         {
          "atMs": 3938,
-         "value": 0.0448
+         "value": 0.1344
         },
         {
          "atMs": 5250,
-         "value": 0.0183
+         "value": 0.0549
         },
         {
          "atMs": 6563,
-         "value": -0.016
+         "value": -0.048
         },
         {
          "atMs": 7875,
-         "value": -0.038
+         "value": -0.114
         },
         {
          "atMs": 9188,
-         "value": -0.0348
+         "value": -0.1044
         },
         {
          "atMs": 10500,
-         "value": -0.0083
+         "value": -0.0249
         },
         {
          "atMs": 11813,
-         "value": 0.026
+         "value": 0.078
         },
         {
          "atMs": 13125,
-         "value": 0.048
+         "value": 0.144
         },
         {
          "atMs": 14438,
-         "value": 0.0448
+         "value": 0.1344
         },
         {
          "atMs": 15750,
-         "value": 0.0183
+         "value": 0.0549
         },
         {
          "atMs": 17063,
-         "value": -0.016
+         "value": -0.048
         },
         {
          "atMs": 18375,
-         "value": -0.038
+         "value": -0.114
         },
         {
          "atMs": 19688,
-         "value": -0.0348
+         "value": -0.1044
         },
         {
          "atMs": 21000,
-         "value": -0.0083
+         "value": -0.0249
         },
         {
          "atMs": 22313,
-         "value": 0.026
+         "value": 0.078
         },
         {
          "atMs": 23625,
-         "value": 0.048
+         "value": 0.144
         },
         {
          "atMs": 24938,
-         "value": 0.0448
+         "value": 0.1344
         },
         {
          "atMs": 26250,
-         "value": 0.0183
+         "value": 0.0549
         },
         {
          "atMs": 27563,
-         "value": -0.016
+         "value": -0.048
         },
         {
          "atMs": 28875,
-         "value": -0.038
+         "value": -0.114
         },
         {
          "atMs": 30188,
-         "value": -0.0348
+         "value": -0.1044
         },
         {
          "atMs": 31500,
-         "value": -0.0083
+         "value": -0.0249
         }
        ],
        "HeadLine.y": [
         {
          "atMs": 0,
-         "value": 0.0203
+         "value": 0.0609
         },
         {
          "atMs": 1313,
-         "value": 0.0357
+         "value": 0.1071
         },
         {
          "atMs": 2625,
-         "value": 0.0331
+         "value": 0.0993
         },
         {
          "atMs": 3938,
-         "value": 0.014
+         "value": 0.042
         },
         {
          "atMs": 5250,
-         "value": -0.0103
+         "value": -0.0309
         },
         {
          "atMs": 6563,
-         "value": -0.0257
+         "value": -0.0771
         },
         {
          "atMs": 7875,
-         "value": -0.0231
+         "value": -0.0693
         },
         {
          "atMs": 9188,
-         "value": -0.004
+         "value": -0.012
         },
         {
          "atMs": 10500,
-         "value": 0.0203
+         "value": 0.0609
         },
         {
          "atMs": 11813,
-         "value": 0.0357
+         "value": 0.1071
         },
         {
          "atMs": 13125,
-         "value": 0.0331
+         "value": 0.0993
         },
         {
          "atMs": 14438,
-         "value": 0.014
+         "value": 0.042
         },
         {
          "atMs": 15750,
-         "value": -0.0103
+         "value": -0.0309
         },
         {
          "atMs": 17063,
-         "value": -0.0257
+         "value": -0.0771
         },
         {
          "atMs": 18375,
-         "value": -0.0231
+         "value": -0.0693
         },
         {
          "atMs": 19688,
-         "value": -0.004
+         "value": -0.012
         },
         {
          "atMs": 21000,
-         "value": 0.0203
+         "value": 0.0609
         },
         {
          "atMs": 22313,
-         "value": 0.0357
+         "value": 0.1071
         },
         {
          "atMs": 23625,
-         "value": 0.0331
+         "value": 0.0993
         },
         {
          "atMs": 24938,
-         "value": 0.014
+         "value": 0.042
         },
         {
          "atMs": 26250,
-         "value": -0.0103
+         "value": -0.0309
         },
         {
          "atMs": 27563,
-         "value": -0.0257
+         "value": -0.0771
         },
         {
          "atMs": 28875,
-         "value": -0.0231
+         "value": -0.0693
         },
         {
          "atMs": 30188,
-         "value": -0.004
+         "value": -0.012
         },
         {
          "atMs": 31500,
-         "value": 0.0203
+         "value": 0.0609
         }
        ],
        "CaptureLine.depth": [
@@ -118462,21 +118462,21 @@
        "HeadLine.x": [
         {
          "atMs": 0,
-         "value": -0.0083
+         "value": -0.0249
         },
         {
          "atMs": 800,
-         "value": 0
+         "value": 0.0
         }
        ],
        "HeadLine.y": [
         {
          "atMs": 0,
-         "value": 0.0203
+         "value": 0.0609
         },
         {
          "atMs": 800,
-         "value": 0
+         "value": 0.0
         }
        ],
        "CaptureLine.depth": [
