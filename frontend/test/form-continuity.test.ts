@@ -248,6 +248,17 @@ describe("形过渡连续性", () => {
         const result = playUntilActionGone(body, rt);
         expect(result.max).toBeLessThan(0.08);
         expect(body.snapshot().libraryForm).toBeNull();
+        // 前景形结束后还会走一段换神无形过渡：非眼/视线提线也必须连续，
+        // 不能从愤怒表情直接掉到 rest 再弹到喜悦表情。
+        let transitionPrev = normalizedState(rt);
+        let transitionMax = 0;
+        for (let i = 0; i < 120; i += 1) {
+            step(body, rt);
+            const next = normalizedState(rt);
+            transitionMax = Math.max(transitionMax, maxDelta(transitionPrev, next));
+            transitionPrev = next;
+        }
+        expect(transitionMax).toBeLessThan(0.08);
         for (let i = 0; i < 200; i += 1) step(body, rt);
         expect(body.snapshot().emotionSpirit).toBe("joy");
     });

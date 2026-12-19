@@ -120,6 +120,8 @@ describe("BodyRuntime", () => {
         expect(body.snapshot().spirit).toBe("neutral");
 
         body.setFace("blush");
+        // 默认动态形进入时带连续性过渡，先让其把捕获态渐变到目标态。
+        body.tick(900);
         const target = normOf("FaceRedLine.red", rt.targetState().FaceRedLine.red);
         expect(target).toBeGreaterThan(0.1);
         rt.tick(1 / 60);

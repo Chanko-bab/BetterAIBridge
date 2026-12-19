@@ -44,7 +44,7 @@ describe("平静专属动作调度", () => {
         const { body } = newBody();
         body.tick(60);
         expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
-        body.tick(1000);
+        body.tick(1200);
         expect(body.snapshot().libraryForm).toBeNull();
 
         expect(body.setSpeechActive(true)).toBe(true);

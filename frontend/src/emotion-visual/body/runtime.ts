@@ -152,6 +152,9 @@ interface SpiritTransitionState {
     driverWasEnabled: boolean;
     formlessConfig: ReturnType<typeof libraryFormlessConfig>;
     microDistance: MicroDistance;
+    /** 换神过渡中也要连续的非眼/视线提线：从切神瞬间的语义目标滑到目标神基线。 */
+    startNorms: Map<string, number>;
+    endNorms: Map<string, number>;
 }
 interface LibraryForegroundState {
     formId: string;
@@ -465,8 +468,42 @@ export class BodyRuntime {
     }
     private captureActual(): Map<string, number> {
         const capture = new Map<string, number>();
-        for (const m of this.managed) capture.set(m.key, this.readActualNorm(m.key));
+        // 连续性混合接的是“上一帧语义目标”，不能把动态层的呼吸/微动残差
+        // 当成目标抄进去；否则未参与形的提线（如 BreathLine.y）会在边界
+        // 被残差顶出一次跳变。动态层本身仍是弹簧连续输出。
+        const targets = this.runtime.targetState();
+        const overlay = this.overlayOffsets();
+        for (const m of this.managed) {
+            const value = targets[m.lineId]?.[m.dofKey];
+            const base = value === undefined ? m.restNorm : normFromValue(m, value);
+            // 说话/小动作叠加是独立图层，会在 writeTargets 重新加回；
+            // 捕获时先剥掉，避免把叠加值既当基线又被二次叠加。
+            capture.set(m.key, clamp(base - (overlay[m.key] ?? 0), -1, 1));
+        }
         return capture;
+    }
+    /** 目标情绪神的基础目标（含下位姿态/表情），不含动态形与叠加层。 */
+    private selectionBaseNorms(selection: EmotionSelection): Map<string, number> {
+        const spirit = this.spirits.get(selection.styleId);
+        if (!spirit) return buildRestNorms(this.managed);
+        const scale = this.scaleNow();
+        const headScale = this.headScaleNow();
+        const norms = buildSpiritBaseNorms({
+            managed: this.managed,
+            spirit,
+            scale,
+            headScale,
+        });
+        for (const c of selection.cases) {
+            const factor = this.caseScale(c);
+            const targets = caseTargetsForScale(c, (_item, key) =>
+                key && isHeadLineKey(key) ? headScale : factor);
+            for (const [key, value] of Object.entries(targets)) {
+                if (!this.managedByKey.has(key)) continue;
+                norms.set(key, clamp(value, -1, 1));
+            }
+        }
+        return norms;
     }
     private effectivePriority(): number {
         return Math.min(
@@ -1079,6 +1116,28 @@ export class BodyRuntime {
         put("CaptureLine.y", frame.capture.y);
         put("LeftEyeLine.y", frame.eyelids.left);
         put("RightEyeLine.y", frame.eyelids.right);
+        // 换神过渡只由控制器驱动 8 条头/眼/捕/眼睑提线；其余提线不能突然掉回
+        // rest 再弹到目标神，否则嘴型角、笑眼、眉线等会在过渡起止处传送。
+        // 它们在整段过渡中从切神瞬间的语义目标平滑滑到目标神的基础目标。
+        if (trans.totalMs > 0) {
+            const t = clamp(trans.elapsedMs / trans.totalMs, 0, 1);
+            const controlled = new Set([
+                "HeadLine.x",
+                "HeadLine.y",
+                "CaptureLine.x",
+                "CaptureLine.y",
+                "EyeLine.x",
+                "EyeLine.y",
+                "LeftEyeLine.y",
+                "RightEyeLine.y",
+            ]);
+            for (const m of this.managed) {
+                if (controlled.has(m.key)) continue;
+                const from = trans.startNorms.get(m.key) ?? m.restNorm;
+                const to = trans.endNorms.get(m.key) ?? m.restNorm;
+                norms.set(m.key, clamp(from + (to - from) * t, -1, 1));
+            }
+        }
         if (!trans.eyeNear) {
             // 动态层弹簧/限速跟不上 140ms 级的闭眼，近距仍需常驻眨眼驱动；
             // 远距强制眨眼直接覆盖最终输出，保证在闭眼点确实合上再切视线。
@@ -1116,6 +1175,8 @@ export class BodyRuntime {
         const staticGaze = this.transitionStaticGaze(selection);
         if (!staticGaze) return false;
         const start = this.captureTransitionSnapshot();
+        const startNorms = this.captureActual();
+        const endNorms = this.selectionBaseNorms(selection);
         const pTrigger = headAmplitudeFactor(this.emotionValueOf(emotion.id));
         // 头线分级目标按设计固定为 p_trigger×H_static；过渡中的运动目标再随实时 p(t) 变化。
         const headTargetAtTrigger = {
@@ -1164,6 +1225,8 @@ export class BodyRuntime {
             driverWasEnabled,
             formlessConfig,
             microDistance,
+            startNorms,
+            endNorms,
         };
         this.startMicroBoundary("exit", microDistance, {eyelidsExplicit: !eyeDistance.near});
         this.apply();
