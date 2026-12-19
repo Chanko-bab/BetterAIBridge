@@ -39,6 +39,12 @@ function startTransition() {
     return { body, rt };
 }
 
+function captureStrength(rt: CoordRuntime): number {
+    const state = rt.state() as unknown as Record<string, Record<string, number>>;
+    const line = state.CaptureLine ?? {};
+    return Math.max(Math.abs(line.x ?? 0), Math.abs(line.y ?? 0), Math.abs(line.depth ?? 0));
+}
+
 describe("小动作运行时", () => {
     it("换神 exit 产生小动作，完成进入目标神后再给 enter 小动作", () => {
         const { body } = startTransition();
@@ -97,5 +103,84 @@ describe("小动作运行时", () => {
         for (let i = 0; i < 20; i += 1) body.tick(200);
         expect(body.snapshot().libraryForm).toBeNull();
         expect(body.snapshot().microAction).toBeUndefined();
+    });
+
+    it("清理小动作时保留当前偏移并在 120ms 内渐隐，不闪回静息", () => {
+        const { body, rt } = makeBody({
+            rng: () => 0.75,
+            microRng: () => 0,
+            dynamicForms: false,
+        });
+        body.setEmotions(joyValues());
+        body.setSpirit("neutral", { priority: 2 });
+        expect(body.requestEmotionSpirit("joy", { priority: 2 })).toBe(true);
+        // 让换神完成并推进 enter 小动作到中段，此时 capture_arc 已有非零偏移。
+        for (let i = 0; i < 30; i += 1) {
+            body.tick(50);
+            rt.tick(50);
+        }
+        expect(body.snapshot().microAction).toMatchObject({
+            id: "capture_arc",
+            boundary: "enter",
+        });
+        rt.tick(0);
+        const before = captureStrength(rt);
+        expect(Math.abs(before)).toBeGreaterThan(0.01);
+
+        // 暂停会清掉活动小动作；恢复后第一帧不能跳回原位，而是从当前偏移渐隐。
+        body.setPaused(true);
+        expect(body.snapshot().microAction).toBeUndefined();
+        body.setPaused(false);
+        rt.tick(0);
+        const resumed = captureStrength(rt);
+        expect(Math.abs(resumed - before)).toBeLessThan(0.02);
+
+        body.tick(60);
+        rt.tick(60);
+        const fading = captureStrength(rt);
+        expect(fading).toBeGreaterThan(0);
+        expect(fading).toBeLessThan(resumed);
+        body.tick(60);
+        rt.tick(60);
+        const finished = captureStrength(rt);
+        // 120ms 尾段结束后偏移应归零；再推进一帧也不再变化。
+        body.tick(40);
+        rt.tick(40);
+        expect(finished).toBeLessThan(0.002);
+        expect(Math.abs(captureStrength(rt) - finished)).toBeLessThan(1e-6);
+    });
+
+    it("独显接管时同样先保留渐隐尾，而不是清成零", () => {
+        const { body, rt } = makeBody({
+            rng: () => 0.75,
+            microRng: () => 0,
+            dynamicForms: false,
+        });
+        body.setEmotions(joyValues());
+        body.setSpirit("neutral", { priority: 2 });
+        expect(body.requestEmotionSpirit("joy", { priority: 2 })).toBe(true);
+        for (let i = 0; i < 30; i += 1) {
+            body.tick(50);
+            rt.tick(50);
+        }
+        expect(body.snapshot().microAction).toMatchObject({
+            id: "capture_arc",
+            boundary: "enter",
+        });
+        rt.tick(0);
+        const before = captureStrength(rt);
+        expect(before).toBeGreaterThan(0.01);
+
+        expect(body.setSoloLayer("posture")).toBe(true);
+        expect(body.snapshot().microAction).toBeUndefined();
+        rt.tick(0);
+        expect(Math.abs(captureStrength(rt) - before)).toBeLessThan(0.02);
+
+        body.tick(60);
+        rt.tick(60);
+        expect(captureStrength(rt)).toBeLessThan(before);
+        body.tick(60);
+        rt.tick(60);
+        expect(captureStrength(rt)).toBeLessThan(0.002);
     });
 });

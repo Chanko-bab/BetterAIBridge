@@ -122,6 +122,13 @@ interface ActiveForm {
     /** 用户取消/打断的形结束后不补 enter 小动作。 */
     microCanceled?: boolean;
 }
+interface MicroTail {
+    offsets: Record<string, number>;
+    elapsedMs: number;
+    durationMs: number;
+}
+/** 小动作被清理/接管时，保留当前偏移并在 120ms 内线性渐隐，避免该帧跳回静息。 */
+const MICRO_TAIL_FADE_MS = 120;
 interface PendingSwitch {
     targetSpiritId: string;
     targetStyleId: string;
@@ -221,6 +228,7 @@ export class BodyRuntime {
     private speechWanted = false;
     private speechOverlay: SpeechOverlay | null = null;
     private microAction: MicroAction | null = null;
+    private microTail: MicroTail | null = null;
     private readonly calmActionRange: [number, number];
     private readonly calmActionIds: string[];
     private calmIdleMs = 0;
@@ -711,7 +719,7 @@ export class BodyRuntime {
         distance: MicroDistance,
         options: { eyelidsExplicit?: boolean } = {},
     ): void {
-        this.microAction = null;
+        this.retireMicro();
         if (!this.microContextAllowed()) return;
         const id = selectMicroAction(boundary, distance, {
             rng: this.microRng,
@@ -719,6 +727,34 @@ export class BodyRuntime {
             eyelidsExplicit: options.eyelidsExplicit === true || !!this.speechOverlay,
         });
         if (id) this.microAction = createMicroAction(id, boundary, distance);
+    }
+    /** 当前小动作总偏移：活动动作 + 尚未渐隐完的尾段。 */
+    private currentMicroOffsets(): Record<string, number> {
+        const out: Record<string, number> = {};
+        if (this.microTail) {
+            const t = clamp(this.microTail.elapsedMs / this.microTail.durationMs, 0, 1);
+            const remain = 1 - t * t * (3 - 2 * t);
+            if (remain > 0) {
+                for (const [key, value] of Object.entries(this.microTail.offsets)) {
+                    out[key] = (out[key] ?? 0) + value * remain;
+                }
+            }
+        }
+        if (this.microAction) {
+            for (const [key, value] of Object.entries(microOffsets(this.microAction))) {
+                out[key] = (out[key] ?? 0) + value;
+            }
+        }
+        return out;
+    }
+    /** 清理当前小动作但保留当前可见偏移，120ms 内渐隐到 0。 */
+    private retireMicro(): void {
+        if (!this.microAction) return;
+        const offsets = this.currentMicroOffsets();
+        this.microAction = null;
+        this.microTail = Object.keys(offsets).length > 0
+            ? { offsets, elapsedMs: 0, durationMs: MICRO_TAIL_FADE_MS }
+            : null;
     }
     private switchMicroDistance(target: PendingSwitch, start = this.captureTransitionSnapshot()): MicroDistance {
         const emotion = target.targetEmotionId ? this.emotions.get(target.targetEmotionId) : undefined;
@@ -803,8 +839,7 @@ export class BodyRuntime {
     /** speechOverlay 与小动作统一合成；Track 层与基础层共用这一份增量。 */
     private overlayOffsets(): Record<string, number> {
         const out = this.speechOverlayOffsets();
-        if (!this.microAction) return out;
-        for (const [key, delta] of Object.entries(microOffsets(this.microAction))) {
+        for (const [key, delta] of Object.entries(this.currentMicroOffsets())) {
             if (!this.microKeyAvailable(key)) continue;
             out[key] = (out[key] ?? 0) + delta;
         }
@@ -865,7 +900,7 @@ export class BodyRuntime {
         if (this.soloLayer === layer) return true;
         if (layer !== null) {
             if (this.spiritTransition || this.formless || this.libraryForeground) return false;
-            this.microAction = null;
+            this.retireMicro();
             this.pauseAutoSpirit();
             if (this.activeForm) {
                 this.soloSavedForm = this.activeForm;
@@ -877,7 +912,7 @@ export class BodyRuntime {
             this.runtime.setDriversEnabled(false);
             this.soloLayer = layer;
         } else {
-            this.microAction = null;
+            this.retireMicro();
             this.soloLayer = null;
             this.runtime.setDynamicsEnabled(true);
             this.runtime.setDriversEnabled(true);
@@ -1344,7 +1379,7 @@ export class BodyRuntime {
         const nextBoundaryPending = !!this.pendingSwitch || !!this.libraryPending || returningLow
             || this.visualEmotionId !== null;
         if (active.microCanceled) {
-            this.microAction = null;
+            this.retireMicro();
         } else if (active.microDistance && !nextBoundaryPending) {
             this.startMicroBoundary("enter", active.microDistance, {
                 eyelidsExplicit: this.formDrivesEyelids(active.form),
@@ -1549,13 +1584,13 @@ export class BodyRuntime {
         if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
         this.mountDefaultDynamicForm(this.spiritPriority);
         if (target?.microDistance) this.startMicroBoundary("enter", target.microDistance);
-        else this.microAction = null;
+        else this.retireMicro();
         this.apply();
     }
     private clearActiveMotion(): void {
         this.inspectHold = false;
         this.lowState = false;
-        this.microAction = null;
+        this.retireMicro();
         this.libraryForeground = null;
         this.libraryPending = null;
         this.visualEmotionId = null;
@@ -1943,7 +1978,7 @@ export class BodyRuntime {
             wasLowState,
         };
         this.applyVisualSpiritOverride(compiled.visualSpirit ?? null);
-        if (wasLowState) this.microAction = null;
+        if (wasLowState) this.retireMicro();
         else this.startMicroBoundary("exit", microDistance, {eyelidsExplicit: this.formDrivesEyelids(form)});
         this.apply();
         this.beginFormMotion(this.activeForm);
@@ -1999,7 +2034,7 @@ export class BodyRuntime {
         this.activeForm.capture = capture;
         this.assetLayer.clearDegradedMotion();
         this.caseRuntime.clear();
-        if (fromLow) this.microAction = null;
+        if (fromLow) this.retireMicro();
         else this.startMicroBoundary("exit", microDistance, {eyelidsExplicit: this.formDrivesEyelids(form)});
         this.apply();
         this.beginFormMotion(this.activeForm);
@@ -2007,7 +2042,7 @@ export class BodyRuntime {
     }
     cancelForm(): boolean {
         if (!this.activeForm) return false;
-        this.microAction = null;
+        this.retireMicro();
         this.activeForm.microCanceled = true;
         if (isThreePhaseForm(this.activeForm.form)) {
             if (!this.activeForm.forcedExit) {
@@ -2036,7 +2071,7 @@ export class BodyRuntime {
     }
     setProfile(profile: ProfileName): boolean {
         if (!dynamicsConfig.profiles[profile]) return false;
-        this.microAction = null;
+        this.retireMicro();
         this.profile = profile;
         this.manualOverride = false;
         this.policyBaseline = null;
@@ -2167,7 +2202,7 @@ export class BodyRuntime {
         this.paused = paused;
         this.lastClockMs = null;
         if (paused) {
-            this.microAction = null;
+            this.retireMicro();
             this.caseRuntime.clear();
         }
         else this.apply();
@@ -2176,7 +2211,7 @@ export class BodyRuntime {
         if (this.takeover === takeover) return;
         this.takeover = takeover;
         if (takeover !== "none") {
-            this.microAction = null;
+            this.retireMicro();
             this.caseRuntime.clear();
         }
         else this.apply();
@@ -2197,6 +2232,10 @@ export class BodyRuntime {
         if (this.microAction) {
             advanceMicroAction(this.microAction, dt);
             if (!microActionActive(this.microAction)) this.microAction = null;
+        }
+        if (this.microTail) {
+            this.microTail.elapsedMs += dt;
+            if (this.microTail.elapsedMs >= this.microTail.durationMs) this.microTail = null;
         }
         if (this.spiritTransition) {
             const trans = this.spiritTransition;
