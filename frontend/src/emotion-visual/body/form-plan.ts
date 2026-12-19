@@ -86,19 +86,23 @@ export function formCurveKeys(form: FormSpec): string[] {
     return [...keys];
 }
 
-/** 按进度把目标从捕获的实际值混合到路径目标。 */
-export function blendFromCapture(
-    norms: Map<string, number>,
-    keys: string[],
-    capture: Map<string, number>,
+/**
+ * 形相位首帧锚定：路径自身位移保留，只把相位开始时实际显示值与路径首帧值的差
+ * 随进度平滑收掉。只处理三张表共有的受管 key。
+ */
+export function anchorPhaseNorms(
+    target: Map<string, number>,
+    startDisplayed: Map<string, number>,
+    pathStart: Map<string, number>,
     progress: number,
 ): void {
     const t = clamp(progress, 0, 1);
-    for (const key of keys) {
-        const to = norms.get(key);
-        const from = capture.get(key);
-        if (to === undefined || from === undefined) continue;
-        norms.set(key, clamp(from + (to - from) * t, -1, 1));
+    const remain = 1 - t * t * (3 - 2 * t);
+    for (const [key, to] of target) {
+        const from = startDisplayed.get(key);
+        const pathBase = pathStart.get(key);
+        if (from === undefined || pathBase === undefined) continue;
+        target.set(key, clamp(to + (from - pathBase) * remain, -1, 1));
     }
 }
 

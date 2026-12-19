@@ -4,6 +4,7 @@
  */
 import type { ProfileName } from "../tether/dynamics";
 import { DEFAULT_FORMLESS_CURVES, sampleFormlessCurve, type FormlessCurves } from "./form-library";
+import { captureArc, headCouplingOffsets } from "./head-coupling";
 
 export interface TransitionVec {
     x: number;
@@ -32,9 +33,6 @@ export interface SpiritTransitionParams {
     phaseEnterMs?: number;
     phaseStayMs?: number;
     phaseExitMs?: number;
-    /** 形库无形模板的档位竖直捕线机制参数；缺省沿用 profile 的旧硬编码。 */
-    verticalCaptureScale?: number;
-    verticalTimeScale?: number;
     /** 形库无形模板的形状曲线；缺省沿用内置默认曲线。 */
     curves?: FormlessCurves;
     /** 近距视线到位时长；缺省 260ms。 */
@@ -46,6 +44,8 @@ export interface SpiritTransitionFrame {
     head: TransitionVec;
     eye: TransitionVec;
     capture: TransitionVec;
+    /** 随头线位移联动的身线/肩线归一化偏移（形状结束后归零）。 */
+    coupled: Record<string, number>;
     eyelids: { left: number; right: number };
     blinkClosed: boolean;
 }
@@ -56,11 +56,6 @@ export const SPIRIT_TRANSITION_EXIT_MS = 300;
 export const SPIRIT_TRANSITION_NEAR_EYE_MS = 260;
 export const SPIRIT_TRANSITION_NEAR_THRESHOLD = 0.5;
 export const SPIRIT_TRANSITION_NEAR_DENOM = 0.8;
-export const SPIRIT_CAPTURE_JUMP_PEAK = 0.08;
-export const SPIRIT_CAPTURE_JUMP_HOLD = 0.064;
-/** 主播档远距换神时，竖直捕线相对普通远距的幅度与时间修饰（初始可调值）。 */
-export const STREAMER_CAPTURE_VERTICAL_AMP = 2;
-export const STREAMER_CAPTURE_VERTICAL_TIME = 0.5;
 
 const FALLBACK_BLINK_SCALE: Record<ProfileName, number> = {
     realistic: 1,
@@ -96,11 +91,6 @@ export function classifySpiritDistance(start: TransitionVec, target: TransitionV
         Math.abs(target.y - start.y) / SPIRIT_TRANSITION_NEAR_DENOM,
     );
     return { near: distance < SPIRIT_TRANSITION_NEAR_THRESHOLD, distance };
-}
-
-/** 捕线跳跃的分段包络：0→1（u=.25）→0.8（u=.45）保持→退出归零。 */
-export function captureJumpEnvelope(u: number): number {
-    return sampleFormlessCurve(DEFAULT_FORMLESS_CURVES.captureFar, u);
 }
 
 export function computeSpiritTransitionFrame(params: SpiritTransitionParams): SpiritTransitionFrame {
@@ -167,48 +157,13 @@ export function computeSpiritTransitionFrame(params: SpiritTransitionParams): Sp
         }
     }
 
-    // 捕线：近距跟随微动，远距跳跃（竖直优先，水平收窄）；最终都回中。
-    const baseCapture = lerpVec(params.start.capture, { x: 0, y: 0 }, eased);
-    let capture = baseCapture;
     const headDelta = {
         x: headTarget.x - params.start.head.x,
         y: headTarget.y - params.start.head.y,
     };
-    if (params.headNear) {
-        const follow = sampleFormlessCurve(curves.captureNear, u);
-        capture = {
-            x: clamp(baseCapture.x + headDelta.x * 0.35 * follow, -1, 1),
-            y: clamp(baseCapture.y + headDelta.y * follow, -1, 1),
-        };
-    } else {
-        let dx = headDelta.x * 0.35;
-        let dy = headDelta.y;
-        const mag = Math.hypot(dx, dy);
-        if (mag > 1e-6) {
-            dx /= mag;
-            dy /= mag;
-        }
-        const env = sampleFormlessCurve(curves.captureFar, u);
-        const amp = SPIRIT_CAPTURE_JUMP_PEAK * env;
-        const verticalScale = params.verticalCaptureScale ?? (params.profile === "streamer" ? STREAMER_CAPTURE_VERTICAL_AMP : 1);
-        const verticalTime = params.verticalTimeScale ?? (params.profile === "streamer" ? STREAMER_CAPTURE_VERTICAL_TIME : 1);
-        if (Math.abs(dy) >= Math.abs(dx) && (verticalScale !== 1 || verticalTime !== 1)) {
-            // 无形模板的竖直远距捕线：档位可调幅度与速度；未配置时保持旧的分档常量。
-            const fastU = verticalTime > 0 ? clamp01(u / verticalTime) : 1;
-            const fastEnv = sampleFormlessCurve(curves.captureFar, fastU);
-            capture = {
-                x: clamp(baseCapture.x + dx * amp, -1, 1),
-                y: clamp(baseCapture.y + dy * SPIRIT_CAPTURE_JUMP_PEAK * verticalScale * fastEnv, -1, 1),
-            };
-            return { phase, head, eye, capture, eyelids, blinkClosed };
-        }
-        capture = {
-            x: clamp(baseCapture.x + dx * amp, -1, 1),
-            y: clamp(baseCapture.y + dy * amp, -1, 1),
-        };
-    }
-
-    return { phase, head, eye, capture, eyelids, blinkClosed };
+    const capture = captureArc(params.start.capture, headDelta, u, params.profile);
+    const coupled = headCouplingOffsets(headDelta, u);
+    return { phase, head, eye, capture, coupled, eyelids, blinkClosed };
 }
 
 export function transitionBlinkScale(profile: ProfileName, configured?: number): number {

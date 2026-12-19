@@ -23,8 +23,8 @@ import { createDebugEmotionValues, type DebugEmotionKey, type DebugEmotionValues
 import { buildManagedDofs, normFromValue, writeNormTargets, type ManagedDof } from "./managed";
 import { buildCaseFormNorms, buildSpiritBaseNorms, buildLegacyNorms } from "./legacy-plan";
 import {
+    anchorPhaseNorms,
     applyFormPath,
-    blendFromCapture,
     buildRestNorms,
     enterDurationMs,
     exitDurationMs,
@@ -39,6 +39,7 @@ import {
     motionPathScale,
     stayDurationMs,
 } from "./form-plan";
+import { headCouplingOffsets } from "./head-coupling";
 import {
     caseTargetsForScale,
     composeCaseTargets,
@@ -103,6 +104,9 @@ interface ActiveForm {
     exitStartMs?: number;
     capture?: Map<string, number>;
     exitCapture?: Map<string, number>;
+    /** 当前相位首帧的路径值（只用于首帧锚定，避免整段 crossfade）。 */
+    pathPhase?: FormPhase;
+    pathStart?: Map<string, number>;
     /** 进入显式形前若处于情绪层，完成后恢复该选择。 */
     baseEmotion?: { emotionId: string; lowerIds: LowerSlots };
 }
@@ -127,9 +131,6 @@ interface SpiritTransitionState {
     eyeNear: boolean;
     driverWasEnabled: boolean;
     formlessConfig: ReturnType<typeof libraryFormlessConfig>;
-    /** 换神过渡中也要连续的非眼/视线提线：从切神瞬间的语义目标滑到目标神基线。 */
-    startNorms: Map<string, number>;
-    endNorms: Map<string, number>;
 }
 interface LibraryForegroundState {
     formId: string;
@@ -316,12 +317,6 @@ export class BodyRuntime {
         this.activeForm = { form, elapsedMs: 0, priority };
         this.activeForm.capture = capture ?? this.displayedNorms();
     }
-    /** 连续过渡的提线集合：除视线本身的跳眼外，所有受管提线都从当前值起步/收尾。 */
-    private continuityKeys(): string[] {
-        return this.managed
-            .map((item) => item.key)
-            .filter((key) => key !== "EyeLine.x" && key !== "EyeLine.y");
-    }
     /** 形库动态模板按逻辑神取参数；没有情绪选择时按基座风格找对应神。 */
     private libraryDynamicSpiritId(): string | null {
         if (this.lowState) return null;
@@ -448,29 +443,6 @@ export class BodyRuntime {
             capture.set(m.key, clamp(base - (overlay[m.key] ?? 0), -1, 1));
         }
         return capture;
-    }
-    /** 目标情绪神的基础目标（含下位姿态/表情），不含动态形与叠加层。 */
-    private selectionBaseNorms(selection: EmotionSelection): Map<string, number> {
-        const spirit = this.spirits.get(selection.styleId);
-        if (!spirit) return buildRestNorms(this.managed);
-        const scale = this.scaleNow();
-        const headScale = this.headScaleNow();
-        const norms = buildSpiritBaseNorms({
-            managed: this.managed,
-            spirit,
-            scale,
-            headScale,
-        });
-        for (const c of selection.cases) {
-            const factor = this.caseScale(c);
-            const targets = caseTargetsForScale(c, (_item, key) =>
-                key && isHeadLineKey(key) ? headScale : factor);
-            for (const [key, value] of Object.entries(targets)) {
-                if (!this.managedByKey.has(key)) continue;
-                norms.set(key, clamp(value, -1, 1));
-            }
-        }
-        return norms;
     }
     private effectivePriority(): number {
         return Math.min(
@@ -921,8 +893,6 @@ export class BodyRuntime {
                 phaseEnterMs: formless.enterMs,
                 phaseStayMs: formless.stayMs,
                 phaseExitMs: formless.exitMs,
-                verticalCaptureScale: formless.verticalCaptureScale,
-                verticalTimeScale: formless.verticalTimeScale,
                 curves: formless.curves,
                 nearEyeMs: formless.nearEyeMs,
             } : {}),
@@ -956,27 +926,10 @@ export class BodyRuntime {
         put("CaptureLine.y", frame.capture.y);
         put("LeftEyeLine.y", frame.eyelids.left);
         put("RightEyeLine.y", frame.eyelids.right);
-        // 换神过渡只由控制器驱动 8 条头/眼/捕/眼睑提线；其余提线不能突然掉回
-        // rest 再弹到目标神，否则嘴型角、笑眼、眉线等会在过渡起止处传送。
-        // 它们在整段过渡中从切神瞬间的语义目标平滑滑到目标神的基础目标。
-        if (trans.totalMs > 0) {
-            const t = clamp(trans.elapsedMs / trans.totalMs, 0, 1);
-            const controlled = new Set([
-                "HeadLine.x",
-                "HeadLine.y",
-                "CaptureLine.x",
-                "CaptureLine.y",
-                "EyeLine.x",
-                "EyeLine.y",
-                "LeftEyeLine.y",
-                "RightEyeLine.y",
-            ]);
-            for (const m of this.managed) {
-                if (controlled.has(m.key)) continue;
-                const from = trans.startNorms.get(m.key) ?? m.restNorm;
-                const to = trans.endNorms.get(m.key) ?? m.restNorm;
-                norms.set(m.key, clamp(from + (to - from) * t, -1, 1));
-            }
+        // 头线位移联动身线/肩线；捕线已由 frame.capture 直接给出。
+        for (const [key, delta] of Object.entries(frame.coupled)) {
+            if (!this.managedByKey.has(key)) continue;
+            norms.set(key, clamp((norms.get(key) ?? 0) + delta, -1, 1));
         }
         if (!trans.eyeNear) {
             // 动态层弹簧/限速跟不上 140ms 级的闭眼，近距仍需常驻眨眼驱动；
@@ -1015,8 +968,6 @@ export class BodyRuntime {
         const staticGaze = this.transitionStaticGaze(selection);
         if (!staticGaze) return false;
         const start = this.captureTransitionSnapshot();
-        const startNorms = this.displayedNorms();
-        const endNorms = this.selectionBaseNorms(selection);
         const pTrigger = headAmplitudeFactor(this.emotionValueOf(emotion.id));
         // 头线分级目标按设计固定为 p_trigger×H_static；过渡中的运动目标再随实时 p(t) 变化。
         const headTargetAtTrigger = {
@@ -1060,8 +1011,6 @@ export class BodyRuntime {
             eyeNear: eyeDistance.near,
             driverWasEnabled,
             formlessConfig,
-            startNorms,
-            endNorms,
         };
         this.apply();
         return true;
@@ -1129,6 +1078,7 @@ export class BodyRuntime {
         const spirit = this.spirits.get(this.spiritId);
         const phase = this.activePhase(active);
         const local = this.phaseLocalMs(active, phase);
+        if (phase === "enter" && !active.capture) active.capture = this.displayedNorms();
         if (phase === "exit" && !active.exitCapture) active.exitCapture = this.displayedNorms();
         if (spirit) this.syncExpressionAsset(spirit, active);
         else syncExpressionCandidates(this.assetLayer, null, null, null);
@@ -1158,9 +1108,23 @@ export class BodyRuntime {
             norms = buildRestNorms(this.managed);
         }
         const path = phase === "enter" ? form.enter.path : phase === "stay" ? form.stay?.path : form.exit.path;
+        const headBase = {
+            x: norms.get("HeadLine.x") ?? 0,
+            y: norms.get("HeadLine.y") ?? 0,
+        };
         const keyScale = !libraryActive && isDynamicForm(form) && form.motion?.pathScale
             ? (key: string) => motionPathScale(form.motion, key)
             : undefined;
+        const scaleForKey = (key: string) => explicitForm ? 1 : (isHeadLineKey(key) ? headScale : s);
+        if (active.pathPhase !== phase) {
+            active.pathPhase = phase;
+            active.pathStart = undefined;
+            if (phase === "enter" || phase === "exit") {
+                const startMap = new Map(norms);
+                applyFormPath(startMap, this.managed, path, form.mode, activeScale, 0, keyScale, scaleForKey);
+                active.pathStart = startMap;
+            }
+        }
         applyFormPath(
             norms,
             this.managed,
@@ -1169,14 +1133,26 @@ export class BodyRuntime {
             activeScale,
             local,
             keyScale,
-            (key) => explicitForm ? 1 : (isHeadLineKey(key) ? headScale : s),
+            scaleForKey,
         );
-        if (phase === "enter" && active.capture) {
-            const duration = enterDurationMs(form);
-            blendFromCapture(norms, this.continuityKeys(), active.capture, duration > 0 ? local / duration : 1);
-        } else if (phase === "exit" && active.exitCapture) {
-            const duration = exitDurationMs(form);
-            blendFromCapture(norms, this.continuityKeys(), active.exitCapture, duration > 0 ? local / duration : 1);
+        const phaseCapture = phase === "enter" ? active.capture : phase === "exit" ? active.exitCapture : undefined;
+        if (phaseCapture && active.pathStart) {
+            const duration = phase === "enter" ? enterDurationMs(form) : exitDurationMs(form);
+            anchorPhaseNorms(norms, phaseCapture, active.pathStart, duration > 0 ? local / duration : 1);
+        }
+        if ((phase === "enter" || phase === "stay") && path) {
+            const headNow = {
+                x: norms.get("HeadLine.x") ?? 0,
+                y: norms.get("HeadLine.y") ?? 0,
+            };
+            const headDelta = { x: headNow.x - headBase.x, y: headNow.y - headBase.y };
+            const duration = phase === "enter" ? enterDurationMs(form) : stayDurationMs(form);
+            const u = duration > 0 ? local / duration : 1;
+            const explicitKeys = new Set(Object.keys(path));
+            for (const [key, delta] of Object.entries(headCouplingOffsets(headDelta, u))) {
+                if (!this.managedByKey.has(key) || explicitKeys.has(key)) continue;
+                norms.set(key, clamp((norms.get(key) ?? 0) + delta, -1, 1));
+            }
         }
         this.writeTargets(norms);
         this.caseRuntime.setPlan({});

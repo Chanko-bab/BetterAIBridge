@@ -89,7 +89,7 @@ describe("换神过渡计算", () => {
         expect(anime.eyelids.left).toBeLessThan(-0.1);
     });
 
-    it("形库无形模板的三段时长与档位竖直捕线倍率可覆盖旧硬编码", () => {
+    it("形库无形模板的三段时长可覆盖旧硬编码", () => {
         const params = {
             totalMs: 1200,
             pNow: 1,
@@ -106,10 +106,44 @@ describe("换神过渡计算", () => {
         expect(frame({ ...params, elapsedMs: 299 }).phase).toBe("enter");
         expect(frame({ ...params, elapsedMs: 300 }).phase).toBe("formless");
         expect(frame({ ...params, elapsedMs: 900 }).phase).toBe("exit");
+    });
 
-        const fast = frame({ ...params, elapsedMs: 200, verticalCaptureScale: 2, verticalTimeScale: 0.5 });
-        const slow = frame({ ...params, elapsedMs: 200, verticalCaptureScale: 1, verticalTimeScale: 1 });
-        expect(Math.abs(fast.capture.y)).toBeGreaterThan(Math.abs(slow.capture.y));
+    it("三档捕线有效区间平均偏移符合档位平均值，且头部全幅时驱动身线肩线", () => {
+        // 自动运行最高 p=0.8，因此满幅头线目标为归一化 0.8，捕线平均也按 0.8 缩放。
+        const expected: Record<"realistic" | "anime" | "streamer", { x: number; y: number }> = {
+            realistic: { x: (2 / 40) * 0.8, y: (4 / 20) * 0.8 },
+            anime: { x: (3 / 40) * 0.8, y: (6 / 20) * 0.8 },
+            streamer: { x: (4 / 40) * 0.8, y: (8 / 20) * 0.8 },
+        };
+        for (const profile of ["realistic", "anime", "streamer"] as const) {
+            const xs: number[] = [];
+            const ys: number[] = [];
+            for (let i = 1; i <= 99; i += 1) {
+                const f = frame({
+                    elapsedMs: (1200 * i) / 100,
+                    pNow: 1,
+                    headStatic: { x: 1, y: 1 },
+                    headNear: false,
+                    profile,
+                });
+                xs.push(Math.abs(f.capture.x));
+                ys.push(Math.abs(f.capture.y));
+            }
+            const mean = (arr: number[]) => arr.reduce((s, v) => s + v, 0) / arr.length;
+            expect(mean(xs)).toBeCloseTo(expected[profile].x, 2);
+            expect(mean(ys)).toBeCloseTo(expected[profile].y, 2);
+        }
+        const mid = frame({
+            elapsedMs: 600,
+            pNow: 1,
+            headStatic: { x: 1, y: 1 },
+            headNear: false,
+            profile: "anime",
+        });
+        expect(mid.coupled["BodyLine.x"]).toBeCloseTo(0.35 * 0.8, 6);
+        expect(mid.coupled["BodyLine.y"]).toBeCloseTo(0.25 * 0.8, 6);
+        expect(mid.coupled["ShoulderLine.y"]).toBeCloseTo(0.125 * 0.8, 6);
+        expect(mid.coupled["HeadLine.x"]).toBeUndefined();
     });
 });
 
@@ -207,26 +241,4 @@ describe("换神运行时", () => {
         expect(far.rt.debugDynamics()!.authority["RightEyeLine.y"]).toBe(1);
     });
 
-    it("streamer far vertical capture is larger and faster than the other profiles", () => {
-        const base = {
-            totalMs: 1200,
-            pNow: 0.8,
-            start: {
-                head: { x: 0, y: 0 },
-                eye: { x: 0, y: 0 },
-                capture: { x: 0, y: 0 },
-                eyelids: { left: 0, right: 0 },
-            },
-            headStatic: { x: 0, y: 0.8 },
-            eyeStatic: { x: 0, y: 0 },
-            headNear: false,
-            eyeNear: true,
-        };
-        const streamerPeak = computeSpiritTransitionFrame({ ...base, elapsedMs: 300, profile: "streamer" });
-        const animePeak = computeSpiritTransitionFrame({ ...base, elapsedMs: 300, profile: "anime" });
-        expect(Math.abs(streamerPeak.capture.y)).toBeGreaterThan(Math.abs(animePeak.capture.y) * 1.5);
-        const streamerDone = computeSpiritTransitionFrame({ ...base, elapsedMs: 600, profile: "streamer" });
-        const animeMid = computeSpiritTransitionFrame({ ...base, elapsedMs: 600, profile: "anime" });
-        expect(Math.abs(streamerDone.capture.y)).toBeLessThan(Math.abs(animeMid.capture.y));
-    });
 });

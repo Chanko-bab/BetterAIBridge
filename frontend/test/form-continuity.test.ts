@@ -209,6 +209,9 @@ describe("形过渡连续性", () => {
         step(body, rt);
         const first = normalizedState(rt);
         expect(maxDelta(before, first)).toBeLessThan(0.08);
+        step(body, rt);
+        const second = normalizedState(rt);
+        expect(maxDelta(first, second)).toBeGreaterThan(0);
         let prev = first;
         let max = 0;
         for (let i = 0; i < 400 && body.snapshot().libraryForm; i += 1) {
