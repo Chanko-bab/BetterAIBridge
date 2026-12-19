@@ -240,13 +240,6 @@ export interface BodySnapshot {
     speechActive?: boolean;
     /** TTS 说话叠加层诊断：与前景形、独显、低态可同时存在。 */
     speechOverlay?: { templateId: string; energy: number };
-    /** 换神/换形边界触发的单步小动作；无则省略。 */
-    microAction?: {
-        id: string;
-        boundary: "exit" | "enter";
-        elapsedMs: number;
-        durationMs: number;
-    };
     /** 正在前往的目标神（包括无形过渡中）。 */
     switchTo?: string;
     /** 情绪神换神过渡（三阶段）中的诊断信息。 */
@@ -306,8 +299,6 @@ export interface BodyRuntimeOptions {
     dynamicForms?: boolean;
     /** 下位抽签随机源（测试注入；生产用 Math.random）。 */
     rng?: () => number;
-    /** 小动作独立随机流；不消耗下位神/空闲调度的随机序列，便于复现。 */
-    microRng?: () => number;
     /** 平静专属动作调度：空闲多久后抽一个动作，默认 45~75s。 */
     calmActionIntervalMs?: [number, number];
     /** 平静专属自动动作候选；缺省使用内置轻动作集。 */
