@@ -301,6 +301,10 @@ export interface BodyRuntimeOptions {
     calmActionIntervalMs?: [number, number];
     /** 平静专属自动动作候选；缺省使用内置轻动作集。 */
     calmActionIds?: string[];
+    /** 非平静情绪神自动动作间隔（ms），默认 [30000, 60000]。 */
+    autoActionIntervalMs?: [number, number];
+    /** 非平静自动动作候选；缺省使用当前神/档位允许的全部动作。 */
+    autoActionIds?: string[];
 }
 
 export interface BodyRequestOptions {

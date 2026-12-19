@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
+import { DynamicsLayer } from "../src/tether/dynamics";
+import { BodyRuntime } from "../src/live2d/body";
+import { listLibraryActions } from "../src/live2d/body/form-library";
+import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
+
+function fakeHost(): RuntimeHost {
+    return { hasParam: () => true, writeParam: () => undefined };
+}
+
+function makeBody(options: ConstructorParameters<typeof BodyRuntime>[1] = {}) {
+    const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
+    const body = new BodyRuntime(rt, {
+        initialGod: "joy",
+        profile: "anime",
+        dynamicForms: false,
+        autoActionIntervalMs: [1000, 1000],
+        rng: () => 0.5,
+        ...options,
+    });
+    return { body, rt };
+}
+
+describe("非平静情绪神自动动作调度", () => {
+    it("空闲达到间隔后进入允许的动作，不提前触发", () => {
+        const body = new BodyRuntime(
+            new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer()),
+            {
+                initialGod: "joy", profile: "anime", dynamicForms: false,
+                autoActionIntervalMs: [1000, 1000],
+                autoActionIds: ["small_nod", "nod_deep"],
+                rng: () => 0.5,
+            },
+        );
+        body.tick(999);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(1);
+        expect(body.snapshot().libraryForm).toMatchObject({ templateId: "nod_deep", kind: "action" });
+        expect(body.snapshot().emotionGod).toBe("joy");
+    });
+
+    it("过滤当前神不允许的动作，没有合法候选时不触发", () => {
+        const disallowed = listLibraryActions("anime", "joy").filter((a) => !a.allowed);
+        expect(disallowed.length).toBeGreaterThan(0);
+        const body = new BodyRuntime(
+            new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer()),
+            {
+                initialGod: "joy", profile: "anime", dynamicForms: false,
+                autoActionIntervalMs: [100, 100],
+                autoActionIds: disallowed.map((a) => a.id),
+                rng: () => 0.5,
+            },
+        );
+        body.tick(500);
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.snapshot().emotionGod).toBe("joy");
+    });
+
+    it("前景形/说话期间暂停计时，释放后继续累计", () => {
+        const { body } = makeBody({ autoActionIds: ["small_nod", "nod_deep"] });
+        body.tick(600);
+        expect(body.setSpeechActive(true)).toBe(true);
+        body.tick(1000);
+        expect(body.snapshot().libraryForm?.kind).toBe("speech");
+        expect(body.setSpeechActive(false)).toBe(true);
+        body.tick(5000);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(399);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(1);
+        expect(body.snapshot().libraryForm?.kind).toBe("action");
+    });
+
+    it("连续触发不重复上一个动作，切神/低态清空记忆与计时", () => {
+        const { body } = makeBody({
+            autoActionIds: ["small_nod", "nod_deep"],
+            autoActionIntervalMs: [100, 100],
+            rng: () => 0.5,
+        });
+        body.tick(100);
+        const first = body.snapshot().libraryForm?.templateId;
+        expect(first).toMatch(/small_nod|nod_deep/);
+        body.tick(20_000);
+        body.tick(100);
+        const second = body.snapshot().libraryForm?.templateId;
+        expect(second).toMatch(/small_nod|nod_deep/);
+        expect(second).not.toBe(first);
+
+        expect(body.setEmotionGod("love", { priority: 0 })).toBe(true);
+        body.tick(99);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(1);
+        expect(body.snapshot().libraryForm?.kind).toBe("action");
+
+        const low = createDebugEmotionValues();
+        for (const key of Object.keys(low) as (keyof typeof low)[]) low[key] = 4900;
+        body.setEmotions(low);
+        body.setAutoGod(true);
+        body.tick(5000);
+        expect(body.snapshot().lowState).toBe(true);
+        expect(body.snapshot().libraryForm).toBeNull();
+    });
+
+    it("切到平静时停止非平静计时，离开平静重新开始", () => {
+        const { body } = makeBody({
+            autoActionIds: ["small_nod", "nod_deep"],
+            autoActionIntervalMs: [1000, 1000],
+        });
+        body.tick(900);
+        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        body.tick(5000);
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+        body.tick(999);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(1);
+        expect(body.snapshot().libraryForm?.kind).toBe("action");
+    });
+});

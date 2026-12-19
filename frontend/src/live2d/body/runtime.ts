@@ -206,6 +206,12 @@ export class BodyRuntime {
     private calmActionDueMs = 0;
     private calmLastActionId: string | null = null;
     private calmSchedulerOn = false;
+    private readonly autoActionRange: [number, number];
+    private readonly autoActionIds: string[] | null;
+    private autoActionElapsedMs = 0;
+    private autoActionDueMs = 0;
+    private lastAutoActionId: string | null = null;
+    private autoActionOn = false;
     private readonly emotionSelector = new EmotionSelector();
     private behaviorClockMs = 0;
     private readonly dynamicFormsEnabled: boolean;
@@ -277,6 +283,12 @@ export class BodyRuntime {
             "nod_and_smile",
             "blink_soft",
         ];
+        const autoRange = options.autoActionIntervalMs ?? [30_000, 60_000];
+        this.autoActionRange = [
+            Math.max(0, autoRange[0]),
+            Math.max(Math.max(0, autoRange[0]), autoRange[1]),
+        ];
+        this.autoActionIds = options.autoActionIds ? [...options.autoActionIds] : null;
         this.syncDynamicsMods();
         this.mountDefaultDynamicForm(this.godPriority);
         this.apply();
@@ -563,6 +575,49 @@ export class BodyRuntime {
             this.calmLastActionId = picked.id;
         }
     }
+    private resetAutoActionScheduler(): void {
+        this.autoActionOn = false;
+        this.autoActionElapsedMs = 0;
+        this.autoActionDueMs = 0;
+        this.lastAutoActionId = null;
+    }
+    private sampleAutoActionInterval(): number {
+        const [minMs, maxMs] = this.autoActionRange;
+        return minMs + (maxMs - minMs) * clamp(this.drawRng(), 0, 0.999999);
+    }
+    /** 非平静情绪神空闲自动动作：与 calm 调度同类暂停/恢复规则，不抽正在播放的同一动作。 */
+    private tickAutoActionScheduler(dt: number): void {
+        if (!this.emotionId || this.emotionId === "calm" || this.lowState) {
+            if (this.autoActionOn) this.resetAutoActionScheduler();
+            return;
+        }
+        if (!this.autoActionOn) {
+            this.autoActionOn = true;
+            this.autoActionElapsedMs = 0;
+            this.autoActionDueMs = this.sampleAutoActionInterval();
+        }
+        if (this.libraryForeground || this.godTransition || this.formless || this.inspectHold ||
+            this.soloLayer || this.speechWanted) return;
+        if (this.activeForm && !isDynamicForm(this.activeForm.form)) return;
+        this.autoActionElapsedMs += dt;
+        if (this.autoActionElapsedMs < this.autoActionDueMs) return;
+        this.autoActionElapsedMs = 0;
+        this.autoActionDueMs = this.sampleAutoActionInterval();
+        const actions = this.libraryActionList();
+        const allowed = actions.filter(
+            (a) => a.allowed &&
+                (this.autoActionIds === null || this.autoActionIds.includes(a.id)) &&
+                a.id !== this.lastAutoActionId,
+        );
+        const pool = allowed.length > 0
+            ? allowed
+            : actions.filter((a) => a.allowed && (this.autoActionIds === null || this.autoActionIds.includes(a.id)));
+        if (pool.length === 0) return;
+        const picked = pool[Math.floor(clamp(this.drawRng(), 0, 0.999999) * pool.length)];
+        if (picked && this.enterLibraryAction(picked.id, { priority: 0 })) {
+            this.lastAutoActionId = picked.id;
+        }
+    }
     private beginFormMotion(active: ActiveForm): void {
         this.assetLayer.beginFormMotion(active.form.asset, () => {
             if (this.activeForm === active) this.completeForm();
@@ -640,6 +695,7 @@ export class BodyRuntime {
     private enterLowState(): void {
         if (this.lowState) return;
         this.clearActiveMotion();
+        this.resetAutoActionScheduler();
         this.resetEmotionState();
         this.lowState = true;
         this.godId = this.gods.has("neutral") ? "neutral" : this.catalog.gods[0].id;
@@ -915,6 +971,7 @@ export class BodyRuntime {
     private finishGodTransition(): void {
         const trans = this.godTransition;
         if (!trans) return;
+        const previousEmotion = this.emotionId;
         const target = trans.target;
         const emotion = this.emotions.get(target.targetEmotionId);
         const selection = emotion
@@ -942,6 +999,7 @@ export class BodyRuntime {
             this.godId = target.targetStyleId;
             this.godPriority = target.priority;
         }
+        if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
         this.apply();
         this.resumeSpeechIfWanted();
     }
@@ -1279,6 +1337,7 @@ export class BodyRuntime {
     }
     private finishFormless(): void {
         const target = this.pendingSwitch;
+        const previousEmotion = this.emotionId;
         if (target?.targetEmotionId) {
             if (this.beginGodTransition(target, target.priority)) return;
         }
@@ -1309,6 +1368,7 @@ export class BodyRuntime {
             this.activeCases = resolved ? [resolved] : [];
             if (!resolved) this.caseRuntime.clear();
         }
+        if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
         this.mountDefaultDynamicForm(this.godPriority);
         this.apply();
     }
@@ -1405,6 +1465,7 @@ export class BodyRuntime {
         if (!emotion) return false;
         const priority = clampPriority(options.priority);
         if (priority > this.effectivePriority()) return false;
+        const previousEmotion = this.emotionId;
         const drawn = this.drawLowerForEntry(emotion, this.emotionId === emotion.id ? this.lowerIds : defaultLowerIds(emotion));
         if (!drawn) return false;
         this.beginManualOverride();
@@ -1412,6 +1473,7 @@ export class BodyRuntime {
         this.applyEmotionSelection(drawn.selection);
         this.stackId = drawn.stackId;
         this.godPriority = priority;
+        if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
         this.mountDefaultDynamicForm(this.godPriority);
         this.apply();
         return true;
@@ -1946,6 +2008,7 @@ export class BodyRuntime {
         }
         this.advanceBehavior(dt);
         this.tickCalmActionScheduler(dt);
+        this.tickAutoActionScheduler(dt);
         this.apply();
     }
     private isThreePhaseDone(active: ActiveForm): boolean {
