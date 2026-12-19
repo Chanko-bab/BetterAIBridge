@@ -74,10 +74,10 @@ func TestAggregateTwoEventsOneReply(t *testing.T) {
 	port, _ := strconv.Atoi(u.Port())
 	st.ports.set("agg", port)
 
-	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e1", ActorUser, "今晚有空吗？", "", 1)
-	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e2", ActorGuest, "群里还有一句", "", 1)
-	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e3", ActorAgent, "我自己说的", "", 1)
-	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e4", ActorGuest, "只是提示", "hint", 2)
+	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e1", ActorUser, "今晚有空吗？", "", 1, "", "module")
+	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e2", ActorGuest, "群里还有一句", "", 1, "", "module")
+	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e3", ActorAgent, "我自己说的", "", 1, "", "module")
+	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e4", ActorGuest, "只是提示", "hint", 2, "", "module")
 
 	time.Sleep(600 * time.Millisecond)
 	mu.Lock()

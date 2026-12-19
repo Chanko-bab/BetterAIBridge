@@ -33,6 +33,48 @@ export interface Motion {
     stop(): void;
 }
 
+export interface MotionCapability {
+    /** 资产引用格式：group:index */
+    id: string;
+    group: string;
+    index: number;
+    count: number;
+}
+
+/** 列出模型可用的动作（排除 Idle 组；stage 默认关着 Idle）。 */
+export function motionCapabilities(model: MotionModel): MotionCapability[] {
+    try {
+        const internal = model.internalModel as {
+            motionManager?: { motionGroups?: Record<string, unknown> };
+        };
+        const groups = internal?.motionManager?.motionGroups;
+        if (!groups || typeof groups !== "object") return [];
+        const out: MotionCapability[] = [];
+        for (const group of Object.keys(groups).sort()) {
+            if (!group || group.toLowerCase() === "idle") continue;
+            const list = groups[group];
+            if (!Array.isArray(list) || list.length === 0) continue;
+            for (let index = 0; index < list.length; index += 1) {
+                out.push({ id: `${group}:${index}`, group, index, count: list.length });
+            }
+        }
+        return out;
+    } catch {
+        return [];
+    }
+}
+
+export function parseMotionId(id: string): { group: string; index: number } | null {
+    const trimmed = id.trim();
+    if (!trimmed) return null;
+    const colon = trimmed.lastIndexOf(":");
+    if (colon < 0) return { group: trimmed, index: 0 };
+    const group = trimmed.slice(0, colon);
+    const raw = trimmed.slice(colon + 1);
+    if (!group || !/^\d+$/.test(raw)) return null;
+    return { group, index: Number(raw) };
+}
+
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 export function createMotion(deps: MotionDeps): Motion {

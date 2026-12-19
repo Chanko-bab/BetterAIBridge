@@ -22,17 +22,18 @@ import (
 //   - 生成失败（没有 Key、模型没给出合法 JSON）时不写任何文件；
 //   - 生成时数值被关在安全区里，避免生成出“怪物”。
 const (
-	customSeedMin   = -10.0
-	customSeedMax   = 40.0
-	customReasonMin = -45.0
-	customReasonMax = 55.0
-	customDeltaMin  = 0.6
-	customDeltaMax  = 1.4
-	customHalfMin   = 0.8
-	customHalfMax   = 1.25
-	customSeedSum   = 120.0
-	customSeedCount = 3
-	customSeedFloor = 8.0
+	customSeedMin     = 0.0
+	customSeedMax     = 7000.0
+	customSeedNeutral = 5000.0
+	customReasonMin   = -100.0
+	customReasonMax   = 100.0
+	customDeltaMin    = 0.6
+	customDeltaMax    = 1.4
+	customHalfMin     = 0.8
+	customHalfMax     = 1.25
+	customSeedSum     = 6000.0
+	customSeedCount   = 3
+	customSeedFloor   = 400.0
 )
 
 type CustomStyleProfile struct {
@@ -75,8 +76,17 @@ func loadCustomStyle(agentDir string) (*CustomStyleProfile, bool) {
 
 // fillMissing only fills gaps; it never clamps or rounds existing numbers.
 func (p *CustomStyleProfile) fillMissing() {
-	if p.Version == 0 {
-		p.Version = 2
+	// v2 及更早的底子用旧显示刻度（0 附近为主），读入时等价换成 0–10000
+	// 内部值；此后一律按内部值原样使用。
+	if p.Version < 3 {
+		for k, v := range p.Seeds {
+			if k == "calm" {
+				continue
+			}
+			p.Seeds[k] = clamp(customSeedNeutral+v*50, emotionUnitMin, emotionUnitMax)
+		}
+		delete(p.Seeds, "calm")
+		p.Version = 3
 	}
 	base := styleOf(styleDefault)
 	if p.Seeds == nil {
@@ -112,6 +122,7 @@ func (p *CustomStyleProfile) styleProfile() styleProfile {
 	return styleProfile{
 		Group:       "自定义",
 		Seeds:       p.Seeds,
+		ReasonHome:  p.ReasonHome,
 		Delta:       p.Delta,
 		DeltaReason: p.DeltaReason,
 		HalfLife:    p.HalfLife,
@@ -122,7 +133,7 @@ func writeCustomStyle(agentDir string, p *CustomStyleProfile) error {
 	if p == nil {
 		return errors.New("没有可写入的情绪底子")
 	}
-	p.Version = 2
+	p.Version = 3
 	b, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {
 		return err
@@ -150,10 +161,10 @@ func validateGenerated(p *CustomStyleProfile) error {
 		if v < customSeedMin || v > customSeedMax {
 			return fmt.Errorf("「%s」的初始值超出范围（%d–%d）", emotionNameOf(k), int(customSeedMin), int(customSeedMax))
 		}
-		if v > 0 {
-			sum += v
+		if v > customSeedNeutral {
+			sum += v - customSeedNeutral
 		}
-		if math.Abs(v) >= customSeedFloor {
+		if math.Abs(v-customSeedNeutral) >= customSeedFloor {
 			strong++
 		}
 		d, ok := p.Delta[k]
@@ -173,6 +184,9 @@ func validateGenerated(p *CustomStyleProfile) error {
 	}
 	if p.ReasonHome < customReasonMin || p.ReasonHome > customReasonMax {
 		return fmt.Errorf("理智基线超出范围（%d–%d）", int(customReasonMin), int(customReasonMax))
+	}
+	if p.DeltaReason < customDeltaMin || p.DeltaReason > customDeltaMax {
+		return fmt.Errorf("理智敏感度超出范围（%.1f–%.1f）", customDeltaMin, customDeltaMax)
 	}
 	if strings.TrimSpace(p.Summary) == "" {
 		return errors.New("没有给出性格概括")

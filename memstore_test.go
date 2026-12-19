@@ -25,7 +25,7 @@ func TestMemAppendLineFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "[18:40][BAB][聊天][用户]：今天有点冷"
+	want := "[2026-11-19][18:40][BAB][对话][用户]：今天有点冷"
 	if len(lines) != 3 || lines[0] != "2026.11.19" || lines[2] != want {
 		t.Fatalf("文件内容不对：%#v", lines)
 	}
@@ -38,7 +38,7 @@ func TestMemAppendCollapsesWhitespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := m.Recent(1)
-	if len(got) != 1 || got[0] != "[09:00][BAB][聊天][智能体]：第一句 第二句 第三句" {
+	if len(got) != 1 || got[0] != "[2026-11-19][09:00][BAB][对话][智能体]：第一句 第二句 第三句" {
 		t.Fatalf("换行没有压成空格：%#v", got)
 	}
 }
@@ -192,10 +192,10 @@ func TestMemMigrateDryRunThenApply(t *testing.T) {
 		t.Fatalf("迁移行数不对：%#v", lines)
 	}
 	joined := strings.Join(lines, "\n")
-	if !strings.Contains(joined, "[00:12][BAB][聊天][用户]：我睡不着") {
+	if !strings.Contains(joined, "[2026-10-28][00:12][BAB][对话][用户]：我睡不着") {
 		t.Fatalf("owner 门映射不对：%s", joined)
 	}
-	if !strings.Contains(joined, "[22:03][QQ][群聊][第三方]：群里有人说笑了") {
+	if !strings.Contains(joined, "[2026-10-28][22:03][QQ][群聊][第三方]：群里有人说笑了") {
 		t.Fatalf("群聊门映射不对：%s", joined)
 	}
 
@@ -222,8 +222,28 @@ func TestMemMigrateRejectsMissingSource(t *testing.T) {
 func TestMemLineJoinsWithHubFormat(t *testing.T) {
 	at := time.Date(2026, 11, 20, 11, 20, 0, 0, time.Local)
 	hub := FormatEvent(HubEvent{At: at.Format("2006-01-02 15:04"), Project: ProjectBAB, Function: FuncBrain, Actor: ActorAgent, Text: "今天，我开始认识「阿辰」。"})
-	mem := "[11:20][BAB][大脑][智能体]：今天，我开始认识「阿辰」。"
+	mem := "[2026-11-20][11:20][BAB][思考][智能体]：今天，我开始认识「阿辰」。"
 	if !strings.HasSuffix(hub, mem[strings.Index(mem, "][BAB]"):]) {
 		t.Fatalf("记忆行与 hub 行格式不一致：\n%s\n%s", hub, mem)
+	}
+}
+
+func TestMemReadsLegacyClockLines(t *testing.T) {
+	m, dir := newTestMem(t)
+	path := filepath.Join(dir, "entity", "memory", "2026.11.19.txt")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("2026.11.19\n\n[09:05][BAB][对话][用户]：旧行\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := "[2026-11-19][09:05][BAB][对话][用户]：旧行"
+	if got := m.Recent(1); len(got) != 1 || got[0] != want {
+		t.Fatalf("Recent = %#v, want %q", got, want)
+	}
+	from := time.Date(2026, 11, 19, 9, 0, 0, 0, time.Local)
+	to := time.Date(2026, 11, 19, 10, 0, 0, 0, time.Local)
+	if got := m.Range(from, to, 5, 500); len(got) != 1 || got[0] != want {
+		t.Fatalf("Range = %#v, want %q", got, want)
 	}
 }

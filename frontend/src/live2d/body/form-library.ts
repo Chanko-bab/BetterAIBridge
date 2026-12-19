@@ -1,0 +1,528 @@
+/**
+ * 三层形库（form-library.json）编译：模板 × 神的倾向 × 档位修饰。
+ * 边界：只产出三段 FormSpec / 允许列表，不写参数、不碰运行时状态。
+ */
+import rawLibrary from "../../../../tether/form-library.json";
+import type { ProfileName } from "../../tether/dynamics";
+import { sampleCurve } from "./curve";
+import type { CurveKeyframe, FormMotionStyle, FormPath, FormPhase, FormSpec, TransitionSpec } from "./types";
+
+type Rec = Record<string, unknown>;
+interface RawCurve {
+    phases?: Partial<Record<FormPhase, { durationMs?: number; keyframes?: CurveKeyframe[] }>>;
+}
+interface RawTemplate {
+    id: string;
+    kind?: string;
+    label?: string;
+    category?: string;
+    summary?: string;
+    durationMs?: number;
+    availability?: { status?: string; implementableOnCurrentModel?: boolean };
+    phases?: Partial<Record<FormPhase, { durationMs?: number }>>;
+    lines?: Record<string, RawCurve>;
+    capture?: Record<string, RawCurve>;
+}
+interface RawDynamicCurves {
+    id?: string;
+    label?: string;
+    mode?: "offset" | "absolute";
+    basis?: "delta" | "transition";
+    default?: boolean;
+    motion?: FormMotionStyle;
+    enter?: { from?: FormSpec["enter"]["from"]; how?: TransitionSpec; path?: FormPath };
+    stay?: { durationMs?: number; loop?: boolean; path?: FormPath };
+    exit?: { to?: FormSpec["exit"]["to"]; how?: TransitionSpec; path?: FormPath };
+}
+interface RawDynamicTemplate {
+    id: string;
+    label?: string;
+    sourceFormId?: string;
+    mode?: "offset" | "absolute";
+    basis?: "delta" | "transition";
+    motion?: FormMotionStyle;
+    phases?: Partial<Record<FormPhase, { durationMs?: number }>>;
+    legacyCurves?: RawDynamicCurves;
+}
+interface Modifier {
+    allowed?: boolean;
+    reason?: string;
+    lineGains?: Record<string, number>;
+    captureGains?: Record<string, number>;
+    phaseTimeScales?: Partial<Record<FormPhase, number>>;
+    captureLayers?: Record<string, RawCaptureLayerSet>;
+}
+interface RawCaptureLayer {
+    order?: number;
+    id?: string;
+    kind?: string;
+    role?: string;
+    amplitudeNormalized?: number;
+    meanNormalized?: number;
+    swingNormalized?: number;
+    cyclesInStay?: number;
+    power?: number;
+    phaseRad?: number;
+    points?: number[];
+    direction?: string;
+}
+interface RawCaptureLayerSet {
+    layers?: RawCaptureLayer[];
+}
+interface Requirement {
+    allowed?: boolean;
+    reason?: string;
+    lineGains?: Record<string, number>;
+    captureGains?: Record<string, number>;
+    phaseTimeScales?: Partial<Record<FormPhase, number>>;
+    speech?: Modifier;
+    actions?: Record<string, Modifier>;
+    dynamic?: Modifier & { legacyFormId?: string; curveOverride?: RawDynamicCurves };
+    formless?: Modifier;
+}
+interface ProfileModifier {
+    dynamic?: Modifier;
+    formless?: Modifier & {
+        blinkDurationScale?: number;
+        verticalCaptureScale?: number;
+        verticalTimeScale?: number;
+    };
+    byGod?: Record<string, { dynamic?: Modifier; formless?: Modifier; speech?: Modifier; actions?: Record<string, Modifier> }>;
+}
+interface FormLibraryRaw {
+    templates: {
+        dynamic?: RawDynamicTemplate;
+        formless?: RawTemplate;
+        speech?: RawTemplate;
+        actions?: Record<string, RawTemplate>;
+    };
+    godRequirements?: Record<string, Requirement>;
+    profileModifiers?: Record<string, ProfileModifier>;
+}
+
+const library = rawLibrary as unknown as FormLibraryRaw;
+export const FORM_LIBRARY_SCHEMA_VERSION = (rawLibrary as unknown as Rec).schemaVersion as string;
+
+export type LibraryFormKind = "action" | "speech";
+export interface LibraryActionInfo {
+    id: string;
+    label: string;
+    category: string;
+    summary: string;
+    allowed: boolean;
+    reason: string;
+    durationMs: number;
+}
+export interface CompiledLibraryForm {
+    form: FormSpec;
+    templateId: string;
+    kind: LibraryFormKind;
+    label: string;
+    category: string;
+}
+export interface CompiledLibraryDynamic {
+    form: FormSpec;
+    templateId: string;
+    kind: "dynamic";
+    label: string;
+    category: string;
+    sourceFormId: string;
+}
+export interface LibraryPolicyOptions {
+    /** 调试入口可放开神的动作策略；模板缺失/档位不存在仍会拒绝。 */
+    ignorePolicy?: boolean;
+}
+
+const PHASES: FormPhase[] = ["enter", "stay", "exit"];
+
+function num(v: unknown): number | undefined {
+    return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
+function mergeGains(a?: Record<string, number>, b?: Record<string, number>): Record<string, number> {
+    const out: Record<string, number> = { ...(a ?? {}) };
+    for (const [key, value] of Object.entries(b ?? {})) {
+        if (typeof value !== "number" || !Number.isFinite(value)) continue;
+        out[key] = (out[key] ?? 1) * value;
+    }
+    return out;
+}
+
+function mergeTimes(parts: Array<Partial<Record<FormPhase, number>> | undefined>): Record<FormPhase, number> {
+    const out: Record<FormPhase, number> = { enter: 1, stay: 1, exit: 1 };
+    for (const part of parts) {
+        if (!part) continue;
+        for (const phase of PHASES) {
+            const v = num(part[phase]);
+            if (v !== undefined) out[phase] *= v;
+        }
+    }
+    return out;
+}
+
+function templateFor(kind: LibraryFormKind, templateId: string): RawTemplate | undefined {
+    return kind === "speech" ? library.templates.speech : library.templates.actions?.[templateId];
+}
+
+function modifiersFor(kind: LibraryFormKind, templateId: string, godId: string | null, profile: ProfileName): Modifier[] {
+    if (!godId) return [];
+    const req = library.godRequirements?.[godId];
+    const prof = library.profileModifiers?.[profile]?.byGod?.[godId];
+    const list: Modifier[] = [];
+    if (kind === "speech") {
+        if (req?.speech) list.push(req.speech);
+        if (prof?.speech) list.push(prof.speech);
+    } else {
+        const reqAction = req?.actions?.[templateId];
+        const profAction = prof?.actions?.[templateId];
+        if (reqAction) list.push(reqAction);
+        if (profAction) list.push(profAction);
+    }
+    return list;
+}
+
+function policyFor(kind: LibraryFormKind, templateId: string, godId: string | null, profile: ProfileName): { allowed: boolean; reason: string } {
+    const reasons: string[] = [];
+    for (const mod of modifiersFor(kind, templateId, godId, profile)) {
+        if (mod.allowed === false) reasons.push(mod.reason || "当前倾向不允许");
+    }
+    return { allowed: reasons.length === 0, reason: reasons.join("；") };
+}
+
+function collectCaptureLayers(mods: Modifier[]): Record<string, RawCaptureLayer[]> {
+    const out: Record<string, RawCaptureLayer[]> = {};
+    for (const mod of mods) {
+        for (const [channel, set] of Object.entries(mod.captureLayers ?? {})) {
+            if (Array.isArray(set?.layers) && set.layers.length > 0) out[channel] = set.layers;
+        }
+    }
+    return out;
+}
+
+function layerPatternValue(points: number[], u: number): number {
+    if (points.length === 0) return 0;
+    if (points.length === 1) return points[0];
+    const x = Math.min(1, Math.max(0, u)) * (points.length - 1);
+    const i = Math.min(points.length - 2, Math.floor(x));
+    const f = x - i;
+    return points[i] + (points[i + 1] - points[i]) * f;
+}
+
+/** 单层在某一相位进度 u(0..1) 的归一化位移；进入尾/退出头与驻段首尾连续。 */
+function layerValue(layer: RawCaptureLayer, phase: FormPhase, u: number): number {
+    const kind = layer.kind;
+    if (kind === "baseline" && layer.role === "inventory_main_curve") return 0;
+    const amp = num(layer.amplitudeNormalized)
+        ?? num(layer.meanNormalized)
+        ?? num(layer.swingNormalized)
+        ?? 0;
+    if (amp === 0) return 0;
+    const window = phase === "enter" ? u : phase === "exit" ? 1 - u : 1;
+    if (kind === "baseline") return amp * window;
+    if (kind === "wave") {
+        const cycles = num(layer.cyclesInStay) ?? 1;
+        const ph = num(layer.phaseRad) ?? 0;
+        return amp * Math.sin(2 * Math.PI * cycles * u + ph) * window;
+    }
+    if (kind === "bumps") {
+        const cycles = Math.max(0.01, num(layer.cyclesInStay) ?? 1);
+        const power = Math.max(0.01, num(layer.power) ?? 2);
+        const sign = layer.direction?.includes("负") ? -1 : 1;
+        return sign * amp * Math.pow(Math.abs(Math.sin(Math.PI * cycles * u)), power);
+    }
+    if (kind === "pattern") {
+        const points = Array.isArray(layer.points) ? layer.points : [];
+        return amp * layerPatternValue(points, u) * window;
+    }
+    return 0;
+}
+
+function layerTotal(layers: RawCaptureLayer[], phase: FormPhase, u: number): number {
+    let total = 0;
+    for (const layer of layers) total += layerValue(layer, phase, u);
+    return total;
+}
+
+function layerPhaseDuration(template: RawTemplate, channel: string, phase: FormPhase, fallbackMs: number): number {
+    const frames = template.capture?.[channel]?.phases?.[phase]?.keyframes;
+    const lastAt = Array.isArray(frames) && frames.length > 0 ? num(frames[frames.length - 1].atMs) : undefined;
+    if (lastAt !== undefined && lastAt > 0) return lastAt;
+    const phaseMs = num(template.phases?.[phase]?.durationMs);
+    if (phaseMs !== undefined && phaseMs > 0) return phaseMs;
+    const duration = num(template.durationMs);
+    if (duration !== undefined && duration > 0) return Math.max(1, Math.round(duration / 3));
+    return fallbackMs;
+}
+
+function compositeCaptureCurve(
+    base: CurveKeyframe[] | undefined,
+    layers: RawCaptureLayer[],
+    phase: FormPhase,
+    duration: number,
+    addToBase: boolean,
+): CurveKeyframe[] {
+    const steps = phase === "stay" ? 96 : 32;
+    const out: CurveKeyframe[] = [];
+    for (let i = 0; i <= steps; i += 1) {
+        const u = i / steps;
+        const atMs = Math.round(duration * u);
+        const baseValue = addToBase && base && base.length > 0 ? sampleCurve(base, atMs) : 0;
+        out.push({ atMs, value: baseValue + layerTotal(layers, phase, u), ease: "linear" });
+    }
+    return out;
+}
+
+function buildPath(template: RawTemplate, kind: LibraryFormKind, phase: FormPhase, lineGains: Record<string, number>, captureGains: Record<string, number>, captureLayers: Record<string, RawCaptureLayer[]> = {}): FormPath | undefined {
+    const path: Record<string, CurveKeyframe[]> = {};
+    for (const [key, entry] of Object.entries(template.lines ?? {})) {
+        // 语音形永不占用嘴型线，嘴由引擎语音链控制。
+        if (kind === "speech" && (key === "MouthLine" || key.startsWith("MouthLine."))) continue;
+        const frameList = entry?.phases?.[phase]?.keyframes;
+        if (!Array.isArray(frameList) || frameList.length === 0) continue;
+        const gain = lineGains[key] ?? 1;
+        path[key] = frameList.map((k) => ({
+            atMs: Number.isFinite(k.atMs) ? k.atMs : 0,
+            value: (Number.isFinite(k.value) ? k.value : 0) * gain,
+            ...(typeof k.ease === "string" ? { ease: k.ease } : {}),
+        }));
+    }
+    for (const [capKey, entry] of Object.entries(template.capture ?? {})) {
+        const frameList = entry?.phases?.[phase]?.keyframes;
+        if (!Array.isArray(frameList) || frameList.length === 0) continue;
+        const key = `CaptureLine.${capKey}`;
+        const layers = captureLayers[capKey] ?? [];
+        const hasLayers = layers.some((layer) => !(layer.kind === "baseline" && layer.role === "inventory_main_curve"));
+        if (hasLayers) {
+            const hasInventoryBase = layers.some((layer) => layer.kind === "baseline" && layer.role === "inventory_main_curve");
+            const duration = layerPhaseDuration(template, capKey, phase, num(template.durationMs) ?? 500);
+            const base = hasInventoryBase
+                ? frameList.map((k) => ({
+                    atMs: Number.isFinite(k.atMs) ? k.atMs : 0,
+                    value: (Number.isFinite(k.value) ? k.value : 0) * (captureGains[capKey] ?? 1),
+                    ...(typeof k.ease === "string" ? { ease: k.ease } : {}),
+                }))
+                : undefined;
+            path[key] = compositeCaptureCurve(base, layers, phase, duration, hasInventoryBase);
+            continue;
+        }
+        const gain = captureGains[capKey] ?? 1;
+        path[key] = frameList.map((k) => ({
+            atMs: Number.isFinite(k.atMs) ? k.atMs : 0,
+            value: (Number.isFinite(k.value) ? k.value : 0) * gain,
+            ...(typeof k.ease === "string" ? { ease: k.ease } : {}),
+        }));
+    }
+    return Object.keys(path).length > 0 ? path : undefined;
+}
+
+function scaledPath(
+    source: FormPath | undefined,
+    lineGains: Record<string, number>,
+    captureGains: Record<string, number>,
+): FormPath | undefined {
+    if (!source) return undefined;
+    const path: FormPath = {};
+    for (const [key, curve] of Object.entries(source)) {
+        if (!Array.isArray(curve) || curve.length === 0) continue;
+        const gain = key.startsWith("CaptureLine.") ? (captureGains[key.slice("CaptureLine.".length)] ?? 1) : (lineGains[key] ?? 1);
+        path[key] = curve.map((k) => ({
+            atMs: Number.isFinite(k.atMs) ? k.atMs : 0,
+            value: (Number.isFinite(k.value) ? k.value : 0) * gain,
+            ...(typeof k.ease === "string" ? { ease: k.ease } : {}),
+        }));
+    }
+    return Object.keys(path).length > 0 ? path : undefined;
+}
+
+/**
+ * 编译某个神当前档位下的全局动态形。
+ * 保留旧动态形 id/label（由运行时补齐），视觉层不再有神专属形。
+ */
+export function compileLibraryDynamic(
+    godId: string | null,
+    profile: ProfileName,
+    styleId: string | null,
+): CompiledLibraryDynamic | null {
+    const template = library.templates.dynamic;
+    if (!template) return null;
+    const req = godId ? library.godRequirements?.[godId]?.dynamic : undefined;
+    const prof = library.profileModifiers?.[profile];
+    const profGod = godId ? prof?.byGod?.[godId]?.dynamic : undefined;
+    const curves: RawDynamicCurves | undefined = req?.curveOverride ?? template.legacyCurves;
+    if (!curves) return null;
+    const mods: Modifier[] = [];
+    if (req) mods.push(req);
+    if (prof?.dynamic) mods.push(prof.dynamic);
+    if (profGod) mods.push(profGod);
+    let lineGains: Record<string, number> = {};
+    let captureGains: Record<string, number> = {};
+    for (const mod of mods) {
+        lineGains = mergeGains(lineGains, mod.lineGains);
+        captureGains = mergeGains(captureGains, mod.captureGains);
+    }
+    const timeScales = mergeTimes(mods.map((m) => m.phaseTimeScales));
+    const baseEnter = num(curves.enter?.how?.durationMs) ?? num(template.phases?.enter?.durationMs) ?? 800;
+    const baseStay = num(curves.stay?.durationMs) ?? num(template.phases?.stay?.durationMs) ?? 0;
+    const baseExit = num(curves.exit?.how?.durationMs) ?? num(template.phases?.exit?.durationMs) ?? 800;
+    const durations: Record<FormPhase, number> = {
+        enter: Math.max(1, Math.round(baseEnter * timeScales.enter)),
+        stay: Math.max(1, Math.round(baseStay * timeScales.stay)),
+        exit: Math.max(1, Math.round(baseExit * timeScales.exit)),
+    };
+    const templateId = template.id;
+    const sourceFormId = req?.legacyFormId ?? template.sourceFormId ?? "natural_flow";
+    const label = curves.label || template.label || sourceFormId;
+    const style = styleId ?? "neutral";
+    const from = curves.enter?.from ?? { kind: "god" as const, id: style };
+    const to = curves.exit?.to ?? { kind: "god" as const, id: style };
+    const enterHow: TransitionSpec = curves.enter?.how
+        ? { ...curves.enter.how, durationMs: durations.enter }
+        : { type: "curve", durationMs: durations.enter, ease: "easeOut" };
+    const exitHow: TransitionSpec = curves.exit?.how
+        ? { ...curves.exit.how, durationMs: durations.exit }
+        : { type: "curve", durationMs: durations.exit, ease: "easeInOut" };
+    const form: FormSpec = {
+        id: sourceFormId,
+        label,
+        kind: "dynamic",
+        layer: "base",
+        default: curves.default ?? true,
+        ...(curves.motion ? { motion: curves.motion } : {}),
+        mode: curves.mode ?? template.mode ?? "offset",
+        basis: curves.basis ?? template.basis ?? "transition",
+        enter: {
+            from,
+            how: enterHow,
+            path: scaledPath(curves.enter?.path, lineGains, captureGains),
+        },
+        stay: {
+            durationMs: durations.stay,
+            loop: curves.stay?.loop ?? true,
+            path: scaledPath(curves.stay?.path, lineGains, captureGains),
+        },
+        exit: {
+            to,
+            how: exitHow,
+            path: scaledPath(curves.exit?.path, lineGains, captureGains),
+        },
+    };
+    return {
+        form,
+        templateId,
+        kind: "dynamic",
+        label,
+        category: "常驻动态形",
+        sourceFormId,
+    };
+}
+
+/** 无形模板的机制配置（三段时长/档位眨眼与竖直捕线倍率），不包含曲线。 */
+export function libraryFormlessConfig(profile: ProfileName): {
+    templateId: string;
+    enterMs: number;
+    stayMs: number;
+    exitMs: number;
+    blinkDurationScale: number;
+    verticalCaptureScale: number;
+    verticalTimeScale: number;
+} | null {
+    const template = library.templates.formless;
+    if (!template) return null;
+    const prof = library.profileModifiers?.[profile]?.formless;
+    const phase = (name: FormPhase, fallback: number): number => {
+        const v = num(template.phases?.[name]?.durationMs);
+        return v !== undefined ? v : fallback;
+    };
+    const scale = (value: number | undefined, fallback = 1): number =>
+        value !== undefined && Number.isFinite(value) ? value : fallback;
+    return {
+        templateId: template.id,
+        enterMs: phase("enter", 300),
+        stayMs: phase("stay", 600),
+        exitMs: phase("exit", 300),
+        blinkDurationScale: scale(prof?.blinkDurationScale),
+        verticalCaptureScale: scale(prof?.verticalCaptureScale),
+        verticalTimeScale: scale(prof?.verticalTimeScale),
+    };
+}
+
+/** 编译一个动作/语音形；不允许或模板缺失返回 null。 */
+export function compileLibraryForm(
+    kind: LibraryFormKind,
+    templateId: string,
+    profile: ProfileName,
+    godId: string | null,
+    options: LibraryPolicyOptions = {},
+): CompiledLibraryForm | null {
+    const template = templateFor(kind, templateId);
+    if (!template) return null;
+    if (!options.ignorePolicy && !policyFor(kind, templateId, godId, profile).allowed) return null;
+    const mods = modifiersFor(kind, templateId, godId, profile);
+    let lineGains: Record<string, number> = {};
+    let captureGains: Record<string, number> = {};
+    for (const mod of mods) {
+        lineGains = mergeGains(lineGains, mod.lineGains);
+        captureGains = mergeGains(captureGains, mod.captureGains);
+    }
+    const timeScales = mergeTimes(mods.map((m) => m.phaseTimeScales));
+    const captureLayers = collectCaptureLayers(mods);
+    const durations: Record<FormPhase, number> = {
+        enter: Math.max(1, Math.round((num(template.phases?.enter?.durationMs) ?? num(template.durationMs) ?? 0) * timeScales.enter)),
+        stay: Math.max(1, Math.round((num(template.phases?.stay?.durationMs) ?? num(template.durationMs) ?? 0) * timeScales.stay)),
+        exit: Math.max(1, Math.round((num(template.phases?.exit?.durationMs) ?? num(template.durationMs) ?? 0) * timeScales.exit)),
+    };
+    const enterPath = buildPath(template, kind, "enter", lineGains, captureGains, captureLayers);
+    const stayPath = buildPath(template, kind, "stay", lineGains, captureGains, captureLayers);
+    const exitPath = buildPath(template, kind, "exit", lineGains, captureGains, captureLayers);
+    const label = template.label || templateId;
+    const form: FormSpec = {
+        id: `lib_${kind}_${templateId}`,
+        label,
+        kind: kind === "speech" ? "speech" : "action",
+        layer: "overlay",
+        mode: "offset",
+        basis: "delta",
+        enter: { from: { kind: "formless" }, how: { type: "curve", durationMs: durations.enter, ease: "easeOut" }, path: enterPath },
+        stay: { durationMs: durations.stay, path: stayPath },
+        exit: { to: { kind: "formless" }, how: { type: "curve", durationMs: durations.exit, ease: "easeInOut" }, path: exitPath },
+    };
+    return {
+        form,
+        templateId,
+        kind,
+        label,
+        category: template.category || (kind === "speech" ? "说话" : "动作"),
+    };
+}
+
+/** 当前档位 × 神的动作清单（含是否允许与原因）；调试可传 ignorePolicy 放开动作。 */
+export function listLibraryActions(
+    profile: ProfileName,
+    godId: string | null,
+    options: LibraryPolicyOptions = {},
+): LibraryActionInfo[] {
+    const out: LibraryActionInfo[] = [];
+    for (const [id, template] of Object.entries(library.templates.actions ?? {})) {
+        const policy = policyFor("action", id, godId, profile);
+        out.push({
+            id,
+            label: template.label || id,
+            category: template.category || "未分类",
+            summary: template.summary || "",
+            allowed: options.ignorePolicy ? true : policy.allowed,
+            reason: policy.reason,
+            durationMs: num(template.durationMs) ?? 0,
+        });
+    }
+    return out;
+}
+
+export function librarySpeechInfo(): { id: string; label: string; allowed: boolean; reason: string } {
+    const template = library.templates.speech;
+    const policy = policyFor("speech", template?.id || "speech", null, "realistic");
+    return { id: template?.id || "speech", label: template?.label || "说话", ...policy };
+}
+
+export function isLibraryFormId(formId: string): boolean {
+    return formId.startsWith("lib_action_") || formId.startsWith("lib_speech_");
+}

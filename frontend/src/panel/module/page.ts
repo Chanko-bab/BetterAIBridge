@@ -4,11 +4,15 @@
 
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, toast} from "../core";
+import {mountModuleAudit} from "./audit";
+import {mountModuleActions} from "./actions";
+import {mountModuleConversations} from "./conversations";
 import {mountModuleLog} from "./log";
 import {mountModuleSettings} from "./settings";
 import {mountFunctionArea} from "./functions";
+import {buildModulePageHtml} from "./page_layout";
 import type {PanelCtx} from "../shell";
-import type {ModuleCallResult, ModuleView} from "../types";
+import type {ModuleCallResult, ModuleSlotView, ModuleView} from "../types";
 
 const modeText = (view: ModuleView): string => {
     const mode = (view.mode || "exclusive").toLowerCase();
@@ -25,7 +29,9 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
         toast(String(err));
     }
     const m = modules.find((x) => x.id === moduleId);
-    const usable = !!m && (!!m.boundToMe || (m.mode || "").toLowerCase() === "shared");
+    // 中菜单栏是模组页入口：绑定给我的、或 PBAB 页「选中」里勾了我的（共享类）都能进。
+    const memberOfTheirs = !!m && (m.members || []).includes(ctx.slug);
+    const usable = !!m && (!!m.boundToMe || memberOfTheirs);
     if (!m || !usable) {
         toast("未绑定的 PBAB 没有自己的页，先去 PBAB 页绑定");
         ctx.navigate("mods");
@@ -114,38 +120,52 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
         }
     });
 
-    const rows: Array<[string, string]> = [
-        ["作者", m.author?.name || "未知"],
-        ["版本", `v${m.version || "?"}`],
-        ["绑定方式", modeText(m)],
-        ["注册策略", m.registration === "auto" ? "自动生效" : "等用户批准"],
-        ["安装目录", m.dir || ""],
-    ];
-    if (m.appRequired) rows.push(["要求启动器版本", `${m.appRequired}${m.appOk ? "" : "（不匹配）"}`]);
-    if (m.port) rows.push(["端口", String(m.port)]);
-    if (m.running && m.pid) rows.push(["进程", `PID ${m.pid}`]);
-
-    // 栏型顺序交给作者；没写就按默认顺序。空 section 由挂载函数自己渲染“空态”。
-    const slots = (m.page || []).filter((p) => ["functions", "config", "log"].includes(p.slot));
-    const order = slots.length ? slots.map((p) => p.slot) : ["functions", "config", "log"];
-    const sections: Record<string, string> = {
-        functions: `<section id="mod-functions"></section>`,
-        config: `<section id="mod-config"></section>`,
-        log: `<section id="mod-log"></section>`,
-    };
-
+    // 栏顺序由清单 page 声明；没声明的按默认顺序补齐，运行时加的栏接在最后。
+    const runtime = await AppService.ModulePageSlots(m.id) as unknown as ModuleSlotView[];
+    const viewHtml: Record<string, string> = {};
+    for (const v of m.views || []) {
+        if ((v.kind || "html").toLowerCase() !== "html") continue;
+        try {
+            viewHtml[v.key] = await AppService.ModuleViewHTML(m.id, v.key);
+        } catch {
+            viewHtml[v.key] = "";
+        }
+    }
+    const layout = buildModulePageHtml(m, runtime, viewHtml);
     ctx.body.innerHTML = `
-        <div class="card mod-section">
-            <h3 class="card-title">信息</h3>
-            ${m.description ? `<p class="mod-desc">${esc(m.description)}</p>` : ""}
-            <dl class="mod-info">
-                ${rows.map(([k, v]) => `<div class="mod-info-row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}
-            </dl>
-        </div>
-        <div id="mod-rpc"></div>
-        ${order.map((slot) => sections[slot]).join("")}`;
+        ${layout.identity}
+        ${layout.sections.map((s) => s.html).join("")}`;
 
-    await mountFunctionArea(ctx.body.querySelector<HTMLElement>("#mod-functions")!, m.id, m, reload);
-    await mountModuleSettings(ctx.body.querySelector<HTMLElement>("#mod-config")!, m.id, reload);
-    await mountModuleLog(ctx.body.querySelector<HTMLElement>("#mod-log")!, m.id);
+    const mount = async (id: string, fn: (el: HTMLElement) => Promise<void>): Promise<void> => {
+        const el = ctx.body.querySelector<HTMLElement>(`#${id}`);
+        if (!el) return;
+        try {
+            await fn(el);
+        } catch (err) {
+            // 一栏挂载失败不能拖死后面所有栏（尤其是按钮绑定）。
+            console.error(`mount ${id} failed`, err);
+            el.innerHTML = `<div class="card mod-section"><p class="rpc-err">这一栏加载失败：${esc(String(err))}</p></div>`;
+        }
+    };
+    // 先绑页面级按钮，再挂各栏：任一栏挂载慢或抛错都不能拖死「移除」。
+    // 运行时加栏（AddModulePageSlot）只在作者用 API/脚本时出现，用户页面不放「加一栏」。
+    ctx.body.querySelectorAll<HTMLButtonElement>("[data-remove-slot]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+            const slot = btn.dataset.removeSlot || "";
+            btn.disabled = true;
+            try {
+                await AppService.RemoveModulePageSlot(m.id, slot);
+                await reload();
+            } catch (err) {
+                btn.disabled = false;
+                toast(String(err));
+            }
+        });
+    });
+    await mount("mod-functions", (el) => mountFunctionArea(el, m.id, m, reload));
+    await mount("mod-config", (el) => mountModuleSettings(el, m.id, reload));
+    await mount("mod-log", (el) => mountModuleLog(el, m.id));
+    await mount("mod-conversations", (el) => mountModuleConversations(el, m.id));
+    await mount("mod-actions", (el) => mountModuleActions(el, m.id));
+    await mount("mod-audit", (el) => mountModuleAudit(el, m.id));
 };

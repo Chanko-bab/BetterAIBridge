@@ -114,6 +114,18 @@ func TestEnsureExpressionsWritesCache(t *testing.T) {
 	}
 }
 
+func TestShyFallbackLeavesCheekToFaceRedLine(t *testing.T) {
+	ops, ok := paramExpressions["shy"]
+	if !ok || len(ops) == 0 {
+		t.Fatal("shy fallback should keep its mouth-form op")
+	}
+	for _, op := range ops {
+		if op.ID == "ParamCheek" {
+			t.Fatalf("shy fallback must not write ParamCheek (FaceRedLine owns it): %+v", op)
+		}
+	}
+}
+
 func TestBuildExpressionCatalogPrefersVTubeHotkey(t *testing.T) {
 	dir := t.TempDir()
 	expDir := filepath.Join(dir, "exp")

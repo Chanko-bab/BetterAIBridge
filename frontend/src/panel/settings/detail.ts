@@ -2,6 +2,7 @@
 // 返回设置由调用方传入的 reload 完成，避免本文件反向依赖 page.ts。
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, fmtBytes, settle} from "../core";
+import {emotionBarGeometry, formatSigned, rawToEmotionDisplay} from "../emotion-display";
 import type {PanelCtx} from "../shell";
 import {bindDebug, debugSection} from "./detail-debug";
 
@@ -33,21 +34,21 @@ export const showSettingsDetail = async (ctx: PanelCtx, reload: () => void): Pro
     const names = (emo?.names as Record<string, string>) || {};
     const values = (emo?.values as Record<string, number>) || {};
     const levels = (emo?.levels as Record<string, number>) || {};
-    // 对外只给旧版的刻度：5000 以下映射到 -10…0，以上映射到 0…100，取整。
-    const showEmotion = (raw: number): number => {
-        const out = raw >= 5000 ? (raw - 5000) / 50 : (raw - 5000) / 500;
-        return Math.round(out);
+    const displays = (emo?.display as Record<string, number>) || {};
+    const displayOf = (key: string): number => {
+        const shown = displays[key];
+        return typeof shown === "number" ? shown : rawToEmotionDisplay(Number(values[key] ?? 5000));
     };
-    const fmtVal = (v: number): string => String(Math.round(v));
     const pct = (v: number, min: number, max: number): number =>
         Math.max(0, Math.min(100, ((v - min) / (max - min)) * 100));
     const basicKeys = ["joy", "sadness", "anger", "fear", "disgust", "surprise"];
     const compoundKeys = ["love", "pride", "anxiety", "shame", "envy", "confusion"];
     const meter = (key: string, label: string): string => {
-        const v = showEmotion(Number(values[key] ?? 0));
+        const v = displayOf(key);
+        const bar = emotionBarGeometry(v);
         const band = Math.max(0, Math.min(4, Number(levels[key] ?? 0)));
-        const dim = v < 0 ? " dim" : "";
-        return `<div class="meter-row"><span class="meter-name">${esc(label)}</span><span class="meter b${band}${dim}"><i style="width:${pct(v, -10, 100).toFixed(1)}%"></i></span><b class="meter-val">${fmtVal(v)}</b></div>`;
+        const dim = bar.dim ? " dim" : "";
+        return `<div class="meter-row"><span class="meter-name">${esc(label)}</span><span class="meter b${band}${dim}"><i style="width:${bar.width.toFixed(2)}%"></i></span><b class="meter-val">${formatSigned(v, 0)}</b></div>`;
     };
 
     const stats = (mem?.stats as Record<string, any>) || {};
@@ -61,15 +62,15 @@ export const showSettingsDetail = async (ctx: PanelCtx, reload: () => void): Pro
     const model = String(cfg?.model || runtime?.kernelModel || "未设置");
 
     const top = [...basicKeys, ...compoundKeys]
-        .map((key) => ({ key, v: showEmotion(Number(values[key] ?? 0)) }))
-        .filter((item) => item.v >= 20)
-        .sort((a, b) => b.v - a.v);
+        .map((key) => ({ key, v: displayOf(key) }))
+        .filter((item) => Math.abs(item.v) >= 10)
+        .sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
     const head = style ? `性格「${esc(style)}」` : "";
     let emoNow = "";
     if (!started) {
         emoNow = "还没开始——人格配好、说第一句话之后，这几栏才开始动。";
     } else if (top.length) {
-        const list = top.slice(0, 3).map((item) => `${esc(names[item.key] || item.key)}（${fmtVal(item.v)}）`).join("、");
+        const list = top.slice(0, 3).map((item) => `${esc(names[item.key] || item.key)}（${formatSigned(item.v, 0)}）`).join("、");
         emoNow = (head ? head + "　·　" : "") + "现在最明显：" + list;
     } else {
         emoNow = (head ? head + "　·　" : "") + "现在没什么特别强的情绪。";

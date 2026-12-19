@@ -2,6 +2,7 @@
 import {AppService} from "../../bindings/betteraibridge";
 import type {AgentView, CustomStyleProfile} from "../panel/types";
 import {esc, errText, toast, EMOTION_LABELS} from "../panel/core";
+import {formatSeedValue} from "../panel/emotion-display";
 import {bindWindowButtons, titlebarMarkup} from "../panel/chrome";
 import {RACES} from "./context";
 
@@ -187,8 +188,8 @@ export function renderCreate() {
                     ${styleProfile.logic ? `<p class="sp-line">${esc(styleProfile.logic)}</p>` : ""}
                     <div class="sp-grid">
                         ${Object.keys(EMOTION_LABELS).map((key) => {
-                            const v = Number(styleProfile?.seeds?.[key] ?? 0);
-                            return `<div class="sp-cell"><span>${EMOTION_LABELS[key]}</span><b>${v > 0 ? "+" + v : v}</b></div>`;
+                            const shown = formatSeedValue(Number(styleProfile?.seeds?.[key] ?? 5000));
+                            return `<div class="sp-cell"><span>${EMOTION_LABELS[key]}</span><b>${shown}</b></div>`;
                         }).join("")}
                     </div>
                     <p class="sp-line">理智基线 <b>${styleProfile.reasonHome > 0 ? "+" + styleProfile.reasonHome : styleProfile.reasonHome}</b>
@@ -492,4 +493,3 @@ export function renderCreate() {
 
     paint();
 }
-

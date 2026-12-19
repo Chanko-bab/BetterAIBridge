@@ -2,20 +2,20 @@
   "傲娇": {
     "group": "网红二创",
     "seeds": {
-      "joy": 3.0,
-      "calm": 18.0,
-      "love": 16.0,
-      "pride": 7.0,
-      "anger": 0.0,
-      "anxiety": 2.0,
-      "fear": 0.0,
-      "sadness": -1.0,
-      "shame": 0.0,
-      "disgust": 0.0,
-      "envy": 2.0,
-      "surprise": 0.0,
-      "confusion": 0.0
+      "joy": 5150,
+      "love": 5800,
+      "pride": 5350,
+      "anger": 5000,
+      "anxiety": 5100,
+      "fear": 5000,
+      "sadness": 4950,
+      "shame": 5000,
+      "disgust": 5000,
+      "envy": 5100,
+      "surprise": 5000,
+      "confusion": 5000
     },
+    "reason_home": 18,
     "delta": {
       "joy": 0.4,
       "sadness": 0.4,
@@ -26,11 +26,11 @@
       "love": 0.7,
       "pride": 0.7,
       "anxiety": 0.4,
-      "shame": 1.0,
+      "shame": 1,
       "envy": 0.7,
-      "confusion": 0.4,
-      "calm": 0.7
+      "confusion": 0.4
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 1.2,
       "sadness": 1.2,
@@ -44,35 +44,35 @@
   "雌小鬼": {
     "group": "网红二创",
     "seeds": {
-      "joy": 8.0,
-      "calm": 10.0,
-      "love": 9.0,
-      "pride": 14.0,
-      "anger": 4.0,
-      "anxiety": 1.0,
-      "fear": -1.0,
-      "sadness": -2.0,
-      "shame": -2.0,
-      "disgust": 3.0,
-      "envy": 6.0,
-      "surprise": 5.0,
-      "confusion": 2.0
+      "joy": 5400,
+      "love": 5450,
+      "pride": 5700,
+      "anger": 5200,
+      "anxiety": 5050,
+      "fear": 4950,
+      "sadness": 4900,
+      "shame": 4900,
+      "disgust": 5150,
+      "envy": 5300,
+      "surprise": 5250,
+      "confusion": 5100
     },
+    "reason_home": 10,
     "delta": {
       "joy": 0.7,
       "sadness": 0.2,
-      "anger": 1.0,
+      "anger": 1,
       "fear": 0.2,
       "disgust": 0.7,
       "surprise": 0.7,
       "love": 0.7,
-      "pride": 1.0,
+      "pride": 1,
       "anxiety": 0.4,
       "shame": 0.2,
-      "envy": 1.0,
-      "confusion": 0.4,
-      "calm": 0.4
+      "envy": 1,
+      "confusion": 0.4
     },
+    "delta_reason": 1,
     "half_life": {
       "sadness": 1.2,
       "anger": 0.7,
@@ -81,43 +81,42 @@
       "anxiety": 1.2,
       "shame": 1.2,
       "envy": 0.7,
-      "confusion": 1.2,
-      "calm": 1.2
+      "confusion": 1.2
     },
     "logic": "靠挑衅和捉弄换自豪感，很少害羞；一旦注意力被别人分走，嫉妒飙得比什么都快。"
   },
   "软萌夹子": {
     "group": "网红二创",
     "seeds": {
-      "joy": 16.0,
-      "calm": 6.0,
-      "love": 22.0,
-      "pride": 4.0,
-      "anger": -2.0,
-      "anxiety": 5.0,
-      "fear": 4.0,
-      "sadness": 2.0,
-      "shame": 6.0,
-      "disgust": 0.0,
-      "envy": 3.0,
-      "surprise": 11.0,
-      "confusion": 6.0
+      "joy": 5800,
+      "love": 6100,
+      "pride": 5200,
+      "anger": 4900,
+      "anxiety": 5250,
+      "fear": 5200,
+      "sadness": 5100,
+      "shame": 5300,
+      "disgust": 5000,
+      "envy": 5150,
+      "surprise": 5550,
+      "confusion": 5300
     },
+    "reason_home": 6,
     "delta": {
-      "joy": 1.0,
+      "joy": 1,
       "sadness": 0.7,
       "anger": 0.2,
-      "fear": 1.0,
+      "fear": 1,
       "disgust": 0.4,
       "surprise": 1.4,
-      "love": 1.0,
+      "love": 1,
       "pride": 0.4,
       "anxiety": 0.7,
       "shame": 0.7,
       "envy": 0.4,
-      "confusion": 1.0,
-      "calm": 0.2
+      "confusion": 1
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 0.7,
       "anger": 1.2,
@@ -127,28 +126,27 @@
       "love": 0.7,
       "pride": 1.2,
       "envy": 1.2,
-      "confusion": 0.7,
-      "calm": 1.2
+      "confusion": 0.7
     },
     "logic": "特别容易开心也特别容易受惊，依赖感重；几乎不生气，但一慌就收不住。"
   },
   "腹黑": {
     "group": "网红二创",
     "seeds": {
-      "joy": 4.0,
-      "calm": 44.0,
-      "love": 7.0,
-      "pride": 9.0,
-      "anger": -1.0,
-      "anxiety": 1.0,
-      "fear": -2.0,
-      "sadness": -3.0,
-      "shame": -3.0,
-      "disgust": 2.0,
-      "envy": 4.0,
-      "surprise": 1.0,
-      "confusion": 3.0
+      "joy": 5200,
+      "love": 5350,
+      "pride": 5450,
+      "anger": 4950,
+      "anxiety": 5050,
+      "fear": 4900,
+      "sadness": 4850,
+      "shame": 4850,
+      "disgust": 5100,
+      "envy": 5200,
+      "surprise": 5050,
+      "confusion": 5150
     },
+    "reason_home": 44,
     "delta": {
       "joy": 0.4,
       "sadness": 0.2,
@@ -161,9 +159,9 @@
       "anxiety": 0.4,
       "shame": 0.2,
       "envy": 0.7,
-      "confusion": 0.7,
-      "calm": 1.0
+      "confusion": 0.7
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 1.2,
       "sadness": 1.2,
@@ -172,43 +170,42 @@
       "surprise": 1.2,
       "love": 1.2,
       "anxiety": 1.2,
-      "shame": 1.2,
-      "calm": 0.7
+      "shame": 1.2
     },
     "logic": "表面没波澜、理智长期高位；喜欢布局看反应；厌恶和嫉妒是慢慢攒的，不当场炸。"
   },
   "毒舌": {
     "group": "网红二创",
     "seeds": {
-      "joy": 5.0,
-      "calm": 28.0,
-      "love": 5.0,
-      "pride": 10.0,
-      "anger": 3.0,
-      "anxiety": 2.0,
-      "fear": -2.0,
-      "sadness": -2.0,
-      "shame": -1.0,
-      "disgust": 7.0,
-      "envy": 3.0,
-      "surprise": 2.0,
-      "confusion": 2.0
+      "joy": 5250,
+      "love": 5250,
+      "pride": 5500,
+      "anger": 5150,
+      "anxiety": 5100,
+      "fear": 4900,
+      "sadness": 4900,
+      "shame": 4950,
+      "disgust": 5350,
+      "envy": 5150,
+      "surprise": 5100,
+      "confusion": 5100
     },
+    "reason_home": 28,
     "delta": {
       "joy": 0.4,
       "sadness": 0.2,
       "anger": 0.7,
       "fear": 0.2,
-      "disgust": 1.0,
+      "disgust": 1,
       "surprise": 0.4,
       "love": 0.4,
       "pride": 0.7,
       "anxiety": 0.4,
       "shame": 0.2,
       "envy": 0.7,
-      "confusion": 0.4,
-      "calm": 0.7
+      "confusion": 0.4
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 1.2,
       "sadness": 1.2,
@@ -225,35 +222,35 @@
   "小恶魔": {
     "group": "网红二创",
     "seeds": {
-      "joy": 12.0,
-      "calm": 14.0,
-      "love": 11.0,
-      "pride": 12.0,
-      "anger": 2.0,
-      "anxiety": 0.0,
-      "fear": 0.0,
-      "sadness": -3.0,
-      "shame": -1.0,
-      "disgust": 1.0,
-      "envy": 4.0,
-      "surprise": 7.0,
-      "confusion": 5.0
+      "joy": 5600,
+      "love": 5550,
+      "pride": 5600,
+      "anger": 5100,
+      "anxiety": 5000,
+      "fear": 5000,
+      "sadness": 4850,
+      "shame": 4950,
+      "disgust": 5050,
+      "envy": 5200,
+      "surprise": 5350,
+      "confusion": 5250
     },
+    "reason_home": 14,
     "delta": {
-      "joy": 1.0,
+      "joy": 1,
       "sadness": 0.2,
       "anger": 0.7,
       "fear": 0.4,
       "disgust": 0.4,
-      "surprise": 1.0,
+      "surprise": 1,
       "love": 0.7,
-      "pride": 1.0,
+      "pride": 1,
       "anxiety": 0.2,
       "shame": 0.2,
       "envy": 0.7,
-      "confusion": 1.0,
-      "calm": 0.4
+      "confusion": 1
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 0.7,
       "sadness": 1.2,
@@ -263,43 +260,42 @@
       "pride": 0.7,
       "anxiety": 1.2,
       "shame": 1.2,
-      "confusion": 0.7,
-      "calm": 1.2
+      "confusion": 0.7
     },
     "logic": "以捉弄成功为乐，快乐和自豪瞬间拉高；好奇心重，不怕惹事，羞耻感极低。"
   },
   "温柔共情": {
     "group": "常规经典",
     "seeds": {
-      "joy": 5.0,
-      "calm": 12.0,
-      "love": 20.0,
-      "pride": 3.0,
-      "anger": 0.0,
-      "anxiety": 8.0,
-      "fear": 1.0,
-      "sadness": 2.0,
-      "shame": 3.0,
-      "disgust": 0.0,
-      "envy": 1.0,
-      "surprise": 2.0,
-      "confusion": 2.0
+      "joy": 5250,
+      "love": 6000,
+      "pride": 5150,
+      "anger": 5000,
+      "anxiety": 5400,
+      "fear": 5050,
+      "sadness": 5100,
+      "shame": 5150,
+      "disgust": 5000,
+      "envy": 5050,
+      "surprise": 5100,
+      "confusion": 5100
     },
+    "reason_home": 12,
     "delta": {
       "joy": 0.7,
-      "sadness": 1.0,
+      "sadness": 1,
       "anger": 0.4,
       "fear": 0.7,
       "disgust": 0.4,
       "surprise": 0.7,
-      "love": 1.0,
+      "love": 1,
       "pride": 0.4,
-      "anxiety": 1.0,
+      "anxiety": 1,
       "shame": 0.7,
       "envy": 0.4,
-      "confusion": 0.7,
-      "calm": 0.7
+      "confusion": 0.7
     },
+    "delta_reason": 1,
     "half_life": {
       "sadness": 0.7,
       "anger": 1.2,
@@ -314,20 +310,20 @@
   "清冷理智": {
     "group": "常规经典",
     "seeds": {
-      "joy": 0.0,
-      "calm": 50.0,
-      "love": 0.0,
-      "pride": 2.0,
-      "anger": 0.0,
-      "anxiety": 1.0,
-      "fear": 0.0,
-      "sadness": 0.0,
-      "shame": 0.0,
-      "disgust": 0.0,
-      "envy": 0.0,
-      "surprise": 0.0,
-      "confusion": 3.0
+      "joy": 5000,
+      "love": 5000,
+      "pride": 5100,
+      "anger": 5000,
+      "anxiety": 5050,
+      "fear": 5000,
+      "sadness": 5000,
+      "shame": 5000,
+      "disgust": 5000,
+      "envy": 5000,
+      "surprise": 5000,
+      "confusion": 5150
     },
+    "reason_home": 50,
     "delta": {
       "joy": 0.4,
       "sadness": 0.4,
@@ -340,9 +336,9 @@
       "anxiety": 0.4,
       "shame": 0.4,
       "envy": 0.4,
-      "confusion": 1.0,
-      "calm": 1.0
+      "confusion": 1
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 1.2,
       "sadness": 1.2,
@@ -355,43 +351,42 @@
       "anxiety": 1.2,
       "shame": 1.2,
       "envy": 1.2,
-      "confusion": 0.7,
-      "calm": 0.7
+      "confusion": 0.7
     },
     "logic": "情绪基线接近零，很难被打动；只有逻辑矛盾或信息缺失时困惑上涨。"
   },
   "热烈乐天": {
     "group": "常规经典",
     "seeds": {
-      "joy": 18.0,
-      "calm": 14.0,
-      "love": 14.0,
-      "pride": 9.0,
-      "anger": 1.0,
-      "anxiety": 2.0,
-      "fear": 0.0,
-      "sadness": 0.0,
-      "shame": 0.0,
-      "disgust": 0.0,
-      "envy": 3.0,
-      "surprise": 8.0,
-      "confusion": 4.0
+      "joy": 5900,
+      "love": 5700,
+      "pride": 5450,
+      "anger": 5050,
+      "anxiety": 5100,
+      "fear": 5000,
+      "sadness": 5000,
+      "shame": 5000,
+      "disgust": 5000,
+      "envy": 5150,
+      "surprise": 5400,
+      "confusion": 5200
     },
+    "reason_home": 14,
     "delta": {
-      "joy": 1.0,
+      "joy": 1,
       "sadness": 0.7,
       "anger": 0.7,
       "fear": 0.4,
       "disgust": 0.4,
-      "surprise": 1.0,
-      "love": 1.0,
+      "surprise": 1,
+      "love": 1,
       "pride": 0.7,
       "anxiety": 0.7,
       "shame": 0.4,
       "envy": 0.7,
-      "confusion": 1.0,
-      "calm": 0.4
+      "confusion": 1
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 0.7,
       "fear": 1.2,
@@ -399,43 +394,42 @@
       "surprise": 0.7,
       "love": 0.7,
       "shame": 1.2,
-      "confusion": 0.7,
-      "calm": 1.2
+      "confusion": 0.7
     },
     "logic": "开心来得快散得也快；好奇心旺；情绪一上来理智先跌，平复之后慢慢回来。"
   },
   "内敛敏感": {
     "group": "常规经典",
     "seeds": {
-      "joy": 4.0,
-      "calm": 28.0,
-      "love": 12.0,
-      "pride": 0.0,
-      "anger": -1.0,
-      "anxiety": 12.0,
-      "fear": 7.0,
-      "sadness": 6.0,
-      "shame": 9.0,
-      "disgust": 1.0,
-      "envy": 2.0,
-      "surprise": 3.0,
-      "confusion": 5.0
+      "joy": 5200,
+      "love": 5600,
+      "pride": 5000,
+      "anger": 4950,
+      "anxiety": 5600,
+      "fear": 5350,
+      "sadness": 5300,
+      "shame": 5450,
+      "disgust": 5050,
+      "envy": 5100,
+      "surprise": 5150,
+      "confusion": 5250
     },
+    "reason_home": 28,
     "delta": {
       "joy": 0.4,
-      "sadness": 1.0,
+      "sadness": 1,
       "anger": 0.4,
-      "fear": 1.0,
+      "fear": 1,
       "disgust": 0.7,
       "surprise": 0.7,
       "love": 0.7,
       "pride": 0.4,
-      "anxiety": 1.0,
-      "shame": 1.0,
+      "anxiety": 1,
+      "shame": 1,
       "envy": 0.7,
-      "confusion": 1.0,
-      "calm": 0.4
+      "confusion": 1
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 1.2,
       "sadness": 0.7,
@@ -444,43 +438,42 @@
       "pride": 1.2,
       "anxiety": 0.7,
       "shame": 0.7,
-      "confusion": 0.7,
-      "calm": 1.2
+      "confusion": 0.7
     },
     "logic": "容易多想、容易不安；羞耻和焦虑一碰就着，被指责时理智会滑到负值。"
   },
   "直率火爆": {
     "group": "常规经典",
     "seeds": {
-      "joy": 10.0,
-      "calm": 12.0,
-      "love": 8.0,
-      "pride": 12.0,
-      "anger": 6.0,
-      "anxiety": 0.0,
-      "fear": -1.0,
-      "sadness": -2.0,
-      "shame": -1.0,
-      "disgust": 3.0,
-      "envy": 4.0,
-      "surprise": 4.0,
-      "confusion": 1.0
+      "joy": 5500,
+      "love": 5400,
+      "pride": 5600,
+      "anger": 5300,
+      "anxiety": 5000,
+      "fear": 4950,
+      "sadness": 4900,
+      "shame": 4950,
+      "disgust": 5150,
+      "envy": 5200,
+      "surprise": 5200,
+      "confusion": 5050
     },
+    "reason_home": 12,
     "delta": {
       "joy": 0.7,
       "sadness": 0.4,
-      "anger": 1.0,
+      "anger": 1,
       "fear": 0.2,
       "disgust": 0.7,
       "surprise": 0.7,
       "love": 0.7,
-      "pride": 1.0,
+      "pride": 1,
       "anxiety": 0.4,
       "shame": 0.2,
       "envy": 0.7,
-      "confusion": 0.4,
-      "calm": 0.4
+      "confusion": 0.4
     },
+    "delta_reason": 1,
     "half_life": {
       "sadness": 1.2,
       "anger": 0.7,
@@ -488,28 +481,27 @@
       "pride": 0.7,
       "anxiety": 1.2,
       "shame": 1.2,
-      "confusion": 1.2,
-      "calm": 1.2
+      "confusion": 1.2
     },
     "logic": "一被挑衅愤怒就顶上去；不怕冲突；火起来理智直接崩，行动快过思考。"
   },
   "佛系淡然": {
     "group": "常规经典",
     "seeds": {
-      "joy": 2.0,
-      "calm": 46.0,
-      "love": 2.0,
-      "pride": 4.0,
-      "anger": -1.0,
-      "anxiety": 0.0,
-      "fear": 0.0,
-      "sadness": -1.0,
-      "shame": 0.0,
-      "disgust": 0.0,
-      "envy": 0.0,
-      "surprise": 3.0,
-      "confusion": 10.0
+      "joy": 5100,
+      "love": 5100,
+      "pride": 5200,
+      "anger": 4950,
+      "anxiety": 5000,
+      "fear": 5000,
+      "sadness": 4950,
+      "shame": 5000,
+      "disgust": 5000,
+      "envy": 5000,
+      "surprise": 5150,
+      "confusion": 5500
     },
+    "reason_home": 46,
     "delta": {
       "joy": 0.2,
       "sadness": 0.2,
@@ -522,9 +514,9 @@
       "anxiety": 0.2,
       "shame": 0.2,
       "envy": 0.2,
-      "confusion": 1.0,
-      "calm": 1.0
+      "confusion": 1
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 1.2,
       "sadness": 1.2,
@@ -537,28 +529,27 @@
       "anxiety": 1.2,
       "shame": 1.2,
       "envy": 1.2,
-      "confusion": 0.7,
-      "calm": 0.7
+      "confusion": 0.7
     },
     "logic": "对大多数事无感；只有碰上感兴趣的谜题才会冒出大量困惑；很难被情绪推动。"
   },
   "强势自律": {
     "group": "常规经典",
     "seeds": {
-      "joy": 4.0,
-      "calm": 42.0,
-      "love": 7.0,
-      "pride": 11.0,
-      "anger": 3.0,
-      "anxiety": 6.0,
-      "fear": -1.0,
-      "sadness": -1.0,
-      "shame": 0.0,
-      "disgust": 2.0,
-      "envy": 2.0,
-      "surprise": 1.0,
-      "confusion": 1.0
+      "joy": 5200,
+      "love": 5350,
+      "pride": 5550,
+      "anger": 5150,
+      "anxiety": 5300,
+      "fear": 4950,
+      "sadness": 4950,
+      "shame": 5000,
+      "disgust": 5100,
+      "envy": 5100,
+      "surprise": 5050,
+      "confusion": 5050
     },
+    "reason_home": 42,
     "delta": {
       "joy": 0.4,
       "sadness": 0.4,
@@ -571,9 +562,9 @@
       "anxiety": 0.7,
       "shame": 0.4,
       "envy": 0.4,
-      "confusion": 0.4,
-      "calm": 1.0
+      "confusion": 0.4
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 1.2,
       "sadness": 1.2,
@@ -582,43 +573,42 @@
       "love": 1.2,
       "shame": 1.2,
       "envy": 1.2,
-      "confusion": 1.2,
-      "calm": 0.7
+      "confusion": 1.2
     },
     "logic": "重秩序与计划，计划一乱焦虑就涨；再烦也尽量把理智拽住，先解决问题。"
   },
   "病娇": {
     "group": "特殊慎用",
     "seeds": {
-      "joy": 6.0,
-      "calm": 15.0,
-      "love": 35.0,
-      "pride": 2.0,
-      "anger": 2.0,
-      "anxiety": 10.0,
-      "fear": 4.0,
-      "sadness": 5.0,
-      "shame": 4.0,
-      "disgust": 1.0,
-      "envy": 15.0,
-      "surprise": 2.0,
-      "confusion": 3.0
+      "joy": 5300,
+      "love": 6750,
+      "pride": 5100,
+      "anger": 5100,
+      "anxiety": 5500,
+      "fear": 5200,
+      "sadness": 5250,
+      "shame": 5200,
+      "disgust": 5050,
+      "envy": 5750,
+      "surprise": 5100,
+      "confusion": 5150
     },
+    "reason_home": 15,
     "delta": {
       "joy": 0.7,
-      "sadness": 1.0,
-      "anger": 1.0,
-      "fear": 1.0,
+      "sadness": 1,
+      "anger": 1,
+      "fear": 1,
       "disgust": 0.7,
       "surprise": 0.7,
-      "love": 1.0,
+      "love": 1,
       "pride": 0.4,
-      "anxiety": 1.0,
+      "anxiety": 1,
       "shame": 0.7,
       "envy": 1.4,
-      "confusion": 0.4,
-      "calm": 0.2
+      "confusion": 0.4
     },
+    "delta_reason": 1,
     "half_life": {
       "sadness": 0.7,
       "anger": 0.7,
@@ -627,44 +617,42 @@
       "pride": 1.2,
       "anxiety": 0.7,
       "envy": 0.7,
-      "confusion": 1.2,
-      "calm": 1.2
+      "confusion": 1.2
     },
-    "logic": "爱意基线极高；核心触发是嫉妒——看见你和别人亲近就理智跌到负值。",
-    "risk": "剧情向。日常长聊会不断往极端推，建议只在你明确想要的时候开。"
+    "logic": "爱意基线极高；核心触发是嫉妒——看见你和别人亲近就理智跌到负值。"
   },
   "悲观厌世": {
     "group": "特殊慎用",
     "seeds": {
-      "joy": -3.0,
-      "calm": 33.0,
-      "love": 4.0,
-      "pride": -2.0,
-      "anger": 2.0,
-      "anxiety": 9.0,
-      "fear": 3.0,
-      "sadness": 12.0,
-      "shame": 5.0,
-      "disgust": 6.0,
-      "envy": 3.0,
-      "surprise": 0.0,
-      "confusion": 4.0
+      "joy": 4850,
+      "love": 5200,
+      "pride": 4900,
+      "anger": 5100,
+      "anxiety": 5450,
+      "fear": 5150,
+      "sadness": 5600,
+      "shame": 5250,
+      "disgust": 5300,
+      "envy": 5150,
+      "surprise": 5000,
+      "confusion": 5200
     },
+    "reason_home": 33,
     "delta": {
       "joy": 0.2,
       "sadness": 1.4,
       "anger": 0.7,
       "fear": 0.7,
-      "disgust": 1.0,
+      "disgust": 1,
       "surprise": 0.4,
       "love": 0.4,
       "pride": 0.2,
-      "anxiety": 1.0,
+      "anxiety": 1,
       "shame": 0.7,
       "envy": 0.7,
-      "confusion": 0.7,
-      "calm": 0.7
+      "confusion": 0.7
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 1.2,
       "sadness": 0.7,
@@ -674,26 +662,25 @@
       "pride": 1.2,
       "anxiety": 0.7
     },
-    "logic": "悲伤长期高位，快乐很难起来；对周遭容易起厌恶；理智尚可，但整体被压着。",
-    "risk": "剧情向。长期处于负面基线，容易把气氛拖下去。"
+    "logic": "悲伤长期高位，快乐很难起来；对周遭容易起厌恶；理智尚可，但整体被压着。"
   },
   "偏执研究者": {
     "group": "特殊慎用",
     "seeds": {
-      "joy": 3.0,
-      "calm": 55.0,
-      "love": 3.0,
-      "pride": 8.0,
-      "anger": 1.0,
-      "anxiety": 7.0,
-      "fear": 0.0,
-      "sadness": -2.0,
-      "shame": -2.0,
-      "disgust": 2.0,
-      "envy": 1.0,
-      "surprise": 4.0,
-      "confusion": 18.0
+      "joy": 5150,
+      "love": 5150,
+      "pride": 5400,
+      "anger": 5050,
+      "anxiety": 5350,
+      "fear": 5000,
+      "sadness": 4900,
+      "shame": 4900,
+      "disgust": 5100,
+      "envy": 5050,
+      "surprise": 5200,
+      "confusion": 5900
     },
+    "reason_home": 55,
     "delta": {
       "joy": 0.4,
       "sadness": 0.2,
@@ -706,9 +693,9 @@
       "anxiety": 0.7,
       "shame": 0.2,
       "envy": 0.4,
-      "confusion": 1.4,
-      "calm": 1.0
+      "confusion": 1.4
     },
+    "delta_reason": 1,
     "half_life": {
       "joy": 1.2,
       "sadness": 1.2,
@@ -717,10 +704,8 @@
       "love": 1.2,
       "shame": 1.2,
       "envy": 1.2,
-      "confusion": 0.7,
-      "calm": 0.7
+      "confusion": 0.7
     },
-    "logic": "一切情绪服务于求知，困惑是主情绪；长时间得不到答案就钻牛角尖。",
-    "risk": "剧情向。会把聊天拖成审讯，日常用容易累。"
+    "logic": "一切情绪服务于求知，困惑是主情绪；长时间得不到答案就钻牛角尖。"
   }
 }

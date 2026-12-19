@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "defaultProfile": "anime",
+  "profiles": {
+    "realistic": {
+      "amplitude": 0.75,
+      "breathPeriod": 1.15,
+      "blinkInterval": 1.25,
+      "gazeActivity": 0.7,
+      "weight": 0.8,
+      "omega": 0.85,
+      "zeta": 1.1,
+      "budget": 0.8,
+      "rate": 0.8
+    },
+    "anime": {
+      "amplitude": 1.15,
+      "breathPeriod": 0.8,
+      "blinkInterval": 0.72,
+      "gazeActivity": 1.2,
+      "weight": 1.15,
+      "omega": 1.2,
+      "zeta": 0.65,
+      "budget": 1.1,
+      "rate": 1.1
+    },
+    "streamer": {
+      "amplitude": 0.95,
+      "breathPeriod": 0.95,
+      "blinkInterval": 0.9,
+      "gazeActivity": 1.0,
+      "weight": 1.0,
+      "omega": 1.0,
+      "zeta": 0.85,
+      "budget": 1.0,
+      "rate": 1.0
+    }
+  },
+  "drivers": [
+    {
+      "id": "breath",
+      "kind": "breath",
+      "period": [3.5, 5.5],
+      "amp": 0.3,
+      "jitter": 0.1
+    },
+    {
+      "id": "blink",
+      "kind": "blink",
+      "interval": [2.5, 6.5],
+      "durationMs": 140,
+      "doubleProb": 0.15,
+      "amp": 0.9
+    },
+    {
+      "id": "gaze",
+      "kind": "gaze",
+      "interval": [2.2, 5.2],
+      "amp": [0.08, 0.16],
+      "drift": [0.012, 0.028],
+      "driftPeriod": [9, 16],
+      "saccadeMs": [160, 360]
+    },
+    {
+      "id": "weight",
+      "kind": "weight",
+      "period": [4, 9],
+      "amp": [0.05, 0.12],
+      "jitter": 0.15
+    }
+  ],
+  "couplings": [
+    { "from": "driver:breath", "to": "BreathLine.y", "coef": 0.9, "cap": 0.9 },
+    { "from": "driver:breath", "to": "ShoulderLine.y", "coef": 0.1, "cap": 0.2 },
+    { "from": "driver:blink", "to": "LeftEyeLine.y", "coef": -0.9, "cap": 1 },
+    { "from": "driver:blink", "to": "RightEyeLine.y", "coef": -0.9, "cap": 1 },
+    { "from": "driver:gaze.x", "to": "EyeLine.x", "coef": 0.9, "cap": 0.95 },
+    { "from": "driver:gaze.y", "to": "EyeLine.y", "coef": 0.7, "cap": 0.95 },
+    { "from": "driver:weight", "to": "ShoulderLine.y", "coef": 0.04, "cap": 0.1 }
+  ],
+  "motionChain": {
+    "attention": {
+      "driver": "gaze",
+      "threshold": 0.02,
+      "head": {
+        "x": { "gain": 1.2, "delayMs": 0, "cap": 0.03 },
+        "y": { "gain": 1.0, "delayMs": 20, "cap": 0.065 }
+      },
+      "capture": {
+        "x": { "gain": 0.32, "delayMs": 280, "cap": 0.008 },
+        "y": { "gain": 0.28, "delayMs": 300, "cap": 0.018 },
+        "depth": { "gain": 0.45, "delayMs": 340, "cap": 0.036 }
+      }
+    },
+    "sway": {
+      "driver": "weight",
+      "head": { "x": { "gain": 0.8, "delayMs": 80, "cap": 0.05 } },
+      "capture": { "x": { "gain": 0.7, "delayMs": 240, "cap": 0.04 } }
+    }
+  },
+  "spring": {
+    "default": { "omega": 8, "zeta": 0.85 },
+    "byLine": {
+        "HeadLine": { "omega": 10, "zeta": 0.9 },
+      "EyeLine": { "omega": 14, "zeta": 0.7 },
+      "BodyLine": { "omega": 3, "zeta": 0.95 },
+      "ShoulderLine": { "omega": 7, "zeta": 0.9 },
+      "ArmLine": { "omega": 8, "zeta": 0.9 },
+      "BreathLine": { "omega": 10, "zeta": 1.0 },
+      "LeftEyeLine": { "omega": 18, "zeta": 0.8 },
+      "RightEyeLine": { "omega": 18, "zeta": 0.8 },
+      "MouthLine": { "omega": 12, "zeta": 0.9 },
+      "BrowLine": { "omega": 10, "zeta": 0.9 },
+      "SmileEyeLine": { "omega": 12, "zeta": 0.9 },
+      "MouthCornerLine": { "omega": 10, "zeta": 0.9 },
+      "FaceRedLine": { "omega": 6, "zeta": 0.9 },
+      "CaptureLine": { "omega": 6, "zeta": 0.9 }
+    }
+  },
+  "limits": {
+    "defaultBudget": 0.25,
+    "budgets": {
+      "BreathLine.y": 0.6,
+      "ShoulderLine.y": 0.15,
+      "BodyLine.x": 0.22,
+      "BodyLine.y": 0.15,
+      "LeftEyeLine.y": 0.9,
+      "RightEyeLine.y": 0.9,
+      "EyeLine.x": 0.5,
+      "EyeLine.y": 0.4,
+      "HeadLine.x": 0.2,
+      "HeadLine.y": 0.2,
+      "CaptureLine.tilt": 0.2,
+      "MouthLine.open": 0.15,
+      "FaceRedLine.red": 0.15
+    },
+    "defaultRate": 1.5,
+    "rates": {
+      "EyeLine.x": 6,
+      "EyeLine.y": 6,
+      "LeftEyeLine.y": 10,
+      "RightEyeLine.y": 10,
+      "HeadLine.x": 5.0,
+      "HeadLine.y": 5.0,
+      "BodyLine.x": 0.8,
+      "BodyLine.y": 0.8,
+      "BreathLine.y": 2.5,
+      "ShoulderLine.y": 2,
+      "CaptureLine.tilt": 1.5,
+      "ArmLine.elbowL": 2,
+      "ArmLine.wristL": 2,
+      "ArmLine.handL": 2,
+      "ArmLine.elbowR": 2,
+      "ArmLine.wristR": 2,
+      "ArmLine.handR": 2
+    },
+    "refSpeed": 2
+  },
+  "velocityTauMs": 80
+}

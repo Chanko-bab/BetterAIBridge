@@ -24,11 +24,13 @@ const (
 
 var localKeyRe = regexp.MustCompile(`^[0-9A-Za-z_.\-]{1,64}$`)
 
-// FunctionPermission 是三个权力开关，默认全关。
+// FunctionPermission 是权力开关，默认全关。
 type FunctionPermission struct {
 	Context bool `json:"context"`
 	Memory  bool `json:"memory"`
 	Emotion bool `json:"emotion"`
+	// Actions 是「主动动作」：允许该实例走 <<act:…>>、计划任务与群聊 turn/respond。
+	Actions bool `json:"actions"`
 }
 
 // FunctionInstance 是一个已注册（或待审批）的功能实例。
@@ -41,6 +43,10 @@ type FunctionInstance struct {
 	RegisteredAt string `json:"registeredAt,omitempty"`
 	UpdatedAt    string `json:"updatedAt,omitempty"`
 	Reason       string `json:"reason,omitempty"`
+	// RejectCount 是连续被拒次数（P6 三振）：批准或手动重置会清零。
+	RejectCount int `json:"rejectCount,omitempty"`
+	// RetryAfter 是冷却截止时间（RFC3339）；老数据为空时回落 UpdatedAt+冷却。
+	RetryAfter string `json:"retryAfter,omitempty"`
 }
 
 type functionFile struct {
@@ -50,6 +56,7 @@ type functionFile struct {
 // ModuleBinding 是绑定态 v2：归属智能体 + 启用开关 + 每实例三权限。
 type ModuleBinding struct {
 	Agent       string                        `json:"agent,omitempty"`
+	Members     []string                      `json:"members,omitempty"`
 	Enabled     bool                          `json:"enabled,omitempty"`
 	Permissions map[string]FunctionPermission `json:"permissions,omitempty"`
 }
@@ -59,6 +66,16 @@ type ModuleFunctionView struct {
 	FunctionInstance
 	Permissions FunctionPermission `json:"permissions"`
 	Declared    ModuleFunction     `json:"declared"`
+}
+
+// instancePermissions 读 bindings.json 里某实例的三项权限；没有绑定/实例时返回全关。
+// P7 B1：网关用它把 memory/emotion 带进内核事件。
+func (s *Store) instancePermissions(moduleID, instanceID string) FunctionPermission {
+	b, ok := s.loadBindings()[moduleID]
+	if !ok || b.Permissions == nil {
+		return FunctionPermission{}
+	}
+	return b.Permissions[instanceID]
 }
 
 type ModuleFunctionsView struct {
@@ -79,7 +96,7 @@ func (s *Store) loadFunctionInstances(id string) ([]FunctionInstance, error) {
 		return nil, err
 	}
 	var ff functionFile
-	if err := json.Unmarshal(b, &ff); err != nil {
+	if err := json.Unmarshal(trimBOM(b), &ff); err != nil {
 		return nil, fmt.Errorf("functions.json 格式: %w", err)
 	}
 	return ff.Instances, nil
@@ -136,10 +153,18 @@ func (s *Store) RegisterFunction(id, kind, local, name string) (FunctionInstance
 		case FunctionActive, FunctionPending:
 			return *it, nil // 幂等：已在体系里
 		case FunctionRejected:
-			if t, perr := time.Parse(time.RFC3339, it.UpdatedAt); perr == nil && time.Since(t) < functionRetryCooldown {
-				return FunctionInstance{}, fmt.Errorf("「%s」刚被拒绝，%d 分钟后再试", it.Name, int(functionRetryCooldown.Minutes()))
+			if it.RejectCount >= 3 {
+				return FunctionInstance{}, fmt.Errorf("「%s」已被连续拒绝 3 次，需要在功能栏手动重置后再申请", it.Name)
+			}
+			if retryAt, ok := functionRetryAt(*it); ok && time.Now().Before(retryAt) {
+				left := int(time.Until(retryAt).Minutes())
+				if left < 1 {
+					left = 1
+				}
+				return FunctionInstance{}, fmt.Errorf("「%s」刚被拒绝，%d 分钟后再试", it.Name, left)
 			}
 			it.Status = s.initialStatus(m)
+			// 连续被拒次数不在这里清零：连续三次后要用户手动重置（P6 三振）。
 		case FunctionRemoved:
 			it.Status = s.initialStatus(m)
 		default:
@@ -189,13 +214,53 @@ func (s *Store) ApproveFunction(id, instanceID string, approve bool, reason stri
 		if approve {
 			it.Status = FunctionActive
 			it.Reason = ""
+			it.RejectCount = 0
+			it.RetryAfter = ""
 		} else {
 			it.Status = FunctionRejected
+			it.RejectCount++
+			it.RetryAfter = time.Now().Add(functionRetryCooldown).Format(time.RFC3339)
 			it.Reason = strings.TrimSpace(reason)
 			if it.Reason == "" {
 				it.Reason = "用户拒绝"
 			}
 		}
+		it.UpdatedAt = now
+		return s.saveFunctionInstances(id, list)
+	}
+	return fmt.Errorf("找不到实例：%s", instanceID)
+}
+
+// functionRetryAt 返回实例的冷却截止时间：优先 retryAfter，老数据回落 updatedAt+冷却。
+func functionRetryAt(it FunctionInstance) (time.Time, bool) {
+	if t, err := time.Parse(time.RFC3339, it.RetryAfter); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse(time.RFC3339, it.UpdatedAt); err == nil {
+		return t.Add(functionRetryCooldown), true
+	}
+	return time.Time{}, false
+}
+
+// ResetFunctionRejection 清掉连续拒绝计数并放回待审批，让用户重新决定。
+func (s *Store) ResetFunctionRejection(id, instanceID string) error {
+	list, err := s.loadFunctionInstances(id)
+	if err != nil {
+		return err
+	}
+	now := time.Now().Format(time.RFC3339)
+	for i := range list {
+		it := &list[i]
+		if it.ID != instanceID {
+			continue
+		}
+		if it.Status != FunctionRejected {
+			return fmt.Errorf("「%s」不在已拒绝状态（当前 %s）", it.Name, it.Status)
+		}
+		it.Status = FunctionPending
+		it.RejectCount = 0
+		it.RetryAfter = ""
+		it.Reason = "用户重置了拒绝记录"
 		it.UpdatedAt = now
 		return s.saveFunctionInstances(id, list)
 	}
@@ -261,27 +326,65 @@ func (s *Store) ModuleFunctionsViewFor(id, agent string) (ModuleFunctionsView, e
 	return out, nil
 }
 
-// SetModuleEnabled 是“启用”单开关：开启时进程未跑会尝试拉起。
+// SetModuleEnabled 是“启用”单开关：只改 enabled 位，不代拉进程。
+// 启用前按四类检查绑定是否齐（bound 要主人，common/coexist 要成员，unbound 只要登记）；
+// 停用会先停进程（幂等），但保留数据与绑定。
 func (s *Store) SetModuleEnabled(id string, on bool, agent string) error {
-	if on {
-		if agent == "" {
-			return errors.New("当前没有智能体")
-		}
-		if _, err := s.StartModule(id, agent); err != nil {
-			return err
-		}
-	} else {
-		// 关掉 = 退出参与并停止进程（与“停止”同义，不再单独留一个“暂停”态）。
-		_ = s.StopModule(id)
+	m, err := s.getModule(id)
+	if err != nil {
+		return err
 	}
 	bindings := s.loadBindings()
 	b := bindings[id]
-	b.Enabled = on
-	if on && b.Agent == "" {
-		b.Agent = agent // 共享/服务模组不写归属，但启用需要知道是谁开的
+	if on {
+		if m.Class() != ClassUnbound {
+			if err := ensureBindingReady(m, &b, agent); err != nil {
+				return err
+			}
+		}
+		if b.Enabled {
+			return nil // 幂等：已经启用就不重复写、不重复起进程
+		}
+		if err := validateGateClaims(m); err != nil {
+			return err
+		}
+		if err := s.occupyGateClaims(m); err != nil {
+			return err
+		}
+		b.Enabled = true
+		bindings[id] = b
+		if err := s.saveBindings(bindings); err != nil {
+			s.releaseGateClaims(id)
+			return err
+		}
+		return nil
 	}
+	_ = s.StopModule(id) // 停用 = 先停进程；重复停用不报错
+	if !b.Enabled {
+		return nil
+	}
+	b.Enabled = false
 	bindings[id] = b
 	return s.saveBindings(bindings)
+}
+
+// ensureBindingReady 按类检查启用所需的绑定，并顺手补上可以补的那部分。
+func ensureBindingReady(m ModuleManifest, b *ModuleBinding, agent string) error {
+	agent = strings.TrimSpace(agent)
+	switch m.Class() {
+	case ClassBound:
+		if strings.TrimSpace(b.Agent) == "" && agent != "" {
+			b.Agent = agent
+		}
+		if strings.TrimSpace(b.Agent) == "" {
+			return errors.New("绑定类要先选一个智能体再启用")
+		}
+	case ClassSharedCommon, ClassSharedCoexist:
+		if len(b.Members) == 0 {
+			return errors.New("共享类要先选成员再启用")
+		}
+	}
+	return nil
 }
 
 // SetFunctionPermission 切一个开关；实例必须在体系里（active/pending 之外不允许授权）。
@@ -316,6 +419,8 @@ func (s *Store) SetFunctionPermission(id, instanceID, perm string, on bool) erro
 		p.Memory = on
 	case "emotion":
 		p.Emotion = on
+	case "actions":
+		p.Actions = on
 	default:
 		return fmt.Errorf("未知权限：%s", perm)
 	}
@@ -331,13 +436,20 @@ func (s *AppService) ModuleFunctions(id string) (ModuleFunctionsView, error) {
 	return s.store.ModuleFunctionsViewFor(id, s.slug)
 }
 
-// SetModuleEnabled 是第 1 栏的启用开关。
+// SetModuleEnabled 是第 1 栏的启用开关。门/非绑定类没有模组页，启用即顺带把它跑起来。
 func (s *AppService) SetModuleEnabled(id string, on bool) error {
 	if err := s.store.SetModuleEnabled(id, on, s.slug); err != nil {
 		return err
 	}
-	if on {
-		s.NotifyNanny()
+	if !on {
+		return nil
+	}
+	s.NotifyNanny()
+	if m, err := s.store.getModule(id); err == nil && m.Class() == ClassUnbound {
+		// 门模组必须真跑起来才能接门调用；进程起不来只记日志，不回滚启用（安装时已校验）。
+		if _, err := s.store.StartModule(id, s.slug); err != nil {
+			debugLog(s.store, "module %s: 启用后启动失败：%v", id, err)
+		}
 	}
 	return nil
 }
@@ -360,4 +472,9 @@ func (s *AppService) RegisterModuleFunction(id, kind, local, name string) (Funct
 // UnregisterModuleFunction 让实例失活。
 func (s *AppService) UnregisterModuleFunction(id, instance, reason string) error {
 	return s.store.UnregisterFunction(id, instance, reason)
+}
+
+// ResetModuleFunction 清掉一个实例的连续拒绝记录（三振后手动重置用）。
+func (s *AppService) ResetModuleFunction(id, instance string) error {
+	return s.store.ResetFunctionRejection(id, instance)
 }

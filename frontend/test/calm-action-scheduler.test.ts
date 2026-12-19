@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
+import { DynamicsLayer } from "../src/tether/dynamics";
+import { BodyRuntime } from "../src/live2d/body";
+import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
+
+function fakeHost(): RuntimeHost {
+    return { hasParam: () => true, writeParam: () => undefined };
+}
+
+function newBody(options: ConstructorParameters<typeof BodyRuntime>[1] = {}) {
+    const rt = new CoordRuntime(fakeHost(), undefined, undefined, {}, new DynamicsLayer());
+    const body = new BodyRuntime(rt, {
+        initialGod: "calm",
+        profile: "anime",
+        dynamicForms: false,
+        calmActionIntervalMs: [100, 100],
+        calmActionIds: ["small_nod"],
+        rng: () => 0.5,
+        ...options,
+    });
+    return { body, rt };
+}
+
+describe("平静专属动作调度", () => {
+    it("只在平静空闲达到间隔后触发，动作结束后重新计时", () => {
+        const { body } = newBody();
+        body.tick(99);
+        expect(body.snapshot().libraryForm).toBeNull();
+
+        body.tick(1);
+        expect(body.snapshot().libraryForm).toMatchObject({ templateId: "small_nod", kind: "action" });
+
+        body.tick(20_000);
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.snapshot().emotionGod).toBe("calm");
+        body.tick(99);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(1);
+        expect(body.snapshot().libraryForm).toMatchObject({ templateId: "small_nod", kind: "action" });
+    });
+
+    it("前景形期间暂停计时，结束后继续累计", () => {
+        const { body } = newBody();
+        body.tick(60);
+        expect(body.setSpeechActive(true)).toBe(true);
+        expect(body.snapshot().libraryForm?.kind).toBe("speech");
+        body.tick(1000);
+        expect(body.snapshot().libraryForm?.kind).toBe("speech");
+
+        expect(body.setSpeechActive(false)).toBe(true);
+        body.tick(2000);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(39);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(1);
+        expect(body.snapshot().libraryForm).toMatchObject({ templateId: "small_nod", kind: "action" });
+    });
+
+    it("离开平静会清空调度计时，低态不触发", () => {
+        const { body } = newBody();
+        body.tick(80);
+        expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+        body.tick(500);
+        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        body.tick(99);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(1);
+        expect(body.snapshot().libraryForm?.templateId).toBe("small_nod");
+
+        const low = createDebugEmotionValues();
+        for (const key of Object.keys(low) as (keyof typeof low)[]) low[key] = 4900;
+        body.setEmotions(low);
+        body.setAutoGod(true);
+        body.tick(5000);
+        expect(body.snapshot().lowState).toBe(true);
+        expect(body.snapshot().libraryForm).toBeNull();
+    });
+
+    it("相邻两次自动动作优先不重复", () => {
+        const { body } = newBody({ calmActionIds: ["small_nod", "nod_and_smile"], rng: () => 0 });
+        body.tick(100);
+        const first = body.snapshot().libraryForm?.templateId;
+        expect(first).toMatch(/small_nod|nod_and_smile/);
+        body.tick(20_000);
+        body.tick(100);
+        const second = body.snapshot().libraryForm?.templateId;
+        expect(second).toMatch(/small_nod|nod_and_smile/);
+        expect(second).not.toBe(first);
+    });
+});

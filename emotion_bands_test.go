@@ -71,7 +71,7 @@ func TestBandStaysForEveryTurn(t *testing.T) {
 	}
 }
 
-func TestBandHysteresisAndFallLine(t *testing.T) {
+func TestBandNoHysteresisAndNoExitLine(t *testing.T) {
 	now := time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)
 	e := newBandEngine(t, &now)
 	e.state.Values["anger"] = 7600
@@ -79,18 +79,26 @@ func TestBandHysteresisAndFallLine(t *testing.T) {
 		t.Fatalf("enter mid band: %q", got)
 	}
 
-	// 7400 is below 7500 but inside the exit threshold: no downgrade.
+	// 7400 is below 7500: the persistent line drops immediately, with no exit text.
 	e.state.Values["anger"] = 7400
 	e.state.UpdatedAt = float64(now.Unix())
-	if got := e.PromptBlock(); !strings.Contains(got, "我非常生气。") {
-		t.Fatalf("hysteresis failed: %q", got)
+	got := e.PromptBlock()
+	if !strings.Contains(got, "我有点生气。") || strings.Contains(got, "我缓过来一点了") {
+		t.Fatalf("thresholds should be strict without an exit line: %q", got)
 	}
 
 	e.state.Values["anger"] = 7200
 	e.state.UpdatedAt = float64(now.Unix())
-	got := e.PromptBlock()
-	if !strings.Contains(got, "我缓过来一点了") || !strings.Contains(got, "我有点生气。") {
-		t.Fatalf("fall line + new band expected: %q", got)
+	got = e.PromptBlock()
+	if !strings.Contains(got, "我有点生气。") || strings.Contains(got, "我缓过来一点了") {
+		t.Fatalf("same band should persist without exit wording: %q", got)
+	}
+
+	e.state.Values["anger"] = 6900
+	e.state.UpdatedAt = float64(now.Unix())
+	got = e.PromptBlock()
+	if strings.Contains(got, "生气") {
+		t.Fatalf("below first band should have no prompt line: %q", got)
 	}
 }
 
@@ -120,13 +128,13 @@ func TestChangeLineSilentInsideBand(t *testing.T) {
 	e := newBandEngine(t, &now)
 	e.state.Values["anger"] = 7100
 	e.state.Bands = map[string]int{"anger": 1}
+	e.state.Deltas = []emotionDelta{{At: now.Unix(), Key: "anger", Sum: 1000}}
 
-	e.ApplyEvent("anger", 2.2, "被骂", "rule", 1)
 	got := e.PromptBlock()
 	if strings.Contains(got, "我现在很生气。") {
 		t.Fatalf("change line must stay silent inside a band: %q", got)
 	}
-	if !strings.Contains(got, "我非常生气。") {
+	if !strings.Contains(got, "我有点生气。") {
 		t.Fatalf("band should have moved up: %q", got)
 	}
 }

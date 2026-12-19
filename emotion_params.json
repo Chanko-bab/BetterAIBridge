@@ -6,7 +6,7 @@
     "anxiety": 25, "fear": 12, "sadness": 180, "shame": 40,
     "disgust": 30, "envy": 120, "surprise": 2, "confusion": 10
   },
-  "bands": [6000, 7250, 8500, 9500],
+  "bands": [7000, 7500, 8500],
   "prompt": {
     "enter": 7500,
     "exit": 7000,
@@ -20,6 +20,17 @@
     "downSlope": 0.0045,
     "upClamp": [0.55, 1.0],
     "downClamp": [1.0, 1.6]
+  },
+  "load": {
+    "halfLifeMinutes": 180,
+    "max": 4000
+  },
+  "activation": {
+    "halfLifeMinutes": 5,
+    "base": 0.5,
+    "releaseFraction": 0.35,
+    "releasePerVisible": 1000,
+    "releasePerLoad": 2000
   },
   "inhibit": [
     {"src": "anger", "dst": "anxiety", "weight": 0.35},

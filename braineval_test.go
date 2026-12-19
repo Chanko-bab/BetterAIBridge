@@ -141,7 +141,7 @@ func TestBraEvalEvaluateAgainstServer(t *testing.T) {
 	cfg := KernelConfig{APIKey: "k", BaseURL: srv.URL + "/v1", Model: "m"}
 	b := NewBraEval(t.TempDir())
 	emo := map[string]float64{"anger": 10}
-	res, err := b.Evaluate(context.Background(), cfg, "人格", emo, 5, []string{"[10:00][BAB][聊天][阿辰]：你真笨"}, []string{"[阿辰]：你真笨", "[我]：本喵才不笨。"}, "")
+	res, err := b.Evaluate(context.Background(), cfg, "人格", emo, 5, []string{"[2026-12-15][10:00][BAB][对话][阿辰]：你真笨"}, []string{"[阿辰]：你真笨", "[我]：本喵才不笨。"}, "")
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}

@@ -86,8 +86,8 @@ func TestEmitKeepsReferences(t *testing.T) {
 
 func TestBuiltinFunctionCatalog(t *testing.T) {
 	specs := BuiltinFunctions()
-	if len(specs) != 7 {
-		t.Fatalf("内置功能应有 7 个，实际 %d", len(specs))
+	if len(specs) != 9 {
+		t.Fatalf("内置功能应有 9 个，实际 %d", len(specs))
 	}
 	byID := map[string]FunctionSpec{}
 	for _, s := range specs {
@@ -112,6 +112,9 @@ func TestBuiltinFunctionCatalog(t *testing.T) {
 	}
 	if byID[FuncDebug].DefaultIntent != IntentHint || byID[FuncDebug].Memory != MemorySkip {
 		t.Fatalf("调试功能默认值不对：%+v", byID[FuncDebug])
+	}
+	if byID[FuncTool].DefaultIntent != IntentHint || byID[FuncTool].Memory != MemorySkip {
+		t.Fatalf("关系网工具默认值不对：%+v", byID[FuncTool])
 	}
 	if e := (HubEvent{Function: FuncPresence, Text: "上线了"}); defaultIntent(e) != IntentHint || classifyMemory(e) != MemorySkip {
 		t.Fatalf("状态事件应只作提示且不写记忆")

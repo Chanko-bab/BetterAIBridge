@@ -67,7 +67,8 @@ var semanticExpressions = []semanticExpr{
 // 参数级兜底：模型没有表情文件时，用这些标准参数拼一个「像样」的表情。
 var paramExpressions = map[string][]ExpressionParam{
 	"happy":     {{ID: "ParamMouthForm", Value: 0.8, Blend: "Add"}, {ID: "ParamEyeLSmile", Value: 0.7, Blend: "Add"}, {ID: "ParamEyeRSmile", Value: 0.7, Blend: "Add"}},
-	"shy":       {{ID: "ParamCheek", Value: 0.9, Blend: "Add"}, {ID: "ParamMouthForm", Value: 0.4, Blend: "Add"}},
+	// 脸红不再由表情写 ParamCheek，改由提线层 FaceRedLine 承载（唯一写者）。
+	"shy":       {{ID: "ParamMouthForm", Value: 0.4, Blend: "Add"}},
 	"sad":       {{ID: "ParamMouthForm", Value: -0.8, Blend: "Add"}, {ID: "ParamBrowLY", Value: -0.6, Blend: "Add"}, {ID: "ParamBrowRY", Value: -0.6, Blend: "Add"}},
 	"angry":     {{ID: "ParamBrowLY", Value: 0.7, Blend: "Add"}, {ID: "ParamBrowRY", Value: 0.7, Blend: "Add"}, {ID: "ParamMouthForm", Value: -0.5, Blend: "Add"}},
 	"surprised": {{ID: "ParamEyeLOpen", Value: 1.0, Blend: "Add"}, {ID: "ParamEyeROpen", Value: 1.0, Blend: "Add"}, {ID: "ParamMouthOpenY", Value: 0.35, Blend: "Add"}},

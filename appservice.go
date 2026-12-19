@@ -48,10 +48,13 @@ type AppService struct {
 	openNanny   func() error
 	// emitNanny pushes warn/bad facts to the open panel; nil in windows that
 	// have no panel (the selector) or before the app is wired.
-	emitNanny   func([]NannyFact)
-	pickModule  func() (string, error)
-	pickArchive func() (string, error)
-	pickZip     func() (string, error)
+	emitNanny  func([]NannyFact)
+	pickModule func() (string, error)
+	// pickFolderFiles 给「文件夹」页挑要导入的文件（可多选）。
+	pickFolderFiles func() ([]string, error)
+	pickArchive     func() (string, error)
+	pickArchives    func() ([]string, error)
+	pickZip         func() (string, error)
 	// pickImage 给「替换背景」选一张图片。
 	pickImage func() (string, error)
 	// pickPackFolder 让用户选一个已经解压好的离线包文件夹。
@@ -125,11 +128,15 @@ func (s *AppService) CloseDetailWindow() error {
 }
 
 func (s *AppService) agentView(a Agent) AgentView {
+	fields, mandatory := s.store.SetupState(a.Slug)
 	return AgentView{
-		Agent:      a,
-		Running:    s.store.Running(a.Slug),
-		DataRoot:   s.store.Root,
-		AvatarData: s.store.AvatarDataURL(a),
+		Agent:       a,
+		Running:     s.store.Running(a.Slug),
+		DataRoot:    s.store.Root,
+		AvatarData:  s.store.AvatarDataURL(a),
+		NeedsSetup:  len(fields) > 0,
+		SetupFields: fields,
+		Mandatory:   mandatory,
 	}
 }
 
@@ -608,7 +615,13 @@ func (s *AppService) ChatHistory() ([]ChatMessage, error) {
 	if s.kernel == nil {
 		return []ChatMessage{}, nil
 	}
-	return s.kernel.History(), nil
+	hist := s.kernel.History()
+	// P2：读聊天也留痕（以前只记写）。面板每次拉历史写一行到 debug.log，
+	// 日志页能看到「谁在什么时候读了多少轮」。
+	if len(hist) > 0 {
+		debugLog(s.store, "audit chat-read slug=%s turns=%d", s.slug, len(hist))
+	}
+	return hist, nil
 }
 
 // GetLLMConfig returns the current model settings without the secret.
@@ -762,6 +775,56 @@ func (s *AppService) OpenModulesDir(slug string) error {
 	return exec.Command("explorer.exe", dir).Start()
 }
 
+// VisibleFunctions 返回某个智能体菜单里应出现的「功能层」行。
+// 规则：只算已启用的模组；框架包（没有 functions）不进菜单；按类判可见性。
+func (s *AppService) VisibleFunctions(slug string) ([]VisibleFunctionView, error) {
+	agent := strings.TrimSpace(slug)
+	if agent == "" {
+		agent = s.slug
+	}
+	out := []VisibleFunctionView{}
+	if agent == "" {
+		return out, nil
+	}
+	mods, err := s.ListModules()
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range mods {
+		if !v.Enabled || len(v.Functions) == 0 {
+			continue
+		}
+		b := ModuleBinding{Agent: v.BoundTo, Members: v.Members}
+		if !v.ModuleManifest.CanSeeMenu(b, agent) {
+			continue
+		}
+		for _, f := range v.Functions {
+			key := strings.TrimSpace(f.Key)
+			if key == "" {
+				continue
+			}
+			out = append(out, VisibleFunctionView{
+				ModuleID:    v.ID,
+				ModuleName:  v.Name,
+				Path:        key,
+				Name:        f.Name,
+				Description: f.Description,
+				Class:       v.Class,
+				Slot:        v.MenuSlot(),
+				Running:     v.Running,
+				LastEventAt: v.LastEventAt,
+			})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].ModuleName != out[j].ModuleName {
+			return out[i].ModuleName < out[j].ModuleName
+		}
+		return out[i].Path < out[j].Path
+	})
+	return out, nil
+}
+
 func (s *AppService) ListModules() ([]ModuleView, error) {
 	mods, err := s.store.ListModules()
 	if err != nil {
@@ -838,6 +901,11 @@ func (s *AppService) InstallModuleFile(path string) (ModuleView, error) {
 	return s.store.InstallModule(path, false)
 }
 
+// InstallModuleFileWith 按四类带绑定输入安装：bound 给 agent，common/coexist 给 members。
+func (s *AppService) InstallModuleFileWith(path, agent string, members []string) (ModuleView, error) {
+	return s.store.InstallModuleWith(path, false, agent, members)
+}
+
 func (s *AppService) BindModule(id string) error {
 	if s.slug == "" {
 		return fmt.Errorf("当前没有智能体")
@@ -850,12 +918,50 @@ func (s *AppService) UnbindModule(id string) error {
 	return s.store.UnbindModule(id)
 }
 
+// SetModuleMembers 给共用/共处类选成员（只认已存在的智能体）。
+func (s *AppService) SetModuleMembers(id string, members []string) error {
+	return s.store.SetModuleMembers(id, members)
+}
+
+// ModulePresence 返回在场名单：共处读房间，共用就是成员。
+func (s *AppService) ModulePresence(id string) ([]string, error) {
+	return s.store.ModulePresence(id)
+}
+
+// JoinModule / LeaveModule：当前智能体进入或离开共处类的房间。
+func (s *AppService) JoinModule(id string) error {
+	if s.slug == "" {
+		return fmt.Errorf("当前没有智能体")
+	}
+	return s.store.JoinModule(id, s.slug)
+}
+
+func (s *AppService) LeaveModule(id string) error {
+	if s.slug == "" {
+		return fmt.Errorf("当前没有智能体")
+	}
+	return s.store.LeaveModule(id, s.slug)
+}
+
 func (s *AppService) StartModule(id string) (ModuleView, error) {
 	if s.slug == "" {
 		return ModuleView{}, fmt.Errorf("当前没有智能体")
 	}
 	v, err := s.store.StartModule(id, s.slug)
 	s.NotifyNanny()
+	return v, err
+}
+
+// RestartModule 是设置保存后「重启才生效」的落点：先停（没在跑也当成功）再启。
+func (s *AppService) RestartModule(id string) (ModuleView, error) {
+	if s.slug == "" {
+		return ModuleView{}, fmt.Errorf("当前没有智能体")
+	}
+	_ = s.store.StopModule(id)
+	v, err := s.store.StartModule(id, s.slug)
+	if err == nil {
+		s.NotifyNanny()
+	}
 	return v, err
 }
 

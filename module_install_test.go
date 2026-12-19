@@ -135,8 +135,12 @@ func TestUninstallRemovesDirAndBacksUpConfig(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(res.Backup, "config.json")); err != nil {
 		t.Fatalf("配置应当备份：%v", err)
 	}
-	if _, err := os.Stat(filepath.Join(res.Backup, "data")); !os.IsNotExist(err) {
-		t.Fatal("data/ 不该进备份")
+	// 运行数据现在保留在备份目录里（卸载不丢 data/）。
+	if _, err := os.Stat(filepath.Join(res.Backup, "data", "x.txt")); err != nil {
+		t.Fatalf("data/ 应随备份保留：%v", err)
+	}
+	if res.DataDir == "" {
+		t.Fatal("结果里应带保留后的 data 路径")
 	}
 	bindings := st.loadBindings()
 	if _, ok := bindings["hello"]; ok {

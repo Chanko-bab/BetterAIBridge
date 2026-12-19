@@ -3,14 +3,14 @@ import {PAGES, PAGE_LEAVE, fixedPageOf, isModuleTarget} from "../src/panel/route
 import {esc, pageErrorCard} from "../src/panel/core";
 import type {PageKey} from "../src/panel/types";
 
-// Alt+1..7 与页签顺序绑定，顺序错了会静默切错页，这里钉死。
+// Alt+1..9 与页签顺序绑定，顺序错了会静默切错页，这里钉死。
 describe("PAGES 顺序与快捷键", () => {
-    it("Alt+1..7 依次对应 聊天/服务/PBAB/设置/立绘/外观/日志", () => {
+    it("上栏 1–6、下栏 7–9 的顺序固定", () => {
         expect(PAGES.map(([key]) => key)).toEqual([
-            "chat", "services", "mods", "settings", "live2d", "appearance", "logs",
+            "chat", "relations", "notes", "folder", "live2d", "mods", "settings", "appearance", "logs",
         ]);
         expect(PAGES.map(([, label]) => label)).toEqual([
-            "聊天", "服务", "PBAB", "设置", "立绘", "外观", "日志",
+            "聊天", "关系网", "记事本", "文件夹", "立绘", "PBAB", "设置", "外观界面", "日志",
         ]);
     });
 

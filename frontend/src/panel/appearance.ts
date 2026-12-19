@@ -3,20 +3,30 @@
  * 不改其他页的状态；主题/字体/背景的应用都走 PanelCtx 注入的回调。
  */
 
+import {Screens, Window as WailsWindow} from "@wailsio/runtime";
 import {AppService} from "../../bindings/betteraibridge";
 import {esc, toast} from "./core";
 import type {PanelCtx} from "./shell";
+import {
+    WINDOW_PRESETS,
+    findWindowPreset,
+    fitWindowToScreen,
+    formatWindowSize,
+    type WindowRect,
+} from "./window-size";
 
 export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
     const {body, runtime, applyTheme, applyFont, applyBackdrop} = ctx;
-        const current = localStorage.getItem("bab.theme") || "light";
+        // 主题存在这个智能体自己的 appearance.json 里；先按铺底值渲染，
+        // loadGallery() 读到真实值后再点亮对应卡片。
+        let current = localStorage.getItem("bab.theme") || "light";
         // 缩略图必须打在内核端口上；内核还没起来时先退回相对地址，
         // 等 loadRuntime 拿到端口后再补一次（否则图会裂成一张白块）。
         let base = "";
         try { base = await AppService.KernelBaseURL(); } catch { /* 内核没起来 */ }
         if (!base && runtime?.kernelPort) base = `http://127.0.0.1:${runtime.kernelPort}`;
         type GalleryItem = { name: string; size: number; updatedAt: string; active: boolean };
-        type AppearanceView = { hasImage: boolean; opacity: number; font: string; fontSize: number; images: number };
+        type AppearanceView = { hasImage: boolean; opacity: number; font: string; fontSize: number; images: number; theme?: string };
         const fontOptions: [string, string][] = [
             ["", "系统默认"],
             ["Microsoft YaHei UI", "微软雅黑 UI"],
@@ -75,14 +85,31 @@ export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
                     </div>
                 </div>
             </div>
+            <div class="card" id="window-card">
+                <h2 class="card-title">窗口</h2>
+                <div class="window-current">当前 <strong id="window-current-size">—</strong></div>
+                <div class="window-grid">
+                    ${WINDOW_PRESETS.map((preset) => `
+                        <button class="window-preset" data-window-preset="${preset.id}" title="切换到 ${preset.width} × ${preset.height}">
+                            <b>${preset.label}</b><span>${preset.width} × ${preset.height}</span>
+                        </button>
+                    `).join("")}
+                </div>
+                <p class="window-hint">点击立即调整窗口大小，并记住这个智能体的窗口配置；手动拖动边缘缩放仍然可用。</p>
+            </div>
         `;
         document.querySelectorAll<HTMLButtonElement>(".theme-card").forEach((btn) => {
-            btn.addEventListener("click", () => {
+            btn.addEventListener("click", async () => {
                 const theme = btn.dataset.theme || "light";
-                localStorage.setItem("bab.theme", theme);
                 applyTheme(theme);
                 document.querySelectorAll(".theme-card").forEach((el) => el.classList.toggle("active", el === btn));
-                toast(`主题：${btn.querySelector("b")?.textContent || theme}`);
+                try {
+                    await AppService.SaveTheme(theme);
+                    current = theme;
+                    toast(`主题：${btn.querySelector("b")?.textContent || theme}`);
+                } catch (err) {
+                    toast(String(err));
+                }
             });
         });
         const fileInput = document.getElementById("bg-file") as HTMLInputElement | null;
@@ -125,6 +152,13 @@ export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
                 items = await AppService.AppearanceGallery() as unknown as GalleryItem[];
                 const app = await AppService.Appearance() as unknown as AppearanceView;
                 hasImage = !!app.hasImage;
+                if (app.theme) {
+                    current = app.theme;
+                    applyTheme(app.theme);
+                    document.querySelectorAll<HTMLButtonElement>(".theme-card").forEach((el) => {
+                        el.classList.toggle("active", el.dataset.theme === app.theme);
+                    });
+                }
                 fontSelect.value = app.font || "";
                 sizeSelect.value = String(app.fontSize || 100);
                 const value = Math.round(Number(app.opacity || 1) * 100);
@@ -217,5 +251,69 @@ export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
             };
             reader.readAsDataURL(file);
         });
+        const windowCard = document.getElementById("window-card");
+        const windowSizeLabel = document.getElementById("window-current-size");
+        const windowPresetButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-window-preset]"));
+        const renderWindowSize = (width: number, height: number) => {
+            if (windowSizeLabel) windowSizeLabel.textContent = formatWindowSize(width, height);
+            const match = findWindowPreset(width, height);
+            for (const btn of windowPresetButtons) {
+                btn.classList.toggle("active", match?.id === btn.dataset.windowPreset);
+            }
+        };
+        const readWorkAreas = async (): Promise<WindowRect[]> => {
+            try {
+                const screens = await Screens.GetAll();
+                return (screens || []).flatMap((screen) => {
+                    const area = screen?.WorkArea;
+                    if (!area || area.Width <= 0 || area.Height <= 0) return [];
+                    return [{x: area.X, y: area.Y, width: area.Width, height: area.Height}];
+                });
+            } catch {
+                return [];
+            }
+        };
+        const refreshWindowSize = async () => {
+            try {
+                const size = await WailsWindow.Size();
+                renderWindowSize(size.width, size.height);
+            } catch {
+                // 浏览器预览没有 Wails 桥：保持占位，不影响外观页其余功能。
+            }
+        };
+        const onWindowResize = () => {
+            if (!windowCard?.isConnected) {
+                window.removeEventListener("resize", onWindowResize);
+                return;
+            }
+            renderWindowSize(window.innerWidth, window.innerHeight);
+        };
+        window.addEventListener("resize", onWindowResize);
+        windowPresetButtons.forEach((btn) => {
+            btn.addEventListener("click", async () => {
+                const preset = WINDOW_PRESETS.find((p) => p.id === btn.dataset.windowPreset);
+                if (!preset) return;
+                try {
+                    const currentSize = await WailsWindow.Size();
+                    const currentPos = await WailsWindow.Position();
+                    let maximised = false;
+                    try { maximised = await WailsWindow.IsMaximised(); } catch { /* 旧运行时忽略 */ }
+                    const target = fitWindowToScreen(
+                        {x: currentPos.x, y: currentPos.y, width: currentSize.width, height: currentSize.height},
+                        preset,
+                        await readWorkAreas(),
+                    );
+                    if (maximised) await WailsWindow.UnMaximise();
+                    await WailsWindow.SetSize(target.width, target.height);
+                    await WailsWindow.SetPosition(target.x, target.y);
+                    renderWindowSize(target.width, target.height);
+                    toast(`窗口：${formatWindowSize(target.width, target.height)}`);
+                    window.setTimeout(() => { if (windowCard?.isConnected) void refreshWindowSize(); }, 100);
+                } catch (err) {
+                    toast(`调整窗口失败：${String(err)}`);
+                }
+            });
+        });
+        void refreshWindowSize();
         void loadGallery();
 };

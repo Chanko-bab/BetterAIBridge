@@ -12,7 +12,9 @@ export type FrameId = "ActiveFrame" | "AuxFrame";   // LockFrame 本轮仅命名
 export type LineId =
   | "CaptureLine" | "HeadLine" | "EyeLine"
   | "BodyLine" | "ShoulderLine" | "ArmLine"
-  | "BreathLine" | "LeftEyeLine" | "RightEyeLine" | "MouthLine";
+  | "BreathLine" | "LeftEyeLine" | "RightEyeLine" | "MouthLine"
+  // 提线层（无图形，直接映射参数；追加不改十线几何框架）
+  | "BrowLine" | "SmileEyeLine" | "MouthCornerLine" | "FaceRedLine";
 
 export interface Vec2 { x: number; y: number; }     // du
 

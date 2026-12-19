@@ -47,22 +47,29 @@ func TestApplyBandsWritesStateWithCaps(t *testing.T) {
 	before, _ := e.state.Values["anger"]
 	reasonBefore := e.state.Reason
 	effects, reasonAfter := e.ApplyBands(map[string]int{"anger": 3}, -2)
-	after, _ := e.state.Values["anger"]
-	if after <= before {
-		t.Fatalf("anger 应上升: %v -> %v", before, after)
+	immediate, _ := e.state.Values["anger"]
+	if immediate != before {
+		t.Fatalf("ApplyBands 不应立刻跳值: %v -> %v", before, immediate)
 	}
 	if len(effects) != 1 || effects[0].Key != "anger" {
 		t.Fatalf("effects 不对: %+v", effects)
 	}
+	if effects[0].After <= effects[0].Before {
+		t.Fatalf("effects 目标应上升: %+v", effects[0])
+	}
 	if reasonAfter >= reasonBefore {
 		t.Fatalf("理智应下降: %v -> %v", reasonBefore, reasonAfter)
 	}
-	// 状态必须已经落盘：重新读一遍
+	// 过渡是运行态：ApplyBands 落盘的是当前值，目标在 1.5s 内走到。
 	reloaded := newTestEmotionAt(t, dir)
-	if got, _ := reloaded.state.Values["anger"]; got != after {
-		t.Fatalf("没有落盘: %v != %v", got, after)
+	if got, _ := reloaded.state.Values["anger"]; got != immediate {
+		t.Fatalf("没有落盘当前值: %v != %v", got, immediate)
 	}
-	_ = time.Now()
+	e.clock = func() time.Time { return time.Now().Add(2 * time.Second) }
+	_ = e.StateView()
+	if final := e.state.Values["anger"]; final <= before {
+		t.Fatalf("过渡结束后 anger 应上升: %v -> %v", before, final)
+	}
 }
 
 // 一轮全 12 情绪都给 5 档时，合计不能超过 80 显示点。

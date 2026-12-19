@@ -12,3 +12,8 @@ frontend/.tmp-tether/
 .tmp-*/
 _dev-*/
 _dev-data-*/
+
+# 运行/测试残渣（2026-12-13 整理）
+frontend/test-results/
+*.babpak
+.trash/

@@ -18,12 +18,12 @@ export { findDefaultDynamicForm, formKind, formLayer, isDynamicForm } from "./fo
 export {
     HEAD_FACTOR_CEILING,
     HEAD_FACTOR_FLOOR,
+    HEAD_PHYSICAL_LIMIT,
     computeHeadBudget,
-    dynamicFormHeadSpan,
     headAmplitudeFactor,
     isHeadLineKey,
 } from "./head-budget";
-export type { HeadBudget, HeadBudgetInput } from "./head-budget";
+export type { HeadBudget } from "./head-budget";
 export type {
     BodyAssetPort,
     BodyAssetSpec,

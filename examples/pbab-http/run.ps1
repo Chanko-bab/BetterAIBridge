@@ -1,4 +1,4 @@
-# P2 参考实现：最小 PBAB HTTP 服务（PowerShell，TcpListener，不需要管理员/URL ACL）。
+﻿# P2 参考实现：最小 PBAB HTTP 服务（PowerShell，TcpListener，不需要管理员/URL ACL）。
 # 启动器会通过环境变量给出：
 #   BAB_MODULE_PORT    监听端口
 #   BAB_MODULE_TOKEN   回调/调用共用的临时 token

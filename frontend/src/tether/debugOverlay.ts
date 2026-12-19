@@ -9,9 +9,11 @@
  * - 臂 L/R = 形象自身左右（智能体视角），非屏幕左右。
  */
 import type { CoordRuntime } from "./runtime";
+import { restGeometry } from "./runtime";
 import { cs, dofByKey } from "./coordinateSystem";
 import type { LineId } from "./types";
 import type { RegionSpec } from "./inputMap";
+import { eyeWorldOf, headLimits, solveEyeDrag, solveHeadDrag } from "./worldEye";
 
 export interface DebugOverlayOptions {
   runtime: CoordRuntime;
@@ -31,10 +33,6 @@ export interface DebugOverlayHandle {
 
 const HALF_W = 60;
 const HALF_H = 40;
-const EYE_REL_X = 28;
-const EYE_REL_Y = 18;
-const EYE_ABS_X = 58;
-const EYE_ABS_Y = 38;
 const MIN_HIT = 14;
 
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -45,6 +43,10 @@ const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > 
  * 用框口径会让形象位移是鼠标位移的 1.5×/2.0×，违反「拖动 1:1 线性」。
  */
 function dragScaleOf(lineId: LineId, region: RegionSpec): { x: number; y: number } {
+  if (lineId === "EyeLine") {
+    // 眼线是世界坐标灰点，按活线画面比例拖 → 灰点跟手 1:1。
+    return { x: region.halfW / HALF_W, y: region.halfH / HALF_H };
+  }
   const half = (key: string, fallback: number) => {
     const d = dofByKey(lineId, key);
     if (!d) return fallback;
@@ -257,8 +259,12 @@ export function mountDebugOverlay(opts: DebugOverlayOptions): DebugOverlayHandle
       if (!el) continue;
       if (lineId === "EyeLine") {
         // 眼线绝对位置 = 头线 + 眼线（相对）；与 DOF 单一真源一致。
-        const ex = getDof("HeadLine", "x") + getDof("EyeLine", "x");
-        const ey = getDof("HeadLine", "y") + getDof("EyeLine", "y");
+        const world = eyeWorldOf(
+          { x: getDof("HeadLine", "x"), y: getDof("HeadLine", "y") },
+          { x: getDof("EyeLine", "x"), y: getDof("EyeLine", "y") },
+        );
+        const ex = world.x;
+        const ey = world.y;
         el.style.left = `${g.a.cx + ex * g.sx}px`;
         el.style.top = `${g.a.cy - ey * g.sy}px`;
       } else if (lineId === "CaptureLine") {
@@ -365,27 +371,26 @@ export function mountDebugOverlay(opts: DebugOverlayOptions): DebugOverlayHandle
       const dxDu = (p.x - drag.startPx) / ds.x;
       const dyDu = -(p.y - drag.startPy) / ds.y;
       if (drag.lineId === "EyeLine") {
-        const headX = getDof("HeadLine", "x");
-        const headY = getDof("HeadLine", "y");
-        const absX = clamp(drag.startAbsX + dxDu, -EYE_ABS_X, EYE_ABS_X);
-        const absY = clamp(drag.startAbsY + dyDu, -EYE_ABS_Y, EYE_ABS_Y);
-        let relX = absX - headX;
-        let relY = absY - headY;
-        if (relX > EYE_REL_X) { setDof("HeadLine", "x", absX - EYE_REL_X); relX = EYE_REL_X; }
-        else if (relX < -EYE_REL_X) { setDof("HeadLine", "x", absX + EYE_REL_X); relX = -EYE_REL_X; }
-        if (relY > EYE_REL_Y) { setDof("HeadLine", "y", absY - EYE_REL_Y); relY = EYE_REL_Y; }
-        else if (relY < -EYE_REL_Y) { setDof("HeadLine", "y", absY + EYE_REL_Y); relY = -EYE_REL_Y; }
-        setDof("EyeLine", "x", relX);
-        setDof("EyeLine", "y", relY);
+        const sol = solveEyeDrag(
+          { x: getDof("HeadLine", "x"), y: getDof("HeadLine", "y") },
+          { x: drag.startAbsX + dxDu, y: drag.startAbsY + dyDu },
+        );
+        setDof("HeadLine", "x", sol.head.x);
+        setDof("HeadLine", "y", sol.head.y);
+        setDof("EyeLine", "x", sol.eye.x);
+        setDof("EyeLine", "y", sol.eye.y);
       } else if (drag.lineId === "HeadLine") {
-        const nx = clamp(drag.startX + dxDu, -30, 30);
-        const ny = clamp(drag.startY + dyDu, -20, 20);
-        const absX = clamp(drag.startAbsX, nx - EYE_REL_X, nx + EYE_REL_X);
-        const absY = clamp(drag.startAbsY, ny - EYE_REL_Y, ny + EYE_REL_Y);
-        setDof("EyeLine", "x", absX - nx);
-        setDof("EyeLine", "y", absY - ny);
-        setDof("HeadLine", "x", nx);
-        setDof("HeadLine", "y", ny);
+        const lim = headLimits();
+        const nx = clamp(drag.startX + dxDu, lim.x[0], lim.x[1]);
+        const ny = clamp(drag.startY + dyDu, lim.y[0], lim.y[1]);
+        const sol = solveHeadDrag(
+          { x: nx, y: ny },
+          { x: getDof("EyeLine", "x"), y: getDof("EyeLine", "y") },
+        );
+        setDof("HeadLine", "x", sol.head.x);
+        setDof("HeadLine", "y", sol.head.y);
+        setDof("EyeLine", "x", sol.eye.x);
+        setDof("EyeLine", "y", sol.eye.y);
       } else {
         let nx = drag.startX + dxDu;
         let ny = drag.startY + dyDu;
@@ -496,8 +501,7 @@ export function mountDebugOverlay(opts: DebugOverlayOptions): DebugOverlayHandle
   resetBtn.addEventListener("click", () => {
     for (const line of cs.lines) {
       for (const dof of line.dofs) {
-        const [lo, hi] = dof.range;
-        setDof(line.id, dof.key, lo <= 0 && 0 <= hi ? 0 : 0 < lo ? lo : hi);
+        setDof(line.id, dof.key, restGeometry(line.id, dof.key, dof.range));
       }
     }
     runtime.tick();

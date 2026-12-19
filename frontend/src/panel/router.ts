@@ -2,27 +2,37 @@ import {AppService} from "../../bindings/betteraibridge";
 import {toast, pageErrorCard} from "./core";
 import {buildShell} from "./shell";
 import {renderChatPage, disposeChatPage} from "./chat";
-import {renderServicesPage} from "./services";
 import {renderModsPage} from "./mods";
 import {renderModulePage} from "./module/page";
 import {renderSettingsPage} from "./settings";
 import {renderAppearancePage} from "./appearance";
 import {renderLogsPage, stopLogsPoll} from "./logs";
+import {renderRelationsPage} from "./relations";
+import {renderNotesPage} from "./notes";
+import {renderFolderPage} from "./folder";
 import {parkLive2D, renderLive2DPage} from "./live2d";
 import {prefetchLive2D} from "../live2d-stage";
 import type {AgentView, NavTarget, PageKey, RuntimeInfo} from "./types";
 
-// 控制面板的路由：建外壳、登记菜单栏、按页签或模组页派发。
-// 固定页只有这七个；模组页是动态页（{module:id}），标题与内容都属于那个 PBAB。
-export const PAGES = [
+// 控制面板的路由：建外壳、按三层菜单登记入口、按页签或模组页派发。
+// 菜单分三段：上（智能体自己的页）、中（绑定/选中它的模组入口）、下（面板设置与日志）。
+export const NAV_UPPER = [
     ["chat", "聊天"],
-    ["services", "服务"],
-    ["mods", "PBAB"],
-    ["settings", "设置"],
+    ["relations", "关系网"],
+    ["notes", "记事本"],
+    ["folder", "文件夹"],
     ["live2d", "立绘"],
-    ["appearance", "外观"],
+    ["mods", "PBAB"],
+] as const satisfies readonly (readonly [PageKey, string])[];
+
+export const NAV_LOWER = [
+    ["settings", "设置"],
+    ["appearance", "外观界面"],
     ["logs", "日志"],
 ] as const satisfies readonly (readonly [PageKey, string])[];
+
+// 快捷键与标题查表共用一组；上栏 1–5，下栏 6–8。
+export const PAGES = [...NAV_UPPER, ...NAV_LOWER] as const satisfies readonly (readonly [PageKey, string])[];
 
 export type AgentMountInput = {
     app: HTMLElement;
@@ -50,15 +60,17 @@ export const PAGE_LEAVE: Partial<Record<PageKey, () => void>> = {
 
 export function mountAgentPanel(input: AgentMountInput): void {
     const {app, agent, runtime, initialName, initialSlug, initialPage} = input;
-    const ctx = buildShell({app, agent, runtime, initialName, initialSlug, pages: PAGES});
+    const ctx = buildShell({app, agent, runtime, initialName, initialSlug, nav: {upper: NAV_UPPER, lower: NAV_LOWER}});
     const {title, desc, body, panelHead, pageActions, panelMain} = ctx;
 
     const renderChat = () => renderChatPage(ctx);
-    const renderServices = () => renderServicesPage(ctx);
     const renderMods = () => renderModsPage(ctx);
     const renderSettings = () => renderSettingsPage(ctx);
     const renderAppearance = () => renderAppearancePage(ctx);
     const renderLogs = () => renderLogsPage(ctx);
+    const renderRelations = () => renderRelationsPage(ctx);
+    const renderNotes = () => renderNotesPage(ctx);
+    const renderFolder = () => renderFolderPage(ctx);
 
     let currentKey: PageKey | null = null;
     let currentModule: string | null = null;
@@ -71,6 +83,12 @@ export function mountAgentPanel(input: AgentMountInput): void {
                 btn.classList.toggle("active", btn.dataset.page === target);
             }
         });
+    };
+
+    // 中菜单栏会在「模组启用/停用」后重建；重建时把当前页重新点亮。
+    ctx.markActiveCurrent = () => {
+        if (currentModule) markActive({module: currentModule});
+        else if (currentKey) markActive(currentKey);
     };
 
     const renderPage = (target: NavTarget): void => {
@@ -107,9 +125,15 @@ export function mountAgentPanel(input: AgentMountInput): void {
         } else if (fixed === "chat") {
             desc.textContent = `和「${ctx.name}」的窗口`;
             run(renderChat);
-        } else if (fixed === "services") {
-            desc.textContent = "这个智能体的内核、耳目和语音";
-            run(renderServices);
+        } else if (fixed === "relations") {
+            desc.textContent = "";
+            run(renderRelations);
+        } else if (fixed === "notes") {
+            desc.textContent = "";
+            run(renderNotes);
+        } else if (fixed === "folder") {
+            desc.textContent = "这个智能体自己的目录；模组物料与依赖不放在这里。";
+            run(renderFolder);
         } else if (fixed === "mods") {
             desc.textContent = "";
             run(renderMods);
@@ -122,9 +146,12 @@ export function mountAgentPanel(input: AgentMountInput): void {
         } else if (fixed === "appearance") {
             desc.textContent = "这个控制面板的外观";
             run(renderAppearance);
-        } else {
+        } else if (fixed === "logs") {
             desc.textContent = "这个智能体的控制面板日志";
             run(renderLogs);
+        } else {
+            desc.textContent = "";
+            run(renderMods);
         }
         body.classList.remove("page-in");
         void body.offsetWidth;
@@ -148,21 +175,21 @@ export function mountAgentPanel(input: AgentMountInput): void {
         if (btn.dataset.page === "live2d") btn.addEventListener("pointerenter", prefetchLive2D);
     });
     window.addEventListener("keydown", (event) => {
-        if (!event.altKey || !/^[1-7]$/.test(event.key)) return;
+        if (!event.altKey || !/^[1-9]$/.test(event.key)) return;
         const page = PAGES[Number(event.key) - 1];
         if (page) {
             event.preventDefault();
             renderPage(page[0]);
         }
     });
-    // 绑定的模组被解绑/卸载后，当前模组页失效：回 PBAB 页。
+    // 模组被卸载（列表里没了）才回 PBAB 页；启用/停用/解绑都不该把用户弹走。
+    // 早前用「是否仍属于我」判断，启用的瞬间绑定状态在异步写入，会概率性误判为“不属于我”。
     window.addEventListener("bab:modules-changed", () => {
         if (!currentModule) return;
         void AppService.ListModules()
             .then((mods) => {
-                const mine = (mods as unknown as { id: string; boundToMe?: boolean; mode?: string }[])
-                    .some((m) => m.id === currentModule && (m.boundToMe || (m.mode || "").toLowerCase() === "shared"));
-                if (!mine) renderPage("mods");
+                const still = (mods as unknown as { id: string }[]).some((m) => m.id === currentModule);
+                if (!still) renderPage("mods");
             })
             .catch(() => {});
     });

@@ -11,8 +11,8 @@ import type { DofCalib } from "./tether/coordinateSystem";
 import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/boot";
 import { idHandleName, openSession } from "./live2d/session";
 import { createExpression } from "./live2d/expression";
-import { createMicro } from "./live2d/micro";
-import { createMotion } from "./live2d/motion";
+import { createMotion, motionCapabilities } from "./live2d/motion";
+import { createBodyAssetPort } from "./live2d/body/assets";
 import { createFrame } from "./live2d/frame";
 import { createProbe } from "./live2d/probe";
 import { createShell } from "./live2d/shell";
@@ -41,7 +41,7 @@ export type {
 export async function mountLive2DStage(options: Live2DStageOptions): Promise<Live2DStageHandle> {
     options.onStatus?.("loading");
     const {app, canvas, model, engine} = await bootRenderer(options.host, options.modelURL);
-    const {internal, mouth, paramIds, paramMask, verifiedParamIndex} = openSession(model);
+    const {internal, mouth, paramMask, verifiedParamIndex} = openSession(model);
 
     // ---- 表情层：语义 id / 标准参数，互斥、带缓动（逻辑在 live2d/expression.ts） ----
     const exprSpecs = options.expressions ?? [];
@@ -76,8 +76,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         weight: () => view.exprWeight,
     });
 
-    const eyeL = exprParamIndex(paramIds.eyeL);
-    const eyeR = exprParamIndex(paramIds.eyeR);
     const writeIdx = (idx: number, value: number) => {
         if (idx < 0 || paramMask.has(idx)) return;
         try {
@@ -88,16 +86,16 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         }
     };
 
-    // ---- 表现层：动作 / 语音 / 微动 ----
+    // ---- 表现层：动作 / 语音；常驻驱动由动态拟真层负责 ----
     const motion = createMotion({model, engine});
     const voice = createVoice(mouth);
-    const micro = createMicro({
-        now: () => performance.now(),
-        screen: () => ({width: app.screen.width, height: app.screen.height}),
-        write: (idx, value) => writeIdx(idx, value),
-        eyeL,
-        eyeR,
-        busy: () => motion.isBusy(),
+    const bodyAssets = createBodyAssetPort({
+        expressions: () => exprSpecs,
+        motions: () => motionCapabilities(model),
+        setExpression: (id, weight, ms) => expression.set(id, weight, ms),
+        setEngineExpression: (id, weight, ms) => expression.set(id, weight, ms, "engine"),
+        playMotion: (group, index) => motion.play({ group, index }),
+        stopMotion: () => motion.stop(),
     });
 
     // ---- 空间与提线 ----
@@ -112,6 +110,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         debugHost: options.host,
         regionSpec: () => space.regionSpec(),
         setOffset: (x, y) => space.setOffset(x, y),
+        assets: bodyAssets,
     });
     space.setRefresh(() => tether.refresh());
     // 几何框架挂在舞台层（画布上方），默认隐藏；首次点亮时才 attach，避免在模型加载完成前刷新框架。
@@ -146,16 +145,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         startTicker: () => {
             if (!shell.paused()) app.ticker.start();
         },
-        resetMicro: () => micro.reset(),
     });
 
-    // ---- 帧管线：注册顺序即调用顺序（表情 → 嘴型 → 整帧），探测期整帧让出 ----
+    // ---- 帧管线：单一整帧回调，探测期整帧让出（顺序见 frame.ts）----
     const frame = createFrame({
         onUpdate: (callback) => internal.on("beforeModelUpdate", callback),
         probing: () => probe.on(),
         tickExpression: () => expression.tick(),
         tickVoice: mouth ? () => voice.tick() : null,
-        tickMicro: () => micro.tick(view.idleMotion),
         clearMask: () => paramMask.clear(),
         tickTether: () => tether.tick(),
         placeModel: () => space.placeModel(),
@@ -168,7 +165,13 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         }
         return {
             params,
-            expressions: exprSpecs.map((x) => ({ id: x.id, level: x.level ?? "" })),
+            expressions: exprSpecs.map((x) => ({
+                id: x.id,
+                level: x.level ?? "",
+                source: x.source ?? "",
+                utility: x.utility,
+            })),
+            motions: motionCapabilities(model),
         };
     };
 
@@ -198,6 +201,10 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             if (shell.isDisposed()) return;
             tether.setVisible(visible);
         },
+        setBodyPreview(enabled: boolean) {
+            if (shell.isDisposed()) return;
+            tether.setBodyPreview(enabled);
+        },
         attach(target: HTMLElement) {
             shell.attach(target);
         },
@@ -222,6 +229,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 ampScale: Math.max(0.2, Math.min(2, next.ampScale || 1)),
                 idleMotion: next.idleMotion !== false,
             };
+            // 提线面板的「空闲动作」总开关：控制动态层的常驻驱动（呼吸/眨眼/视线/重心）
+            tether.setDriversEnabled(view.idleMotion);
             shell.resize();
         },
         async playAction(action: StageAction, ms?: number) {
@@ -299,25 +308,44 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         capabilities,
         debugIdle() {
+            const dyn = tether.debugDynamics();
+            const gaze = dyn?.drivers?.gaze ?? {};
             return {
-                ...micro.debug(),
+                blinks: 0,
                 busy: motion.isBusy(),
+                gazeX: gaze.x ?? 0,
+                gazeY: gaze.y ?? 0,
+                driftX: 0,
                 posX: model.position.x,
                 posY: model.position.y,
                 baseX: space.baseX(),
                 baseY: space.baseY(),
+                dynamics: dyn,
             };
         },
         setHeadCapture(x: number, y: number, weight = 1) {
+            // 只写语义目标 S；动态层下一帧经弹簧+耦合落到线上
             tether.runtime.setMany(mapHeadCapture(x, y, space.regionSpec()));
-            tether.tick();
         },
         setLookTarget(x: number, y: number, weight = 1) {
             this.setHeadCapture(x, y, weight);
         },
         setGaze(x: number, y: number, ms = 80) {
             tether.runtime.setMany(mapGaze(x, y, space.regionSpec()));
-            tether.tick();
+        },
+        setDynamicsProfile(profile) {
+            if (shell.isDisposed()) return;
+            tether.setDynamicsProfile(profile);
+        },
+        setDynamicsAuthority(authority) {
+            if (shell.isDisposed()) return;
+            tether.setDynamicsAuthority(authority);
+        },
+        debugDynamics() {
+            return tether.debugDynamics();
+        },
+        body() {
+            return tether.body;
         },
         metrics() {
             return space.metrics();
@@ -384,4 +412,3 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     options.onStatus?.("ready");
     return handle;
 }
-

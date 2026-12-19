@@ -7,13 +7,23 @@ import (
 	"testing"
 )
 
+func frameworkForMode(mode string) string {
+	switch mode {
+	case "shared":
+		return "shared-common"
+	case "service":
+		return "unbound"
+	}
+	return ""
+}
+
 func writeDemoModule(t *testing.T, root, id, mode string) string {
 	t.Helper()
 	dir := filepath.Join(root, id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"app": "0.7.0", "id":"` + id + `","name":"` + id + `","version":"0.1.0","binding":{"mode":"` + mode + `"},"entry":"run.cmd"}`
+	manifest := `{"app": "0.7.0", "id":"` + id + `","name":"` + id + `","version":"0.1.0","binding":{"mode":"` + mode + `"},"framework":{"type":"` + frameworkForMode(mode) + `"},"entry":"run.cmd"}`
 	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -30,6 +40,12 @@ func TestInstallAndBindModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := t.TempDir()
+	if _, err := st.Create("a1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("a2"); err != nil {
+		t.Fatal(err)
+	}
 	exclusive := writeDemoModule(t, src, "demo-exclusive", "exclusive")
 	shared := writeDemoModule(t, src, "demo-shared", "shared")
 
@@ -49,11 +65,11 @@ func TestInstallAndBindModules(t *testing.T) {
 	if err := st.BindModule("demo-exclusive", "a2"); err == nil {
 		t.Fatal("exclusive module should not bind to a second agent")
 	}
-	if err := st.BindModule("demo-shared", "a1"); err != nil {
-		t.Fatal(err)
+	if err := st.BindModule("demo-shared", "a1"); err == nil {
+		t.Fatal("共享类不该用绑定；应在 PBAB 页选中")
 	}
-	if err := st.BindModule("demo-shared", "a2"); err != nil {
-		t.Fatalf("shared module should allow another agent: %v", err)
+	if err := st.SetModuleMembers("demo-shared", []string{"a1", "a2"}); err != nil {
+		t.Fatalf("共享类应能选中多个智能体：%v", err)
 	}
 	if _, err := st.InstallModule(exclusive, false); err == nil {
 		t.Fatal("duplicate install should fail without force")

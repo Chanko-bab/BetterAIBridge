@@ -23,7 +23,7 @@ func TestLiveWindowDropsStatusAndCapsRounds(t *testing.T) {
 			HubEvent{At: at, Function: "状态", Actor: ActorUser, Text: "上线了", Visibility: VisibilityAgent},
 		)
 	}
-	got, n := NewMemLayers(t.TempDir()).LiveWindow(events, memTestAgent())
+	got, n := NewMemLayers(t.TempDir()).LiveWindow(events, memTestAgent(), now)
 	if n == 0 {
 		t.Fatal("window is empty")
 	}
@@ -50,13 +50,37 @@ func TestLiveWindowKeepsNewestUnderCharBudget(t *testing.T) {
 			HubEvent{At: at, Function: FuncChat, Actor: ActorAgent, Text: long, Visibility: VisibilityAgent},
 		)
 	}
-	got, _ := NewMemLayers(t.TempDir()).LiveWindow(events, memTestAgent())
+	got, _ := NewMemLayers(t.TempDir()).LiveWindow(events, memTestAgent(), now)
 	if runeLen(got) > memWindowRunes*2 {
 		t.Fatalf("window too big: %d runes", runeLen(got))
 	}
 	// 尾巴一定是最后一条。
 	if !strings.HasSuffix(got, "很长的内容") {
 		t.Fatalf("window does not end at the newest line: %.80s", got)
+	}
+}
+
+func TestLiveWindowCarriesDatesInLines(t *testing.T) {
+	now := time.Date(2026, 12, 14, 22, 41, 0, 0, time.Local)
+	events := []HubEvent{
+		{At: "2026-12-13 18:17", Function: FuncChat, Actor: ActorAgent, Text: "傍晚六点过一刻，星期日", Visibility: VisibilityAgent},
+		{At: "2026-12-14 22:41", Function: FuncChat, Actor: ActorUser, Text: "现在几点了", Visibility: VisibilityAgent},
+		{At: "2026-12-14 22:41", Function: FuncChat, Actor: ActorAgent, Text: "周一夜里，十点过三刻", Visibility: VisibilityAgent},
+	}
+	got, n := NewMemLayers(t.TempDir()).LiveWindow(events, memTestAgent(), now)
+	if n != 3 {
+		t.Fatalf("expected 3 event lines, got %d", n)
+	}
+	if strings.Contains(got, "——") {
+		t.Fatalf("lines already carry dates; no day divider expected:\n%s", got)
+	}
+	yesterday := "[2026-12-13][18:17][BAB][对话][我]：傍晚六点过一刻，星期日"
+	today := "[2026-12-14][22:41][BAB][对话][阿辰]：现在几点了"
+	if !strings.Contains(got, yesterday) || !strings.Contains(got, today) {
+		t.Fatalf("missing dated event lines:\n%s", got)
+	}
+	if strings.Index(got, "[2026-12-13]") > strings.Index(got, "[2026-12-14]") {
+		t.Fatalf("event lines out of order:\n%s", got)
 	}
 }
 
@@ -126,7 +150,7 @@ func TestMigrateOldRulesIsIdempotent(t *testing.T) {
 	dir := t.TempDir()
 	agentDir := dir
 	m := NewMemLayers(agentDir)
-	if err := writeFileForTest(m.dir+"/2026.11.20.txt", "2026.11.20\n\n[10:00][BAB][聊天][用户]：今天很累\n[10:01][BAB][状态][用户]：上线了\n[10:02][BAB][聊天][小兰]：那我陪你坐一会儿\n"); err != nil {
+	if err := writeFileForTest(m.dir+"/2026.11.20.txt", "2026.11.20\n\n[10:00][BAB][对话][用户]：今天很累\n[10:01][BAB][状态][用户]：上线了\n[10:02][BAB][对话][小兰]：那我陪你坐一会儿\n"); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
@@ -158,7 +182,7 @@ func TestMigrateOldRulesIsIdempotent(t *testing.T) {
 func TestPromptCarriesMemoryLayers(t *testing.T) {
 	a := memTestAgent()
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
-	p := BuildPromptWithMemoryLayers(a, "我是小兰。", "", "", "", "", "", nil, "[12:00][BAB][聊天][阿辰]：在吗", "## 今天\n- 聊了几句", "- 2026年11月29日（非常重要）：看海", time.Time{}, nil, now)
+	p := BuildPromptWithMemoryLayers(a, "我是小兰。", "", "", "", "", "", nil, "[2026-12-04][12:00][BAB][对话][阿辰]：在吗", "## 今天\n- 聊了几句", "- 2026年11月29日（非常重要）：看海", time.Time{}, nil, now)
 	for _, want := range []string{"# 信息统筹", "# 信息统筹日志摘要", "# 我的记忆", "## 今天"} {
 		if !strings.Contains(p.System, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, p.System)

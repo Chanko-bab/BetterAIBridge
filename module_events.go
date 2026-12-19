@@ -1,10 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -19,6 +18,14 @@ type moduleEventRequest struct {
 	Text       string   `json:"text"`
 	Intent     string   `json:"intent,omitempty"`
 	References []string `json:"references,omitempty"`
+	// P4：位置与对象（function 缺省用实例 kind）、收件成员、引用/提及、回复去向。
+	Function   string   `json:"function,omitempty"`
+	Object     string   `json:"object,omitempty"`
+	Member     string   `json:"member,omitempty"`
+	Refs       []string `json:"refs,omitempty"`
+	Mentions   []string `json:"mentions,omitempty"`
+	ReplyTo    string   `json:"replyTo,omitempty"`
+	EventID    string   `json:"eventId,omitempty"`
 	Visibility string   `json:"visibility,omitempty"`
 	Importance int      `json:"importance,omitempty"`
 	Summary    string   `json:"summary,omitempty"`
@@ -37,6 +44,13 @@ type kernelEventPayload struct {
 	Importance int      `json:"importance,omitempty"`
 	Summary    string   `json:"summary,omitempty"`
 	Source     string   `json:"source"`
+	// 权限（P7 B1）：由网关按 bindings.json 读出后随事件带给内核，内核不读启动器存储。
+	Memory  bool `json:"memory,omitempty"`
+	Emotion bool `json:"emotion,omitempty"`
+	// P4 位置/对象（内核暂未读，先带上，避免以后再加一条通道）。
+	Object   string   `json:"object,omitempty"`
+	Mentions []string `json:"mentions,omitempty"`
+	ReplyTo  string   `json:"replyTo,omitempty"`
 }
 
 // moduleEventGate 回答“这条事件能不能进 hub”，失败时给出能直接展示的原因。
@@ -46,8 +60,17 @@ func (s *Store) moduleEventGate(moduleID, instanceID string) (ModuleManifest, Fu
 		return ModuleManifest{}, FunctionInstance{}, fmt.Errorf("模块不存在：%s", moduleID)
 	}
 	b := s.loadBindings()[moduleID]
-	if strings.TrimSpace(b.Agent) == "" {
-		return m, FunctionInstance{}, fmt.Errorf("模组还没绑定到任何智能体")
+	switch m.Class() {
+	case ClassBound:
+		if strings.TrimSpace(b.Agent) == "" {
+			return m, FunctionInstance{}, fmt.Errorf("模组还没绑定到任何智能体")
+		}
+	case ClassSharedCommon, ClassSharedCoexist:
+		if len(b.Members) == 0 {
+			return m, FunctionInstance{}, fmt.Errorf("模组还没有成员")
+		}
+	default:
+		return m, FunctionInstance{}, errUnboundNoHub
 	}
 	if !b.Enabled {
 		return m, FunctionInstance{}, fmt.Errorf("模组未启用（启停开关关着）")
@@ -88,7 +111,7 @@ func (s *Store) moduleEventGate(moduleID, instanceID string) (ModuleManifest, Fu
 	return m, inst, nil
 }
 
-// logModuleEvent 把接收/拒绝都记一行：模块 logs/module_events.log + 全局 debug.log。
+// logModuleEvent 把接收/拒绝都记一行：模块 logs/module_rpc.log（前缀 event）+ 全局 debug.log。
 func (s *Store) logModuleEvent(moduleID, result, detail string) {
 	line := fmt.Sprintf("%s %s %s", time.Now().Format("2006-01-02 15:04:05"), result, detail)
 	s.rpcLog(moduleID, "event "+line)
@@ -105,18 +128,22 @@ func (s *Store) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺少 " + moduleHeader})
 		return
 	}
+	s.metricBook().event(moduleID)
 	var req moduleEventRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&req); err != nil {
+		s.metricBook().reject(moduleID, "请求体不是 JSON")
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是 JSON"})
 		return
 	}
 	if strings.TrimSpace(req.Text) == "" {
+		s.metricBook().reject(moduleID, "text 不能为空")
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "text 不能为空"})
 		return
 	}
 	m, inst, err := s.moduleEventGate(moduleID, strings.TrimSpace(req.Instance))
 	if err != nil {
 		s.logModuleEvent(moduleID, "REJECT", fmt.Sprintf("%s: %v", req.Instance, err))
+		s.metricBook().reject(moduleID, err.Error())
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error()})
 		return
 	}
@@ -133,6 +160,7 @@ func (s *Store) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 		actor = ActorGuest
 	default:
 		s.logModuleEvent(moduleID, "REJECT", "actor 非法："+actor)
+		s.metricBook().reject(moduleID, "actor 非法："+actor)
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "actor 只能是 user/agent/guest（hint 请放 intent）"})
 		return
 	}
@@ -148,48 +176,98 @@ func (s *Store) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 	case VisibilityAgent, VisibilityDebug:
 	default:
 		s.logModuleEvent(moduleID, "REJECT", "visibility 非法："+visibility)
+		s.metricBook().reject(moduleID, "visibility 非法："+visibility)
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "visibility 只能是 agent/debug"})
 		return
 	}
-	payload := kernelEventPayload{
-		Project:    m.Name,
-		Function:   inst.Kind,
-		Actor:      actor,
-		Text:       strings.TrimSpace(req.Text),
-		Intent:     strings.TrimSpace(req.Intent),
-		References: req.References,
-		Visibility: visibility,
-		Importance: importance,
-		Summary:    req.Summary,
-		Source:     "pbab:" + moduleID,
+	// P4-2：回执去向只有两态；空=module（保持旧行为）。
+	replyTo := strings.ToLower(strings.TrimSpace(req.ReplyTo))
+	switch replyTo {
+	case "", "module":
+		replyTo = "module"
+	case "host":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "replyTo 只能是 host 或 module"})
+		return
 	}
-	raw, _ := json.Marshal(payload)
-	target := strings.TrimSuffix(s.KernelURL(), "/") + "/v1/modules/event"
-	httpReq, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(raw))
+
+	// P7 B1：把实例的「记忆/情绪」权限带进内核，内核据此决定写不写记忆、动没动情绪。
+	perm := s.instancePermissions(moduleID, inst.ID)
+	// P6 限流：每个「模组|实例」每分钟最多 eventLimitPerMin 条，超了直接 429，不写 hub。
+	if !s.eventRates.get(eventRateKey(moduleID, inst.ID)).allowAt(time.Now(), eventLimitPerMin) {
+		s.logModuleEvent(moduleID, "REJECT", fmt.Sprintf("%s 限流：超过每分钟 %d 条", inst.ID, eventLimitPerMin))
+		s.metricBook().reject(moduleID, "限流")
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": fmt.Sprintf("事件超过每分钟 %d 条，已拒绝", eventLimitPerMin)})
+		return
+	}
+	b := s.loadBindings()[moduleID]
+	out, plan, err := s.deliverModuleEvent(m, inst, b, req, actor, visibility, importance, perm)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		if errors.Is(err, errUnboundNoHub) {
+			s.logModuleEvent(moduleID, "REJECT", err.Error())
+			s.metricBook().reject(moduleID, "非绑定类不写 hub")
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "id": ""})
+			return
+		}
+		s.logModuleEvent(moduleID, "REJECT", err.Error())
+		reason := "内核不可用"
+		if i := strings.Index(err.Error(), "内核 HTTP"); i >= 0 {
+			reason = err.Error()[i:]
+		}
+		s.metricBook().reject(moduleID, reason)
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "内核") {
+			status = http.StatusBadGateway
+		}
+		writeJSON(w, status, map[string]any{"error": err.Error()})
 		return
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		s.logModuleEvent(moduleID, "REJECT", "内核不可用："+err.Error())
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "内核不可用：" + err.Error()})
-		return
+	s.logModuleEvent(moduleID, "OK", fmt.Sprintf("%s %s id=%v → %s", inst.Kind, req.Instance, out["id"], strings.Join(plan.Recipients, ",")))
+	// P7 B1：按内核回报记记忆/情绪指标，原因原样落指标（权限未开 / 不值得记 / …）。
+	memOK, _ := out["memory"].(bool)
+	if memOK {
+		s.metricBook().memWrite(moduleID)
+	} else {
+		reason, _ := out["memoryReason"].(string)
+		if strings.TrimSpace(reason) == "" {
+			reason = "未进记忆"
+		}
+		s.metricBook().memSkip(moduleID, reason)
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode != http.StatusOK {
-		s.logModuleEvent(moduleID, "REJECT", fmt.Sprintf("内核 HTTP %d：%s", resp.StatusCode, strings.TrimSpace(string(body))))
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": fmt.Sprintf("内核拒绝：%s", strings.TrimSpace(string(body)))})
-		return
+	emoOK, _ := out["emotion"].(bool)
+	if emoOK {
+		s.metricBook().emotionBump(moduleID)
+	} else {
+		reason, _ := out["emotionReason"].(string)
+		if strings.TrimSpace(reason) == "" {
+			reason = "未动情绪"
+		}
+		s.metricBook().emotionSkip(moduleID, reason)
 	}
-	var out map[string]any
-	_ = json.Unmarshal(body, &out)
-	s.logModuleEvent(moduleID, "OK", fmt.Sprintf("%s %s id=%v", inst.Kind, req.Instance, out["id"]))
-	// P4：进聚合窗口，等窗口静默或凑批后请内核回一句并回传模组。
-	hubID, _ := out["id"].(string)
-	s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance)
+	// P7 B3：accepted 的事件喂给会话视图（面板列表/打开用）。
+	s.noteConversation(moduleID, req.Instance, actor, strings.TrimSpace(req.Text), "")
+	// P4：只有投给当前面板内核（本机在跑的那位）才进聚合窗口；离线收件箱等各自启动后再接。
+	delivered, _ := out["delivered"].([]string)
+	local := strings.TrimSpace(s.KernelAgent())
+	if len(delivered) > 0 && (local == "" || containsSlug(delivered, local)) {
+		hubID, _ := out["id"].(string)
+		// P4-2：批次带上收件成员——绑定=主人；共用=点名成员；共处=本机收件人。
+		memberForBatch := ""
+		switch m.Class() {
+		case ClassBound:
+			memberForBatch = b.Agent
+		case ClassSharedCommon:
+			if len(plan.Recipients) == 1 {
+				memberForBatch = plan.Recipients[0]
+			}
+		case ClassSharedCoexist:
+			if local != "" {
+				memberForBatch = local
+			} else if len(delivered) == 1 {
+				memberForBatch = delivered[0]
+			}
+		}
+		s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance, memberForBatch, replyTo)
+	}
 	writeJSON(w, http.StatusOK, out)
 }

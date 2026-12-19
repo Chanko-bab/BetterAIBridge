@@ -9,7 +9,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -23,7 +23,9 @@ export function AbortChat(): $CancellablePromise<void> {
 }
 
 export function About(): $CancellablePromise<$models.AboutInfo> {
-    return $Call.ByID(1224228707);
+    return $Call.ByID(1224228707).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -38,26 +40,38 @@ export function ActionBusy(slug: string): $CancellablePromise<boolean> {
     return $Call.ByID(3187053581, slug);
 }
 
+export function AddModulePageSlot(id: string, title: string): $CancellablePromise<$models.ModuleSlotView> {
+    return $Call.ByID(3614335982, id, title).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 /**
  * AnalyzeCustomStyle 让保姆把用户写的自定义性格转成一套情绪底子。
  * 没有 Key 时直接报「未加载模型，无法生成！」，不写任何文件。
  */
 export function AnalyzeCustomStyle(req: $models.CreateDraft): $CancellablePromise<$models.CustomStyleProfile | null> {
-    return $Call.ByID(474923858, req);
+    return $Call.ByID(474923858, req).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
 /**
  * Appearance reports the active backdrop, typography and gallery size.
  */
-export function Appearance(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(2458083568);
+export function Appearance(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(2458083568).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * AppearanceGallery lists every picture in the album, newest first.
  */
-export function AppearanceGallery(): $CancellablePromise<$models.AppearanceImage[] | null> {
-    return $Call.ByID(3980828846);
+export function AppearanceGallery(): $CancellablePromise<$models.AppearanceImage[]> {
+    return $Call.ByID(3980828846).then(($result: any) => {
+        return $$createType6($result);
+    });
 }
 
 /**
@@ -71,7 +85,9 @@ export function ApproveModuleFunction(id: string, instance: string, approve: boo
  * ArchiveProgress 返回当前导出/导入进度，前端轮询用。
  */
 export function ArchiveProgress(): $CancellablePromise<$models.ArchiveProgress> {
-    return $Call.ByID(2363565011);
+    return $Call.ByID(2363565011).then(($result: any) => {
+        return $$createType7($result);
+    });
 }
 
 export function BindModule(id: string): $CancellablePromise<void> {
@@ -83,30 +99,57 @@ export function BindModule(id: string): $CancellablePromise<void> {
  * details panel. Like EmotionState it is diagnostics only: none of it is ever
  * rendered into a prompt.
  */
-export function BrainState(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(3887675803);
+export function BrainState(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(3887675803).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * BridgeCatalog is what the launcher shows in the "功能与桥（壳）" card.
  */
-export function BridgeCatalog(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(1862407046);
+export function BridgeCatalog(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(1862407046).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
+/**
+ * CallGate 是门调用的唯一入口（启动器内部用）：先查路由，再走系统实现或转发给占有人。
+ * args 必须带 agent（哪个智能体在用这扇门），其余字段原样交给实现方。
+ */
+export function CallGate(name: string, args: { [_ in string]?: any }): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(2992197409, name, args).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
+/**
+ * CallGateFrom 带调用方模块（网关转发时用）：门模组调自己占的门会递归，直接拒绝。
+ */
+export function CallGateFrom(caller: string, name: string, args: { [_ in string]?: any }): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(56195001, caller, name, args).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * CancelPack 取消正在进行的下载；已下载的部分留在 .tmp 里，下次续传。
  */
-export function CancelPack(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(3461247865, id);
+export function CancelPack(id: string): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(3461247865, id).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * ChatHistory returns persisted turns so reopening a control panel restores
  * the conversation instead of starting from a blank page.
  */
-export function ChatHistory(): $CancellablePromise<$models.ChatMessage[] | null> {
-    return $Call.ByID(2882484);
+export function ChatHistory(): $CancellablePromise<$models.ChatMessage[]> {
+    return $Call.ByID(2882484).then(($result: any) => {
+        return $$createType9($result);
+    });
 }
 
 /**
@@ -115,11 +158,15 @@ export function ChatHistory(): $CancellablePromise<$models.ChatMessage[] | null>
  * modules/.
  */
 export function CheckModuleFile(path: string): $CancellablePromise<$models.ModuleCheck> {
-    return $Call.ByID(2233565024, path);
+    return $Call.ByID(2233565024, path).then(($result: any) => {
+        return $$createType10($result);
+    });
 }
 
 export function CheckUpdate(): $CancellablePromise<$models.UpdateInfo> {
-    return $Call.ByID(3935949939);
+    return $Call.ByID(3935949939).then(($result: any) => {
+        return $$createType11($result);
+    });
 }
 
 /**
@@ -133,7 +180,9 @@ export function ClearModuleLog(id: string): $CancellablePromise<void> {
  * ClearProbeCache 清空整个探测缓存（编辑器里的「清理探测缓存」）。
  */
 export function ClearProbeCache(): $CancellablePromise<$models.ProbeCacheStat> {
-    return $Call.ByID(224031179);
+    return $Call.ByID(224031179).then(($result: any) => {
+        return $$createType12($result);
+    });
 }
 
 export function CloseCreateWindow(): $CancellablePromise<void> {
@@ -154,8 +203,47 @@ export function CompilePersona(req: $models.CreateDraft): $CancellablePromise<st
     return $Call.ByID(305630637, req);
 }
 
+/**
+ * CompleteArchiveSetup 补全导入时留白的字段（名字/昵称/称呼/关系/Key）。
+ */
+export function CompleteArchiveSetup(slug: string, patch: $models.ArchiveProfilePatch): $CancellablePromise<$models.AgentView> {
+    return $Call.ByID(2662164682, slug, patch).then(($result: any) => {
+        return $$createType13($result);
+    });
+}
+
+/**
+ * ConversationList 列出见过的会话，按最近活动排序。
+ */
+export function ConversationList(): $CancellablePromise<$models.ConversationView[]> {
+    return $Call.ByID(4162742517).then(($result: any) => {
+        return $$createType15($result);
+    });
+}
+
+/**
+ * ConversationOpen 返回该实例最近的 limit 条事件，并记一条 read 审计行。
+ */
+export function ConversationOpen(instance: string, limit: number): $CancellablePromise<$models.conversationLine[]> {
+    return $Call.ByID(2474874357, instance, limit).then(($result: any) => {
+        return $$createType17($result);
+    });
+}
+
+/**
+ * ConversationReply 把回复交回内核：内核照常写 hub、走权限、算指标。
+ * 成功后把「用户这句 + 内核回复」记进会话视图，面板上能立刻看到这一来一回。
+ */
+export function ConversationReply(instance: string, text: string): $CancellablePromise<$models.ChatReply> {
+    return $Call.ByID(2348832387, instance, text).then(($result: any) => {
+        return $$createType18($result);
+    });
+}
+
 export function CreateAgent(name: string, personality: string, relation: string, age: string, height: string, weight: string): $CancellablePromise<$models.AgentView> {
-    return $Call.ByID(1165700971, name, personality, relation, age, height, weight);
+    return $Call.ByID(1165700971, name, personality, relation, age, height, weight).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
 /**
@@ -163,7 +251,9 @@ export function CreateAgent(name: string, personality: string, relation: string,
  * persona and the key, then returns the new agent for the selector.
  */
 export function CreateAgentFromDraft(req: $models.CreateDraft, persona: string): $CancellablePromise<$models.AgentView> {
-    return $Call.ByID(1913730530, req, persona);
+    return $Call.ByID(1913730530, req, persona).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
 export function DeleteAgent(slug: string): $CancellablePromise<void> {
@@ -174,7 +264,27 @@ export function DeleteAgent(slug: string): $CancellablePromise<void> {
  * DeleteBackground removes one gallery image.
  */
 export function DeleteBackground(name: string): $CancellablePromise<$models.Appearance> {
-    return $Call.ByID(2884682797, name);
+    return $Call.ByID(2884682797, name).then(($result: any) => {
+        return $$createType19($result);
+    });
+}
+
+/**
+ * DiaryDays 返回最近有日记的日子（YYYY-MM-DD，倒序），最多 limit 天。
+ */
+export function DiaryDays(limit: number): $CancellablePromise<string[]> {
+    return $Call.ByID(3329059194, limit).then(($result: any) => {
+        return $$createType20($result);
+    });
+}
+
+/**
+ * DiaryEntries 读某一天的日记（按时间正序）。
+ */
+export function DiaryEntries(day: string): $CancellablePromise<$models.DiaryEntry[]> {
+    return $Call.ByID(66373603, day).then(($result: any) => {
+        return $$createType22($result);
+    });
 }
 
 /**
@@ -182,14 +292,18 @@ export function DeleteBackground(name: string): $CancellablePromise<$models.Appe
  * the page must show progress; a missing key comes back as a plain error.
  */
 export function DigestMemoryNow(): $CancellablePromise<$models.SmallBrainResult> {
-    return $Call.ByID(1246770183);
+    return $Call.ByID(1246770183).then(($result: any) => {
+        return $$createType23($result);
+    });
 }
 
 /**
  * DismissNannyFacts 把当前这些事记下来，关掉面板再打开也不会再冒。
  */
-export function DismissNannyFacts(): $CancellablePromise<$models.NannyFact[] | null> {
-    return $Call.ByID(4080220317);
+export function DismissNannyFacts(): $CancellablePromise<$models.NannyFact[]> {
+    return $Call.ByID(4080220317).then(($result: any) => {
+        return $$createType25($result);
+    });
 }
 
 export function DownloadUpdate(): $CancellablePromise<string> {
@@ -201,7 +315,9 @@ export function DownloadUpdate(): $CancellablePromise<string> {
  * kernel, so it answers with an empty snapshot instead of an error.
  */
 export function DrivesState(): $CancellablePromise<$models.DriveSnapshot> {
-    return $Call.ByID(3596594408);
+    return $Call.ByID(3596594408).then(($result: any) => {
+        return $$createType26($result);
+    });
 }
 
 /**
@@ -210,15 +326,19 @@ export function DrivesState(): $CancellablePromise<$models.DriveSnapshot> {
  * feeds a prompt.
  */
 export function EmotionDebug(): $CancellablePromise<$models.emotionDebug> {
-    return $Call.ByID(641883630);
+    return $Call.ByID(641883630).then(($result: any) => {
+        return $$createType27($result);
+    });
 }
 
 /**
  * EmotionState exposes the hidden modulation values for diagnostics. It
  * deliberately contains no prompt text and no model-facing reason line.
  */
-export function EmotionState(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(2056471488);
+export function EmotionState(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(2056471488).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
@@ -236,9 +356,17 @@ export function ExportAgent(slug: string): $CancellablePromise<string> {
 
 /**
  * ExportAgentArchive 打包并返回 .babpak 路径。includeKey=false 是默认口径。
+ * asTemplate=true 时导出可分发模板：名字/昵称/称呼/关系留白，Key 一律剥离。
  */
-export function ExportAgentArchive(slug: string, includeKey: boolean): $CancellablePromise<string> {
-    return $Call.ByID(3189107009, slug, includeKey);
+export function ExportAgentArchive(slug: string, includeKey: boolean, asTemplate: boolean, groups: string[]): $CancellablePromise<string> {
+    return $Call.ByID(3189107009, slug, includeKey, asTemplate, groups);
+}
+
+/**
+ * ExportMetrics 导出一份指标文件（csv/json），返回写出的路径。
+ */
+export function ExportMetrics(dir: string, format: string): $CancellablePromise<string> {
+    return $Call.ByID(3193825773, dir, format);
 }
 
 /**
@@ -255,30 +383,95 @@ export function FinishReply(id: string, sentCount: number, interrupted: boolean)
     return $Call.ByID(2608278647, id, sentCount, interrupted);
 }
 
+/**
+ * FolderCreate 新建一个子文件夹；同名存在时直接报错，不覆盖。
+ */
+export function FolderCreate(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1117151718, name);
+}
+
+/**
+ * FolderDelete 只删文件或空文件夹；非空文件夹要求先清空，避免手滑。
+ */
+export function FolderDelete(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1774368397, name);
+}
+
+/**
+ * FolderImport 让用户挑若干文件，复制进文件夹；重名直接报错，不覆盖。
+ */
+export function FolderImport(): $CancellablePromise<$models.FolderEntry[]> {
+    return $Call.ByID(636102159).then(($result: any) => {
+        return $$createType29($result);
+    });
+}
+
+/**
+ * FolderList lists the agent's own folder, directories first.
+ */
+export function FolderList(): $CancellablePromise<$models.FolderEntry[]> {
+    return $Call.ByID(3542099822).then(($result: any) => {
+        return $$createType29($result);
+    });
+}
+
+/**
+ * FolderOpen 打开这个智能体的文件夹（Explorer）。
+ */
+export function FolderOpen(): $CancellablePromise<void> {
+    return $Call.ByID(3904157370);
+}
+
+/**
+ * FolderReveal 在 Explorer 里定位某一项。
+ */
+export function FolderReveal(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2980205479, name);
+}
+
+/**
+ * Gates 返回启动器门清单的视图；adopted 只用于模块页 badge 的“我是否采用”。
+ */
+export function Gates(): $CancellablePromise<$models.GateView[]> {
+    return $Call.ByID(240870754).then(($result: any) => {
+        return $$createType31($result);
+    });
+}
+
 export function GetAgent(): $CancellablePromise<$models.AgentView> {
-    return $Call.ByID(344674195);
+    return $Call.ByID(344674195).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
 export function GetAgentBySlug(slug: string): $CancellablePromise<$models.AgentView> {
-    return $Call.ByID(217733265, slug);
+    return $Call.ByID(217733265, slug).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
 /**
  * GetCustomStyle 读当前智能体的情绪底子（没有就返回 nil）。
  */
 export function GetCustomStyle(slug: string): $CancellablePromise<$models.CustomStyleProfile | null> {
-    return $Call.ByID(392150654, slug);
+    return $Call.ByID(392150654, slug).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
 /**
  * GetLLMConfig returns the current model settings without the secret.
  */
 export function GetLLMConfig(): $CancellablePromise<$models.LLMConfigView> {
-    return $Call.ByID(3854013859);
+    return $Call.ByID(3854013859).then(($result: any) => {
+        return $$createType32($result);
+    });
 }
 
-export function HubEvents(limit: number): $CancellablePromise<({ [_ in string]?: any } | null)[] | null> {
-    return $Call.ByID(1689388712, limit);
+export function HubEvents(limit: number): $CancellablePromise<{ [_ in string]?: any }[]> {
+    return $Call.ByID(1689388712, limit).then(($result: any) => {
+        return $$createType33($result);
+    });
 }
 
 /**
@@ -289,19 +482,34 @@ export function HubEvents(limit: number): $CancellablePromise<({ [_ in string]?:
  * days, at most `limit` lines), canonical fields plus the raw metadata used by
  * the hover tooltip. The log itself stays a log: no grouping, no derived labels.
  */
-export function HubLog(limit: number, days: number): $CancellablePromise<({ [_ in string]?: any } | null)[] | null> {
-    return $Call.ByID(2890284621, limit, days);
+export function HubLog(limit: number, days: number): $CancellablePromise<{ [_ in string]?: any }[]> {
+    return $Call.ByID(2890284621, limit, days).then(($result: any) => {
+        return $$createType33($result);
+    });
 }
 
 /**
  * ImportArchive 导入预检过的存档；返回新智能体与报告。
  */
 export function ImportArchive(path: string): $CancellablePromise<$models.ImportResult> {
-    return $Call.ByID(4195976919, path);
+    return $Call.ByID(4195976919, path).then(($result: any) => {
+        return $$createType34($result);
+    });
 }
 
 export function ImportArchiveDialog(): $CancellablePromise<$models.AgentView> {
-    return $Call.ByID(4128992243);
+    return $Call.ByID(4128992243).then(($result: any) => {
+        return $$createType13($result);
+    });
+}
+
+/**
+ * ImportArchives 顺序导入一批存档；返回每个包的结果，遇错即停并带上已完成部分。
+ */
+export function ImportArchives(paths: string[]): $CancellablePromise<$models.ImportResult[]> {
+    return $Call.ByID(1513026604, paths).then(($result: any) => {
+        return $$createType35($result);
+    });
 }
 
 /**
@@ -309,51 +517,81 @@ export function ImportArchiveDialog(): $CancellablePromise<$models.AgentView> {
  * 原子替换 → 写 meta；任一步失败都删临时目录，旧模型保持不动。
  */
 export function ImportLive2DFile(slug: string, zipPath: string): $CancellablePromise<$models.Live2DModelInfo> {
-    return $Call.ByID(1255209205, slug, zipPath);
+    return $Call.ByID(1255209205, slug, zipPath).then(($result: any) => {
+        return $$createType36($result);
+    });
 }
 
 /**
  * ImportPackDialog 让用户选一个已经解压好的包文件夹并安装。
  */
-export function ImportPackDialog(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(2171400674, id);
+export function ImportPackDialog(id: string): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(2171400674, id).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * ImportPackFolder 把用户自己解压好的文件夹认成已安装的包：先按目录里的 required
  * 找文件、有哈希就核对，再整体复制到 packs/<id>/，最后写安装标记。
  */
-export function ImportPackFolder(id: string, dir: string): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(2318189770, id, dir);
+export function ImportPackFolder(id: string, dir: string): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(2318189770, id, dir).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * InspectArchivePath 给已经拿到路径的调用方（测试/命令行）用。
  */
 export function InspectArchivePath(path: string): $CancellablePromise<$models.ArchiveInfo> {
-    return $Call.ByID(2745220971, path);
+    return $Call.ByID(2745220971, path).then(($result: any) => {
+        return $$createType37($result);
+    });
 }
 
 export function InstallModule(path: string): $CancellablePromise<$models.ModuleView> {
-    return $Call.ByID(4203183729, path);
+    return $Call.ByID(4203183729, path).then(($result: any) => {
+        return $$createType38($result);
+    });
 }
 
 /**
  * InstallModuleDialog opens the native picker and installs the chosen .pbab.
  */
 export function InstallModuleDialog(): $CancellablePromise<$models.ModuleView> {
-    return $Call.ByID(2609786325);
+    return $Call.ByID(2609786325).then(($result: any) => {
+        return $$createType38($result);
+    });
 }
 
 /**
  * InstallModuleFile installs an already checked path.
  */
 export function InstallModuleFile(path: string): $CancellablePromise<$models.ModuleView> {
-    return $Call.ByID(3903775639, path);
+    return $Call.ByID(3903775639, path).then(($result: any) => {
+        return $$createType38($result);
+    });
+}
+
+/**
+ * InstallModuleFileWith 按四类带绑定输入安装：bound 给 agent，common/coexist 给 members。
+ */
+export function InstallModuleFileWith(path: string, agent: string, members: string[]): $CancellablePromise<$models.ModuleView> {
+    return $Call.ByID(3440252895, path, agent, members).then(($result: any) => {
+        return $$createType38($result);
+    });
 }
 
 export function InstallUpdate(): $CancellablePromise<string> {
     return $Call.ByID(3729456840);
+}
+
+/**
+ * JoinModule / LeaveModule：当前智能体进入或离开共处类的房间。
+ */
+export function JoinModule(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3048130978, id);
 }
 
 /**
@@ -369,33 +607,47 @@ export function LaunchAgent(slug: string): $CancellablePromise<string> {
     return $Call.ByID(3233688078, slug);
 }
 
-export function ListAgents(): $CancellablePromise<$models.AgentView[] | null> {
-    return $Call.ByID(2029619840);
+export function LeaveModule(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1706151833, id);
 }
 
-export function ListModules(): $CancellablePromise<$models.ModuleView[] | null> {
-    return $Call.ByID(2289348595);
+export function ListAgents(): $CancellablePromise<$models.AgentView[]> {
+    return $Call.ByID(2029619840).then(($result: any) => {
+        return $$createType39($result);
+    });
+}
+
+export function ListModules(): $CancellablePromise<$models.ModuleView[]> {
+    return $Call.ByID(2289348595).then(($result: any) => {
+        return $$createType40($result);
+    });
 }
 
 /**
  * Live2DActionConfig 返回当前智能体的动作配置（文件缺省时按动作表生成一份）。
  */
 export function Live2DActionConfig(slug: string): $CancellablePromise<$models.Live2DActionConfig> {
-    return $Call.ByID(1961665050, slug);
+    return $Call.ByID(1961665050, slug).then(($result: any) => {
+        return $$createType41($result);
+    });
 }
 
 /**
  * Live2DActions 返回当前动作表。任何失败都返回空表：动作不是聊天必需能力。
  */
-export function Live2DActions(slug: string): $CancellablePromise<$models.ActionSpec[] | null> {
-    return $Call.ByID(462705549, slug);
+export function Live2DActions(slug: string): $CancellablePromise<$models.ActionSpec[]> {
+    return $Call.ByID(462705549, slug).then(($result: any) => {
+        return $$createType43($result);
+    });
 }
 
 /**
  * (s *AppService) Live2DExpressions 返回当前模型可用的表情目录；模型不可用返回空表。
  */
-export function Live2DExpressions(slug: string): $CancellablePromise<$models.ExpressionSpec[] | null> {
-    return $Call.ByID(3635342709, slug);
+export function Live2DExpressions(slug: string): $CancellablePromise<$models.ExpressionSpec[]> {
+    return $Call.ByID(3635342709, slug).then(($result: any) => {
+        return $$createType45($result);
+    });
 }
 
 /**
@@ -409,14 +661,18 @@ export function Live2DModelHash(slug: string): $CancellablePromise<string> {
  * Live2DStatus 读取磁盘上的安装状态。没装不是错误，返回 Installed=false。
  */
 export function Live2DStatus(slug: string): $CancellablePromise<$models.Live2DModelInfo> {
-    return $Call.ByID(55160680, slug);
+    return $Call.ByID(55160680, slug).then(($result: any) => {
+        return $$createType36($result);
+    });
 }
 
 /**
  * Live2DView 返回当前智能体的显示参数（文件不存在时给默认值）。
  */
 export function Live2DView(slug: string): $CancellablePromise<$models.Live2DView> {
-    return $Call.ByID(2070620503, slug);
+    return $Call.ByID(2070620503, slug).then(($result: any) => {
+        return $$createType46($result);
+    });
 }
 
 /**
@@ -431,55 +687,157 @@ export function MemoryDigest(): $CancellablePromise<string> {
  * MemoryStats is the read-only memory view: how many days/bytes/lines the
  * agent remembers, where the files live, and the newest summary preview.
  */
-export function MemoryStats(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(1538121884);
+export function MemoryStats(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(1538121884).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
+/**
+ * MetricsAlerts 给页面用：进入模组页/点刷新时拉一次。
+ */
+export function MetricsAlerts(): $CancellablePromise<$models.MetricAlert[]> {
+    return $Call.ByID(1307018200).then(($result: any) => {
+        return $$createType48($result);
+    });
+}
+
+/**
+ * MetricsHistory 给前端 7 天表用。
+ */
+export function MetricsHistory(id: string, days: number): $CancellablePromise<$models.MetricsDay[]> {
+    return $Call.ByID(730478009, id, days).then(($result: any) => {
+        return $$createType50($result);
+    });
+}
+
+/**
+ * ModuleAudit 供面板调用；limit 由前端给（默认 200）。
+ */
+export function ModuleAudit(id: string, limit: number): $CancellablePromise<$models.ModuleAuditView> {
+    return $Call.ByID(3098547409, id, limit).then(($result: any) => {
+        return $$createType51($result);
+    });
 }
 
 /**
  * ModuleCall 让面板手动跑一个动词（P2 验收用；P4/P5 会由链路内部调用）。
  */
-export function ModuleCall(id: string, verb: string, payload: { [_ in string]?: any } | null): $CancellablePromise<$models.ModuleCallResult> {
-    return $Call.ByID(212995930, id, verb, payload);
+export function ModuleCall(id: string, verb: string, payload: { [_ in string]?: any }): $CancellablePromise<$models.ModuleCallResult> {
+    return $Call.ByID(212995930, id, verb, payload).then(($result: any) => {
+        return $$createType52($result);
+    });
 }
 
 /**
  * ModuleFunctions 返回模组页功能栏的数据（实例 + 权限 + 类型声明）。
  */
 export function ModuleFunctions(id: string): $CancellablePromise<$models.ModuleFunctionsView> {
-    return $Call.ByID(2583728955, id);
+    return $Call.ByID(2583728955, id).then(($result: any) => {
+        return $$createType53($result);
+    });
+}
+
+/**
+ * ModuleGates 返回某模组声明的门视图（PBAB 行 badge 与模组页换选用）。
+ */
+export function ModuleGates(id: string): $CancellablePromise<$models.GateView[]> {
+    return $Call.ByID(3369261134, id).then(($result: any) => {
+        return $$createType31($result);
+    });
 }
 
 export function ModuleGateway(): $CancellablePromise<$models.GatewayInfo> {
-    return $Call.ByID(3082250632);
+    return $Call.ByID(3082250632).then(($result: any) => {
+        return $$createType54($result);
+    });
 }
 
 /**
  * ModuleLog reads the tail of the module's own stdout/stderr.
  */
 export function ModuleLog(id: string): $CancellablePromise<$models.ModuleLogView> {
-    return $Call.ByID(817654396, id);
+    return $Call.ByID(817654396, id).then(($result: any) => {
+        return $$createType55($result);
+    });
+}
+
+/**
+ * AppService.ModuleMembers 给模组页的成员表用。
+ */
+export function ModuleMembers(id: string): $CancellablePromise<[$models.MemberInfo[], string]> {
+    return $Call.ByID(1537880681, id).then(($result: any) => {
+        $result[0] = $$createType57($result[0]);
+        return $result;
+    });
+}
+
+/**
+ * ModuleMetrics 返回一个模组的指标（模组页审计卡片用）。
+ */
+export function ModuleMetrics(id: string): $CancellablePromise<$models.ModuleMetricsView> {
+    return $Call.ByID(1092562547, id).then(($result: any) => {
+        return $$createType58($result);
+    });
+}
+
+/**
+ * ModuleMetricsAll 返回全部已安装模组的指标（全局日志页用）。
+ */
+export function ModuleMetricsAll(): $CancellablePromise<$models.ModuleMetricsView[]> {
+    return $Call.ByID(3937719526).then(($result: any) => {
+        return $$createType59($result);
+    });
+}
+
+export function ModulePageSlots(id: string): $CancellablePromise<$models.ModuleSlotView[]> {
+    return $Call.ByID(3822740366, id).then(($result: any) => {
+        return $$createType60($result);
+    });
+}
+
+/**
+ * ModulePresence 返回在场名单：共处读房间，共用就是成员。
+ */
+export function ModulePresence(id: string): $CancellablePromise<string[]> {
+    return $Call.ByID(3765136075, id).then(($result: any) => {
+        return $$createType20($result);
+    });
 }
 
 /**
  * ModuleSettings reads the module's schema and current config.
  */
 export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSettingsView> {
-    return $Call.ByID(2493773763, id);
+    return $Call.ByID(2493773763, id).then(($result: any) => {
+        return $$createType61($result);
+    });
 }
 
 /**
  * ModuleTest 跑一遍 P2 验收脚本：health → detail → run（detail/run 失败不阻断，逐项回报）。
  */
-export function ModuleTest(id: string): $CancellablePromise<$models.ModuleCallResult[] | null> {
-    return $Call.ByID(88721758, id);
+export function ModuleTest(id: string): $CancellablePromise<$models.ModuleCallResult[]> {
+    return $Call.ByID(88721758, id).then(($result: any) => {
+        return $$createType62($result);
+    });
+}
+
+/**
+ * AppService.ModuleViewHTML 给前端 iframe/inline 读取视图片段用。
+ */
+export function ModuleViewHTML(id: string, key: string): $CancellablePromise<string> {
+    return $Call.ByID(847737722, id, key);
 }
 
 /**
  * NannyFacts 只返回 warn/bad，并跳过用户已经清空过的同一件事。
  * 不调用模型；更新检查走 30 分钟缓存，缺缓存时后台补一次，不阻塞面板。
  */
-export function NannyFacts(): $CancellablePromise<$models.NannyFact[] | null> {
-    return $Call.ByID(1247980913);
+export function NannyFacts(): $CancellablePromise<$models.NannyFact[]> {
+    return $Call.ByID(1247980913).then(($result: any) => {
+        return $$createType25($result);
+    });
 }
 
 /**
@@ -575,21 +933,36 @@ export function OpenURL(raw: string): $CancellablePromise<void> {
  * PackProgress 返回当前下载进度（没有下载时是 idle）。
  */
 export function PackProgress(): $CancellablePromise<$models.PackProgress> {
-    return $Call.ByID(3162282076);
+    return $Call.ByID(3162282076).then(($result: any) => {
+        return $$createType63($result);
+    });
 }
 
 /**
  * Packs 返回给界面的包列表：目录信息 + 安装状态。
  */
-export function Packs(): $CancellablePromise<({ [_ in string]?: any } | null)[] | null> {
-    return $Call.ByID(2042700048);
+export function Packs(): $CancellablePromise<{ [_ in string]?: any }[]> {
+    return $Call.ByID(2042700048).then(($result: any) => {
+        return $$createType33($result);
+    });
 }
 
 /**
  * PickArchive 让用户选一个存档并立刻预检。取消选择时返回 nil, nil。
  */
 export function PickArchive(): $CancellablePromise<$models.ArchiveInfo | null> {
-    return $Call.ByID(2417999843);
+    return $Call.ByID(2417999843).then(($result: any) => {
+        return $$createType64($result);
+    });
+}
+
+/**
+ * PickArchiveBatch 让用户一次选多个存档并逐个预检；取消时返回空切片。
+ */
+export function PickArchiveBatch(): $CancellablePromise<$models.ArchiveInfo[]> {
+    return $Call.ByID(698750773).then(($result: any) => {
+        return $$createType65($result);
+    });
 }
 
 /**
@@ -625,12 +998,16 @@ export function Ping(): $CancellablePromise<string> {
 /**
  * Presence returns the current state for the frontend badge.
  */
-export function Presence(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(1011482735);
+export function Presence(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(1011482735).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 export function ProbeCacheStat(): $CancellablePromise<$models.ProbeCacheStat> {
-    return $Call.ByID(2025445380);
+    return $Call.ByID(2025445380).then(($result: any) => {
+        return $$createType12($result);
+    });
 }
 
 export function QuitControl(): $CancellablePromise<void> {
@@ -649,8 +1026,10 @@ export function ReadLive2DCapability(slug: string): $CancellablePromise<string> 
  * the same log for selector and agent processes; per-agent logs arrive with the
  * kernel/module layer.
  */
-export function ReadLog(limit: number): $CancellablePromise<string[] | null> {
-    return $Call.ByID(2650266520, limit);
+export function ReadLog(limit: number): $CancellablePromise<string[]> {
+    return $Call.ByID(2650266520, limit).then(($result: any) => {
+        return $$createType20($result);
+    });
 }
 
 /**
@@ -664,14 +1043,27 @@ export function RecordAction(slug: string, id: string, $class: string, source: s
  * RegenerateCustomStyle 用智能体已保存的模型设置重新生成一次情绪底子。
  */
 export function RegenerateCustomStyle(slug: string): $CancellablePromise<$models.CustomStyleProfile | null> {
-    return $Call.ByID(2861685484, slug);
+    return $Call.ByID(2861685484, slug).then(($result: any) => {
+        return $$createType3($result);
+    });
 }
 
 /**
  * RegisterModuleFunction 注册实例（当前由面板/测试调用；后续 HTTP 入口复用同一实现）。
  */
 export function RegisterModuleFunction(id: string, kind: string, local: string, name: string): $CancellablePromise<$models.FunctionInstance> {
-    return $Call.ByID(2793934719, id, kind, local, name);
+    return $Call.ByID(2793934719, id, kind, local, name).then(($result: any) => {
+        return $$createType66($result);
+    });
+}
+
+/**
+ * RelationCards 返回当前智能体的全部对象卡（按最近见面倒序）。
+ */
+export function RelationCards(): $CancellablePromise<$models.RelationCard[]> {
+    return $Call.ByID(3914964425).then(($result: any) => {
+        return $$createType68($result);
+    });
 }
 
 /**
@@ -679,21 +1071,31 @@ export function RegisterModuleFunction(id: string, kind: string, local: string, 
  * take effect without restarting the agent process.
  */
 export function ReloadKernel(): $CancellablePromise<$models.LLMConfigView> {
-    return $Call.ByID(4187482710);
+    return $Call.ByID(4187482710).then(($result: any) => {
+        return $$createType32($result);
+    });
 }
 
 /**
  * RemoveLive2D 删掉整个 live2d/<slug>，回到空态。
  */
 export function RemoveLive2D(slug: string): $CancellablePromise<$models.Live2DModelInfo> {
-    return $Call.ByID(1110619498, slug);
+    return $Call.ByID(1110619498, slug).then(($result: any) => {
+        return $$createType36($result);
+    });
+}
+
+export function RemoveModulePageSlot(id: string, slotID: string): $CancellablePromise<void> {
+    return $Call.ByID(1125462005, id, slotID);
 }
 
 /**
  * RemovePack 删除已安装的包（连同模型文件）。
  */
-export function RemovePack(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(1582499447, id);
+export function RemovePack(id: string): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(1582499447, id).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
@@ -704,14 +1106,43 @@ export function ResetBackground(): $CancellablePromise<void> {
 }
 
 /**
+ * ResetModuleFunction 清掉一个实例的连续拒绝记录（三振后手动重置用）。
+ */
+export function ResetModuleFunction(id: string, instance: string): $CancellablePromise<void> {
+    return $Call.ByID(1241444793, id, instance);
+}
+
+/**
+ * RestartModule 是设置保存后「重启才生效」的落点：先停（没在跑也当成功）再启。
+ */
+export function RestartModule(id: string): $CancellablePromise<$models.ModuleView> {
+    return $Call.ByID(201450821, id).then(($result: any) => {
+        return $$createType38($result);
+    });
+}
+
+/**
  * RunNannyWiring 对一个已落盘的探测包跑一轮视觉接线。
  */
 export function RunNannyWiring(dir: string): $CancellablePromise<$models.WiringReply> {
-    return $Call.ByID(252795291, dir);
+    return $Call.ByID(252795291, dir).then(($result: any) => {
+        return $$createType69($result);
+    });
+}
+
+/**
+ * RunProactiveAction 是计划任务/面板触发的主动 run；与 <<act:…>> 共用 runAction。
+ */
+export function RunProactiveAction(id: string, instance: string, action: string, params: { [_ in string]?: any }): $CancellablePromise<$models.ProactiveActionResult> {
+    return $Call.ByID(516685782, id, instance, action, params).then(($result: any) => {
+        return $$createType70($result);
+    });
 }
 
 export function RuntimeInfo(): $CancellablePromise<$models.RuntimeInfo> {
-    return $Call.ByID(1633320346);
+    return $Call.ByID(1633320346).then(($result: any) => {
+        return $$createType71($result);
+    });
 }
 
 /**
@@ -719,7 +1150,9 @@ export function RuntimeInfo(): $CancellablePromise<$models.RuntimeInfo> {
  * leave this machine.
  */
 export function SaveBackground(dataURL: string, opacity: number): $CancellablePromise<$models.Appearance> {
-    return $Call.ByID(2368386075, dataURL, opacity);
+    return $Call.ByID(2368386075, dataURL, opacity).then(($result: any) => {
+        return $$createType19($result);
+    });
 }
 
 /**
@@ -727,7 +1160,9 @@ export function SaveBackground(dataURL: string, opacity: number): $CancellablePr
  * without restarting the control panel. An empty key keeps the old key.
  */
 export function SaveLLMConfig(apiKey: string, baseURL: string, model: string): $CancellablePromise<$models.LLMConfigView> {
-    return $Call.ByID(160545752, apiKey, baseURL, model);
+    return $Call.ByID(160545752, apiKey, baseURL, model).then(($result: any) => {
+        return $$createType32($result);
+    });
 }
 
 /**
@@ -738,7 +1173,9 @@ export function SaveLive2DActionConfig(slug: string, cfg: $models.Live2DActionCo
 }
 
 export function SaveLive2DConfig(slug: string, cfg: $models.Live2DConfig): $CancellablePromise<$models.Live2DConfig> {
-    return $Call.ByID(2647779369, slug, cfg);
+    return $Call.ByID(2647779369, slug, cfg).then(($result: any) => {
+        return $$createType72($result);
+    });
 }
 
 /**
@@ -751,8 +1188,10 @@ export function SaveLive2DView(slug: string, view: $models.Live2DView): $Cancell
 /**
  * SaveModuleSettings validates and writes the module's config.json.
  */
-export function SaveModuleSettings(id: string, values: { [_ in string]?: any } | null): $CancellablePromise<$models.ModuleSettingsView> {
-    return $Call.ByID(3311553342, id, values);
+export function SaveModuleSettings(id: string, values: { [_ in string]?: any }): $CancellablePromise<$models.ModuleSettingsView> {
+    return $Call.ByID(3311553342, id, values).then(($result: any) => {
+        return $$createType61($result);
+    });
 }
 
 /**
@@ -760,35 +1199,55 @@ export function SaveModuleSettings(id: string, values: { [_ in string]?: any } |
  * 写完顺手做一次修剪（每模型 5 次、总量 200 MB）。
  */
 export function SaveProbeBatch(req: $models.ProbeBatchReq): $CancellablePromise<$models.ProbeBatchInfo> {
-    return $Call.ByID(521439877, req);
+    return $Call.ByID(521439877, req).then(($result: any) => {
+        return $$createType73($result);
+    });
+}
+
+/**
+ * SaveTheme stores the panel theme for this agent.主题跟着智能体走，
+ * 同一个人换智能体时会看到各自的口味，而不是全局面板一套。
+ */
+export function SaveTheme(theme: string): $CancellablePromise<$models.Appearance> {
+    return $Call.ByID(2786600472, theme).then(($result: any) => {
+        return $$createType19($result);
+    });
 }
 
 /**
  * SaveTypography stores font family and zoom level (100 / 110 / 120).
  */
 export function SaveTypography(font: string, fontSize: number): $CancellablePromise<$models.Appearance> {
-    return $Call.ByID(730804738, font, fontSize);
+    return $Call.ByID(730804738, font, fontSize).then(($result: any) => {
+        return $$createType19($result);
+    });
 }
 
 /**
  * SaveVoiceConfig 写入整份语音配置；只做归一化与落盘，不启动任何引擎。
  */
-export function SaveVoiceConfig(payload: { [_ in string]?: any } | null): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(3753770521, payload);
+export function SaveVoiceConfig(payload: { [_ in string]?: any }): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(3753770521, payload).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * Scene 是当前场景（默认 BAB）与历史段。设置页与窗口标题都读它。
  */
 export function Scene(): $CancellablePromise<$models.SceneState> {
-    return $Call.ByID(1809955962);
+    return $Call.ByID(1809955962).then(($result: any) => {
+        return $$createType74($result);
+    });
 }
 
 /**
  * SendChat is the one method the chat page needs from the Go kernel.
  */
 export function SendChat(text: string): $CancellablePromise<$models.ChatReply> {
-    return $Call.ByID(2777292526, text);
+    return $Call.ByID(2777292526, text).then(($result: any) => {
+        return $$createType18($result);
+    });
 }
 
 export function SetActionBusy(slug: string, busy: boolean): $CancellablePromise<void> {
@@ -796,7 +1255,9 @@ export function SetActionBusy(slug: string, busy: boolean): $CancellablePromise<
 }
 
 export function SetAvatar(slug: string, dataURL: string): $CancellablePromise<$models.AgentView> {
-    return $Call.ByID(2322442587, slug, dataURL);
+    return $Call.ByID(2322442587, slug, dataURL).then(($result: any) => {
+        return $$createType13($result);
+    });
 }
 
 /**
@@ -816,7 +1277,14 @@ export function SetChatActivity(kind: string, active: boolean): $CancellableProm
 }
 
 /**
- * SetModuleEnabled 是第 1 栏的启用开关。
+ * SetGateAdopters 是「换选」的写入端：哪些智能体走这扇门的新实现。
+ */
+export function SetGateAdopters(name: string, slugs: string[]): $CancellablePromise<void> {
+    return $Call.ByID(3113421883, name, slugs);
+}
+
+/**
+ * SetModuleEnabled 是第 1 栏的启用开关。门/非绑定类没有模组页，启用即顺带把它跑起来。
  */
 export function SetModuleEnabled(id: string, on: boolean): $CancellablePromise<void> {
     return $Call.ByID(1197917347, id, on);
@@ -827,6 +1295,13 @@ export function SetModuleEnabled(id: string, on: boolean): $CancellablePromise<v
  */
 export function SetModuleFunctionPermission(id: string, instance: string, perm: string, on: boolean): $CancellablePromise<void> {
     return $Call.ByID(1303506573, id, instance, perm, on);
+}
+
+/**
+ * SetModuleMembers 给共用/共处类选成员（只认已存在的智能体）。
+ */
+export function SetModuleMembers(id: string, members: string[]): $CancellablePromise<void> {
+    return $Call.ByID(1861074441, id, members);
 }
 
 /**
@@ -849,25 +1324,33 @@ export function SetReplying(active: boolean): $CancellablePromise<void> {
  * 记一条系统事件（内核没起时只落文件，下次启动照常读）。slug 为空时用本窗口的。
  */
 export function SetScene(slug: string, name: string): $CancellablePromise<$models.SceneState> {
-    return $Call.ByID(1031368666, slug, name);
+    return $Call.ByID(1031368666, slug, name).then(($result: any) => {
+        return $$createType74($result);
+    });
 }
 
 /**
  * Speak 合成一段朗读，返回 {audio(base64), mime, engine, cached, ms}。
  */
-export function Speak(text: string, voice: string): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(4157804420, text, voice);
+export function Speak(text: string, voice: string): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(4157804420, text, voice).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 export function StartModule(id: string): $CancellablePromise<$models.ModuleView> {
-    return $Call.ByID(1494678990, id);
+    return $Call.ByID(1494678990, id).then(($result: any) => {
+        return $$createType38($result);
+    });
 }
 
 /**
  * StartPack 开始下载一个包；同一时间只允许一个。
  */
-export function StartPack(id: string): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(123400155, id);
+export function StartPack(id: string): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(123400155, id).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 export function StopModule(id: string): $CancellablePromise<void> {
@@ -877,22 +1360,28 @@ export function StopModule(id: string): $CancellablePromise<void> {
 /**
  * SuggestTitles asks the nanny for a few ways the agent could address the user.
  */
-export function SuggestTitles(req: $models.CreateDraft): $CancellablePromise<string[] | null> {
-    return $Call.ByID(3585492895, req);
+export function SuggestTitles(req: $models.CreateDraft): $CancellablePromise<string[]> {
+    return $Call.ByID(3585492895, req).then(($result: any) => {
+        return $$createType20($result);
+    });
 }
 
 /**
  * TTSCacheStats 给设置页/详情用：几个文件、多大。
  */
-export function TTSCacheStats(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(4210774306);
+export function TTSCacheStats(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(4210774306).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * TakePendingActions 取走模型这一轮要求播的动作；取走即清空，过期的不补播。
  */
-export function TakePendingActions(slug: string): $CancellablePromise<$models.ActionSpec[] | null> {
-    return $Call.ByID(283523267, slug);
+export function TakePendingActions(slug: string): $CancellablePromise<$models.ActionSpec[]> {
+    return $Call.ByID(283523267, slug).then(($result: any) => {
+        return $$createType43($result);
+    });
 }
 
 /**
@@ -900,8 +1389,10 @@ export function TakePendingActions(slug: string): $CancellablePromise<$models.Ac
  * each message is also already in the history file, so a missed poll loses the
  * bubble but not the line.
  */
-export function TakeProactive(): $CancellablePromise<$models.ChatMessage[] | null> {
-    return $Call.ByID(525567366);
+export function TakeProactive(): $CancellablePromise<$models.ChatMessage[]> {
+    return $Call.ByID(525567366).then(($result: any) => {
+        return $$createType9($result);
+    });
 }
 
 /**
@@ -915,8 +1406,10 @@ export function TestNanny(apiKey: string, baseURL: string, model: string): $Canc
 /**
  * Transcribe 接收前端录好的 WAV（base64），返回 {text, engine, ms}。
  */
-export function Transcribe(audioBase64: string, language: string): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(769206581, audioBase64, language);
+export function Transcribe(audioBase64: string, language: string): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(769206581, audioBase64, language).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
@@ -935,7 +1428,9 @@ export function Uninstall(): $CancellablePromise<void> {
  * under <data>/module_backups/.
  */
 export function UninstallModule(id: string): $CancellablePromise<$models.ModuleUninstallResult> {
-    return $Call.ByID(3456833364, id);
+    return $Call.ByID(3456833364, id).then(($result: any) => {
+        return $$createType75($result);
+    });
 }
 
 /**
@@ -949,28 +1444,46 @@ export function UnregisterModuleFunction(id: string, instance: string, reason: s
  * UseBackground switches to one gallery image; empty = shipped default.
  */
 export function UseBackground(name: string): $CancellablePromise<$models.Appearance> {
-    return $Call.ByID(3921615349, name);
+    return $Call.ByID(3921615349, name).then(($result: any) => {
+        return $$createType19($result);
+    });
+}
+
+/**
+ * VisibleFunctions 返回某个智能体菜单里应出现的「功能层」行。
+ * 规则：只算已启用的模组；框架包（没有 functions）不进菜单；按类判可见性。
+ */
+export function VisibleFunctions(slug: string): $CancellablePromise<$models.VisibleFunctionView[]> {
+    return $Call.ByID(3613153861, slug).then(($result: any) => {
+        return $$createType77($result);
+    });
 }
 
 /**
  * VoiceConfig 读取当前智能体的语音偏好。
  */
-export function VoiceConfig(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(359008346);
+export function VoiceConfig(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(359008346).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * 给前端一个「录音上限」的数字，避免两边写死。
  */
-export function VoiceLimits(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(2990409748);
+export function VoiceLimits(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(2990409748).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
  * VoicePacks 给设置页的离线包槽位：现在一律「没有下载器」。
  */
-export function VoicePacks(): $CancellablePromise<{ [_ in string]?: any } | null> {
-    return $Call.ByID(3488353098);
+export function VoicePacks(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(3488353098).then(($result: any) => {
+        return $$createType4($result);
+    });
 }
 
 /**
@@ -979,3 +1492,83 @@ export function VoicePacks(): $CancellablePromise<{ [_ in string]?: any } | null
 export function WriteLive2DCapability(slug: string, body: string): $CancellablePromise<boolean> {
     return $Call.ByID(2062601979, slug, body);
 }
+
+// Private type creation functions
+const $$createType0 = $models.AboutInfo.createFrom;
+const $$createType1 = $models.ModuleSlotView.createFrom;
+const $$createType2 = $models.CustomStyleProfile.createFrom;
+const $$createType3 = $Create.Nullable($$createType2);
+const $$createType4 = $Create.Map($Create.Any, $Create.Any);
+const $$createType5 = $models.AppearanceImage.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = $models.ArchiveProgress.createFrom;
+const $$createType8 = $models.ChatMessage.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = $models.ModuleCheck.createFrom;
+const $$createType11 = $models.UpdateInfo.createFrom;
+const $$createType12 = $models.ProbeCacheStat.createFrom;
+const $$createType13 = $models.AgentView.createFrom;
+const $$createType14 = $models.ConversationView.createFrom;
+const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = $models.conversationLine.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = $models.ChatReply.createFrom;
+const $$createType19 = $models.Appearance.createFrom;
+const $$createType20 = $Create.Array($Create.Any);
+const $$createType21 = $models.DiaryEntry.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = $models.SmallBrainResult.createFrom;
+const $$createType24 = $models.NannyFact.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = $models.DriveSnapshot.createFrom;
+const $$createType27 = $models.emotionDebug.createFrom;
+const $$createType28 = $models.FolderEntry.createFrom;
+const $$createType29 = $Create.Array($$createType28);
+const $$createType30 = $models.GateView.createFrom;
+const $$createType31 = $Create.Array($$createType30);
+const $$createType32 = $models.LLMConfigView.createFrom;
+const $$createType33 = $Create.Array($$createType4);
+const $$createType34 = $models.ImportResult.createFrom;
+const $$createType35 = $Create.Array($$createType34);
+const $$createType36 = $models.Live2DModelInfo.createFrom;
+const $$createType37 = $models.ArchiveInfo.createFrom;
+const $$createType38 = $models.ModuleView.createFrom;
+const $$createType39 = $Create.Array($$createType13);
+const $$createType40 = $Create.Array($$createType38);
+const $$createType41 = $models.Live2DActionConfig.createFrom;
+const $$createType42 = $models.ActionSpec.createFrom;
+const $$createType43 = $Create.Array($$createType42);
+const $$createType44 = $models.ExpressionSpec.createFrom;
+const $$createType45 = $Create.Array($$createType44);
+const $$createType46 = $models.Live2DView.createFrom;
+const $$createType47 = $models.MetricAlert.createFrom;
+const $$createType48 = $Create.Array($$createType47);
+const $$createType49 = $models.MetricsDay.createFrom;
+const $$createType50 = $Create.Array($$createType49);
+const $$createType51 = $models.ModuleAuditView.createFrom;
+const $$createType52 = $models.ModuleCallResult.createFrom;
+const $$createType53 = $models.ModuleFunctionsView.createFrom;
+const $$createType54 = $models.GatewayInfo.createFrom;
+const $$createType55 = $models.ModuleLogView.createFrom;
+const $$createType56 = $models.MemberInfo.createFrom;
+const $$createType57 = $Create.Array($$createType56);
+const $$createType58 = $models.ModuleMetricsView.createFrom;
+const $$createType59 = $Create.Array($$createType58);
+const $$createType60 = $Create.Array($$createType1);
+const $$createType61 = $models.ModuleSettingsView.createFrom;
+const $$createType62 = $Create.Array($$createType52);
+const $$createType63 = $models.PackProgress.createFrom;
+const $$createType64 = $Create.Nullable($$createType37);
+const $$createType65 = $Create.Array($$createType37);
+const $$createType66 = $models.FunctionInstance.createFrom;
+const $$createType67 = $models.RelationCard.createFrom;
+const $$createType68 = $Create.Array($$createType67);
+const $$createType69 = $models.WiringReply.createFrom;
+const $$createType70 = $models.ProactiveActionResult.createFrom;
+const $$createType71 = $models.RuntimeInfo.createFrom;
+const $$createType72 = $models.Live2DConfig.createFrom;
+const $$createType73 = $models.ProbeBatchInfo.createFrom;
+const $$createType74 = $models.SceneState.createFrom;
+const $$createType75 = $models.ModuleUninstallResult.createFrom;
+const $$createType76 = $models.VisibleFunctionView.createFrom;
+const $$createType77 = $Create.Array($$createType76);

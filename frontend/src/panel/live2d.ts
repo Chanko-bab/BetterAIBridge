@@ -8,8 +8,11 @@
  */
 
 import {AppService} from "../../bindings/betteraibridge";
+import {Events} from "@wailsio/runtime";
 import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage, type Live2DStageHandle, type StageAction, type ExpressionSpec} from "../live2d-stage";
+import {BodyBridge, type BodyCommand} from "../live2d/body/bridge";
+import {DEBUG_EMOTION_KEYS, type DebugEmotionValues} from "../live2d/body/debug-emotion";
 import {runPreExtract, runDeepExtract} from "../tether/probeRunner";
 import {toCalib} from "../tether/probe";
 import type {ActionSpec, Live2DModelInfo} from "../../bindings/betteraibridge/models";
@@ -21,6 +24,19 @@ import {openWiringModal} from "./live2d-page/wiring";
 import {mountBackgroundBox} from "./live2d-page/mount/background";
 import {mountTetherSliders} from "./live2d-page/mount/tether";
 import {mountViewControls} from "./live2d-page/mount/view";
+import {onVoicePlaybackChange} from "./voice";
+
+let activeBodyBridge: BodyBridge | null = null;
+let bodyCommandBound = false;
+const ensureBodyCommandListener = () => {
+    if (bodyCommandBound) return;
+    bodyCommandBound = true;
+    Events.On("body:command", (ev: {data?: unknown}) => {
+        const cmd = ev?.data as BodyCommand | undefined;
+        if (!cmd || !activeBodyBridge) return;
+        void activeBodyBridge.handleCommand(cmd);
+    });
+};
 
 // 立绘页：模型挂载、标定表、动作/表情/背景/几何绑定与空闲自动动作。
 // 状态与关系统一收在一个实例里，模块只暴露 render / park 两个口子。
@@ -31,10 +47,15 @@ export function createLive2DPage(ctx: PanelCtx) {
     /** 几何拖动 → 参数调试 Drawer 的回调；舞台可能晚于侧栏创建，故存一份在模块级，ready 时补注册 */
     let tetherDofHook: ((lineId: string, dofKey: string, value: number) => void) | null = null;
     let live2dScheduler: ActionScheduler | null = null;
+    let live2dBodyBridge: BodyBridge | null = null;
     let live2dActionPoll: number | null = null;
     let live2dPageToken = 0;
     let live2dVoiceAnalyser: AnalyserNode | null = null;
     let live2dVoicePlaying = false;
+    let live2dVoiceUnsub: (() => void) | null = null;
+    let live2dEmotionPoll: number | null = null;
+    let live2dEmotionPolling = false;
+    let live2dEmotionFeedPaused = false;
     const live2dSlug = () => new URLSearchParams(location.search).get("slug") || "";
 
     const live2dBytes = (n: number) => {
@@ -101,8 +122,65 @@ export function createLive2DPage(ctx: PanelCtx) {
         }
     };
 
+    const stopEmotionFeed = () => {
+        if (live2dEmotionPoll !== null) {
+            window.clearInterval(live2dEmotionPoll);
+            live2dEmotionPoll = null;
+        }
+    };
+
+    const feedEmotionsOnce = async () => {
+        if (live2dEmotionPolling || live2dEmotionFeedPaused || document.visibilityState === "hidden") return;
+        const stage = live2dStage;
+        if (!stage || !stage.isReady) return;
+        live2dEmotionPolling = true;
+        try {
+            const state = await AppService.EmotionState();
+            const values = (state as { values?: Record<string, unknown> } | null)?.values;
+            if (!values || live2dStage !== stage || live2dEmotionFeedPaused) return;
+            const next = {} as DebugEmotionValues;
+            for (const key of DEBUG_EMOTION_KEYS) {
+                const raw = Number(values[key]);
+                if (!Number.isFinite(raw)) return;
+                next[key] = raw;
+            }
+            const body = stage.body();
+            if (!live2dEmotionFeedPaused) body.setAutoGod(true);
+            const brain = (state as { brainEval?: { seq?: number; changes?: Record<string, number> } } | null)?.brainEval;
+            if (brain) body.setBrainEval(Number(brain.seq) || 0, brain.changes ?? null);
+            body.setEmotions(next);
+        } catch {
+            // 内核尚未就绪或状态暂不可读时静默跳过，下一拍再试。
+        } finally {
+            live2dEmotionPolling = false;
+        }
+    };
+
+    const syncEmotionFeed = () => {
+        const should = !!live2dStage && !live2dEmotionFeedPaused && document.visibilityState !== "hidden";
+        if (should && live2dEmotionPoll === null) {
+            live2dEmotionPoll = window.setInterval(() => { void feedEmotionsOnce(); }, 100);
+            void feedEmotionsOnce();
+        } else if (!should) {
+            stopEmotionFeed();
+        }
+    };
+
+    document.addEventListener("visibilitychange", syncEmotionFeed);
+
     const discardLive2D = () => {
         stopActionPoll();
+        stopEmotionFeed();
+        if (live2dVoiceUnsub) {
+            live2dVoiceUnsub();
+            live2dVoiceUnsub = null;
+        }
+        if (live2dBodyBridge) {
+            const bridge = live2dBodyBridge;
+            live2dBodyBridge = null;
+            if (activeBodyBridge === bridge) activeBodyBridge = null;
+            bridge.stop();
+        }
         // 只重置调度器，不要置空：动作条挂载时刚创建，置空会让按钮彻底失效。
         live2dScheduler?.reset();
         if (live2dStage) {
@@ -115,6 +193,7 @@ export function createLive2DPage(ctx: PanelCtx) {
 
     const parkLive2D = () => {
         stopActionPoll();
+        stopEmotionFeed();
         live2dScheduler?.reset();
         live2dStage?.detach();
     };
@@ -134,6 +213,32 @@ export function createLive2DPage(ctx: PanelCtx) {
         source,
     });
 
+    const startBodyBridge = (handle: Live2DStageHandle) => {
+        live2dBodyBridge?.stop();
+        if (live2dVoiceUnsub) live2dVoiceUnsub();
+        live2dVoiceUnsub = onVoicePlaybackChange((playing) => {
+            if (live2dStage === handle && live2dStage.isReady) live2dStage.body().setSpeechActive(playing);
+        });
+        ensureBodyCommandListener();
+        const bridge = new BodyBridge({
+            stage: handle,
+            baseURL: async () => {
+                try {
+                    const base = await AppService.KernelBaseURL();
+                    if (base) return base;
+                } catch {
+                    // 内核还没起来时退回 runtime 里缓存的端口
+                }
+                const port = ctx.runtime?.kernelPort;
+                return port ? `http://127.0.0.1:${port}` : "";
+            },
+            onError: (err) => console.debug("[live2d][body-bridge]", err),
+        });
+        live2dBodyBridge = bridge;
+        activeBodyBridge = bridge;
+        bridge.start();
+    };
+
     const attachLive2D = async (stage: HTMLElement, target: string, info: Live2DModelInfo, token: number) => {
         const caption = stage.querySelector<HTMLElement>(".l2d-stage-cap");
         const key = `${target}|${info.model3}|${info.installedAt}`;
@@ -143,6 +248,8 @@ export function createLive2DPage(ctx: PanelCtx) {
                 live2dStage.setPaused(false);
                 live2dStage.setVoiceAnalyser(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
                 stage.classList.add("is-live");
+                if (!live2dBodyBridge) startBodyBridge(live2dStage);
+                syncEmotionFeed();
                 return;
             }
             discardLive2D();
@@ -178,6 +285,8 @@ export function createLive2DPage(ctx: PanelCtx) {
             (window as unknown as { __babLive2DStage?: Live2DStageHandle }).__babLive2DStage = handle;
             if (tetherDofHook) handle.onTetherDof(tetherDofHook);
             live2dStageKey = key;
+            startBodyBridge(handle);
+            syncEmotionFeed();
             // 已标定过的模型：直接对接（分段仿射），不用每次重测。
             const savedCalib = loadCalib(info);
             if (Object.keys(savedCalib).length) handle.setCalib(savedCalib);
@@ -295,7 +404,17 @@ export function createLive2DPage(ctx: PanelCtx) {
         // 侧栏三块各自成模块，状态用 getStage() / isCurrent() 显式注入，不再直读闭包。
         const isCurrent = (t: number) => t === live2dPageToken;
         void mountViewControls({side, target, token, getStage: () => live2dStage, isCurrent});
-        mountTetherSliders({side, getStage: () => live2dStage, setDofHook: (h) => { tetherDofHook = h; }});
+        mountTetherSliders({
+            side,
+            getStage: () => live2dStage,
+            setDofHook: (h) => { tetherDofHook = h; },
+            onPreviewChange: (active) => {
+                live2dEmotionFeedPaused = active;
+                if (active) live2dBodyBridge?.suspend();
+                else live2dBodyBridge?.resume();
+                syncEmotionFeed();
+            },
+        });
         void mountBackgroundBox({side, target, stageEl: stage, token, isCurrent});
         void attachLive2D(stage, target, info, token);
         startActionPoll(target, token);

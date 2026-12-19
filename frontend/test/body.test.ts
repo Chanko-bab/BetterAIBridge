@@ -1,0 +1,284 @@
+import { describe, expect, it, vi } from "vitest";
+import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
+import { DynamicsLayer } from "../src/tether/dynamics";
+import { cs } from "../src/tether/coordinateSystem";
+import { BodyRuntime, bodyCatalog, loadBodyCatalog, solveIntensity, validateBodyCatalog } from "../src/live2d/body";
+import type { BodyCatalog } from "../src/live2d/body";
+
+function fakeHost(hasParam: (id: string) => boolean = () => true): {
+    host: RuntimeHost;
+    values: Map<string, number>;
+    writes: () => number;
+} {
+    const values = new Map<string, number>();
+    let writes = 0;
+    return {
+        values,
+        writes: () => writes,
+        host: {
+            hasParam,
+            writeParam: (id, value) => {
+                writes += 1;
+                values.set(id, value);
+            },
+        },
+    };
+}
+
+function rangeOf(key: string): readonly [number, number] {
+    const dot = key.indexOf(".");
+    const line = cs.lines.find((item) => item.id === key.slice(0, dot));
+    const dof = line?.dofs.find((item) => item.key === key.slice(dot + 1));
+    if (!dof) throw new Error(`unknown dof: ${key}`);
+    return dof.range;
+}
+
+function normOf(key: string, geom: number): number {
+    const [lo, hi] = rangeOf(key);
+    const mid = (lo + hi) / 2;
+    const half = (hi - lo) / 2;
+    return (geom - mid) / half;
+}
+
+const miniCatalog: BodyCatalog = {
+    version: 1,
+    gods: [
+        { id: "g1", label: "一", targets: { "HeadLine.y": 0.4, "ShoulderLine.y": -0.2 } },
+        { id: "g2", label: "二", targets: {} },
+    ],
+    forms: [
+        {
+            id: "off", label: "偏", mode: "offset",
+            enter: { fromGod: "g1", how: { type: "spring" } },
+            exit: { toGod: "g1", how: { type: "spring" } },
+            durationMs: 1000,
+            curves: { "HeadLine.y": [{ atMs: 0, value: 0.2 }, { atMs: 1000, value: 0.2 }] },
+        },
+        {
+            id: "abs", label: "绝", mode: "absolute",
+            enter: { fromGod: "g1", how: { type: "spring" } },
+            exit: { toGod: "g2", how: { type: "spring" } },
+            durationMs: 1000,
+            curves: { "HeadLine.y": [{ atMs: 0, value: 0.2 }, { atMs: 1000, value: 0.2 }] },
+        },
+    ],
+    faces: [
+        { id: "f1", label: "脸", targets: { "FaceRedLine.red": 0.5 } },
+    ],
+};
+
+describe("身体目录", () => {
+    it("默认目录通过校验且包含 12 神、20 个旧形/三段形与 12 个默认动态形", () => {
+        expect(validateBodyCatalog(bodyCatalog)).toEqual([]);
+        expect(bodyCatalog.gods).toHaveLength(12);
+        expect(bodyCatalog.forms).toHaveLength(32);
+        expect(bodyCatalog.forms.filter((f) => f.kind === "dynamic")).toHaveLength(12);
+        expect(bodyCatalog.faces).toHaveLength(2);
+        expect(loadBodyCatalog()).toEqual(bodyCatalog);
+    });
+
+    it("拒绝不存在的 DOF、越界值、错误的神引用以及脸部写头身", () => {
+        const bad = structuredClone(miniCatalog) as BodyCatalog & { gods: Array<Record<string, unknown>> };
+        bad.gods[0].targets = { "NoLine.x": 0.2 };
+        expect(validateBodyCatalog(bad).some((e) => e.includes("NoLine.x"))).toBe(true);
+
+        const badRange = structuredClone(miniCatalog);
+        badRange.faces[0].targets["FaceRedLine.red"] = 2;
+        expect(validateBodyCatalog(badRange).some((e) => e.includes("FaceRedLine.red"))).toBe(true);
+
+        const badGod = structuredClone(miniCatalog);
+        badGod.forms[0].enter.fromGod = "ghost";
+        expect(validateBodyCatalog(badGod).some((e) => e.includes("ghost"))).toBe(true);
+
+        const badFace = structuredClone(miniCatalog);
+        badFace.faces[0].targets["HeadLine.y"] = 0.2;
+        expect(validateBodyCatalog(badFace).some((e) => e.includes("HeadLine.y"))).toBe(true);
+
+        const badAlias = structuredClone(miniCatalog);
+        badAlias.gods[0].aliases = ["二"];
+        expect(validateBodyCatalog(badAlias).length).toBeGreaterThan(0);
+    });
+});
+
+describe("强度解算", () => {
+    it("s0 按 0.5 + 0.5E + 0.3T 计算并乘档位幅度", () => {
+        expect(solveIntensity(0, 0, "anime")).toBeCloseTo(0.5 * 1.15, 6);
+        expect(solveIntensity(1, 0, "anime")).toBeCloseTo(1.0 * 1.15, 6);
+        expect(solveIntensity(0, 1, "anime")).toBeCloseTo(0.8 * 1.15, 6);
+        expect(solveIntensity(1, 1, "anime")).toBeCloseTo(1.3 * 1.15, 6);
+        expect(solveIntensity(0, -1, "anime")).toBeCloseTo(0.2 * 1.15, 6);
+        expect(solveIntensity(0, 0, "realistic")).toBeCloseTo(0.5 * 0.75, 6);
+        expect(solveIntensity(0, 0, "streamer")).toBeCloseTo(0.5 * 0.95, 6);
+    });
+});
+
+describe("BodyRuntime", () => {
+    it("默认从 neutral 开始；神切换只改目标，由动态层弹簧平滑", () => {
+        const { host } = fakeHost();
+        const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
+        const body = new BodyRuntime(rt);
+        expect(body.snapshot().god).toBe("neutral");
+
+        body.setFace("blush");
+        const target = normOf("FaceRedLine.red", rt.targetState().FaceRedLine.red);
+        expect(target).toBeGreaterThan(0.1);
+        rt.tick(1 / 60);
+        const first = normOf("FaceRedLine.red", rt.state().FaceRedLine.red);
+        expect(first).toBeGreaterThan(0);
+        expect(first).toBeLessThan(target * 0.5);
+        for (let i = 0; i < 180; i++) {
+            body.tick(1000 / 60);
+            rt.tick(1 / 60);
+        }
+        expect(normOf("FaceRedLine.red", rt.state().FaceRedLine.red)).toBeCloseTo(target, 1);
+        expect(rt.debugDynamics()?.residual["FaceRedLine.red"] ?? 0).toBe(0);
+        expect(Number.isFinite(rt.state().FaceRedLine.red)).toBe(true);
+    });
+
+    it("形自然播完进入 exit.toGod（可与 enter.fromGod 不同），不回零", () => {
+        const { host } = fakeHost();
+        const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
+        const body = new BodyRuntime(rt, { dynamicForms: false });
+        expect(body.enterForm("look_away")).toBe(true);
+        expect(body.snapshot().form).toBe("look_away");
+        body.tick(100);
+        expect(body.snapshot().formElapsedMs).toBeCloseTo(100, 3);
+        body.tick(1400);
+        expect(body.snapshot().form).toBeNull();
+        expect(body.snapshot().god).toBe("confident");
+        const target = normOf("HeadLine.y", rt.targetState().HeadLine.y);
+        expect(target).toBeGreaterThan(0.05);
+        expect(rt.targetState().HeadLine.y).toBeGreaterThan(0);
+    });
+
+    it("enter.fromGod 不符或未知 id 被拒绝且不改变状态", () => {
+        const rt = new CoordRuntime(fakeHost().host);
+        const body = new BodyRuntime(rt, { dynamicForms: false });
+        expect(body.setGod("ghost")).toBe(false);
+        expect(body.enterForm("ghost")).toBe(false);
+        expect(body.setFace("ghost")).toBe(false);
+        // 当前是 neutral，stand_tall 需要 confident
+        expect(body.enterForm("stand_tall")).toBe(false);
+        expect(body.snapshot().god).toBe("neutral");
+        expect(body.snapshot().form).toBeNull();
+        expect(rt.targetState().HeadLine.y).toBeCloseTo(0, 6);
+    });
+
+    it("offset 叠神基线，absolute 覆盖基线，表情叠加也按强度缩放", () => {
+        const rt = new CoordRuntime(fakeHost().host);
+        const body = new BodyRuntime(rt, { catalog: miniCatalog, initialGod: "g1" });
+        const s = solveIntensity(0, 0, "anime");
+        expect(normOf("HeadLine.y", rt.targetState().HeadLine.y)).toBeCloseTo(0.4 * s, 6);
+        // 未在 miniCatalog 里给出的 DOF 也回到静止（不是留在上次的值）
+        expect(normOf("ShoulderLine.y", rt.targetState().ShoulderLine.y)).toBeCloseTo(-0.2 * s, 6);
+
+        expect(body.enterForm("off")).toBe(true);
+        expect(normOf("HeadLine.y", rt.targetState().HeadLine.y)).toBeCloseTo((0.4 + 0.2) * s, 6);
+
+        body.setGod("g1");
+        expect(body.enterForm("abs")).toBe(true);
+        expect(normOf("HeadLine.y", rt.targetState().HeadLine.y)).toBeCloseTo(0.2 * s, 6);
+
+        body.setFace("f1");
+        expect(normOf("FaceRedLine.red", rt.targetState().FaceRedLine.red)).toBeCloseTo(0.5 * s, 6);
+        body.setIntensity(1, 0);
+        expect(normOf("FaceRedLine.red", rt.targetState().FaceRedLine.red)).toBeCloseTo(0.5 * solveIntensity(1, 0, "anime"), 6);
+        body.setProfile("realistic");
+        expect(body.snapshot().profile).toBe("realistic");
+        expect(normOf("FaceRedLine.red", rt.state().FaceRedLine.red)).not.toBeNaN();
+    });
+
+    it("只调用 CoordRuntime.setTargets，不直接写参、不调 setDof", () => {
+        const { host, writes } = fakeHost();
+        const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
+        const setTargets = vi.spyOn(rt, "setTargets");
+        const setDof = vi.spyOn(rt, "setDof");
+        const body = new BodyRuntime(rt);
+        body.setGod("confident");
+        body.setFace("soft_smile");
+        body.tick(16);
+        expect(setTargets).toHaveBeenCalled();
+        expect(setDof).not.toHaveBeenCalled();
+        expect(writes()).toBe(0);
+    });
+
+    it("关闭动态层时（直写模式）目标仍直接兼容输出", () => {
+        const { host, values } = fakeHost();
+        const rt = new CoordRuntime(host);
+        const body = new BodyRuntime(rt);
+        body.setFace("blush");
+        body.tick(100);
+        rt.tick();
+        expect(values.get("ParamCheek") ?? 0).toBeGreaterThan(0);
+        expect(Number.isFinite(values.get("ParamCheek") ?? 0)).toBe(true);
+    });
+
+    it("residualLock 进入独占清单（authority=0）；缺资源的 DOF 被降级跳过", () => {
+        const locked: BodyCatalog = structuredClone(miniCatalog);
+        locked.gods[0].residualLock = ["HeadLine.x"];
+        const { host } = fakeHost();
+        const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
+        const body = new BodyRuntime(rt, {catalog: locked, initialGod: "g1"});
+        expect(rt.debugDynamics()?.authority["HeadLine.x"]).toBe(0);
+
+        const { host: host2 } = fakeHost();
+        const rt2 = new CoordRuntime(host2, undefined, undefined, {}, new DynamicsLayer());
+        const degraded = new BodyRuntime(rt2, {
+            initialGod: "confident",
+            dynamicForms: false,
+            isDofAvailable: (key) => key !== "ShoulderLine.y",
+        });
+        expect(normOf("HeadLine.y", rt2.targetState().HeadLine.y)).toBeGreaterThan(0.05);
+        expect(normOf("ShoulderLine.y", rt2.targetState().ShoulderLine.y)).toBeCloseTo(0, 6);
+        expect(degraded.snapshot().god).toBe("confident");
+    });
+
+    it("接管冻结时不推进形时间、不重设目标；恢复后继续", () => {
+        const { host } = fakeHost();
+        const rt = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
+        const body = new BodyRuntime(rt, { dynamicForms: false });
+        expect(body.enterForm("look_away")).toBe(true);
+        body.setPaused(true);
+        body.setTakeover("manual");
+        body.tick(5000);
+        expect(body.snapshot().form).toBe("look_away");
+        expect(body.snapshot().formElapsedMs).toBe(0);
+        expect(body.snapshot().takeover).toBe("manual");
+        body.setPaused(false);
+        body.setTakeover("none");
+        body.tick(100);
+        expect(body.snapshot().formElapsedMs).toBeCloseTo(100, 3);
+        body.tick(1400);
+        expect(body.snapshot().god).toBe("confident");
+    });
+
+    it("形完成/取消不污染神的优先级，高优先级形结束后低优先级来源可恢复默认神", () => {
+        const rt = new CoordRuntime(fakeHost().host, undefined, undefined, {}, new DynamicsLayer());
+        const body = new BodyRuntime(rt, { dynamicForms: false });
+        expect(body.enterForm("look_away", { priority: 0 })).toBe(true);
+        body.tick(1500);
+        expect(body.snapshot().form).toBeNull();
+        expect(body.snapshot().god).toBe("confident");
+        expect(body.setGod("neutral")).toBe(true);
+
+        expect(body.enterForm("look_away", { priority: 0 })).toBe(true);
+        expect(body.cancelForm()).toBe(true);
+        expect(body.setGod("neutral")).toBe(true);
+    });
+
+    it("residualLock 在形结束/取消后释放，authority 恢复为 1", () => {
+        const rt = new CoordRuntime(fakeHost().host, undefined, undefined, {}, new DynamicsLayer());
+        const body = new BodyRuntime(rt, { dynamicForms: false });
+        expect(body.setGod("intimate")).toBe(true);
+        expect(body.enterForm("nuzzle")).toBe(true);
+        expect(rt.debugDynamics()?.authority["CaptureLine.tilt"]).toBe(0);
+
+        expect(body.cancelForm()).toBe(true);
+        expect(rt.debugDynamics()?.authority["CaptureLine.tilt"]).toBe(1);
+
+        expect(body.enterForm("nuzzle")).toBe(true);
+        body.tick(1400);
+        expect(body.snapshot().form).toBeNull();
+        expect(rt.debugDynamics()?.authority["CaptureLine.tilt"]).toBe(1);
+    });
+});

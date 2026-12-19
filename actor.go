@@ -39,7 +39,7 @@ func slotLabel(a Agent, actor string) string {
 }
 
 // localizeEventText rewrites the actor slot of memory/hub lines for a reader.
-// Lines look like 「[08:12][BAB][聊天][用户]：你好」; only the bracketed actor
+// Lines look like 「[2026-12-15][08:12][BAB][对话][用户]：你好」; only the bracketed actor
 // right before the full-width colon is touched, so the text after it is left
 // exactly as it was written. Old lines keep the literal role words and are
 // mapped here; new lines already carry the labels and pass through unchanged.

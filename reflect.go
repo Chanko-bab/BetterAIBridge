@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -337,5 +336,6 @@ func (k *Kernel) reflectOnce() bool {
 
 // reflectLine is used by tests and logs.
 func reflectLine(a Agent, text string) string {
-	return fmt.Sprintf("[%s][%s][%s][%s]：%s", "00:00", ProjectBAB, FuncSmallBrain, a.Name, text)
+	now := time.Now()
+	return formatEventLine(now.Format("2006-01-02"), "00:00", ProjectBAB, FuncSmallBrain, a.Name, text)
 }

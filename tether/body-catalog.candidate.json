@@ -1,0 +1,550 @@
+{
+  "version": 1,
+  "gods": [
+    {
+      "id": "neutral",
+      "label": "自然",
+      "aliases": ["平常"],
+      "targets": {},
+      "forms": ["look_away", "small_nod"],
+      "expressionAsset": null,
+      "emotion": []
+    },
+    {
+      "id": "confident",
+      "label": "自信",
+      "aliases": ["挺直"],
+      "targets": {"HeadLine.y": 0.18, "CaptureLine.depth": 0.12, "ShoulderLine.y": -0.12, "BodyLine.x": 0.05},
+      "face": {"MouthCornerLine.corner": 0.28, "SmileEyeLine.L": 0.22, "SmileEyeLine.R": 0.22, "BrowLine.L": 0.12, "BrowLine.R": 0.12, "EyeLine.y": -0.05},
+      "forms": ["stand_tall", "chin_raise"],
+      "expressionAsset": null,
+      "emotion": ["pride", "joy", "anger"]
+    },
+    {
+      "id": "arrogant",
+      "label": "傲慢",
+      "aliases": ["高傲", "轻慢"],
+      "targets": {"HeadLine.y": 0.22, "HeadLine.x": -0.08, "CaptureLine.depth": 0.1, "ShoulderLine.y": -0.1, "BodyLine.x": 0.08},
+      "face": {"EyeLine.x": -0.3, "EyeLine.y": -0.3, "LeftEyeLine.y": -0.22, "RightEyeLine.y": -0.22, "BrowLine.L": 0.2, "BrowLine.R": -0.12, "MouthCornerLine.corner": -0.35},
+      "forms": ["scoff"],
+      "residualLock": ["EyeLine.y"],
+      "expressionAsset": null,
+      "emotion": ["pride", "disgust", "envy"]
+    },
+    {
+      "id": "pleasing",
+      "label": "讨好",
+      "aliases": ["迎合", "示好"],
+      "targets": {"CaptureLine.depth": -0.12, "HeadLine.y": -0.1, "HeadLine.x": 0.04, "ShoulderLine.y": -0.14, "BodyLine.x": 0.04},
+      "face": {"EyeLine.x": 0.18, "EyeLine.y": 0.18, "LeftEyeLine.y": -0.15, "RightEyeLine.y": -0.15, "BrowLine.L": 0.25, "BrowLine.R": 0.25, "SmileEyeLine.L": 0.25, "SmileEyeLine.R": 0.25, "MouthCornerLine.corner": 0.32, "FaceRedLine.red": 0.12},
+      "forms": ["plead", "bow"],
+      "expressionAsset": null,
+      "emotion": ["shame", "anxiety"]
+    },
+    {
+      "id": "alert",
+      "label": "警觉",
+      "aliases": ["警惕"],
+      "targets": {"CaptureLine.depth": 0.1, "HeadLine.y": 0.04, "ShoulderLine.y": 0.2, "BodyLine.x": 0.03},
+      "face": {"EyeLine.x": -0.25, "EyeLine.y": 0.1, "LeftEyeLine.y": 0.3, "RightEyeLine.y": 0.3, "BrowLine.L": -0.28, "BrowLine.R": -0.28, "MouthLine.open": 0.12, "MouthCornerLine.corner": -0.25},
+      "forms": ["scan", "flinch"],
+      "expressionAsset": null,
+      "emotion": ["anxiety", "fear", "surprise"]
+    },
+    {
+      "id": "lazy",
+      "label": "慵懒",
+      "aliases": ["懒散", "松弛"],
+      "targets": {"CaptureLine.depth": -0.28, "HeadLine.y": -0.08, "HeadLine.x": 0.1, "ShoulderLine.y": -0.22, "BodyLine.x": -0.12},
+      "face": {"EyeLine.x": 0.12, "EyeLine.y": -0.18, "LeftEyeLine.y": -0.45, "RightEyeLine.y": -0.45, "BrowLine.L": 0.1, "BrowLine.R": 0.1, "SmileEyeLine.L": 0.22, "SmileEyeLine.R": 0.22, "MouthCornerLine.corner": 0.32, "FaceRedLine.red": 0.08},
+      "forms": ["stretch"],
+      "expressionAsset": null,
+      "emotion": ["joy"]
+    },
+    {
+      "id": "defensive",
+      "label": "防御",
+      "aliases": ["退缩", "畏缩"],
+      "targets": {"CaptureLine.depth": -0.22, "HeadLine.y": -0.14, "HeadLine.x": -0.16, "ShoulderLine.y": 0.26, "BodyLine.x": 0.06},
+      "face": {"EyeLine.x": 0.28, "EyeLine.y": 0.06, "LeftEyeLine.y": 0.35, "RightEyeLine.y": 0.35, "BrowLine.L": 0.15, "BrowLine.R": -0.35, "MouthLine.open": -0.85, "MouthCornerLine.corner": -0.5},
+      "forms": ["shield"],
+      "expressionAsset": null,
+      "emotion": ["fear", "anger", "shame"]
+    },
+    {
+      "id": "tired",
+      "label": "疲惫",
+      "aliases": ["倦怠", "累了"],
+      "targets": {"CaptureLine.depth": -0.2, "HeadLine.y": -0.16, "HeadLine.x": -0.05, "ShoulderLine.y": -0.24, "BodyLine.x": 0.04},
+      "face": {"EyeLine.x": -0.05, "EyeLine.y": -0.15, "LeftEyeLine.y": -0.55, "RightEyeLine.y": -0.55, "BrowLine.L": 0.12, "BrowLine.R": 0.12, "MouthLine.open": -0.55, "MouthCornerLine.corner": -0.3},
+      "forms": ["yawn", "doze"],
+      "expressionAsset": null,
+      "emotion": ["sadness"]
+    },
+    {
+      "id": "focused",
+      "label": "专注",
+      "aliases": ["凝神", "认真"],
+      "targets": {"CaptureLine.depth": 0.08, "HeadLine.y": -0.04, "HeadLine.x": 0.03, "ShoulderLine.y": 0.06},
+      "face": {"EyeLine.y": 0.08, "LeftEyeLine.y": 0.05, "RightEyeLine.y": 0.05, "BrowLine.L": -0.28, "BrowLine.R": -0.28, "MouthLine.open": -0.8, "MouthCornerLine.corner": -0.12},
+      "forms": ["ponder"],
+      "residualLock": ["HeadLine.x", "HeadLine.y"],
+      "expressionAsset": null,
+      "emotion": ["confusion"]
+    },
+    {
+      "id": "intimate",
+      "label": "亲密",
+      "aliases": ["亲昵", "温柔"],
+      "targets": {"CaptureLine.depth": 0.16, "HeadLine.y": 0.02, "HeadLine.x": 0.06, "ShoulderLine.y": -0.08, "BodyLine.x": 0.08},
+      "face": {"EyeLine.x": 0.08, "EyeLine.y": 0.06, "BrowLine.L": 0.15, "BrowLine.R": 0.15, "SmileEyeLine.L": 0.35, "SmileEyeLine.R": 0.35, "MouthCornerLine.corner": 0.42, "FaceRedLine.red": 0.22},
+      "forms": ["nuzzle", "giggle"],
+      "expressionAsset": null,
+      "emotion": ["love", "joy"]
+    },
+    {
+      "id": "playful",
+      "label": "调皮",
+      "aliases": ["俏皮", "顽皮"],
+      "targets": {"CaptureLine.depth": 0.08, "HeadLine.x": 0.12, "HeadLine.y": 0.06, "ShoulderLine.y": -0.06, "BodyLine.x": 0.08},
+      "face": {"EyeLine.x": 0.1, "EyeLine.y": 0.06, "BrowLine.L": 0.25, "BrowLine.R": 0.18, "MouthLine.open": 0.12, "MouthCornerLine.corner": 0.48, "SmileEyeLine.L": 0.32, "SmileEyeLine.R": 0.32},
+      "forms": ["wink", "bounce"],
+      "expressionAsset": null,
+      "emotion": ["joy", "love", "surprise"]
+    },
+    {
+      "id": "blank",
+      "label": "失神",
+      "aliases": ["走神", "愣神", "放空"],
+      "targets": {"CaptureLine.depth": -0.06, "HeadLine.x": 0.03, "HeadLine.y": -0.05},
+      "face": {"EyeLine.x": 0.15, "EyeLine.y": -0.12, "LeftEyeLine.y": -0.25, "RightEyeLine.y": -0.25, "BrowLine.L": 0.05, "BrowLine.R": 0.05, "MouthLine.open": -0.65, "MouthCornerLine.corner": -0.05},
+      "forms": ["daze", "snap_out"],
+      "residualLock": ["EyeLine.x", "EyeLine.y"],
+      "expressionAsset": null,
+      "emotion": ["sadness", "confusion"]
+    }
+  ],
+  "forms": [
+    {
+      "id": "look_away",
+      "label": "移开视线",
+      "aliases": ["别过脸"],
+      "mode": "offset",
+      "enter": {"fromGod": "neutral", "how": {"type": "spring"}},
+      "exit": {"toGod": "confident", "how": {"type": "spring"}},
+      "durationMs": 1400,
+      "curves": {
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 350, "value": -0.35}, {"atMs": 1050, "value": -0.35}, {"atMs": 1400, "value": 0}],
+        "EyeLine.x": [{"atMs": 0, "value": 0}, {"atMs": 300, "value": -0.5}, {"atMs": 1050, "value": -0.5}, {"atMs": 1400, "value": 0}]
+      }
+    },
+    {
+      "id": "small_nod",
+      "label": "轻点头",
+      "aliases": ["点头", "应和"],
+      "mode": "offset",
+      "enter": {"fromGod": "neutral", "how": {"type": "spring"}},
+      "exit": {"toGod": "neutral", "how": {"type": "spring"}},
+      "durationMs": 900,
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 220, "value": -0.14}, {"atMs": 480, "value": 0.04}, {"atMs": 900, "value": 0}],
+        "EyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 240, "value": -0.07}, {"atMs": 480, "value": 0.02}, {"atMs": 900, "value": 0}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 240, "value": -0.22}, {"atMs": 520, "value": -0.05}, {"atMs": 900, "value": 0}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 240, "value": -0.22}, {"atMs": 520, "value": -0.05}, {"atMs": 900, "value": 0}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": 0}, {"atMs": 260, "value": 0.08}, {"atMs": 560, "value": 0.05}, {"atMs": 900, "value": 0}]
+      }
+    },
+    {
+      "id": "stand_tall",
+      "label": "站直",
+      "aliases": ["站好"],
+      "mode": "absolute",
+      "enter": {"fromGod": "confident", "how": {"type": "spring"}},
+      "exit": {"toGod": "neutral", "how": {"type": "spring"}},
+      "durationMs": 1600,
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": 0.35}, {"atMs": 600, "value": 0.35}, {"atMs": 1600, "value": 0.2}],
+        "BodyLine.x": [{"atMs": 0, "value": 0.1}, {"atMs": 1600, "value": 0.05}],
+        "ShoulderLine.y": [{"atMs": 0, "value": -0.2}, {"atMs": 1600, "value": -0.12}]
+      }
+    },
+    {
+      "id": "chin_raise",
+      "label": "仰头睨视",
+      "aliases": ["仰头", "睨视"],
+      "mode": "offset",
+      "enter": {"fromGod": "confident", "how": {"type": "spring"}},
+      "exit": {"toGod": "confident", "how": {"type": "spring"}},
+      "durationMs": 1200,
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 260, "value": 0.22}, {"atMs": 780, "value": 0.18}, {"atMs": 1200, "value": 0}],
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 260, "value": -0.1}, {"atMs": 780, "value": -0.08}, {"atMs": 1200, "value": 0}],
+        "EyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 260, "value": -0.16}, {"atMs": 780, "value": -0.14}, {"atMs": 1200, "value": 0}],
+        "EyeLine.x": [{"atMs": 0, "value": 0}, {"atMs": 260, "value": -0.14}, {"atMs": 780, "value": -0.12}, {"atMs": 1200, "value": 0}],
+        "BrowLine.L": [{"atMs": 0, "value": 0}, {"atMs": 240, "value": -0.1}, {"atMs": 780, "value": -0.08}, {"atMs": 1200, "value": 0}],
+        "BrowLine.R": [{"atMs": 0, "value": 0}, {"atMs": 240, "value": -0.1}, {"atMs": 780, "value": -0.08}, {"atMs": 1200, "value": 0}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": 0}, {"atMs": 260, "value": 0.1}, {"atMs": 780, "value": 0.08}, {"atMs": 1200, "value": 0}],
+        "ShoulderLine.y": [{"atMs": 0, "value": 0}, {"atMs": 260, "value": -0.06}, {"atMs": 780, "value": -0.04}, {"atMs": 1200, "value": 0}],
+        "CaptureLine.depth": [{"atMs": 0, "value": 0}, {"atMs": 260, "value": 0.06}, {"atMs": 780, "value": 0.04}, {"atMs": 1200, "value": 0}]
+      }
+    },
+    {
+      "id": "scoff",
+      "label": "嗤笑不屑",
+      "aliases": ["嗤笑", "撇嘴"],
+      "mode": "absolute",
+      "enter": {"fromGod": "arrogant", "how": {"type": "spring"}},
+      "exit": {"toGod": "arrogant", "how": {"type": "spring"}},
+      "durationMs": 900,
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": 0.22}, {"atMs": 220, "value": 0.36}, {"atMs": 560, "value": 0.3}, {"atMs": 900, "value": 0.22}],
+        "HeadLine.x": [{"atMs": 0, "value": -0.08}, {"atMs": 220, "value": -0.2}, {"atMs": 560, "value": -0.14}, {"atMs": 900, "value": -0.08}],
+        "EyeLine.y": [{"atMs": 0, "value": -0.18}, {"atMs": 220, "value": -0.26}, {"atMs": 560, "value": -0.22}, {"atMs": 900, "value": -0.18}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": -0.32}, {"atMs": 220, "value": -0.56}, {"atMs": 560, "value": -0.48}, {"atMs": 900, "value": -0.32}],
+        "MouthLine.open": [{"atMs": 0, "value": -1}, {"atMs": 220, "value": 0.3}, {"atMs": 520, "value": 0.14}, {"atMs": 900, "value": -1}],
+        "BrowLine.L": [{"atMs": 0, "value": 0.06}, {"atMs": 200, "value": 0.38}, {"atMs": 560, "value": 0.22}, {"atMs": 900, "value": 0.06}],
+        "BrowLine.R": [{"atMs": 0, "value": 0.06}, {"atMs": 200, "value": -0.12}, {"atMs": 560, "value": -0.04}, {"atMs": 900, "value": 0.06}],
+        "ShoulderLine.y": [{"atMs": 0, "value": -0.1}, {"atMs": 220, "value": 0.02}, {"atMs": 560, "value": -0.04}, {"atMs": 900, "value": -0.1}],
+        "CaptureLine.depth": [{"atMs": 0, "value": 0.1}, {"atMs": 220, "value": 0.18}, {"atMs": 560, "value": 0.14}, {"atMs": 900, "value": 0.1}]
+      }
+    },
+    {
+      "id": "plead",
+      "label": "凑近恳求",
+      "aliases": ["恳求", "拜托"],
+      "mode": "offset",
+      "enter": {"fromGod": "pleasing", "how": {"type": "spring"}},
+      "exit": {"toGod": "pleasing", "how": {"type": "spring"}},
+      "durationMs": 1400,
+      "curves": {
+        "CaptureLine.depth": [{"atMs": 0, "value": 0}, {"atMs": 360, "value": 0.16}, {"atMs": 1000, "value": 0.12}, {"atMs": 1400, "value": 0}],
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 360, "value": 0.2}, {"atMs": 1000, "value": 0.16}, {"atMs": 1400, "value": 0}],
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 360, "value": -0.04}, {"atMs": 700, "value": 0.03}, {"atMs": 1000, "value": -0.02}, {"atMs": 1400, "value": 0}],
+        "EyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 360, "value": 0.2}, {"atMs": 1000, "value": 0.16}, {"atMs": 1400, "value": 0}],
+        "EyeLine.x": [{"atMs": 0, "value": 0}, {"atMs": 360, "value": 0.08}, {"atMs": 1000, "value": 0.06}, {"atMs": 1400, "value": 0}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 340, "value": 0.14}, {"atMs": 1000, "value": 0.1}, {"atMs": 1400, "value": 0}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 340, "value": 0.14}, {"atMs": 1000, "value": 0.1}, {"atMs": 1400, "value": 0}],
+        "BrowLine.L": [{"atMs": 0, "value": 0}, {"atMs": 340, "value": 0.24}, {"atMs": 1000, "value": 0.18}, {"atMs": 1400, "value": 0}],
+        "BrowLine.R": [{"atMs": 0, "value": 0}, {"atMs": 340, "value": 0.24}, {"atMs": 1000, "value": 0.18}, {"atMs": 1400, "value": 0}],
+        "ShoulderLine.y": [{"atMs": 0, "value": 0}, {"atMs": 360, "value": 0.12}, {"atMs": 1000, "value": 0.08}, {"atMs": 1400, "value": 0}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": 0}, {"atMs": 360, "value": -0.08}, {"atMs": 1000, "value": -0.06}, {"atMs": 1400, "value": 0}]
+      }
+    },
+    {
+      "id": "bow",
+      "label": "欠身鞠躬",
+      "aliases": ["鞠躬", "欠身"],
+      "mode": "absolute",
+      "enter": {"fromGod": "pleasing", "how": {"type": "spring"}},
+      "exit": {"toGod": "pleasing", "how": {"type": "spring"}},
+      "durationMs": 1800,
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": -0.1}, {"atMs": 600, "value": -0.42}, {"atMs": 1250, "value": -0.38}, {"atMs": 1800, "value": -0.1}],
+        "HeadLine.x": [{"atMs": 0, "value": 0.04}, {"atMs": 600, "value": 0.02}, {"atMs": 1250, "value": 0.03}, {"atMs": 1800, "value": 0.04}],
+        "CaptureLine.depth": [{"atMs": 0, "value": -0.12}, {"atMs": 600, "value": 0.14}, {"atMs": 1250, "value": 0.06}, {"atMs": 1800, "value": -0.12}],
+        "ShoulderLine.y": [{"atMs": 0, "value": -0.14}, {"atMs": 600, "value": -0.24}, {"atMs": 1250, "value": -0.18}, {"atMs": 1800, "value": -0.14}],
+        "EyeLine.y": [{"atMs": 0, "value": 0.08}, {"atMs": 600, "value": -0.32}, {"atMs": 1250, "value": -0.24}, {"atMs": 1800, "value": 0.08}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 600, "value": -0.5}, {"atMs": 1250, "value": -0.38}, {"atMs": 1800, "value": 0}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 600, "value": -0.5}, {"atMs": 1250, "value": -0.38}, {"atMs": 1800, "value": 0}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": 0.22}, {"atMs": 600, "value": 0.3}, {"atMs": 1250, "value": 0.27}, {"atMs": 1800, "value": 0.22}],
+        "BrowLine.L": [{"atMs": 0, "value": 0.12}, {"atMs": 600, "value": 0.2}, {"atMs": 1250, "value": 0.17}, {"atMs": 1800, "value": 0.12}],
+        "BrowLine.R": [{"atMs": 0, "value": 0.12}, {"atMs": 600, "value": 0.2}, {"atMs": 1250, "value": 0.17}, {"atMs": 1800, "value": 0.12}]
+      }
+    },
+    {
+      "id": "scan",
+      "label": "警惕扫视",
+      "aliases": ["扫视", "张望"],
+      "mode": "offset",
+      "enter": {"fromGod": "alert", "how": {"type": "spring"}},
+      "exit": {"toGod": "alert", "how": {"type": "cut"}},
+      "durationMs": 2200,
+      "loop": true,
+      "residualLock": ["EyeLine.x", "EyeLine.y"],
+      "curves": {
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 550, "value": -0.26}, {"atMs": 1100, "value": 0}, {"atMs": 1650, "value": 0.26}, {"atMs": 2200, "value": 0}],
+        "EyeLine.x": [{"atMs": 0, "value": 0}, {"atMs": 550, "value": 0.3}, {"atMs": 1100, "value": 0}, {"atMs": 1650, "value": -0.3}, {"atMs": 2200, "value": 0}],
+        "EyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 550, "value": 0.05}, {"atMs": 1100, "value": 0}, {"atMs": 1650, "value": 0.05}, {"atMs": 2200, "value": 0}],
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 550, "value": 0.05}, {"atMs": 1100, "value": 0}, {"atMs": 1650, "value": 0.05}, {"atMs": 2200, "value": 0}],
+        "ShoulderLine.y": [{"atMs": 0, "value": 0}, {"atMs": 550, "value": 0.04}, {"atMs": 1100, "value": 0.02}, {"atMs": 1650, "value": 0.04}, {"atMs": 2200, "value": 0}],
+        "BodyLine.x": [{"atMs": 0, "value": 0}, {"atMs": 550, "value": -0.04}, {"atMs": 1100, "value": 0}, {"atMs": 1650, "value": 0.04}, {"atMs": 2200, "value": 0}]
+      }
+    },
+    {
+      "id": "flinch",
+      "label": "受惊缩身",
+      "aliases": ["受惊", "缩身"],
+      "mode": "absolute",
+      "enter": {"fromGod": "alert", "how": {"type": "spring"}},
+      "exit": {"toGod": "defensive", "how": {"type": "spring"}},
+      "durationMs": 800,
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": 0.04}, {"atMs": 170, "value": 0.3}, {"atMs": 430, "value": -0.1}, {"atMs": 800, "value": -0.14}],
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 170, "value": -0.28}, {"atMs": 430, "value": -0.2}, {"atMs": 800, "value": -0.16}],
+        "CaptureLine.depth": [{"atMs": 0, "value": 0.1}, {"atMs": 200, "value": -0.32}, {"atMs": 450, "value": -0.26}, {"atMs": 800, "value": -0.22}],
+        "ShoulderLine.y": [{"atMs": 0, "value": 0.2}, {"atMs": 160, "value": 0.52}, {"atMs": 420, "value": 0.44}, {"atMs": 800, "value": 0.26}],
+        "BodyLine.x": [{"atMs": 0, "value": 0.03}, {"atMs": 200, "value": 0.12}, {"atMs": 430, "value": 0.09}, {"atMs": 800, "value": 0.06}],
+        "EyeLine.x": [{"atMs": 0, "value": -0.15}, {"atMs": 160, "value": -0.38}, {"atMs": 430, "value": -0.2}, {"atMs": 800, "value": 0.18}],
+        "EyeLine.y": [{"atMs": 0, "value": 0.08}, {"atMs": 160, "value": 0.12}, {"atMs": 430, "value": 0}, {"atMs": 800, "value": -0.06}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0.16}, {"atMs": 160, "value": 0.52}, {"atMs": 420, "value": 0.38}, {"atMs": 800, "value": 0.12}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0.16}, {"atMs": 160, "value": 0.52}, {"atMs": 420, "value": 0.38}, {"atMs": 800, "value": 0.12}],
+        "BrowLine.L": [{"atMs": 0, "value": -0.12}, {"atMs": 160, "value": 0.36}, {"atMs": 420, "value": 0.08}, {"atMs": 800, "value": -0.25}],
+        "BrowLine.R": [{"atMs": 0, "value": -0.12}, {"atMs": 160, "value": 0.36}, {"atMs": 420, "value": 0.08}, {"atMs": 800, "value": -0.25}],
+        "MouthLine.open": [{"atMs": 0, "value": 0.1}, {"atMs": 170, "value": 0.55}, {"atMs": 420, "value": 0.2}, {"atMs": 800, "value": -0.85}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": -0.18}, {"atMs": 180, "value": -0.34}, {"atMs": 430, "value": -0.38}, {"atMs": 800, "value": -0.4}]
+      }
+    },
+    {
+      "id": "stretch",
+      "label": "舒展懒腰",
+      "aliases": ["伸懒腰", "舒展"],
+      "mode": "absolute",
+      "enter": {"fromGod": "lazy", "how": {"type": "spring"}},
+      "exit": {"toGod": "lazy", "how": {"type": "spring"}},
+      "durationMs": 1500,
+      "curves": {
+        "CaptureLine.depth": [{"atMs": 0, "value": -0.28}, {"atMs": 420, "value": -0.42}, {"atMs": 1000, "value": -0.38}, {"atMs": 1500, "value": -0.28}],
+        "HeadLine.y": [{"atMs": 0, "value": -0.08}, {"atMs": 450, "value": 0.2}, {"atMs": 1000, "value": 0.16}, {"atMs": 1500, "value": -0.08}],
+        "HeadLine.x": [{"atMs": 0, "value": 0.1}, {"atMs": 450, "value": 0.04}, {"atMs": 1000, "value": 0.06}, {"atMs": 1500, "value": 0.1}],
+        "ShoulderLine.y": [{"atMs": 0, "value": -0.22}, {"atMs": 420, "value": 0.12}, {"atMs": 1000, "value": 0.08}, {"atMs": 1500, "value": -0.22}],
+        "BodyLine.x": [{"atMs": 0, "value": -0.12}, {"atMs": 450, "value": -0.06}, {"atMs": 1000, "value": -0.08}, {"atMs": 1500, "value": -0.12}],
+        "EyeLine.y": [{"atMs": 0, "value": -0.14}, {"atMs": 450, "value": -0.2}, {"atMs": 1000, "value": -0.17}, {"atMs": 1500, "value": -0.14}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": -0.22}, {"atMs": 380, "value": -1}, {"atMs": 1050, "value": -0.96}, {"atMs": 1500, "value": -0.22}],
+        "RightEyeLine.y": [{"atMs": 0, "value": -0.22}, {"atMs": 380, "value": -1}, {"atMs": 1050, "value": -0.96}, {"atMs": 1500, "value": -0.22}],
+        "BrowLine.L": [{"atMs": 0, "value": 0.06}, {"atMs": 420, "value": 0.32}, {"atMs": 1000, "value": 0.26}, {"atMs": 1500, "value": 0.06}],
+        "BrowLine.R": [{"atMs": 0, "value": 0.06}, {"atMs": 420, "value": 0.32}, {"atMs": 1000, "value": 0.26}, {"atMs": 1500, "value": 0.06}],
+        "MouthLine.open": [{"atMs": 0, "value": -1}, {"atMs": 480, "value": 0.72}, {"atMs": 950, "value": 0.45}, {"atMs": 1500, "value": -1}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": 0.2}, {"atMs": 480, "value": 0.32}, {"atMs": 1000, "value": 0.26}, {"atMs": 1500, "value": 0.2}],
+        "ArmLine.elbowL": [{"atMs": 0, "value": -1}, {"atMs": 520, "value": 0.28}, {"atMs": 980, "value": 0.32}, {"atMs": 1500, "value": -1}],
+        "ArmLine.elbowR": [{"atMs": 0, "value": -1}, {"atMs": 520, "value": 0.28}, {"atMs": 980, "value": 0.32}, {"atMs": 1500, "value": -1}]
+      }
+    },
+    {
+      "id": "shield",
+      "label": "抬手护身",
+      "aliases": ["护身", "招架"],
+      "mode": "absolute",
+      "enter": {"fromGod": "defensive", "how": {"type": "spring"}},
+      "exit": {"toGod": "defensive", "how": {"type": "spring"}},
+      "durationMs": 700,
+      "curves": {
+        "ShoulderLine.y": [{"atMs": 0, "value": 0.26}, {"atMs": 150, "value": 0.46}, {"atMs": 380, "value": 0.42}, {"atMs": 700, "value": 0.26}],
+        "HeadLine.y": [{"atMs": 0, "value": -0.14}, {"atMs": 150, "value": -0.24}, {"atMs": 380, "value": -0.2}, {"atMs": 700, "value": -0.14}],
+        "CaptureLine.depth": [{"atMs": 0, "value": -0.22}, {"atMs": 150, "value": -0.32}, {"atMs": 380, "value": -0.28}, {"atMs": 700, "value": -0.22}],
+        "EyeLine.y": [{"atMs": 0, "value": -0.06}, {"atMs": 150, "value": -0.14}, {"atMs": 380, "value": -0.1}, {"atMs": 700, "value": -0.06}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0.12}, {"atMs": 160, "value": -0.75}, {"atMs": 400, "value": -0.45}, {"atMs": 700, "value": 0.12}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0.12}, {"atMs": 160, "value": -0.75}, {"atMs": 400, "value": -0.45}, {"atMs": 700, "value": 0.12}],
+        "BrowLine.L": [{"atMs": 0, "value": -0.25}, {"atMs": 150, "value": -0.38}, {"atMs": 380, "value": -0.34}, {"atMs": 700, "value": -0.25}],
+        "BrowLine.R": [{"atMs": 0, "value": -0.25}, {"atMs": 150, "value": -0.38}, {"atMs": 380, "value": -0.34}, {"atMs": 700, "value": -0.25}],
+        "MouthLine.open": [{"atMs": 0, "value": -0.85}, {"atMs": 150, "value": -0.95}, {"atMs": 400, "value": -0.92}, {"atMs": 700, "value": -0.85}],
+        "ArmLine.elbowL": [{"atMs": 0, "value": -1}, {"atMs": 170, "value": 0.12}, {"atMs": 380, "value": 0.1}, {"atMs": 700, "value": -1}],
+        "ArmLine.elbowR": [{"atMs": 0, "value": -1}, {"atMs": 170, "value": 0.12}, {"atMs": 380, "value": 0.1}, {"atMs": 700, "value": -1}],
+        "ArmLine.wristL": [{"atMs": 0, "value": 0}, {"atMs": 170, "value": -0.25}, {"atMs": 380, "value": -0.2}, {"atMs": 700, "value": 0}],
+        "ArmLine.wristR": [{"atMs": 0, "value": 0}, {"atMs": 170, "value": -0.25}, {"atMs": 380, "value": -0.2}, {"atMs": 700, "value": 0}],
+        "ArmLine.handL": [{"atMs": 0, "value": 0}, {"atMs": 170, "value": -0.2}, {"atMs": 380, "value": -0.15}, {"atMs": 700, "value": 0}],
+        "ArmLine.handR": [{"atMs": 0, "value": 0}, {"atMs": 170, "value": -0.2}, {"atMs": 380, "value": -0.15}, {"atMs": 700, "value": 0}]
+      }
+    },
+    {
+      "id": "ponder",
+      "label": "沉吟思索",
+      "aliases": ["沉思", "琢磨"],
+      "mode": "offset",
+      "enter": {"fromGod": "focused", "how": {"type": "spring"}},
+      "exit": {"toGod": "focused", "how": {"type": "spring"}},
+      "durationMs": 1800,
+      "curves": {
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 450, "value": -0.14}, {"atMs": 1300, "value": -0.12}, {"atMs": 1800, "value": 0}],
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 450, "value": -0.1}, {"atMs": 1300, "value": -0.07}, {"atMs": 1800, "value": 0}],
+        "CaptureLine.tilt": [{"atMs": 0, "value": 0}, {"atMs": 450, "value": 0.08}, {"atMs": 1300, "value": 0.05}, {"atMs": 1800, "value": 0}],
+        "EyeLine.x": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": 0.2}, {"atMs": 1300, "value": 0.16}, {"atMs": 1800, "value": 0}],
+        "EyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": 0.16}, {"atMs": 1300, "value": 0.12}, {"atMs": 1800, "value": 0}],
+        "BrowLine.L": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": -0.12}, {"atMs": 1300, "value": -0.08}, {"atMs": 1800, "value": 0}],
+        "BrowLine.R": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": 0.14}, {"atMs": 1300, "value": 0.1}, {"atMs": 1800, "value": 0}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": 0}, {"atMs": 450, "value": -0.12}, {"atMs": 1300, "value": -0.08}, {"atMs": 1800, "value": 0}],
+        "ShoulderLine.y": [{"atMs": 0, "value": 0}, {"atMs": 450, "value": 0.06}, {"atMs": 1300, "value": 0.04}, {"atMs": 1800, "value": 0}],
+        "CaptureLine.depth": [{"atMs": 0, "value": 0}, {"atMs": 450, "value": 0.06}, {"atMs": 1300, "value": 0.04}, {"atMs": 1800, "value": 0}]
+      }
+    },
+    {
+      "id": "yawn",
+      "label": "打哈欠",
+      "aliases": ["哈欠"],
+      "mode": "absolute",
+      "enter": {"fromGod": "tired", "how": {"type": "spring"}},
+      "exit": {"toGod": "tired", "how": {"type": "spring"}},
+      "durationMs": 1600,
+      "curves": {
+        "MouthLine.open": [{"atMs": 0, "value": -0.5}, {"atMs": 380, "value": 0.2}, {"atMs": 820, "value": 1}, {"atMs": 1200, "value": 0.55}, {"atMs": 1600, "value": -0.5}],
+        "HeadLine.y": [{"atMs": 0, "value": -0.16}, {"atMs": 380, "value": -0.28}, {"atMs": 820, "value": 0.04}, {"atMs": 1200, "value": -0.08}, {"atMs": 1600, "value": -0.16}],
+        "EyeLine.y": [{"atMs": 0, "value": -0.1}, {"atMs": 380, "value": -0.2}, {"atMs": 820, "value": 0.02}, {"atMs": 1200, "value": -0.08}, {"atMs": 1600, "value": -0.1}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": -0.35}, {"atMs": 380, "value": -0.85}, {"atMs": 820, "value": -1}, {"atMs": 1200, "value": -0.8}, {"atMs": 1600, "value": -0.35}],
+        "RightEyeLine.y": [{"atMs": 0, "value": -0.35}, {"atMs": 380, "value": -0.85}, {"atMs": 820, "value": -1}, {"atMs": 1200, "value": -0.8}, {"atMs": 1600, "value": -0.35}],
+        "BrowLine.L": [{"atMs": 0, "value": 0.06}, {"atMs": 380, "value": 0.22}, {"atMs": 820, "value": 0.34}, {"atMs": 1200, "value": 0.18}, {"atMs": 1600, "value": 0.06}],
+        "BrowLine.R": [{"atMs": 0, "value": 0.06}, {"atMs": 380, "value": 0.22}, {"atMs": 820, "value": 0.34}, {"atMs": 1200, "value": 0.18}, {"atMs": 1600, "value": 0.06}],
+        "ShoulderLine.y": [{"atMs": 0, "value": -0.24}, {"atMs": 450, "value": -0.06}, {"atMs": 820, "value": 0.04}, {"atMs": 1200, "value": -0.12}, {"atMs": 1600, "value": -0.24}],
+        "CaptureLine.depth": [{"atMs": 0, "value": -0.2}, {"atMs": 450, "value": -0.14}, {"atMs": 820, "value": -0.08}, {"atMs": 1200, "value": -0.15}, {"atMs": 1600, "value": -0.2}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": -0.22}, {"atMs": 380, "value": -0.34}, {"atMs": 820, "value": -0.28}, {"atMs": 1200, "value": -0.24}, {"atMs": 1600, "value": -0.22}]
+      }
+    },
+    {
+      "id": "doze",
+      "label": "打盹",
+      "aliases": ["瞌睡", "闭目养神"],
+      "mode": "offset",
+      "enter": {"fromGod": "tired", "how": {"type": "spring"}},
+      "exit": {"toGod": "tired", "how": {"type": "cut"}},
+      "durationMs": 3600,
+      "loop": true,
+      "residualLock": ["LeftEyeLine.y", "RightEyeLine.y"],
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 500, "value": -0.14}, {"atMs": 1400, "value": -0.38}, {"atMs": 1650, "value": -0.22}, {"atMs": 2500, "value": -0.36}, {"atMs": 2800, "value": -0.08}, {"atMs": 3600, "value": 0}],
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 1400, "value": 0.07}, {"atMs": 1650, "value": 0}, {"atMs": 2500, "value": 0.05}, {"atMs": 3600, "value": 0}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 450, "value": -0.5}, {"atMs": 1400, "value": -0.82}, {"atMs": 1650, "value": -0.4}, {"atMs": 2500, "value": -0.76}, {"atMs": 2800, "value": -0.25}, {"atMs": 3600, "value": 0}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 450, "value": -0.5}, {"atMs": 1400, "value": -0.82}, {"atMs": 1650, "value": -0.4}, {"atMs": 2500, "value": -0.76}, {"atMs": 2800, "value": -0.25}, {"atMs": 3600, "value": 0}],
+        "ShoulderLine.y": [{"atMs": 0, "value": 0}, {"atMs": 1400, "value": -0.08}, {"atMs": 1650, "value": 0.1}, {"atMs": 2500, "value": -0.06}, {"atMs": 3600, "value": 0}],
+        "BodyLine.x": [{"atMs": 0, "value": 0}, {"atMs": 1400, "value": 0.08}, {"atMs": 1650, "value": 0.02}, {"atMs": 2500, "value": 0.06}, {"atMs": 3600, "value": 0}],
+        "BrowLine.L": [{"atMs": 0, "value": 0}, {"atMs": 1400, "value": -0.06}, {"atMs": 1650, "value": 0.14}, {"atMs": 2500, "value": -0.04}, {"atMs": 3600, "value": 0}],
+        "BrowLine.R": [{"atMs": 0, "value": 0}, {"atMs": 1400, "value": -0.06}, {"atMs": 1650, "value": 0.14}, {"atMs": 2500, "value": -0.04}, {"atMs": 3600, "value": 0}]
+      }
+    },
+    {
+      "id": "nuzzle",
+      "label": "依偎贴近",
+      "aliases": ["依偎", "贴贴"],
+      "mode": "offset",
+      "enter": {"fromGod": "intimate", "how": {"type": "spring"}},
+      "exit": {"toGod": "intimate", "how": {"type": "spring"}},
+      "durationMs": 1400,
+      "residualLock": ["CaptureLine.tilt"],
+      "curves": {
+        "CaptureLine.depth": [{"atMs": 0, "value": 0}, {"atMs": 400, "value": 0.14}, {"atMs": 1000, "value": 0.1}, {"atMs": 1400, "value": 0}],
+        "CaptureLine.tilt": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": 0.16}, {"atMs": 1000, "value": 0.12}, {"atMs": 1400, "value": 0}],
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": -0.08}, {"atMs": 1000, "value": -0.05}, {"atMs": 1400, "value": 0}],
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": 0.08}, {"atMs": 1000, "value": 0.06}, {"atMs": 1400, "value": 0}],
+        "EyeLine.x": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": 0.12}, {"atMs": 1000, "value": 0.08}, {"atMs": 1400, "value": 0}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": -0.18}, {"atMs": 1000, "value": -0.12}, {"atMs": 1400, "value": 0}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": -0.18}, {"atMs": 1000, "value": -0.12}, {"atMs": 1400, "value": 0}],
+        "BrowLine.L": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": 0.06}, {"atMs": 1000, "value": 0.04}, {"atMs": 1400, "value": 0}],
+        "BrowLine.R": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": 0.06}, {"atMs": 1000, "value": 0.04}, {"atMs": 1400, "value": 0}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": 0}, {"atMs": 420, "value": 0.06}, {"atMs": 1000, "value": 0.04}, {"atMs": 1400, "value": 0}],
+        "FaceRedLine.red": [{"atMs": 0, "value": 0}, {"atMs": 520, "value": 0.22}, {"atMs": 1000, "value": 0.16}, {"atMs": 1400, "value": 0}]
+      }
+    },
+    {
+      "id": "giggle",
+      "label": "轻笑",
+      "aliases": ["偷笑", "噗嗤"],
+      "mode": "absolute",
+      "enter": {"fromGod": "intimate", "how": {"type": "spring"}},
+      "exit": {"toGod": "intimate", "how": {"type": "spring"}},
+      "durationMs": 1000,
+      "curves": {
+        "MouthLine.open": [{"atMs": 0, "value": -1}, {"atMs": 160, "value": 0.45}, {"atMs": 300, "value": 0.22}, {"atMs": 460, "value": 0.55}, {"atMs": 620, "value": 0.2}, {"atMs": 1000, "value": -1}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": 0.36}, {"atMs": 180, "value": 0.56}, {"atMs": 340, "value": 0.38}, {"atMs": 520, "value": 0.58}, {"atMs": 1000, "value": 0.36}],
+        "SmileEyeLine.L": [{"atMs": 0, "value": 0.28}, {"atMs": 180, "value": 0.44}, {"atMs": 340, "value": 0.3}, {"atMs": 520, "value": 0.46}, {"atMs": 1000, "value": 0.28}],
+        "SmileEyeLine.R": [{"atMs": 0, "value": 0.28}, {"atMs": 180, "value": 0.44}, {"atMs": 340, "value": 0.3}, {"atMs": 520, "value": 0.46}, {"atMs": 1000, "value": 0.28}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 180, "value": -0.22}, {"atMs": 340, "value": -0.08}, {"atMs": 520, "value": -0.24}, {"atMs": 1000, "value": 0}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 180, "value": -0.22}, {"atMs": 340, "value": -0.08}, {"atMs": 520, "value": -0.24}, {"atMs": 1000, "value": 0}],
+        "HeadLine.y": [{"atMs": 0, "value": 0.02}, {"atMs": 180, "value": 0.08}, {"atMs": 340, "value": 0}, {"atMs": 520, "value": 0.09}, {"atMs": 1000, "value": 0.02}],
+        "ShoulderLine.y": [{"atMs": 0, "value": -0.08}, {"atMs": 180, "value": 0}, {"atMs": 340, "value": -0.06}, {"atMs": 520, "value": 0.02}, {"atMs": 1000, "value": -0.08}],
+        "BrowLine.L": [{"atMs": 0, "value": 0.1}, {"atMs": 180, "value": 0.2}, {"atMs": 340, "value": 0.12}, {"atMs": 520, "value": 0.22}, {"atMs": 1000, "value": 0.1}],
+        "BrowLine.R": [{"atMs": 0, "value": 0.1}, {"atMs": 180, "value": 0.2}, {"atMs": 340, "value": 0.12}, {"atMs": 520, "value": 0.22}, {"atMs": 1000, "value": 0.1}]
+      }
+    },
+    {
+      "id": "wink",
+      "label": "俏皮眨眼",
+      "aliases": ["眨眼", "单眼眨"],
+      "mode": "offset",
+      "enter": {"fromGod": "playful", "how": {"type": "spring"}},
+      "exit": {"toGod": "playful", "how": {"type": "spring"}},
+      "durationMs": 900,
+      "curves": {
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": -1}, {"atMs": 430, "value": -1}, {"atMs": 900, "value": 0}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": 0.35}, {"atMs": 430, "value": 0.35}, {"atMs": 900, "value": 0}],
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": 0.08}, {"atMs": 430, "value": 0.06}, {"atMs": 900, "value": 0}],
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": 0.06}, {"atMs": 430, "value": 0.05}, {"atMs": 900, "value": 0}],
+        "CaptureLine.tilt": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": 0.1}, {"atMs": 430, "value": 0.08}, {"atMs": 900, "value": 0}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": 0.12}, {"atMs": 430, "value": 0.1}, {"atMs": 900, "value": 0}],
+        "ShoulderLine.y": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": 0.05}, {"atMs": 430, "value": 0.04}, {"atMs": 900, "value": 0}]
+      }
+    },
+    {
+      "id": "bounce",
+      "label": "雀跃轻晃",
+      "aliases": ["雀跃", "轻晃"],
+      "mode": "offset",
+      "enter": {"fromGod": "playful", "how": {"type": "spring"}},
+      "exit": {"toGod": "playful", "how": {"type": "cut"}},
+      "durationMs": 1200,
+      "loop": true,
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": 0.1}, {"atMs": 300, "value": -0.05}, {"atMs": 450, "value": 0.1}, {"atMs": 600, "value": -0.05}, {"atMs": 750, "value": 0.1}, {"atMs": 900, "value": -0.05}, {"atMs": 1050, "value": 0.04}, {"atMs": 1200, "value": 0}],
+        "ShoulderLine.y": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": 0.08}, {"atMs": 300, "value": -0.02}, {"atMs": 450, "value": 0.08}, {"atMs": 600, "value": -0.02}, {"atMs": 750, "value": 0.08}, {"atMs": 900, "value": -0.02}, {"atMs": 1050, "value": 0.02}, {"atMs": 1200, "value": 0}],
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 300, "value": 0.05}, {"atMs": 600, "value": -0.05}, {"atMs": 900, "value": 0.05}, {"atMs": 1200, "value": 0}],
+        "BodyLine.x": [{"atMs": 0, "value": 0}, {"atMs": 300, "value": -0.06}, {"atMs": 600, "value": 0.06}, {"atMs": 900, "value": -0.06}, {"atMs": 1200, "value": 0}],
+        "CaptureLine.tilt": [{"atMs": 0, "value": 0}, {"atMs": 300, "value": 0.06}, {"atMs": 600, "value": -0.06}, {"atMs": 900, "value": 0.06}, {"atMs": 1200, "value": 0}],
+        "EyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 150, "value": 0.06}, {"atMs": 300, "value": 0}, {"atMs": 450, "value": 0.06}, {"atMs": 600, "value": 0}, {"atMs": 750, "value": 0.06}, {"atMs": 900, "value": 0}, {"atMs": 1050, "value": 0.04}, {"atMs": 1200, "value": 0}]
+      }
+    },
+    {
+      "id": "daze",
+      "label": "放空发呆",
+      "aliases": ["发愣", "出神"],
+      "mode": "offset",
+      "enter": {"fromGod": "blank", "how": {"type": "spring"}},
+      "exit": {"toGod": "blank", "how": {"type": "cut"}},
+      "durationMs": 2600,
+      "loop": true,
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": 0}, {"atMs": 700, "value": -0.08}, {"atMs": 1400, "value": -0.04}, {"atMs": 2000, "value": -0.08}, {"atMs": 2600, "value": 0}],
+        "HeadLine.x": [{"atMs": 0, "value": 0}, {"atMs": 800, "value": 0.07}, {"atMs": 1600, "value": 0.03}, {"atMs": 2200, "value": 0.07}, {"atMs": 2600, "value": 0}],
+        "CaptureLine.tilt": [{"atMs": 0, "value": 0}, {"atMs": 800, "value": 0.08}, {"atMs": 1600, "value": 0.04}, {"atMs": 2200, "value": 0.08}, {"atMs": 2600, "value": 0}],
+        "EyeLine.x": [{"atMs": 0, "value": 0}, {"atMs": 900, "value": 0.1}, {"atMs": 1700, "value": 0.04}, {"atMs": 2200, "value": 0.1}, {"atMs": 2600, "value": 0}],
+        "EyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 900, "value": -0.08}, {"atMs": 1700, "value": -0.02}, {"atMs": 2200, "value": -0.08}, {"atMs": 2600, "value": 0}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 900, "value": -0.55}, {"atMs": 1800, "value": -0.3}, {"atMs": 2300, "value": -0.55}, {"atMs": 2600, "value": 0}],
+        "RightEyeLine.y": [{"atMs": 0, "value": 0}, {"atMs": 900, "value": -0.55}, {"atMs": 1800, "value": -0.3}, {"atMs": 2300, "value": -0.55}, {"atMs": 2600, "value": 0}],
+        "MouthLine.open": [{"atMs": 0, "value": 0}, {"atMs": 900, "value": 0.1}, {"atMs": 1800, "value": 0.02}, {"atMs": 2300, "value": 0.08}, {"atMs": 2600, "value": 0}]
+      }
+    },
+    {
+      "id": "snap_out",
+      "label": "回神",
+      "aliases": ["回过神", "惊醒"],
+      "mode": "absolute",
+      "enter": {"fromGod": "blank", "how": {"type": "spring"}},
+      "exit": {"toGod": "alert", "how": {"type": "spring"}},
+      "durationMs": 720,
+      "curves": {
+        "HeadLine.y": [{"atMs": 0, "value": -0.05}, {"atMs": 160, "value": 0.12}, {"atMs": 360, "value": 0.06}, {"atMs": 720, "value": 0.04}],
+        "HeadLine.x": [{"atMs": 0, "value": 0.03}, {"atMs": 160, "value": -0.06}, {"atMs": 420, "value": 0}, {"atMs": 720, "value": 0}],
+        "CaptureLine.depth": [{"atMs": 0, "value": -0.06}, {"atMs": 180, "value": 0.14}, {"atMs": 420, "value": 0.12}, {"atMs": 720, "value": 0.1}],
+        "ShoulderLine.y": [{"atMs": 0, "value": 0}, {"atMs": 180, "value": 0.3}, {"atMs": 420, "value": 0.24}, {"atMs": 720, "value": 0.2}],
+        "BodyLine.x": [{"atMs": 0, "value": 0}, {"atMs": 200, "value": 0.06}, {"atMs": 420, "value": 0.04}, {"atMs": 720, "value": 0.03}],
+        "EyeLine.x": [{"atMs": 0, "value": 0.08}, {"atMs": 180, "value": -0.22}, {"atMs": 420, "value": -0.18}, {"atMs": 720, "value": -0.15}],
+        "EyeLine.y": [{"atMs": 0, "value": -0.08}, {"atMs": 160, "value": 0.12}, {"atMs": 420, "value": 0.1}, {"atMs": 720, "value": 0.08}],
+        "LeftEyeLine.y": [{"atMs": 0, "value": -0.1}, {"atMs": 160, "value": 0.42}, {"atMs": 420, "value": 0.24}, {"atMs": 720, "value": 0.16}],
+        "RightEyeLine.y": [{"atMs": 0, "value": -0.1}, {"atMs": 160, "value": 0.42}, {"atMs": 420, "value": 0.24}, {"atMs": 720, "value": 0.16}],
+        "BrowLine.L": [{"atMs": 0, "value": 0.04}, {"atMs": 160, "value": 0.22}, {"atMs": 420, "value": 0.02}, {"atMs": 720, "value": -0.12}],
+        "BrowLine.R": [{"atMs": 0, "value": 0.04}, {"atMs": 160, "value": 0.22}, {"atMs": 420, "value": 0.02}, {"atMs": 720, "value": -0.12}],
+        "MouthLine.open": [{"atMs": 0, "value": -0.65}, {"atMs": 180, "value": 0.45}, {"atMs": 420, "value": 0.22}, {"atMs": 720, "value": 0.1}],
+        "MouthCornerLine.corner": [{"atMs": 0, "value": -0.05}, {"atMs": 180, "value": -0.26}, {"atMs": 420, "value": -0.2}, {"atMs": 720, "value": -0.18}]
+      }
+    }
+  ],
+  "faces": [
+    {
+      "id": "soft_smile",
+      "label": "浅笑",
+      "aliases": ["微笑"],
+      "targets": {"MouthCornerLine.corner": 0.4, "SmileEyeLine.L": 0.3, "SmileEyeLine.R": 0.3}
+    },
+    {
+      "id": "blush",
+      "label": "脸红",
+      "aliases": ["害羞"],
+      "targets": {"FaceRedLine.red": 0.6}
+    }
+  ]
+}

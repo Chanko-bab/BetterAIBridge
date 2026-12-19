@@ -106,17 +106,14 @@ func TestSaveModuleSettingsValidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = st.SaveModuleSettings("bili", map[string]any{"speed": 3})
-	if err == nil || !strings.Contains(err.Error(), "不能大于") {
-		t.Fatalf("超范围应当报错：%v", err)
+	if view, err := st.SaveModuleSettings("bili", map[string]any{"speed": 3}); err != nil || !strings.Contains(view.FieldErrors["speed"], "不能大于") {
+		t.Fatalf("超范围应当按字段报错：view=%+v err=%v", view, err)
 	}
-	_, err = st.SaveModuleSettings("bili", map[string]any{"speed": "abc"})
-	if err == nil || !strings.Contains(err.Error(), "需要数字") {
-		t.Fatalf("非数字应当报错：%v", err)
+	if view, err := st.SaveModuleSettings("bili", map[string]any{"speed": "abc"}); err != nil || !strings.Contains(view.FieldErrors["speed"], "需要数字") {
+		t.Fatalf("非数字应当按字段报错：view=%+v err=%v", view, err)
 	}
-	_, err = st.SaveModuleSettings("bili", map[string]any{})
-	if err == nil || !strings.Contains(err.Error(), "必填") {
-		t.Fatalf("必填缺失应当报错：%v", err)
+	if view, err := st.SaveModuleSettings("bili", map[string]any{}); err != nil || view.FieldErrors["cookie"] == "" {
+		t.Fatalf("必填缺失应当按字段报错：view=%+v err=%v", view, err)
 	}
 }
 
@@ -131,8 +128,8 @@ func TestSaveModuleSettingsSelectOptions(t *testing.T) {
 	if _, err := st.SaveModuleSettings("sel", map[string]any{"mode": "a"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SaveModuleSettings("sel", map[string]any{"mode": "c"}); err == nil {
-		t.Fatal("不在选项里应当报错")
+	if view, err := st.SaveModuleSettings("sel", map[string]any{"mode": "c"}); err != nil || view.FieldErrors["mode"] == "" {
+		t.Fatalf("不在选项里应当按字段报错：view=%+v err=%v", view, err)
 	}
 }
 

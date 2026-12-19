@@ -10,13 +10,39 @@
 
 import type { ExpressionBlend, ExpressionParam, ExpressionSpec } from "./types";
 
+// 表情只写面部。脸红由 FaceRedLine 独占；头/身/肢体/呼吸是神基线与动态层的地盘。
+const FORBIDDEN_EXPRESSION_PARAMS = new Set([
+    "ParamCheek",
+    "ParamAngleX",
+    "ParamAngleY",
+    "ParamAngleZ",
+    "ParamBodyAngleX",
+    "ParamBodyAngleY",
+    "ParamBodyAngleZ",
+    "ParamShoulderY",
+    "ParamArmLA",
+    "ParamArmLB",
+    "ParamHandL",
+    "ParamArmRA",
+    "ParamArmRB",
+    "ParamHandR",
+    "ParamBreath",
+]);
+
+export function isExpressionParamForbidden(id: string): boolean {
+    return FORBIDDEN_EXPRESSION_PARAMS.has(id);
+}
+
 export interface ExprState {
     ops: ExpressionParam[] | null;
     target: number;
     current: number;
     ms: number;
     loading: boolean;
+    layer: "semantic" | "engine" | "utility";
 }
+
+export type ExpressionLayer = "semantic" | "engine";
 
 export interface ExpressionDeps {
     specs: ExpressionSpec[];
@@ -33,7 +59,7 @@ export interface ExpressionDeps {
 
 export interface Expression {
     /** 设一个表情的目标权重（表情是状态，不阻塞动作） */
-    set(id: string, weight?: number, ms?: number): void;
+    set(id: string, weight?: number, ms?: number, layer?: ExpressionLayer): void;
     /** 当前最显眼的表情 id（工具表情不算） */
     active(): string;
     list(): ExpressionSpec[];
@@ -57,6 +83,7 @@ export function createExpression(deps: ExpressionDeps): Expression {
             const ops: ExpressionParam[] = [];
             for (const item of raw.Parameters ?? []) {
                 if (!item.Id || typeof item.Value !== "number") continue;
+                if (isExpressionParamForbidden(item.Id)) continue;
                 const blend = item.Blend === "Multiply" || item.Blend === "Overwrite" ? item.Blend : "Add";
                 ops.push({ id: item.Id, value: item.Value, blend: blend as ExpressionBlend });
             }
@@ -71,19 +98,22 @@ export function createExpression(deps: ExpressionDeps): Expression {
     };
 
     return {
-        set(id, weight = 1, ms = 260) {
+        set(id, weight = 1, ms = 260, layer = "semantic") {
             const spec = deps.specs.find((x) => x.id === id);
+            const effectiveLayer: ExprState["layer"] = spec?.utility ? "utility" : layer;
             // 互斥：非工具表情把其它表情的目标清零；工具表情（隐藏水印）常驻
             for (const [key, other] of state) {
                 if (key === id) continue;
                 if (deps.specs.find((x) => x.id === key)?.utility) continue;
+                if (effectiveLayer === "engine" && other.layer !== "engine") continue;
                 other.target = 0;
             }
             let st = state.get(id);
             if (!st) {
-                st = { ops: spec?.params ?? null, target: 0, current: 0, ms, loading: false };
+                st = { ops: spec?.params ?? null, target: 0, current: 0, ms, loading: false, layer: effectiveLayer };
                 state.set(id, st);
             }
+            st.layer = effectiveLayer;
             st.ms = Math.max(60, ms);
             st.target = spec?.utility ? 1 : spec ? Math.max(0, Math.min(1, weight * (spec.weight ?? 1) * deps.weight())) : 0;
             if (spec?.file && st.ops === null) void loadOps(id, spec);
@@ -91,6 +121,8 @@ export function createExpression(deps: ExpressionDeps): Expression {
         active() {
             let best = "";
             let top = 0.02;
+            let engineBest = "";
+            let engineTop = 0.02;
             for (const [id, st] of state) {
                 // 工具表情（隐藏水印）常驻，不作为"当前表情"
                 if (deps.specs.find((x) => x.id === id)?.utility) continue;
@@ -98,8 +130,12 @@ export function createExpression(deps: ExpressionDeps): Expression {
                     top = st.target;
                     best = id;
                 }
+                if (st.layer === "engine" && st.target > engineTop) {
+                    engineTop = st.target;
+                    engineBest = id;
+                }
             }
-            return best;
+            return engineBest || best;
         },
         list() {
             return deps.specs.slice();
@@ -117,13 +153,26 @@ export function createExpression(deps: ExpressionDeps): Expression {
             for (const st of state.values()) {
                 if (Math.abs(st.target - st.current) < 0.002) {
                     st.current = st.target;
-                    if (st.current === 0) continue;
                 } else {
                     const tau = Math.max(0.05, st.ms / 3000);
                     st.current += (st.target - st.current) * (1 - Math.exp(-dt / tau));
                 }
+            }
+            // 皮套自带表情（engine 层）与语义表情分层：engine 活跃时暂压语义表情，
+            // 但不清掉语义目标；engine 收口后语义目标自动恢复写入。
+            let engineActive = false;
+            for (const st of state.values()) {
+                if (st.layer === "engine" && (st.target > 0.02 || st.current > 0.002)) {
+                    engineActive = true;
+                    break;
+                }
+            }
+            for (const st of state.values()) {
+                if (st.current === 0) continue;
+                if (engineActive && st.layer === "semantic") continue;
                 if (!st.ops) continue;
                 for (const op of st.ops) {
+                    if (isExpressionParamForbidden(op.id)) continue;
                     const idx = deps.paramIndex(op.id);
                     if (idx < 0) continue;
                     const slot = acc.get(idx) ?? { add: 0, mul: 1, over: null };

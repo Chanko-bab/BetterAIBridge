@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "gods": [
+    {
+      "id": "neutral",
+      "label": "自然",
+      "aliases": ["平常"],
+      "targets": {},
+      "forms": ["look_away"]
+    },
+    {
+      "id": "confident",
+      "label": "自信",
+      "aliases": ["挺直"],
+      "targets": {
+        "HeadLine.y": 0.18,
+        "CaptureLine.depth": 0.12,
+        "ShoulderLine.y": -0.12,
+        "BodyLine.x": 0.05
+      },
+      "forms": ["stand_tall"]
+    }
+  ],
+  "forms": [
+    {
+      "id": "look_away",
+      "label": "移开视线",
+      "aliases": ["别过脸"],
+      "mode": "offset",
+      "enter": { "fromGod": "neutral", "how": { "type": "spring" } },
+      "exit": { "toGod": "confident", "how": { "type": "spring" } },
+      "durationMs": 1400,
+      "curves": {
+        "HeadLine.x": [
+          { "atMs": 0, "value": 0 },
+          { "atMs": 350, "value": -0.35 },
+          { "atMs": 1050, "value": -0.35 },
+          { "atMs": 1400, "value": 0 }
+        ],
+        "EyeLine.x": [
+          { "atMs": 0, "value": 0 },
+          { "atMs": 300, "value": -0.5 },
+          { "atMs": 1050, "value": -0.5 },
+          { "atMs": 1400, "value": 0 }
+        ]
+      }
+    },
+    {
+      "id": "stand_tall",
+      "label": "站直",
+      "aliases": ["站好"],
+      "mode": "absolute",
+      "enter": { "fromGod": "confident", "how": { "type": "spring" } },
+      "exit": { "toGod": "neutral", "how": { "type": "spring" } },
+      "durationMs": 1600,
+      "curves": {
+        "HeadLine.y": [
+          { "atMs": 0, "value": 0.35 },
+          { "atMs": 600, "value": 0.35 },
+          { "atMs": 1600, "value": 0.2 }
+        ],
+        "BodyLine.x": [
+          { "atMs": 0, "value": 0.1 },
+          { "atMs": 1600, "value": 0.05 }
+        ],
+        "ShoulderLine.y": [
+          { "atMs": 0, "value": -0.2 },
+          { "atMs": 1600, "value": -0.12 }
+        ]
+      }
+    }
+  ],
+  "faces": [
+    {
+      "id": "soft_smile",
+      "label": "浅笑",
+      "aliases": ["微笑"],
+      "targets": {
+        "MouthCornerLine.corner": 0.4,
+        "SmileEyeLine.L": 0.3,
+        "SmileEyeLine.R": 0.3
+      }
+    },
+    {
+      "id": "blush",
+      "label": "脸红",
+      "aliases": ["害羞"],
+      "targets": { "FaceRedLine.red": 0.6 }
+    }
+  ]
+}

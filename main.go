@@ -302,6 +302,12 @@ func runSelector(st *Store) error {
 			SetTitle("选择智能体存档").
 			PromptForSingleSelection()
 	}
+	svc.pickArchives = func() ([]string, error) {
+		d := app.Dialog.OpenFile()
+		d.AddFilter("BAB 智能体存档", "*.babpak;*.zip")
+		d.SetTitle("选择智能体存档（可多选）")
+		return d.PromptForMultipleSelection()
+	}
 	svc.pickPackFolder = func() (string, error) {
 		return app.Dialog.OpenFile().
 			CanChooseFiles(false).
@@ -441,6 +447,8 @@ func runAgent(st *Store, slug string) error {
 	}
 	// P3：模组事件由启动器网关转给内核写 hub，先把地址记到 Store 上。
 	st.SetKernelURL(kernel.URL())
+	// P4：同时记下内核属于谁，投递时据此判断"本机收件人"。
+	st.SetKernelAgent(slug)
 	kernel.StartMemory()
 	// 历史大块后台慢慢拆：每次启动最多 200 块，拆过的不再拆。
 	go func() {
@@ -449,6 +457,11 @@ func runAgent(st *Store, slug string) error {
 		}
 	}()
 	defer kernel.Stop()
+	defer func() {
+		if err := kernel.LockEmotionOnLeave(); err != nil {
+			debugLog(st, "emotion leave lock: %v", err)
+		}
+	}()
 
 	var quitting atomic.Bool
 	// 托盘「退出」是彻底退出：不应该再把选择器叫回来。
@@ -458,6 +471,10 @@ func runAgent(st *Store, slug string) error {
 	agentDir := st.AgentDir(slug)
 
 	svc := &AppService{store: st, mode: "agent", slug: slug, kernel: kernel}
+	// G1：回调网关的 /v1/gates/<name> 复用同一个门调用实现。
+	st.SetGateCaller(svc.CallGateFrom)
+	// P3：计划任务里的主动 run（entity/config/action_schedule.json），30 秒一轮。
+	go svc.actionScheduleLoop()
 	// 语音引擎可用性、下载器状态都靠这个全局数据根；启动时先定下来，
 	// 否则 packInstalledGlobal 在第一次拉列表前永远返回 false。
 	packsSetRoot(st.Root)
@@ -465,6 +482,10 @@ func runAgent(st *Store, slug string) error {
 	// hook below flips it to busy when the window goes to the tray.
 	_ = svc.setPresence(PresenceOnline, "boot")
 	app := newApplication(svc, filepath.Join(st.Root, "webview", "agent"))
+	// 阶段 4：身体指令（神/形/脸/表情/动作）经 Wails 事件推给渲染器。
+	kernel.SetBodyEmitter(func(cmd BodyCommand) {
+		app.Event.Emit("body:command", cmd)
+	})
 	// 保姆栏改成推送：面板只负责听，不再每 5 秒问一次。
 	svc.emitNanny = func(facts []NannyFact) {
 		app.Event.Emit("nanny:facts", facts)
@@ -486,6 +507,12 @@ func runAgent(st *Store, slug string) error {
 			AddFilter("BAB 模组", "*.pbab;*.zip").
 			SetTitle("选择模组包").
 			PromptForSingleSelection()
+	}
+	// 文件夹页的「导入文件」：允许多选，复制进 agent 自己的 files 目录。
+	svc.pickFolderFiles = func() ([]string, error) {
+		return app.Dialog.OpenFile().
+			SetTitle("选择要放进文件夹的文件").
+			PromptForMultipleSelection()
 	}
 	// 「导入解压好的离线包文件夹」也要在智能体窗口里能用，不能只挂在选择器上。
 	svc.pickPackFolder = func() (string, error) {
@@ -549,14 +576,17 @@ func runAgent(st *Store, slug string) error {
 		return nil
 	}
 
+	ws := loadWindowState(agentDir)
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     sceneTitle(LoadScene(agentDir).Current),
-		Width:     1180,
-		Height:    780,
+		Width:     ws.Width,
+		Height:    ws.Height,
 		Frameless: true,
-		// 固定尺寸：透明 Frameless 窗口改尺寸要走 DirectComposition 重建合成表面，
-		// 在 WebView2 上拖拽会明显掉帧，索性按用户要求锁死。
-		DisableResize:    true,
+		// 尺寸可调：拖大拖小记在这个智能体自己的 window.json 里。
+		// 下限 960×620，免得缩到三栏挤成一团。
+		MinWidth:         minWindowWidth,
+		MinHeight:        minWindowHeight,
+		DisableResize:    false,
 		BackgroundType:   application.BackgroundTypeTransparent,
 		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 		// 按住说话要用麦克风：直接允许，不弹 WebView2 的权限条。
@@ -565,6 +595,30 @@ func runAgent(st *Store, slug string) error {
 		},
 		URL: "/?mode=agent&slug=" + url.QueryEscape(agent.Slug) + "&name=" + url.QueryEscape(agent.Name) + startPageQuery(),
 	})
+
+	// 位置只在上次真的记过时才恢复，否则交给系统摆放。
+	if ws.X != 0 || ws.Y != 0 {
+		win.SetPosition(ws.X, ws.Y)
+	}
+
+	// resize / move 事件很密，抖一下再写盘；关窗时再补一次，防止最后一步没等到计时器。
+	var windowSaveTimer *time.Timer
+	saveWindowRect := func() {
+		if win == nil {
+			return
+		}
+		w, h := win.Size()
+		x, y := win.Position()
+		_ = saveWindowState(agentDir, windowState{Width: w, Height: h, X: x, Y: y})
+	}
+	scheduleWindowSave := func() {
+		if windowSaveTimer != nil {
+			windowSaveTimer.Stop()
+		}
+		windowSaveTimer = time.AfterFunc(600*time.Millisecond, saveWindowRect)
+	}
+	win.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) { scheduleWindowSave() })
+	win.OnWindowEvent(events.Common.WindowDidMove, func(*application.WindowEvent) { scheduleWindowSave() })
 
 	// 改场景后标题立刻跟着变；BAB 是产品名，其余场景显示场景名。
 	svc.setTitle = func(t string) { win.SetTitle(t) }
@@ -577,6 +631,11 @@ func runAgent(st *Store, slug string) error {
 			return
 		}
 		e.Cancel()
+		// 隐藏/收托盘前先记下当前窗口框，免得这 600ms 的防抖还没触发。
+		if windowSaveTimer != nil {
+			windowSaveTimer.Stop()
+		}
+		saveWindowRect()
 		if hideToTray != nil {
 			hideToTray()
 		} else {

@@ -1,9 +1,9 @@
 /** 选择器：智能体卡片网格、右键菜单、卸载与导入入口。 */
 import {AppService} from "../../bindings/betteraibridge";
-import type {AgentView, ArchiveInfo, ImportResult} from "../panel/types";
+import type {AgentView, ArchiveInfo, ImportReport, ImportResult} from "../panel/types";
 import {esc, toast} from "../panel/core";
 import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "../panel/chrome";
-import {showArchiveExport, showArchiveImport, showArchiveProgress} from "./archive";
+import {showArchiveBatchSetup, showArchiveExport, showArchiveImport, showArchiveProgress, showArchiveSetup} from "./archive";
 
 const app = document.getElementById("app")!;
 
@@ -77,16 +77,28 @@ export function renderSelector() {
     const importBtn = document.getElementById("import-btn")!;
     importBtn.addEventListener("click", async () => {
         try {
-            const info = await AppService.PickArchive() as unknown as ArchiveInfo | null;
-            if (!info) return;
-            if (!(await showArchiveImport(info))) return;
-            const progress = showArchiveProgress("正在导入");
+            const infos = await AppService.PickArchiveBatch() as unknown as ArchiveInfo[];
+            if (!infos || infos.length === 0) return;
+            if (infos.length === 1) {
+                if (!(await showArchiveImport(infos[0]))) return;
+            }
+            const progress = showArchiveProgress(infos.length > 1 ? `正在导入 ${infos.length} 个存档` : "正在导入");
+            let results: ImportResult[] = [];
             try {
-                const result = await AppService.ImportArchive(info.path) as unknown as ImportResult;
+                results = await AppService.ImportArchives(infos.map((i) => i.path)) as unknown as ImportResult[];
                 progress.done(true);
+                const pending = results.filter((r) => r.report.needsSetup);
+                if (pending.length > 0) {
+                    // 模板包必须补全；普通包可稍后。
+                    await showArchiveBatchSetup(pending);
+                }
                 await refresh();
-                const r = result.report;
-                toast(`已导入「${result.agent.name}」：记忆 ${r.memoryLines} 行、聊天 ${r.chatLines} 条`);
+                if (results.length === 1) {
+                    const r = results[0];
+                    toast(`已导入「${r.agent.name}」：记忆 ${r.report.memoryLines} 行、聊天 ${r.report.chatLines} 条`);
+                } else {
+                    toast(`已导入 ${results.length} 个智能体`);
+                }
             } catch (err) {
                 progress.done(false);
                 toast(String(err));
@@ -112,6 +124,7 @@ export function renderSelector() {
                 card.className = "agent-card";
                 card.title = `打开 ${a.name}`;
                 const badges = [
+                    a.needsSetup ? `<span class="badge setup">待补全</span>` : "",
                     a.running ? `<span class="badge running">正在运行</span>` : "",
                     a.isNew ? `<span class="badge new">NEW</span>` : "",
                 ].join("");
@@ -124,6 +137,11 @@ export function renderSelector() {
                 const open = card.querySelector<HTMLButtonElement>(".agent-open")!;
                 open.addEventListener("click", async (ev) => {
                     ev.stopPropagation();
+                    if (a.needsSetup) {
+                        const done = await showArchiveSetup(a, {setupFields: a.setupFields, mandatory: a.mandatory} as ImportReport);
+                        if (!done && a.mandatory) return;
+                        await refresh();
+                    }
                     open.disabled = true;
                     try {
                         const result = await AppService.LaunchAgent(a.slug);
@@ -199,13 +217,13 @@ function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promis
     });
     menu.querySelector<HTMLButtonElement>('[data-action="archive"]')!.addEventListener("click", async () => {
         menu.remove();
-        const includeKey = await showArchiveExport(a);
-        if (includeKey === null) return;
+        const choice = await showArchiveExport(a);
+        if (choice === null) return;
         const progress = showArchiveProgress("正在打包");
         try {
-            const path = await AppService.ExportAgentArchive(a.slug, includeKey);
+            const path = await AppService.ExportAgentArchive(a.slug, choice.includeKey, choice.asTemplate, choice.groups);
             progress.done(true);
-            toast(`已存档到 ${path}`);
+            toast(choice.asTemplate ? `已导出模板：${path}` : `已存档到 ${path}`);
         } catch (err) {
             progress.done(false);
             toast(String(err));

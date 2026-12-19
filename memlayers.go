@@ -52,7 +52,8 @@ func (m *MemLayers) minePath() string { return filepath.Join(m.dir, "mine.jsonl"
 // LiveWindow 返回提示词里的 [在读信息统筹日志]：从最近往前数 16 轮，
 // 轮从一条用户发言开始；再按 4500 字截断（截断也落在轮边界上）。
 // 调试行和状态/时间行不进来；没有用户发言的尾巴（比如只有小脑念头）不单独成窗。
-func (m *MemLayers) LiveWindow(events []HubEvent, a Agent) (string, int) {
+// 每条事件自带 [日期][时间]，不再另插日期分隔；模型直接看到每行的日期。
+func (m *MemLayers) LiveWindow(events []HubEvent, a Agent, now time.Time) (string, int) {
 	type row struct {
 		line  string
 		user  bool
@@ -111,7 +112,7 @@ func (m *MemLayers) LiveWindow(events []HubEvent, a Agent) (string, int) {
 	for _, r := range rows[start:] {
 		lines = append(lines, r.line)
 	}
-	return strings.Join(lines, "\n"), len(lines)
+	return strings.Join(lines, "\n"), len(rows) - start
 }
 
 // SummaryBlock 读 daily/YYYY.MM.DD.md，按 前天、昨天、今天 的顺序拼起来。
@@ -665,16 +666,20 @@ func (m *MemLayers) MigrateOldRules(agentDir string, a Agent, now time.Time) err
 	return os.WriteFile(flagPath, b, 0o644)
 }
 
-var simpleLinePattern = regexp.MustCompile(`^\[(\d{2}:\d{2})\]\[[^\]]*\]\[[^\]]*\]\[([^\]]*)\]：(.*)$`)
+var simpleLinePattern = regexp.MustCompile(`^\[(\d{4}-\d{2}-\d{2})\]\[(\d{2}:\d{2})\]\[[^\]]*\]\[[^\]]*\]\[([^\]]*)\]：(.*)$`)
+var legacySimpleLinePattern = regexp.MustCompile(`^\[(\d{2}:\d{2})\]\[[^\]]*\]\[[^\]]*\]\[([^\]]*)\]：(.*)$`)
 
-// simpleEventLine 把 [HH:MM][项目][功能][对象]：正文 收成 HH:MM 对象：正文。
+// simpleEventLine 把 [日期][时间][项目][功能][对象]：正文 收成
+// 日期 时间 对象：正文；旧的 [HH:MM] 行仍可读取。
 func simpleEventLine(a Agent, line string) string {
 	line = localizeEventText(a, line)
-	m := simpleLinePattern.FindStringSubmatch(line)
-	if m == nil {
-		return line
+	if m := simpleLinePattern.FindStringSubmatch(line); m != nil {
+		return m[1] + " " + m[2] + " " + m[3] + "：" + m[4]
 	}
-	return m[1] + " " + m[2] + "：" + m[3]
+	if m := legacySimpleLinePattern.FindStringSubmatch(line); m != nil {
+		return m[1] + " " + m[2] + "：" + m[3]
+	}
+	return line
 }
 
 func ruleLines(raw string, max int) []string {

@@ -521,6 +521,29 @@
           }
         }
       ]
+    },
+    {
+      "id": "FaceRedLine",
+      "cn": "脸红线",
+      "shape": "dot",
+      "size": 16,
+      "container": "ActiveFrame",
+      "dofs": [
+        {
+          "key": "red",
+          "kind": "slide",
+          "range": [
+            -1,
+            1
+          ],
+          "positive": "正=脸红加深，负=更苍白（引擎多半钳到 0）",
+          "param": {
+            "target": "param",
+            "std": "ParamCheek",
+            "pol": 1
+          }
+        }
+      ]
     }
   ]
 }

@@ -31,18 +31,25 @@ type ModuleCheck struct {
 	Name         string              `json:"name,omitempty"`
 	Version      string              `json:"version,omitempty"`
 	Mode         string              `json:"mode,omitempty"`
+	Class        string              `json:"class,omitempty"`
 	OK           bool                `json:"ok"`
 	Issues       []BridgeIssue       `json:"issues,omitempty"`
 	Warnings     []string            `json:"warnings,omitempty"`
 	Requirements []ModuleRequirement `json:"requirements,omitempty"`
+	// Deps 是安装期下载依赖的检查结果（已缓存 / 需下载）；下载发生在真正安装时。
+	Deps []ModuleDepStatus `json:"deps,omitempty"`
+	// GateConflicts 是「本包声明的门已被谁占着」；安装不拦（v1 语义），启用才拦。
+	GateConflicts []GateConflict `json:"gateConflicts,omitempty"`
 }
 
 // ModuleUninstallResult records what was removed and where the backup went.
 type ModuleUninstallResult struct {
-	ID     string `json:"id"`
-	Name   string `json:"name,omitempty"`
-	Backup string `json:"backup,omitempty"`
-	Files  int    `json:"files"`
+	ID      string `json:"id"`
+	Name    string `json:"name,omitempty"`
+	Backup  string `json:"backup,omitempty"`
+	Files   int    `json:"files"`
+	Class   string `json:"class,omitempty"`
+	DataDir string `json:"dataDir,omitempty"`
 }
 
 func (c ModuleCheck) summary() string {
@@ -73,6 +80,8 @@ func checkModuleDir(dir string) ModuleCheck {
 	check.Name = m.Name
 	check.Version = m.Version
 	check.Mode = m.Mode()
+	check.Class = string(m.Class())
+	check.Warnings = append(check.Warnings, m.FrameworkWarnings()...)
 
 	if strings.TrimSpace(m.Name) == "" {
 		check.Warnings = append(check.Warnings, "module.json 没有 name，列表里会显示 id")
@@ -135,6 +144,19 @@ func checkModuleDir(dir string) ModuleCheck {
 		}
 	}
 
+	// Install-time deps: 声明错误阻断安装；缓存/下载状态由 CheckModuleSource
+	// 补上（需要数据根），供安装对话框展示。
+	if len(m.Deps) > 0 {
+		if _, err := parseDeps(m.Deps); err != nil {
+			check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "deps", Message: err.Error()})
+		}
+	}
+
+	// 模组页声明：栏型/顺序/隐藏；错误阻断安装，避免前端拿到渲染不了的页面。
+	for _, issue := range validateModulePage(m) {
+		check.Issues = append(check.Issues, issue)
+	}
+
 	check.OK = len(check.Issues) == 0
 	return check
 }
@@ -169,7 +191,21 @@ func (s *Store) CheckModuleSource(source string) (ModuleCheck, error) {
 	if err != nil {
 		return ModuleCheck{}, err
 	}
-	return checkModuleDir(filepath.Dir(manifestPath)), nil
+	moduleDir := filepath.Dir(manifestPath)
+	check := checkModuleDir(moduleDir)
+	if m, err := readManifest(moduleDir); err == nil {
+		if len(m.Deps) > 0 {
+			if deps, err := parseDeps(m.Deps); err == nil {
+				check.Deps = s.depStatuses(deps)
+			}
+		}
+		if len(m.Gates) > 0 {
+			if conflicts, err := s.GateConflicts(m); err == nil {
+				check.GateConflicts = conflicts
+			}
+		}
+	}
+	return check, nil
 }
 
 // backupModuleState copies the module's own config files next to modules/. It
@@ -236,22 +272,78 @@ func (s *Store) UninstallModule(id string) (ModuleUninstallResult, error) {
 	if err := s.StopModule(id); err != nil {
 		return ModuleUninstallResult{}, fmt.Errorf("停止模组: %w", err)
 	}
+	// 门模组卸载：释放占门，并清掉它的采用者名单（下个占有人从“全员默认”开始）。
+	for _, name := range gateClaimsOf(m) {
+		s.ReleaseGate(name, id)
+		s.clearGateAdopters(name)
+	}
+	bindings := s.loadBindings()
+	bound := bindings[id]
+	class := m.Class()
 	backup, files, backupErr := s.backupModuleState(id)
 	if backupErr != nil {
 		return ModuleUninstallResult{}, fmt.Errorf("备份配置: %w", backupErr)
+	}
+	dataDir, err := s.preserveModuleData(id, backup)
+	if err != nil {
+		return ModuleUninstallResult{}, fmt.Errorf("保留数据: %w", err)
+	}
+	if backup == "" && dataDir != "" {
+		backup = filepath.Dir(dataDir)
 	}
 	if err := os.RemoveAll(s.ModuleDir(id)); err != nil {
 		return ModuleUninstallResult{}, fmt.Errorf("删除模组目录: %w", err)
 	}
 	_ = os.Remove(s.moduleRunningPath(id))
-	bindings := s.loadBindings()
-	if _, ok := bindings[id]; ok {
-		delete(bindings, id)
-		if err := s.saveBindings(bindings); err != nil {
-			return ModuleUninstallResult{}, fmt.Errorf("清理绑定: %w", err)
-		}
+	if class == ClassSharedCoexist && len(bound.Members) > 0 {
+		// 共处类卸载：把"位置已注销"写进备份目录，供以后的关系网标记用（不删对象卡）。
+		_ = s.writeRemovalMark(backup, id, class, bound.Members)
 	}
-	return ModuleUninstallResult{ID: id, Name: m.Name, Backup: backup, Files: files}, nil
+	delete(bindings, id)
+	if err := s.saveBindings(bindings); err != nil {
+		return ModuleUninstallResult{}, fmt.Errorf("清理绑定: %w", err)
+	}
+	return ModuleUninstallResult{ID: id, Name: m.Name, Backup: backup, Files: files, Class: string(class), DataDir: dataDir}, nil
+}
+
+// preserveModuleData 把模组的 data/ 移到备份目录，卸载不丢运行数据。
+// 返回保留后的目录（空表示这个模组没有 data/）。
+func (s *Store) preserveModuleData(id, backup string) (string, error) {
+	src := filepath.Join(s.ModuleDir(id), "data")
+	if info, err := os.Stat(src); err != nil || !info.IsDir() {
+		return "", nil
+	}
+	if backup == "" {
+		backup = filepath.Join(s.Root, "module_backups", id+"-"+time.Now().Format("20060102-150405"))
+	}
+	if err := os.MkdirAll(backup, 0o755); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(backup, "data")
+	if err := os.Rename(src, dst); err != nil {
+		if err := copyTree(src, dst); err != nil {
+			return "", err
+		}
+		_ = os.RemoveAll(src)
+	}
+	return dst, nil
+}
+
+// writeRemovalMark 记录共处类模组卸载时的成员，方便后续关系网把对象标成"位置已注销"。
+func (s *Store) writeRemovalMark(backup, id string, class ModuleClass, members []string) error {
+	if backup == "" {
+		return nil
+	}
+	body, err := json.MarshalIndent(map[string]any{
+		"id":      id,
+		"class":   class,
+		"members": members,
+		"at":      time.Now().Format(time.RFC3339),
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(backup, "removed.json"), body, 0o644)
 }
 
 // ValidateInstalled re-runs the pre-install check against an installed module.

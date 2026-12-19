@@ -9,6 +9,8 @@
 
 import type { ParamInfo, Shot } from "../tether/probe";
 import type { DofCalib } from "../tether/coordinateSystem";
+import type { DynamicsDebug, ProfileName } from "../tether/dynamics/types";
+import type { BodyRuntime } from "./body";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
 
@@ -56,6 +58,8 @@ export interface ExpressionSpec {
     level?: string;
     /** 来源证据（热键名、文件名或参数名） */
     evidence?: string;
+    /** 来源（Go 侧：builtin/standard/exp/model3…） */
+    source?: string;
 }
 
 export interface Live2DStageOptions {
@@ -93,6 +97,14 @@ export interface Live2DStageHandle {
     debugExpr(): { id: string; target: number; current: number; ops: number; loading: boolean }[];
     /** 当前嘴型参数值，0 表示闭合，给验收脚本用 */
     debugMouth(): number;
+    /** 切动态档位（realistic / anime / streamer） */
+    setDynamicsProfile(profile: ProfileName): void;
+    /** 锁/放自主残差权威（DOF 键 → 0..1），用于验收和上层锁定 */
+    setDynamicsAuthority(authority: Record<string, number>): void;
+    /** 动态拟真调试快照（归一化 DOF 空间） */
+    debugDynamics(): DynamicsDebug | null;
+    /** 阶段 1 身体层：setGod/enterForm/setFace/setIntensity/snapshot/debugState */
+    body(): BodyRuntime;
     debugMouthRaw(): { rms: number; db: number; target: number; level: number };
     debugParams(): string[];
     /** 读任一参数当前值，排查表情用 */
@@ -100,9 +112,13 @@ export interface Live2DStageHandle {
     /** 调试用：直接写一个参数并回读（验证写入通道） */
     debugWriteParam(id: string, value: number): number;
     /** 模型能力探测：哪些参数真实存在、有哪些表情 */
-    capabilities(): { params: Record<string, boolean>; expressions: Array<{ id: string; level: string }> };
-    /** 微动状态，给验收用 */
-    debugIdle(): { blinks: number; busy: boolean; gazeX: number; gazeY: number; driftX: number; posX: number; posY: number; baseX: number; baseY: number };
+    capabilities(): {
+        params: Record<string, boolean>;
+        expressions: Array<{ id: string; level: string; source: string; utility?: boolean }>;
+        motions: Array<{ id: string; group: string; index: number; count: number }>;
+    };
+    /** 动态拟真状态，给验收用（gazeX/gazeY 取自动态层驱动采样） */
+    debugIdle(): { blinks: number; busy: boolean; gazeX: number; gazeY: number; driftX: number; posX: number; posY: number; baseX: number; baseY: number; dynamics: DynamicsDebug | null };
     /** 头捕：视线目标（像素，舞台坐标系），inputMap 映射到捕线。weight 暂忽略 */
     setHeadCapture(x: number, y: number, weight?: number): void;
     /** 旧名，等价于 setHeadCapture */
@@ -118,6 +134,8 @@ export interface Live2DStageHandle {
     /** 参数调试改成 Popover：由调用方给容器，自己不再挂到画布上 */
     mountDebugOverlay(host: HTMLElement): void;
     setDebugVisible(visible: boolean): void;
+    /** 调试抽屉的「皮套动作」预览：解除暂停与手动接管。 */
+    setBodyPreview(enabled: boolean): void;
     /** 只读的尺寸指标（调试用）：模型与画布的宽高、缩放、基准点 */
     metrics(): Record<string, number>;
     /**

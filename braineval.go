@@ -31,8 +31,8 @@ const (
 	braEvalHubLines        = 12  // 最近多少条信息统筹
 )
 
-// 档位到显示点的换算（1 显示点 = 100 内部单位；显示轴是 -100..100）。
-// 情绪：±2/±10/±18/±36/±54 显示点，档 5 约等于一句很重的话。
+// 档位到内部单位的换算：显示轴是 -50…0…+50（内部值 ÷ 100 − 50）。
+// 情绪档位仍按既有内部增量 100/500/900/1800/2700，档 5 约等于一句很重的话。
 var braEvalBandUnits = map[int]float64{1: 100, 2: 500, 3: 900, 4: 1800, 5: 2700}
 
 // 理智档位换成「点」：±2/±4/±6/±8/±10，再乘人格的理智灵敏度。
@@ -45,8 +45,9 @@ const braEvalSystem = `你是一个情绪判断器，只为同一个角色服务
 规则：
 - 只判断「被影响」的方向和强度，不重设绝对值；没波动就输出空的 changes。
 - 情绪只能用这 12 个键：快乐 joy、爱意 love、自豪 pride、愤怒 anger、焦虑 anxiety、恐惧 fear、悲伤 sadness、内疚 shame、厌恶 disgust、嫉妒 envy、惊讶 surprise、困惑 confusion。
-- 每个键给整数档 1–5（正数=升高，负数=降低）：1 轻微、2 明显、3 较强、4 强烈、5 剧烈。
-- 一轮里所有情绪档位的绝对值加起来不超过 8；只有真正在意的事才给 4–5 档。
+- 每个键给整数档 1–5（正数=升高，负数=降低）：1 只用于轻微、低强度的波动；2–3 是常规档，普通事件请优先给 2 或 3；4–5 强弱档只用于确实强烈、非常在意的情绪，不要为了表现而轻易给 4–5 档。
+- 一轮里所有情绪档位的绝对值加起来不超过 8；大多数日常回合用 1–3 档，只有真正在意的事才给 4–5 档。
+- 示例：普通聊天或小进展给 1~2 档；明确被夸、被冷落等给 2~3 档；强烈争吵或重大打击才给 4~5 档。
 - 理智 reason 给整数 −3…+3（负数=更乱、更正数=更稳）。
 - why 写一句不超过 20 字的理由，只给开发者看。
 - line 可选：只有她会有明显的自我感受时才写一句不超过 40 字的第一人称内心话；称呼对方用「对方」，不要出现「你/您/她/他/TA」，不要出现数字。
@@ -71,14 +72,16 @@ type braEvalSummary struct {
 }
 
 type braEvalState struct {
-	Schema   int              `json:"schema"`
-	Shadow   bool             `json:"shadow"`
-	LastSeq  int64            `json:"lastSeq"`
-	Calls    int              `json:"calls"`
-	Failures int              `json:"failures"`
-	At       string           `json:"at,omitempty"`
-	Last     map[string]any   `json:"last,omitempty"`
-	Recent   []braEvalSummary `json:"recent,omitempty"`
+	Schema         int              `json:"schema"`
+	Shadow         bool             `json:"shadow"`
+	LastSeq        int64            `json:"lastSeq"`
+	AppliedSeq     int64            `json:"appliedSeq"`
+	AppliedChanges map[string]int   `json:"appliedChanges,omitempty"`
+	Calls          int              `json:"calls"`
+	Failures       int              `json:"failures"`
+	At             string           `json:"at,omitempty"`
+	Last           map[string]any   `json:"last,omitempty"`
+	Recent         []braEvalSummary `json:"recent,omitempty"`
 }
 
 // braEvalEffect 是「如果真接线会发生什么」的预览，阴影模式下只记录。
@@ -129,6 +132,30 @@ func (b *BraEval) Writing() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.settings.Enabled && !b.settings.Shadow
+}
+
+// DebugView is a read-only snapshot for the emotion debug card.
+func (b *BraEval) DebugView() map[string]any {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	last := b.state.Last
+	if last != nil {
+		cp := make(map[string]any, len(last))
+		for k, v := range last {
+			cp[k] = v
+		}
+		last = cp
+	}
+	return map[string]any{
+		"enabled":        b.settings.Enabled,
+		"shadow":         b.settings.Shadow,
+		"writing":        b.settings.Enabled && !b.settings.Shadow,
+		"processEnabled": b.enabled,
+		"calls":          b.state.Calls,
+		"failures":       b.state.Failures,
+		"at":             b.state.At,
+		"last":           last,
+	}
 }
 
 // SetSettings 供测试与将来的设置页调用；改完立刻落盘。
@@ -332,6 +359,14 @@ func (b *BraEval) Record(seq int64, kind, speaker, text string, res braEvalResul
 		"line": res.Line, "reasonAfter": reasonAfter, "effects": effects,
 		"shadow": b.settings.Shadow,
 	}
+	if b.settings.Enabled && !b.settings.Shadow {
+		b.state.AppliedSeq = seq
+		cp := make(map[string]int, len(res.Changes))
+		for k, v := range res.Changes {
+			cp[k] = v
+		}
+		b.state.AppliedChanges = cp
+	}
 	_ = b.saveLocked()
 	b.mu.Unlock()
 
@@ -351,6 +386,19 @@ func (b *BraEval) Record(seq int64, kind, speaker, text string, res braEvalResul
 	}
 	_, _ = f.Write(append(raw, '\n'))
 	_ = f.Close()
+}
+
+// AppliedState returns the most recent brain-evaluated changes that were
+// actually written to emotions, plus a monotonically increasing sequence.
+// Shadow/preview rounds never update it.
+func (b *BraEval) AppliedState() (int64, map[string]int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	cp := make(map[string]int, len(b.state.AppliedChanges))
+	for k, v := range b.state.AppliedChanges {
+		cp[k] = v
+	}
+	return b.state.AppliedSeq, cp
 }
 
 // recentSummaries 返回最近几轮的强度摘要（锁内拷贝）。
@@ -421,6 +469,8 @@ func (e *EmotionEngine) PreviewBands(changes map[string]int, reasonBand int) ([]
 		if !ok {
 			continue
 		}
+		// 核心口径：档位值 × 理智因子 × 底子强度；基质增益与 2.5 封顶作为
+		// 预留附加项保持现有行为。
 		gain := math.Min(2.5, e.sensitivity(key)*e.reasonGainFactor())
 		points := unit / 50 * gain // 显示点（内部单位 ÷50）
 		if left := braEvalMaxRoundPoints - used; points > left {
@@ -431,7 +481,8 @@ func (e *EmotionEngine) PreviewBands(changes map[string]int, reasonBand int) ([]
 		}
 		used += points
 		eff := float64(sign) * points * 50
-		after := clamp(before+eff, emotionUnitMin, emotionUnitMax)
+		sp := e.splitEmotionLocked(key, eff)
+		after := clamp(before+sp.visible+sp.release, emotionUnitMin, emotionUnitMax)
 		effects = append(effects, braEvalEffect{
 			Key:    key,
 			Band:   sign * band,
@@ -462,7 +513,8 @@ func (e *EmotionEngine) PreviewBands(changes map[string]int, reasonBand int) ([]
 func (e *EmotionEngine) ApplyBands(changes map[string]int, reasonBand int) ([]braEvalEffect, float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.decayLocked(e.now())
+	now := e.now()
+	e.decayLocked(now)
 	effects := make([]braEvalEffect, 0, len(changes))
 	keys := make([]string, 0, len(changes))
 	for k := range changes {
@@ -500,9 +552,19 @@ func (e *EmotionEngine) ApplyBands(changes map[string]int, reasonBand int) ([]br
 			continue
 		}
 		used += points
-		eff := float64(sign) * points * 50
-		after := clamp(before+eff, emotionUnitMin, emotionUnitMax)
-		e.state.Values[key] = after
+		sp := e.splitEmotionLocked(key, float64(sign)*points*50)
+		after := clamp(before+sp.visible+sp.release, emotionUnitMin, emotionUnitMax)
+		e.state.Load[key] = sp.loadAfter
+		if sp.activation > e.state.Activation[key] {
+			e.state.Activation[key] = sp.activation
+		}
+		if e.transitions == nil {
+			e.transitions = map[string]emotionTransition{}
+		}
+		e.transitions[key] = emotionTransition{
+			from: before, to: after, start: now, duration: braEvalEmotionTransitionDuration,
+		}
+		_ = e.appendEventLocked(key, float64(sign)*points/1000, "小脑判断", "braineval", now, sp)
 		effects = append(effects, braEvalEffect{
 			Key:    key,
 			Band:   sign * band,
@@ -670,11 +732,18 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 			thought = braEvalThought(res.Why)
 		}
 		summary := braEvalSummaryLine(res)
+		if thought != "" {
+			// 直觉：这轮判断的闪念本身落一条，供「直觉」格子在日志里可见。
+			k.record(HubEvent{
+				At: now.Format("2006-01-02 15:04"), Function: FuncSmallBrain, Actor: ActorAgent,
+				Text: trimRunes(thought, 80), Intent: IntentHint, Memory: MemorySkip,
+				Cooldown: "intuition:round", Source: "intuition",
+			})
+		}
 		if thought != "" || summary != "" {
-			text := ""
-			if thought != "" {
-				text = "（" + thought + "）"
-			}
+			// 正文只放内心话：不带括号、不带前缀。情绪数值只留在 Summary，
+			// 供悬停排查，不进正文，也不进提示词。
+			text := thought
 			k.record(HubEvent{
 				At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
 				Text: text, Summary: summary, Knowledge: KnowledgeInteroception, Importance: 1,

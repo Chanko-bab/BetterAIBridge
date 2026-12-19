@@ -162,18 +162,18 @@ describe("动态形 motion 路径与链增益", () => {
         }
     });
 
-    it("BodyRuntime 按当前动态形同步运动链增益", () => {
+    it("BodyRuntime 由形库挂载动态形，并在切神/显式形后同步运动链增益", () => {
         const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };
         const runtime = new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
         const spy = vi.spyOn(runtime, "setDynamicsMotionGain");
-        const catalog = structuredClone(bodyCatalog);
-        const natural = catalog.forms.find((form) => form.id === "natural_flow")!;
-        natural.motion = { pathScale: { head: 0.35, capture: 0.5, body: 0.75 }, chainGain: 0.5 };
-        const body = new BodyRuntime(runtime, { catalog });
-        expect(spy).toHaveBeenCalledWith(0.5);
+        const body = new BodyRuntime(runtime, { catalog: bodyCatalog });
+        expect(body.snapshot().form).toBe("natural_flow");
+        expect(body.snapshot().formKind).toBe("dynamic");
+        expect(spy).toHaveBeenLastCalledWith(1);
         body.requestGod("confident", { priority: 2 });
         body.tick(4000);
         body.tick(4000);
+        expect(body.snapshot().form).toBe("firm_breath");
         expect(spy).toHaveBeenLastCalledWith(1);
         expect(body.enterForm("chin_raise")).toBe(true);
         expect(spy).toHaveBeenLastCalledWith(1);

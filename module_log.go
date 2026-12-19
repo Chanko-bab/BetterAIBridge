@@ -88,50 +88,83 @@ func (s *Store) ModuleLog(id string) (ModuleLogView, error) {
 	view.Exists = true
 	view.Size = st.Size()
 	view.UpdatedAt = st.ModTime()
-
-	offset := int64(0)
-	if view.Size > moduleLogTailBytes {
-		offset = view.Size - moduleLogTailBytes
-		view.Truncated = true
-	}
-	f, err := os.Open(view.Path)
+	lines, truncated, err := readTailLines(view.Path, moduleLogTailLines, moduleLogTailBytes)
 	if err != nil {
 		return view, err
 	}
-	defer f.Close()
-	if _, err := f.Seek(offset, 0); err != nil {
-		return view, err
+	view.Lines = lines
+	view.Truncated = truncated
+	return view, nil
+}
+
+// readTailLines 读文件尾巴：最多 maxLines 行、最多 maxBytes 字节。
+// 文件读完尾部窗口后若丢掉整行或整段，第二个返回值表示「有截断」。
+func readTailLines(path string, maxLines int, maxBytes int64) ([]string, bool, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, false, err
 	}
-	buf := make([]byte, moduleLogTailBytes)
+	size := st.Size()
+	offset := int64(0)
+	truncated := false
+	if size > maxBytes {
+		offset = size - maxBytes
+		truncated = true
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return nil, false, err
+	}
+	buf := make([]byte, maxBytes)
 	n, err := f.Read(buf)
 	if err != nil && n == 0 && err != io.EOF {
-		return view, err
+		return nil, false, err
 	}
 	raw := buf[:n]
 	if offset > 0 {
-		// The window may start in the middle of a line (or a multibyte rune);
-		// drop that fragment before decoding.
+		// 窗口可能从一行（甚至一个多字节字符）中间开始，先丢掉这半行。
 		if idx := bytes.IndexByte(raw, '\n'); idx >= 0 {
 			raw = raw[idx+1:]
 		} else {
-			raw = nil
+			return nil, true, nil
 		}
 	}
-	text := decodeLogText(raw)
-	text = strings.TrimRight(text, "\r\n")
+	text := strings.TrimRight(decodeLogText(raw), "\r\n")
 	if text == "" {
-		return view, nil
+		return nil, truncated, nil
 	}
 	lines := strings.Split(text, "\n")
-	if len(lines) > moduleLogTailLines {
-		lines = lines[len(lines)-moduleLogTailLines:]
-		view.Truncated = true
+	if len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+		truncated = true
 	}
 	for i := range lines {
 		lines[i] = strings.TrimRight(lines[i], "\r")
 	}
-	view.Lines = lines
-	return view, nil
+	return lines, truncated, nil
+}
+
+// appendRotated 追加一行；文件超过 maxBytes 后把整份旧内容挪到 .1，重新开始。
+// 用于 module_rpc.log：审计行是长期记录，但也不能无限长。
+func appendRotated(path, line string, maxBytes int64) {
+	if st, err := os.Stat(path); err == nil && st.Size() > maxBytes {
+		_ = os.Remove(path + ".1")
+		_ = os.Rename(path, path+".1")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	_, _ = f.WriteString(line)
+	_ = f.Close()
+	if st, err := os.Stat(path); err == nil && st.Size() > maxBytes {
+		_ = os.Remove(path + ".1")
+		_ = os.Rename(path, path+".1")
+	}
 }
 
 // ClearModuleLog truncates the log. A running module may hold the handle with

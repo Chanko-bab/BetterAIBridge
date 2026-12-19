@@ -1,6 +1,6 @@
 /** 选择器：智能体存档的导出/导入/进度（.bab 包）。 */
 import {AppService} from "../../bindings/betteraibridge";
-import type {AgentView, ArchiveInfo, ArchiveProgress} from "../panel/types";
+import type {AgentView, ArchiveInfo, ArchiveProgress, ImportReport, ImportResult} from "../panel/types";
 import {esc, toast} from "../panel/core";
 
 
@@ -16,14 +16,16 @@ export function archiveSize(n: number): string {
     return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
-// 导出前问一句要不要带 Key：默认不带。
-export function showArchiveExport(agent: AgentView): Promise<boolean | null> {
+// 导出前问一句：要不要带 Key、要不要做成可分发模板。
+export type ArchiveExportChoice = {includeKey: boolean; asTemplate: boolean; groups: string[]};
+
+export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice | null> {
     return new Promise((resolve) => {
         const overlay = document.createElement("div");
         overlay.className = "detail-overlay";
         document.body.appendChild(overlay);
         let settled = false;
-        const finish = (value: boolean | null) => {
+        const finish = (value: ArchiveExportChoice | null) => {
             if (settled) return;
             settled = true;
             overlay.classList.remove("show");
@@ -35,7 +37,8 @@ export function showArchiveExport(agent: AgentView): Promise<boolean | null> {
                 <div class="detail-sheet-head">
                     <div>
                         <h2>导出存档 · ${esc(agent.name)}</h2>
-                        <p class="detail-sub">把人格、记忆、情绪、聊天记录和模组打成一个 .babpak。</p>
+                        <p class="detail-sub">只打系统数据：人格、配置、记忆、关系网、记事本、情绪、立绘背景和最近聊天。</p>
+                        <p class="detail-sub ax-warn">不含模组与模组数据，也不含智能体文件夹里的用户文件。</p>
                     </div>
                     <button class="btn ghost" id="ax-close">关闭</button>
                 </div>
@@ -44,19 +47,36 @@ export function showArchiveExport(agent: AgentView): Promise<boolean | null> {
                     <span>包含 API Key</span>
                 </label>
                 <p class="detail-sub ax-warn">默认不带。带上后换电脑不用重填，但拿到存档的人也能用这份额度。</p>
+                <label class="ax-check">
+                    <input type="checkbox" id="ax-template">
+                    <span>导出为模板（可分发）</span>
+                </label>
+                <p class="detail-sub ax-warn">模板会清空名字、昵称、称呼与关系，并强制剥离 Key；导入的人要先补全。人格至少 20 字。</p>
                 <div class="ms-foot">
                     <span class="ms-note">聊天记录只带最近 14 天（至少 200 条、最多 2000 条）。</span>
                     <button class="btn" id="ax-ok">导出</button>
                 </div>
             </div>`;
         requestAnimationFrame(() => overlay.classList.add("show"));
+        const keyBox = overlay.querySelector("#ax-key") as HTMLInputElement;
+        const tplBox = overlay.querySelector("#ax-template") as HTMLInputElement;
+        const foot = overlay.querySelector(".ms-foot")!;
+        foot.insertAdjacentHTML("beforebegin", `<label class="ax-check"><input type="checkbox" id="ax-assets" checked><span>包含头像与立绘素材</span></label><label class="ax-check"><input type="checkbox" id="ax-observation"><span>包含观测数据（聊天镜像、脑评；体积大）</span></label>`);
+        const assetsBox = overlay.querySelector("#ax-assets") as HTMLInputElement;
+        const obsBox = overlay.querySelector("#ax-observation") as HTMLInputElement;
+        tplBox.addEventListener("change", () => {
+            keyBox.disabled = tplBox.checked;
+            if (tplBox.checked) keyBox.checked = false;
+        });
         overlay.addEventListener("click", (event) => {
             if (event.target === overlay) finish(null);
         });
         overlay.querySelector("#ax-close")!.addEventListener("click", () => finish(null));
         overlay.querySelector("#ax-ok")!.addEventListener("click", () => {
-            const key = (overlay.querySelector("#ax-key") as HTMLInputElement).checked;
-            finish(key);
+            const groups = ["core", "chat"];
+            if (obsBox.checked) groups.push("observation");
+            if (assetsBox.checked) groups.push("assets");
+            finish({includeKey: keyBox.checked, asTemplate: tplBox.checked, groups});
         });
     });
 }
@@ -158,3 +178,180 @@ export function showArchiveProgress(title: string): {done: (ok: boolean) => void
     };
 }
 
+
+// 导入模板/缺字段后的补全卡：名字、称呼、关系、Key。
+export function showArchiveSetup(agent: AgentView, report: ImportReport): Promise<boolean> {
+    const fields = new Set(report.setupFields ?? []);
+    const mandatory = !!report.mandatory;
+    const needKey = fields.has("apiKey");
+    const preName = agent.name && agent.name !== "导入的智能体" ? agent.name : "";
+    return new Promise((resolve) => {
+        const overlay = document.createElement("div");
+        overlay.className = "detail-overlay";
+        document.body.appendChild(overlay);
+        let settled = false;
+        const finish = (value: boolean) => {
+            if (settled) return;
+            settled = true;
+            overlay.classList.remove("show");
+            window.setTimeout(() => overlay.remove(), 180);
+            resolve(value);
+        };
+        overlay.innerHTML = `
+            <div class="detail-sheet ax-sheet">
+                <div class="detail-sheet-head">
+                    <div>
+                        <h2>补全导入信息</h2>
+                        <p class="detail-sub">${mandatory ? "这是可分发的模板：名字和称呼填好，它才能开始聊天。" : "现在补也行，稍后还能在设置 → 资料里改。"}</p>
+                    </div>
+                </div>
+                <div class="wizard-fields">
+                    <label class="field-label">名字 *
+                        <input id="as-name" class="field-input" maxlength="40" value="${esc(preName)}" placeholder="给它取个名字"/>
+                    </label>
+                    <label class="field-label">你怎么称呼 TA（可选）
+                        <input id="as-nick" class="field-input" maxlength="40" placeholder="例如：阿辰"/>
+                    </label>
+                    <label class="field-label">TA 怎么称呼你（可选）
+                        <input id="as-title" class="field-input" maxlength="40" placeholder="例如：主人"/>
+                    </label>
+                    <label class="field-label">关系（可选）
+                        <input id="as-relation" class="field-input" maxlength="40" placeholder="例如：主人 / 朋友"/>
+                    </label>
+                    ${needKey ? `<label class="field-label">API Key *
+                        <input id="as-key" class="field-input" type="password" placeholder="sk-..."/>
+                    </label>` : ""}
+                </div>
+                <div class="ms-foot">
+                    <span class="ms-note">${mandatory ? "模板包必须补全后使用" : "可以稍后再补"}</span>
+                    <span>
+                        <button class="btn ghost" id="as-later" ${mandatory ? "disabled" : ""}>稍后</button>
+                        <button class="btn primary" id="as-save">保存并完成</button>
+                    </span>
+                </div>
+            </div>`;
+        requestAnimationFrame(() => overlay.classList.add("show"));
+        const input = (id: string) => (overlay.querySelector(id) as HTMLInputElement | null)?.value.trim() || "";
+        overlay.querySelector("#as-later")!.addEventListener("click", () => finish(false));
+        const save = overlay.querySelector("#as-save") as HTMLButtonElement;
+        save.addEventListener("click", async () => {
+            const name = input("#as-name");
+            if (!name) {
+                toast("名字不能为空");
+                return;
+            }
+            const key = needKey ? input("#as-key") : "";
+            if (needKey && !key) {
+                toast("请填写 API Key");
+                return;
+            }
+            save.disabled = true;
+            try {
+                await AppService.CompleteArchiveSetup(agent.slug, {
+                    name,
+                    userNickname: input("#as-nick"),
+                    userTitle: input("#as-title"),
+                    relation: input("#as-relation"),
+                    personality: "",
+                    apiKey: key,
+                    baseUrl: "",
+                    model: "",
+                });
+                finish(true);
+            } catch (err) {
+                save.disabled = false;
+                toast(String(err));
+            }
+        });
+    });
+}
+
+// 批量补全：连导多个模板/缺字段包时只弹这一张卡。
+// 每包至少填名字；共享的称呼/关系/Key 只写一份。
+export function showArchiveBatchSetup(items: ImportResult[]): Promise<boolean> {
+    const mandatory = items.some((it) => !!it.report.mandatory);
+    const needKey = items.some((it) => (it.report.setupFields ?? []).includes("apiKey"));
+    return new Promise((resolve) => {
+        const overlay = document.createElement("div");
+        overlay.className = "detail-overlay";
+        document.body.appendChild(overlay);
+        let settled = false;
+        const finish = (value: boolean) => {
+            if (settled) return;
+            settled = true;
+            overlay.classList.remove("show");
+            window.setTimeout(() => overlay.remove(), 180);
+            resolve(value);
+        };
+        const rows = items.map((it, i) => `
+            <label class="field-label">名字 ${i + 1} *
+                <input id="bs-name-${i}" class="field-input" maxlength="40" value="${esc(it.agent.name)}" placeholder="给这个智能体取个名字"/>
+            </label>`).join("");
+        overlay.innerHTML = `
+            <div class="detail-sheet ax-sheet">
+                <div class="detail-sheet-head">
+                    <div>
+                        <h2>补全 ${items.length} 个导入的智能体</h2>
+                        <p class="detail-sub">${mandatory ? "其中包含可分发模板：名字和称呼填好，它们才能开始聊天。" : "现在补也行，稍后还能在设置 → 资料里改。"}</p>
+                    </div>
+                </div>
+                <div class="wizard-fields">
+                    ${rows}
+                    <label class="field-label">你怎么称呼 TA（可选）
+                        <input id="bs-nick" class="field-input" maxlength="40" placeholder="例如：阿迟"/>
+                    </label>
+                    <label class="field-label">TA 怎么称呼你（可选）
+                        <input id="bs-title" class="field-input" maxlength="40" placeholder="例如：主人"/>
+                    </label>
+                    <label class="field-label">关系（可选）
+                        <input id="bs-relation" class="field-input" maxlength="40" placeholder="例如：主人 / 朋友"/>
+                    </label>
+                    ${needKey ? `<label class="field-label">API Key ${mandatory ? "*" : "（可选）"}
+                        <input id="bs-key" class="field-input" type="password" placeholder="sk-..."/>
+                    </label>` : ""}
+                </div>
+                <div class="ms-foot">
+                    <span class="ms-note">${mandatory ? "模板包必须补全后使用" : "可以稍后再补"}</span>
+                    <span>
+                        <button class="btn ghost" id="bs-later" ${mandatory ? "disabled" : ""}>稍后</button>
+                        <button class="btn primary" id="bs-save">保存全部</button>
+                    </span>
+                </div>
+            </div>`;
+        requestAnimationFrame(() => overlay.classList.add("show"));
+        const val = (id: string) => (overlay.querySelector(id) as HTMLInputElement | null)?.value.trim() || "";
+        overlay.querySelector("#bs-later")!.addEventListener("click", () => finish(false));
+        const save = overlay.querySelector("#bs-save") as HTMLButtonElement;
+        save.addEventListener("click", async () => {
+            const names = items.map((_, i) => val(`#bs-name-${i}`));
+            if (names.some((n) => !n)) {
+                toast("每个智能体都要有名字");
+                return;
+            }
+            const key = needKey ? val("#bs-key") : "";
+            if (needKey && mandatory && !key) {
+                toast("请填 API Key");
+                return;
+            }
+            save.disabled = true;
+            try {
+                for (let i = 0; i < items.length; i++) {
+                    await AppService.CompleteArchiveSetup(items[i].agent.slug, {
+                        name: names[i],
+                        userNickname: val("#bs-nick"),
+                        userTitle: val("#bs-title"),
+                        relation: val("#bs-relation"),
+                        personality: "",
+                        apiKey: key,
+                        baseUrl: "",
+                        model: "",
+                    });
+                }
+                finish(true);
+            } catch (err) {
+                save.disabled = false;
+                toast(String(err));
+            }
+        });
+    });
+}

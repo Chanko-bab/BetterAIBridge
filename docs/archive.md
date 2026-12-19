@@ -16,10 +16,17 @@ agent.json
 avatar
 entity/persona/persona.md
 entity/config/llm.json
+entity/config/appearance.json
 entity/state/chat.jsonl
 entity/memory/…
-entity/brain/…  entity/drives/…  entity/emotion/…
+entity/relation/…   entity/notes/…
+entity/brain/…  entity/drives/…  entity/emotion/…  entity/appearance/…
 ```
+
+只带系统数据：人格、配置、记忆、关系网、记事本、情绪、立绘背景、聊天窗口。
+**不带**：`modules/`（模组与模组数据）、`files/`（智能体文件夹）、`entity/config/window.json`（本机窗口偏好）。
+
+旧包如果在智能体根目录下带过一份 `manifest.json`，会在 zip 里形成第二份 manifest，预检读到旧名字；新导出已只写一份，遇到这种旧包重新导出一份即可。
 
 `manifest.json`：
 
@@ -36,13 +43,14 @@ entity/brain/…  entity/drives/…  entity/emotion/…
   "has_api_key": false,
   "chat": {"lines": 4, "first_at": "…", "last_at": "…"},
   "memory": {"lines": 5, "days": 2, "digests": 0},
-  "sections": ["persona", "config", "memory", "state", "emotion"]
+  "sections": ["persona", "config", "memory", "relation", "notes", "state", "emotion", "appearance"]
 }
 ```
 
 `section` 只是给预检面板看的概览；真正决定收哪些文件的是导出白名单：
 
 - 顶层只收 `agent.json`、`avatar`、`entity/`。**模组永远不进存档**：模组装在 `<数据根>/modules/`，是启动器全局的，同一个数据根下的所有智能体看到的是同一份。
+- 导入时同样只留这三项：包里若混入 `modules/`、`files/` 或其它顶层目录会被丢弃，`entity/config/window.json` 也会被删掉（窗口偏好不跨机器）。
 - 跳过 `logs`、`log`、`node_modules`、`__pycache__`、`.git`、`.venv`、`venv`、`cache`、`.cache`、`tmp`、`.tmp`。
 - 跳过 `.log`、`.tmp`、`.part`、`.syso`、`.bak`、`.new`。
 
@@ -52,6 +60,16 @@ entity/brain/…  entity/drives/…  entity/emotion/…
 - 只有导出面板勾选「包含 API Key」才带上；拿到存档的人也能用这份额度，面板里有这句提示。
 - 旧版（v1）存档不论有没有 Key，导入时一律丢弃，并在报告里写一条警告。
 
+## 3.5 模板导出（可分发）
+
+导出面板可以勾「导出为模板（可分发）」，包留在磁盘上供别人导入：
+
+- 清空 `agent.json` 的 `name`、`userNickname`、`userTitle`、`relation`，并在 manifest 写 `template: true`、`blank: ["agentName","userNickname","userTitle","relation"]`。
+- 强制不带 Key（即使同时勾了「包含 API Key」）。
+- 人格必须至少 20 字（去 BOM 后按字符算），否则报「模板人格太短」；人格本身保留，模板靠它定义“是谁”。
+- 文件名回退成 `存档-BAB-模板-<YYYYMMDD-HHMM>.babpak`。
+- 模板包导入后必须补全才能用（见 7.5）。
+
 ## 4. 聊天记录只带最近一段
 
 聊天记录不是记忆，智能体读的是记忆与摘要；存档里的聊天只用来「下次打开知道聊到哪」。
@@ -59,6 +77,17 @@ entity/brain/…  entity/drives/…  entity/emotion/…
 - 窗口：最近 **14 天**，至少 **200 条**，最多 **2000 条**。
 - 先按时间切 14 天；剩下的不足 200 条就从更早补到 200；超过 2000 只留最新 2000。
 - 导出只改包内副本，不动本机 `chat.jsonl`。
+
+## 4.5 体积预算与截断
+
+- 导出按四组收文件：`core`（人格/配置/记忆/关系/记事/状态/情绪/立绘背景）、`chat`（`entity/state/chat.jsonl`）、`observation`（`message_hub.jsonl`、`braineval.jsonl`、`memory/mine.jsonl`、`self/versions/`）、`assets`（头像/立绘素材）。默认 `core+chat`，全选常用于迁移。
+- `manifest.section_bytes` 记录每组未压缩字节，导入预检直接展示；实测一个小体量智能体约 core 80 KB、chat 10 KB、observation 180 KB、assets 1 MB。
+- 截断只改包内副本，不动本机：
+  - `message_hub.jsonl` 只留最近 7 天；
+  - `entity/memory/mine.jsonl` 只留最近 1 年；
+  - `braineval.jsonl` 只留最近 500 轮；
+  - `entity/self/versions/` 只留 5 份。
+- 导入前先看磁盘：需要 `解压大小 × 1.1 + 8 MB`，不够就拒绝，报「磁盘空间不足：解压要 X，Y 只剩 Z」，不会解出半个目录。
 
 ## 5. 保护阈值
 
@@ -82,7 +111,7 @@ v1 是旧 Python 版的 `entity/` 白名单包。导入会在本机新建一个�
 2. 配置：`entity/config/llm.json` 取 `api_base`、`model`、`entity_name`、`relation`、`user_title`、`style`、`gender`；**Key 丢空**。
 3. 关系：`主人 / 朋友 / 家人 / 恋人 / 搭档 / 老师` 保留，空也保留，其它一律「陌生」。
 4. 性格：`style` 命中 16 套才写 `Style`，否则进 `Personality`。
-5. 记忆：`internal/<门>/YYYY.MM.DD.txt` 与 `external/<program>/<分类>/…` 全量合并成单线记忆，行格式 `[HH:MM][项目][功能][人物]：原文`。
+5. 记忆：`internal/<门>/YYYY.MM.DD.txt` 与 `external/<program>/<分类>/…` 全量合并成单线记忆，新写入行格式 `[日期][时间][项目][功能][人物]：原文`；旧 `[HH:MM]` 行读取时按文件名补日期。
 6. `.raw/*.jsonl` 只在同一天没有 `.txt` 时用来补空缺，避免重复。
 7. `_summary/*.md` 原样复制到 `entity/memory/_summary/`。
 8. 情绪：`entity/emotion/state.json` 原样落盘，读取时由情绪引擎把旧的 `act1000` 与 `calm` 换算成 `act10000` 与 `reason`。
@@ -125,9 +154,16 @@ v1 是旧 Python 版的 `entity/` 白名单包。导入会在本机新建一个�
 
 P4「交给保姆修」暂时挂起：目前只做确定性规则，报告与 `entity/memory/_repair/` 目录位留给以后的保姆。
 
+## 7.5 导入补全（模板与缺字段）
+
+- 预检会算 `missing`：`agentName`、`userNickname`、`userTitle`、`relation`、`persona`、`apiKey`；模板包恒为 `needsSetup`，且 `mandatory=true`（不补全不让用）。
+- 导入后 `ImportReport` 带 `needsSetup / mandatory / setupFields`，并写 `entity/config/setup.json {fields,mandatory,at}` 留痕。
+- 补全接口：`CompleteImportedAgent(slug, patch)`（`AppService.CompleteArchiveSetup`），可改名字/昵称/称呼/关系/人格/Key/base_url/model；写入 `agent.json` 与 `entity/config/llm.json`，成功后删掉 `setup.json`。
+- 前端复用“新建智能体”的四步表单做模态补全：名字必填、Key 模板必填，普通包可以「稍后」；导入多个包时可勾「应用到本次全部」。
+
 ## 8. 测试
 
-- `archive_test.go`：v2 导出清单与剥 Key、勾选带 Key、聊天窗口 200/2000、v2 往返导入、v1 合成包（记忆合并、门映射、情绪、头像、聊天、无用户门警告）、路径穿越、伪 zip、门映射表。
+- `archive_test.go`：v2 导出清单与剥 Key、勾选带 Key、聊天窗口 200/2000、v2 往返导入、v1 合成包（记忆合并、门映射、情绪、头像、聊天、无用户门警告）、路径穿越、伪 zip、门映射表、模板留白与人格校验、四组预算与截断、模板导入后补全、`testdata/legacy-v1.babpak` 真实 v1 包 fixture。
 - `archive_manual_test.go`：设 `BAB_REAL_ENTITY` 指向真实旧库时，把一个 v1 包完整导入一遍（默认跳过）。
 
 ## 6. 旧存档缺头像/摘要

@@ -19,11 +19,11 @@ import (
 const (
 	selfExciteChance   = 0.5 // 结轮后掷一次：一半概率想说点什么
 	selfPauseBandTotal = 12  // 最近三轮 |档位| 合计到这个数就停
-	selfPausePeak      = 80  // 任一情绪显示点到这里就停
+	selfPausePeak      = 40  // 任一情绪显示值到这里就停（内部值 9000）
 	selfPauseHard      = 4   // 连续两轮都 ≥4 档也停
 	selfResumeRounds   = 3   // 连续三轮平静后恢复
 	selfResumeBand     = 6
-	selfResumePeak     = 70
+	selfResumePeak     = 35               // 内部值 8500
 	selfCooldown       = 90 * time.Second // 两次自激至少隔这么久（防连发）
 	selfBudget         = 40
 )

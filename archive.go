@@ -7,7 +7,7 @@ package main
 // API Key 默认剔除，只有显式 IncludeKey 才带上。
 //
 // v1 是旧 Python 版的 entity/ 白名单包：人格、配置、分门记忆、自我档案、会话。
-// 导入时把分门记忆合并成单线记忆（[HH:MM][项目][功能][人物]：原文），情绪交给
+// 导入时把分门记忆合并成单线记忆（[YYYY-MM-DD][HH:MM][项目][功能][人物]：原文），情绪交给
 // EmotionEngine 的旧单位兼容逻辑，聊天记录只取用户门、同样按窗口裁剪。
 
 import (
@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -68,11 +69,20 @@ type ArchiveManifest struct {
 	Chat       *ArchiveChatStat   `json:"chat,omitempty"`
 	Memory     *ArchiveMemoryStat `json:"memory,omitempty"`
 	Sections   []string           `json:"sections,omitempty"`
+	// SectionBytes 记录每组实际占多少字节（压缩前），导入端用来显示预算。
+	SectionBytes map[string]int64 `json:"section_bytes,omitempty"`
+	// Template 标记「可分发模板」；Blank 列出被留白的字段，导入端据此强制补全。
+	Template bool     `json:"template,omitempty"`
+	Blank    []string `json:"blank,omitempty"`
 }
 
 // ArchiveExportOptions 是导出开关。默认不含 Key。
 type ArchiveExportOptions struct {
 	IncludeKey bool
+	// AsTemplate 导出成可分发模板：用户侧信息与名字留白，Key 一律剥离。
+	AsTemplate bool
+	// Groups 限定导出组（core/chat/observation/assets）；空表示全带。
+	Groups []string
 }
 
 // ArchiveImportOptions 是导入开关。旧档带了 Key 也会被丢掉，这里只影响提示。
@@ -96,6 +106,13 @@ type ArchiveInfo struct {
 	Chat       *ArchiveChatStat   `json:"chat,omitempty"`
 	Memory     *ArchiveMemoryStat `json:"memory,omitempty"`
 	Warning    string             `json:"warning,omitempty"`
+	// Template/Blank 来自 manifest：模板包要强制补全，普通包不必。
+	Template bool     `json:"template,omitempty"`
+	Blank    []string `json:"blank,omitempty"`
+	// NeedsSetup/Mandatory/Missing 供导入端决定要不要弹补全向导。
+	NeedsSetup bool     `json:"needsSetup,omitempty"`
+	Mandatory  bool     `json:"mandatory,omitempty"`
+	Missing    []string `json:"missing,omitempty"`
 }
 
 // ArchiveProgress 通过回调推给 UI（每处理一个文件一次）。
@@ -123,6 +140,9 @@ type ImportReport struct {
 	MemoryDays  int            `json:"memoryDays"`
 	Digests     int            `json:"digests"`
 	Missing     []string       `json:"missing,omitempty"`
+	NeedsSetup  bool           `json:"needsSetup,omitempty"`
+	Mandatory   bool           `json:"mandatory,omitempty"`
+	SetupFields []string       `json:"setupFields,omitempty"`
 	Doors       map[string]int `json:"doors,omitempty"`
 	Skipped     map[string]int `json:"skipped,omitempty"`
 	Warnings    []string       `json:"warnings,omitempty"`
@@ -240,6 +260,13 @@ func (s *Store) ExportAgentArchive(slug string, opts ArchiveExportOptions, progr
 	if err := writeAgentFile(dir, a); err != nil {
 		return "", empty, err
 	}
+	if opts.AsTemplate {
+		// 模板是给别人用的：Key 一律不带，用户侧信息与名字留白。
+		opts.IncludeKey = false
+		if err := checkTemplatePersona(dir); err != nil {
+			return "", empty, err
+		}
+	}
 	now := time.Now()
 	entries, chat, mem, total, err := s.collectExportEntries(dir, opts, now)
 	if err != nil {
@@ -248,11 +275,15 @@ func (s *Store) ExportAgentArchive(slug string, opts ArchiveExportOptions, progr
 	if len(entries) == 0 {
 		return "", empty, errors.New("没有可存档的内容")
 	}
+	sectionBytes := map[string]int64{}
+	for _, e := range entries {
+		sectionBytes[archiveSectionOf(e.name)] += e.size()
+	}
 	hasKey := false
 	if opts.IncludeKey {
 		hasKey = s.agentHasKey(dir)
 	}
-	sections := []string{"persona", "config", "memory", "state", "emotion"}
+	sections := []string{"persona", "config", "memory", "relation", "notes", "state", "emotion", "appearance"}
 	manifest := ArchiveManifest{
 		Format:     archiveFormatV2,
 		App:        "BetterAIBridge",
@@ -266,6 +297,12 @@ func (s *Store) ExportAgentArchive(slug string, opts ArchiveExportOptions, progr
 		Memory:     mem,
 		Sections:   sections,
 	}
+	manifest.SectionBytes = sectionBytes
+	if opts.AsTemplate {
+		manifest.Name = ""
+		manifest.Template = true
+		manifest.Blank = append([]string(nil), archiveBlankFields...)
+	}
 	manifestBytes, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return "", empty, err
@@ -277,7 +314,11 @@ func (s *Store) ExportAgentArchive(slug string, opts ArchiveExportOptions, progr
 	if free, err := archiveFreeBytes(outDir); err == nil && int64(free) < need {
 		return "", empty, fmt.Errorf("磁盘空间不足：这次大约要 %s，%s 只剩 %s", archiveHumanBytes(need), outDir, archiveHumanBytes(int64(free)))
 	}
-	out := filepath.Join(outDir, fmt.Sprintf("存档-%s-%s%s", sanitizeArchiveStem(a.Name), now.Format("20060102-1504"), archiveExt))
+	stem := sanitizeArchiveStem(a.Name)
+	if opts.AsTemplate || strings.TrimSpace(stem) == "" {
+		stem = "BAB-模板"
+	}
+	out := filepath.Join(outDir, fmt.Sprintf("存档-%s-%s%s", stem, now.Format("20060102-1504"), archiveExt))
 	part := out + ".part"
 	f, err := os.Create(part)
 	if err != nil {
@@ -368,6 +409,7 @@ func (s *Store) collectExportEntries(agentDir string, opts ArchiveExportOptions,
 		".git": true, ".venv": true, "venv": true, "cache": true, ".cache": true,
 		"tmp": true, ".tmp": true,
 	}
+	keepVersions := s.versionKeepSet(agentDir, 5)
 	err := filepath.WalkDir(agentDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -395,10 +437,29 @@ func (s *Store) collectExportEntries(agentDir string, opts ArchiveExportOptions,
 					// 模组装在 <数据根>/modules/，全局一份，属于启动器而不是某个智能体，
 					// 所以永远不进存档。
 					return filepath.SkipDir
+				case "files":
+					// 文件夹是用户自己放东西的地方，属于用户资产而不是系统数据；
+					// 存档只带系统数据，避免把几十 GB 的素材拖进包。
+					return filepath.SkipDir
 				default:
 					return filepath.SkipDir
 				}
 			}
+			return nil
+		}
+		if !strings.Contains(rel, "/") && rel != "agent.json" && !strings.HasPrefix(rel, "avatar") {
+			// 智能体根目录只允许 agent.json 与头像进入存档；旧包留下的 manifest.json
+			// 之类残留文件若带进去，会在 zip 里形成第二个 manifest，预检会读到旧名字。
+			return nil
+		}
+		if rel == "entity/config/window.json" {
+			// 窗口尺寸与位置是「这台机器 + 这个显示器」的偏好，换电脑没有意义。
+			return nil
+		}
+		if !archiveGroupSelected(opts.Groups, archiveSectionOf(rel)) {
+			return nil
+		}
+		if strings.HasPrefix(rel, "entity/self/versions/") && !keepVersions[rel] {
 			return nil
 		}
 		lower := strings.ToLower(rel)
@@ -427,6 +488,27 @@ func (s *Store) collectExportEntries(agentDir string, opts ArchiveExportOptions,
 			}
 			entry.data = filtered
 			chat = stat
+		case "entity/state/message_hub.jsonl":
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return readErr
+			}
+			// 观测面只留最近 7 天；旧事件对重建人格没有价值。
+			entry.data = windowJSONLAge(raw, now.AddDate(0, 0, -7))
+		case "entity/state/braineval.jsonl":
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return readErr
+			}
+			// 评测只保最近 500 轮。
+			entry.data = keepLastJSONLines(raw, 500)
+		case "entity/memory/mine.jsonl":
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return readErr
+			}
+			// 我的记忆（主观条目）留一年。
+			entry.data = windowJSONLAge(raw, now.AddDate(-1, 0, 0))
 		case "entity/config/llm.json":
 			raw, readErr := os.ReadFile(path)
 			if readErr != nil {
@@ -438,6 +520,18 @@ func (s *Store) collectExportEntries(agentDir string, opts ArchiveExportOptions,
 					return err
 				}
 				entry.data = stripped
+			}
+		case "agent.json":
+			if opts.AsTemplate {
+				raw, readErr := os.ReadFile(path)
+				if readErr != nil {
+					return readErr
+				}
+				blanked, err := blankAgentJSON(raw)
+				if err != nil {
+					return err
+				}
+				entry.data = blanked
 			}
 		}
 		entries = append(entries, entry)
@@ -469,6 +563,177 @@ func (s *Store) agentHasKey(agentDir string) bool {
 	}
 	return strings.TrimSpace(cfg.APIKey) != ""
 }
+
+// archiveSectionOf 把文件归到四个预算组：core / chat / observation / assets。
+func archiveSectionOf(rel string) string {
+	switch {
+	case rel == "entity/state/chat.jsonl":
+		return "chat"
+	case rel == "entity/state/message_hub.jsonl",
+		rel == "entity/state/braineval.jsonl",
+		rel == "entity/memory/mine.jsonl",
+		strings.HasPrefix(rel, "entity/self/versions/"):
+		return "observation"
+	case rel == "avatar",
+		strings.HasPrefix(rel, "entity/persona/face."),
+		strings.HasPrefix(rel, "entity/live2d/"):
+		return "assets"
+	default:
+		return "core"
+	}
+}
+
+func archiveGroupSelected(groups []string, section string) bool {
+	if len(groups) == 0 {
+		return true
+	}
+	for _, g := range groups {
+		if strings.TrimSpace(g) == section {
+			return true
+		}
+	}
+	return false
+}
+
+// windowJSONLAge 保留 at 字段不早于 cutoff 的行；没有 at 的行保留。
+func windowJSONLAge(raw []byte, cutoff time.Time) []byte {
+	lines := strings.Split(string(raw), "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var row struct {
+			At string `json:"at"`
+		}
+		if json.Unmarshal([]byte(line), &row) == nil && row.At != "" {
+			if at, err := time.Parse(time.RFC3339, row.At); err == nil && at.Before(cutoff) {
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return []byte(strings.Join(out, "\n") + "\n")
+}
+
+// keepLastJSONLines 只留最后 n 行。
+func keepLastJSONLines(raw []byte, n int) []byte {
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	out := strings.Join(lines, "\n")
+	if out == "" {
+		return nil
+	}
+	return []byte(out + "\n")
+}
+
+// versionKeepSet 返回要保留的版本文件相对路径：按修改时间倒序取前 keep 个。
+func (s *Store) versionKeepSet(agentDir string, keep int) map[string]bool {
+	out := map[string]bool{}
+	dir := filepath.Join(agentDir, "entity", "self", "versions")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	type item struct {
+		name string
+		mod  time.Time
+	}
+	items := make([]item, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		items = append(items, item{name: e.Name(), mod: info.ModTime()})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].mod.After(items[j].mod) })
+	for i, it := range items {
+		if i >= keep {
+			break
+		}
+		out["entity/self/versions/"+it.name] = true
+	}
+	return out
+}
+
+// archiveMissingFields 找出导入后必须补的字段：名字、用户昵称/称呼、关系、人格、Key。
+func archiveMissingFields(agentJSON, persona, llm []byte, template bool) []string {
+	var a map[string]any
+	_ = json.Unmarshal(bytes.TrimPrefix(agentJSON, []byte{0xEF, 0xBB, 0xBF}), &a)
+	str := func(k string) string {
+		v, _ := a[k].(string)
+		return strings.TrimSpace(v)
+	}
+	var out []string
+	if str("name") == "" {
+		out = append(out, "agentName")
+	}
+	if str("userNickname") == "" {
+		out = append(out, "userNickname")
+	}
+	if str("userTitle") == "" {
+		out = append(out, "userTitle")
+	}
+	if str("relation") == "" {
+		out = append(out, "relation")
+	}
+	text := strings.TrimSpace(strings.TrimPrefix(string(persona), "\xef\xbb\xbf"))
+	if utf8.RuneCountInString(text) < 20 {
+		out = append(out, "persona")
+	}
+	var cfg KernelConfig
+	if len(bytes.TrimSpace(llm)) == 0 {
+		out = append(out, "apiKey")
+	} else if json.Unmarshal(bytes.TrimPrefix(llm, []byte{0xEF, 0xBB, 0xBF}), &cfg) == nil && strings.TrimSpace(cfg.APIKey) == "" {
+		out = append(out, "apiKey")
+	}
+	_ = template
+	return out
+}
+
+// checkTemplatePersona 要求模板包带一份可用的人格，至少 20 字。
+func checkTemplatePersona(agentDir string) error {
+	raw, err := os.ReadFile(filepath.Join(agentDir, "entity", "persona", "persona.md"))
+	if err != nil {
+		return fmt.Errorf("模板必须包含人格（entity/persona/persona.md）")
+	}
+	text := strings.TrimSpace(strings.TrimPrefix(string(raw), "\xef\xbb\xbf"))
+	if utf8.RuneCountInString(text) < 20 {
+		return fmt.Errorf("模板人格太短：至少 20 字，当前 %d 字", utf8.RuneCountInString(text))
+	}
+	return nil
+}
+
+// blankAgentJSON 把模板包里属于「接收者」的字段清空：名字、用户昵称/称呼、关系。
+// 人格、性格、自称等作者创作部分保留。
+func blankAgentJSON(raw []byte) ([]byte, error) {
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	var a map[string]any
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, fmt.Errorf("agent.json 解析失败: %w", err)
+	}
+	for _, k := range []string{"name", "userNickname", "userTitle", "relation"} {
+		a[k] = ""
+	}
+	out, err := json.MarshalIndent(a, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, '\n'), nil
+}
+
+// archiveBlankFields 是模板包声明留白的字段名，导入端据此强制补全。
+var archiveBlankFields = []string{"agentName", "userNickname", "userTitle", "relation"}
 
 func stripAPIKey(raw []byte) ([]byte, error) {
 	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
@@ -642,6 +907,7 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 	var sessionsBytes []byte
 	var personaBytes []byte
 	var llmBytes []byte
+	var agentBytes []byte
 	memDays := map[string]bool{}
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() {
@@ -660,6 +926,7 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 			}
 		case name == "agent.json":
 			hasAgent = true
+			agentBytes, _ = readZipEntry(f, 2<<20)
 		case name == "avatar",
 			name == "entity/persona/face.png",
 			name == "entity/config/face.png",
@@ -702,6 +969,8 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 		info.Memory.Days = len(memDays)
 	}
 	info.Name = manifest.Name
+	info.Template = manifest.Template
+	info.Blank = append([]string(nil), manifest.Blank...)
 
 	info.AppVersion = manifest.AppVersion
 	info.Created = manifest.Created
@@ -747,6 +1016,11 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 	}
 	if !hasPersona && !hasAgent {
 		return ArchiveInfo{}, errors.New("存档里既没有人物也没有智能体记录")
+	}
+	if !info.Legacy {
+		info.Missing = archiveMissingFields(agentBytes, personaBytes, llmBytes, manifest.Template)
+		info.NeedsSetup = len(info.Missing) > 0 || manifest.Template
+		info.Mandatory = manifest.Template
 	}
 	if info.Unpacked > archiveWarnBytes {
 		info.Warning = fmt.Sprintf("解压后约 %s，导入要占同样多的磁盘空间", archiveHumanBytes(info.Unpacked))
@@ -829,10 +1103,17 @@ func (s *Store) ImportArchiveFile(path string, opts ArchiveImportOptions, progre
 	if info.Legacy {
 		return s.importArchiveV1(path, opts, progress)
 	}
-	return s.importArchiveV2(path, opts, progress)
+	// 解压前先看盘：导入会解出同样大小的数据，空间不够直接拒绝，别留半截目录。
+	if info.Unpacked > 0 {
+		need := info.Unpacked + info.Unpacked/10 + 8<<20
+		if free, err := archiveFreeBytes(s.Root); err == nil && int64(free) < need {
+			return Agent{}, ImportReport{}, fmt.Errorf("磁盘空间不足：解压要 %s，%s 只剩 %s", archiveHumanBytes(need), s.Root, archiveHumanBytes(int64(free)))
+		}
+	}
+	return s.importArchiveV2(path, opts, progress, info.Template)
 }
 
-func (s *Store) importArchiveV2(path string, opts ArchiveImportOptions, progress func(ArchiveProgress)) (Agent, ImportReport, error) {
+func (s *Store) importArchiveV2(path string, opts ArchiveImportOptions, progress func(ArchiveProgress), template bool) (Agent, ImportReport, error) {
 	report := ImportReport{At: time.Now().Format(time.RFC3339), Format: archiveFormatV2}
 	tmp, err := os.MkdirTemp(s.Root, ".import-")
 	if err != nil {
@@ -842,6 +1123,7 @@ func (s *Store) importArchiveV2(path string, opts ArchiveImportOptions, progress
 	if _, err := extractArchive(path, tmp, progress); err != nil {
 		return Agent{}, report, err
 	}
+	pruneImportedEntries(tmp)
 	var meta Agent
 	if raw, err := os.ReadFile(filepath.Join(tmp, "agent.json")); err == nil {
 		raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
@@ -888,7 +1170,17 @@ func (s *Store) importArchiveV2(path string, opts ArchiveImportOptions, progress
 		st := chatJSONLStat(raw)
 		report.ChatLines, report.ChatFirst, report.ChatLast = st.Lines, st.FirstAt, st.LastAt
 	}
-	_ = writeImportReport(s.AgentDir(a.Slug), report)
+	dir := s.AgentDir(a.Slug)
+	agentRaw, _ := os.ReadFile(filepath.Join(dir, "agent.json"))
+	personaRaw, _ := os.ReadFile(filepath.Join(dir, "entity", "persona", "persona.md"))
+	llmRaw, _ := os.ReadFile(filepath.Join(dir, "entity", "config", "llm.json"))
+	if fields := archiveMissingFields(agentRaw, personaRaw, llmRaw, template); template || len(fields) > 0 {
+		report.NeedsSetup = true
+		report.Mandatory = template
+		report.SetupFields = fields
+		_ = writeSetupState(dir, fields, template)
+	}
+	_ = writeImportReport(dir, report)
 	if progress != nil {
 		progress(ArchiveProgress{Phase: "done", Done: 1, Total: 1, Note: outNameSafe(path)})
 	}
@@ -930,6 +1222,121 @@ func writeImportReport(agentDir string, report ImportReport) error {
 	return os.WriteFile(filepath.Join(agentDir, "entity", "import-report.json"), append(raw, '\n'), 0o644)
 }
 
+// ---------- 导入后补全 ----------
+
+// ArchiveProfilePatch 是导入后补全向导提交的字段；只收白名单。
+type ArchiveProfilePatch struct {
+	Name         string `json:"name"`
+	UserNickname string `json:"userNickname"`
+	UserTitle    string `json:"userTitle"`
+	Relation     string `json:"relation"`
+	Personality  string `json:"personality"`
+	APIKey       string `json:"apiKey"`
+	BaseURL      string `json:"baseUrl"`
+	Model        string `json:"model"`
+}
+
+func writeSetupState(agentDir string, fields []string, mandatory bool) error {
+	state := map[string]any{"fields": fields, "mandatory": mandatory, "at": time.Now().Format(time.RFC3339)}
+	raw, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(agentDir, "entity", "config", "setup.json"), append(raw, '\n'), 0o644)
+}
+
+// SetupState 读 entity/config/setup.json；没有这个文件表示已补全。
+func (s *Store) SetupState(slug string) ([]string, bool) {
+	raw, err := os.ReadFile(filepath.Join(s.AgentDir(slug), "entity", "config", "setup.json"))
+	if err != nil {
+		return nil, false
+	}
+	var st struct {
+		Fields    []string `json:"fields"`
+		Mandatory bool     `json:"mandatory"`
+	}
+	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &st); err != nil {
+		return nil, false
+	}
+	return st.Fields, st.Mandatory
+}
+
+// CompleteImportedAgent 补全导入时留白的字段，并清掉待补状态。
+func (s *Store) CompleteImportedAgent(slug string, patch ArchiveProfilePatch) (Agent, error) {
+	name := strings.TrimSpace(patch.Name)
+	if name == "" {
+		return Agent{}, errors.New("名字不能为空")
+	}
+	slug = strings.TrimSpace(slug)
+	s.mu.Lock()
+	agents, err := s.load()
+	if err != nil {
+		s.mu.Unlock()
+		return Agent{}, err
+	}
+	idx := -1
+	for i := range agents {
+		if agents[i].Slug == slug {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		s.mu.Unlock()
+		return Agent{}, fmt.Errorf("找不到智能体：%s", slug)
+	}
+	a := agents[idx]
+	a.Name = name
+	a.UserNickname = strings.TrimSpace(patch.UserNickname)
+	a.UserTitle = strings.TrimSpace(patch.UserTitle)
+	a.Relation = strings.TrimSpace(patch.Relation)
+	if v := strings.TrimSpace(patch.Personality); v != "" {
+		a.Personality = v
+	}
+	agents[idx] = a
+	agentRaw, err := json.MarshalIndent(a, "", "  ")
+	if err != nil {
+		s.mu.Unlock()
+		return Agent{}, err
+	}
+	dir := s.AgentDir(a.Slug)
+	if err := os.WriteFile(filepath.Join(dir, "agent.json"), append(agentRaw, '\n'), 0o644); err != nil {
+		s.mu.Unlock()
+		return Agent{}, err
+	}
+	err = s.save(agents)
+	s.mu.Unlock()
+	if err != nil {
+		return Agent{}, err
+	}
+	if key := strings.TrimSpace(patch.APIKey); key != "" || strings.TrimSpace(patch.BaseURL) != "" || strings.TrimSpace(patch.Model) != "" {
+		cfgPath := filepath.Join(dir, "entity", "config", "llm.json")
+		cfg := map[string]any{}
+		if raw, err := os.ReadFile(cfgPath); err == nil {
+			_ = json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &cfg)
+		}
+		if key != "" {
+			cfg["api_key"] = key
+		}
+		if v := strings.TrimSpace(patch.BaseURL); v != "" {
+			cfg["base_url"] = v
+		}
+		if v := strings.TrimSpace(patch.Model); v != "" {
+			cfg["model"] = v
+		}
+		cfg["entity_name"] = name
+		raw, err := json.MarshalIndent(cfg, "", "  ")
+		if err != nil {
+			return Agent{}, err
+		}
+		if err := os.WriteFile(cfgPath, append(raw, '\n'), 0o644); err != nil {
+			return Agent{}, err
+		}
+	}
+	_ = os.Remove(filepath.Join(dir, "entity", "config", "setup.json"))
+	return a, nil
+}
+
 // ---------- v1 旧档 ----------
 
 type legacyEntity struct {
@@ -959,6 +1366,7 @@ func (s *Store) importArchiveV1(path string, opts ArchiveImportOptions, progress
 	if _, err := extractArchive(path, tmp, progress); err != nil {
 		return Agent{}, report, err
 	}
+	pruneImportedEntries(tmp)
 	ent, err := loadLegacyEntity(tmp)
 	if err != nil {
 		return Agent{}, report, err
@@ -1390,7 +1798,7 @@ func parseLegacyMemoryText(path string) []legacyLine {
 }
 
 // parseLegacyMemoryBytes 同时服务导入与「导入前预检」：旧版行是 `09:10 我：…`，
-// 新版行是 `[09:10][BAB][聊天][用户]：…`，两种都按「一条事件」计数。
+// 新版行是 `[2026-12-15][09:10][BAB][对话][用户]：…`，两种都按「一条事件」计数。
 func parseLegacyMemoryBytes(b []byte) []legacyLine {
 	text := legacyDecode(b)
 	var out []legacyLine
@@ -1417,7 +1825,7 @@ func parseLegacyMemoryBytes(b []byte) []legacyLine {
 }
 
 // countArchiveMemoryBytes 统计一份记忆里的事件行数：旧版 `09:10 我：…` 与
-// 新版 `[09:10][BAB][聊天][用户]：…` 都算一条。
+// 新版 `[2026-12-15][09:10][BAB][对话][用户]：…` 都算一条。
 func countArchiveMemoryBytes(b []byte) int {
 	n := len(parseLegacyMemoryBytes(b))
 	for _, line := range strings.Split(legacyDecode(b), "\n") {
@@ -1659,6 +2067,24 @@ func legacySessionsStat(raw []byte) *ArchiveChatStat {
 }
 
 // ---------- 解包 ----------
+
+// pruneImportedEntries 只留 v2 白名单（agent.json / avatar / entity/），
+// 防止旧包或手工改过的包把模组、文件夹等非系统数据灌进智能体目录。
+func pruneImportedEntries(root string) {
+	keep := map[string]bool{"agent.json": true, "avatar": true, "entity": true}
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if keep[e.Name()] {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(root, e.Name()))
+	}
+	// 窗口尺寸是导出那台机器的偏好，导进来沿用本机当前值。
+	_ = os.Remove(filepath.Join(root, "entity", "config", "window.json"))
+}
 
 // extractArchive 解包并做体积/数量/压缩比保护，返回解压总量。
 func extractArchive(path, dst string, progress func(ArchiveProgress)) (int64, error) {

@@ -1,6 +1,7 @@
 // 设置 · 情绪底色：只有 style=自定义 的智能体有这一区，数值由保姆生成、界面只读。
 import {AppService} from "../../../bindings/betteraibridge";
 import {EMOTION_LABELS, esc, toast} from "../core";
+import {formatSeedValue} from "../emotion-display";
 import type {SettingsCtx} from "./context";
 import type {CustomStyleProfile} from "../types";
 
@@ -24,8 +25,8 @@ const paintProfile = (box: HTMLElement, slug: string, p: CustomStyleProfile | nu
             <p class="sp-summary">${esc(p.summary || "")}</p>
             ${p.logic ? `<p class="sp-line">${esc(p.logic)}</p>` : ""}
             <div class="sp-grid">${Object.keys(EMOTION_LABELS).map((key) => {
-                const v = Number(p.seeds?.[key] ?? 0);
-                return `<div class="sp-cell"><span>${EMOTION_LABELS[key]}</span><b>${v > 0 ? "+" + v : v}</b></div>`;
+                const shown = formatSeedValue(Number(p.seeds?.[key] ?? 5000));
+                return `<div class="sp-cell"><span>${EMOTION_LABELS[key]}</span><b>${shown}</b></div>`;
             }).join("")}</div>
             <p class="sp-line">理智基线 <b>${p.reasonHome > 0 ? "+" + p.reasonHome : p.reasonHome}</b>
                 ${p.rationale ? `　${esc(p.rationale)}` : ""}</p>

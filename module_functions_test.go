@@ -97,12 +97,13 @@ func TestFunctionRejectCooldownAndRevive(t *testing.T) {
 	if _, err := st.RegisterFunction("fpm", "notice", "qq-group", ""); err == nil {
 		t.Fatal("re-register within cooldown should fail")
 	}
-	// 手动把 UpdatedAt 拨回冷却期外，模拟“十分钟后再试”。
+	// 手动把冷却时间拨回冷却期外，模拟“十分钟后再试”。
 	list, err := st.loadFunctionInstances("fpm")
 	if err != nil {
 		t.Fatal(err)
 	}
 	list[0].UpdatedAt = "2020-01-01T00:00:00Z"
+	list[0].RetryAfter = "2020-01-01T00:00:00Z"
 	if err := st.saveFunctionInstances("fpm", list); err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +124,57 @@ func TestFunctionRejectCooldownAndRevive(t *testing.T) {
 	}
 	if revived.ID != it.ID || revived.RegisteredAt != it.RegisteredAt {
 		t.Fatalf("revive should keep identity: %+v vs %+v", revived, it)
+	}
+}
+
+// TestFunctionRejectTripleStrike 锁住三振：连续被拒 3 次后不许自动重试，手动重置才回到待审批。
+func TestFunctionRejectTripleStrike(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	installFunctionModule(t, st, "approval")
+	it, err := st.RegisterFunction("fpm", "msg", "g9", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		// 每轮先把冷却拨到过期，模拟时间流逝。
+		list, err := st.loadFunctionInstances("fpm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		list[0].UpdatedAt = "2020-01-01T00:00:00Z"
+		list[0].RetryAfter = "2020-01-01T00:00:00Z"
+		if err := st.saveFunctionInstances("fpm", list); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.RegisterFunction("fpm", "msg", "g9", ""); err != nil {
+			t.Fatalf("第 %d 轮重试应允许：%v", i+1, err)
+		}
+		if err := st.ApproveFunction("fpm", it.ID, false, "不同意"); err != nil {
+			t.Fatalf("第 %d 轮拒绝失败：%v", i+1, err)
+		}
+	}
+	list, _ := st.loadFunctionInstances("fpm")
+	if list[0].RejectCount != 3 || list[0].RetryAfter == "" {
+		t.Fatalf("三次拒绝后应记满并带冷却：%+v", list[0])
+	}
+	list[0].UpdatedAt = "2020-01-01T00:00:00Z"
+	list[0].RetryAfter = "2020-01-01T00:00:00Z"
+	_ = st.saveFunctionInstances("fpm", list)
+	if _, err := st.RegisterFunction("fpm", "msg", "g9", ""); err == nil || !strings.Contains(err.Error(), "手动重置") {
+		t.Fatalf("三振后应要求手动重置：%v", err)
+	}
+	if err := st.ResetFunctionRejection("fpm", it.ID); err != nil {
+		t.Fatal(err)
+	}
+	view, err := st.ModuleFunctionsViewFor("fpm", "agent-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Instances[0].Status != FunctionPending || view.Instances[0].RejectCount != 0 || view.Instances[0].RetryAfter != "" {
+		t.Fatalf("重置后应回待审批并清零：%+v", view.Instances[0])
 	}
 }
 

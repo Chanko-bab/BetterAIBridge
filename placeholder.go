@@ -22,6 +22,7 @@ var placeholderKeys = map[string]struct{}{
 	"relation": {},
 	"address":  {},
 	"time":     {},
+	"date":     {},
 	"mood":     {},
 	"drive":    {},
 	"summary":  {},

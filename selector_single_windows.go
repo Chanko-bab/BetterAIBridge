@@ -26,6 +26,7 @@ var (
 	procBringWindowToTop         = user32.NewProc("BringWindowToTop")
 	procSetWindowPos             = user32.NewProc("SetWindowPos")
 	procEnumWindows              = user32.NewProc("EnumWindows")
+	procCreateMutexW             = kernel32.NewProc("CreateMutexW")
 	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
 	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
 	procGetWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
@@ -37,20 +38,30 @@ var selectorMutex windows.Handle
 // released by the OS when the process exits, so a crash cannot leave the
 // launcher permanently "already running".
 func acquireSelectorMutex() bool {
+	// 同进程内第二次直接判失败：CreateMutex 的 ERROR_ALREADY_EXISTS 要靠
+	// GetLastError 读，而 Go 运行时的其他 goroutine 随时可能压掉 last-error，
+	// 这里改成直接调 procCreateMutexW，用 SyscallN 当场返回的 errno 判定。
+	if selectorMutex != 0 {
+		return false
+	}
 	name, err := windows.UTF16PtrFromString(selectorMutexName)
 	if err != nil {
 		return true
 	}
-	procSetLastError.Call(0)
-	h, err := windows.CreateMutex(nil, false, name)
-	if err != nil && err != windows.ERROR_ALREADY_EXISTS {
+	r, _, e := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(name)))
+	if r == 0 {
+		// 名字已被别的实例以受限 DACL 占住时 CreateMutex 会给 ACCESS_DENIED：
+		// 同样说明「已经有一个选择器在跑」，按占用处理，交给调用方去置前。
+		if e == windows.ERROR_ACCESS_DENIED {
+			return false
+		}
 		return true
 	}
-	if err == windows.ERROR_ALREADY_EXISTS || windows.GetLastError() == windows.ERROR_ALREADY_EXISTS {
-		windows.CloseHandle(h)
+	if e == windows.ERROR_ALREADY_EXISTS {
+		windows.CloseHandle(windows.Handle(r))
 		return false
 	}
-	selectorMutex = h
+	selectorMutex = windows.Handle(r)
 	return true
 }
 

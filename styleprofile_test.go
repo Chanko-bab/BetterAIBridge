@@ -24,7 +24,8 @@ func writeTestProfile(t *testing.T, dir string, p CustomStyleProfile) {
 func TestLoadCustomStyleKeepsNumbersAsWritten(t *testing.T) {
 	dir := t.TempDir()
 	writeTestProfile(t, dir, CustomStyleProfile{
-		Seeds:      map[string]float64{"anger": 40, "joy": -10, "fear": 120},
+		Version:    3,
+		Seeds:      map[string]float64{"anger": 6800, "joy": 4600, "fear": 12000},
 		ReasonHome: 55,
 		Delta:      map[string]float64{"anger": 1.4},
 		HalfLife:   map[string]float64{"anger": 0.8},
@@ -33,7 +34,7 @@ func TestLoadCustomStyleKeepsNumbersAsWritten(t *testing.T) {
 	if !ok {
 		t.Fatal("profile should load")
 	}
-	if p.Seeds["anger"] != 40 || p.Seeds["fear"] != 120 {
+	if p.Seeds["anger"] != 6800 || p.Seeds["fear"] != 12000 {
 		t.Fatalf("load must not clamp: %+v", p.Seeds)
 	}
 	if p.ReasonHome != 55 {
@@ -66,16 +67,16 @@ func TestLoadCustomStyleRejectsGarbage(t *testing.T) {
 
 func TestValidateGeneratedBounds(t *testing.T) {
 	base := func() CustomStyleProfile {
-		p := CustomStyleProfile{Summary: "安静", ReasonHome: 10,
+		p := CustomStyleProfile{Summary: "安静", ReasonHome: 10, DeltaReason: 1,
 			Seeds: map[string]float64{}, Delta: map[string]float64{}, HalfLife: map[string]float64{}}
 		for _, k := range emotionKeys {
-			p.Seeds[k] = 0
+			p.Seeds[k] = customSeedNeutral
 			p.Delta[k] = 1
 			p.HalfLife[k] = 1
 		}
-		p.Seeds["anger"] = 20
-		p.Seeds["joy"] = 15
-		p.Seeds["sadness"] = -9
+		p.Seeds["anger"] = 6000
+		p.Seeds["joy"] = 5800
+		p.Seeds["sadness"] = 4200
 		return p
 	}
 	ok := base()
@@ -83,15 +84,17 @@ func TestValidateGeneratedBounds(t *testing.T) {
 		t.Fatalf("valid profile rejected: %v", err)
 	}
 	cases := map[string]func(p *CustomStyleProfile){
-		"seed too high":    func(p *CustomStyleProfile) { p.Seeds["anger"] = 60 },
-		"seed too low":     func(p *CustomStyleProfile) { p.Seeds["anger"] = -30 },
-		"delta too low":    func(p *CustomStyleProfile) { p.Delta["anger"] = 0.3 },
-		"half too high":    func(p *CustomStyleProfile) { p.HalfLife["anger"] = 2 },
-		"reason too high":  func(p *CustomStyleProfile) { p.ReasonHome = 80 },
-		"too flat":         func(p *CustomStyleProfile) { p.Seeds["anger"], p.Seeds["joy"], p.Seeds["sadness"] = 1, 1, -1 },
-		"empty summary":    func(p *CustomStyleProfile) { p.Summary = " " },
-		"sum too big":      func(p *CustomStyleProfile) { p.Seeds["fear"], p.Seeds["envy"], p.Seeds["pride"] = 40, 40, 40 },
-		"missing one seed": func(p *CustomStyleProfile) { delete(p.Seeds, "surprise") },
+		"seed too high":      func(p *CustomStyleProfile) { p.Seeds["anger"] = 10001 },
+		"seed above 15":      func(p *CustomStyleProfile) { p.Seeds["anger"] = 7001 },
+		"seed too low":       func(p *CustomStyleProfile) { p.Seeds["anger"] = -1 },
+		"delta too low":      func(p *CustomStyleProfile) { p.Delta["anger"] = 0.3 },
+		"half too high":      func(p *CustomStyleProfile) { p.HalfLife["anger"] = 2 },
+		"reason too high":    func(p *CustomStyleProfile) { p.ReasonHome = 120 },
+		"delta reason small": func(p *CustomStyleProfile) { p.DeltaReason = 0.2 },
+		"too flat":           func(p *CustomStyleProfile) { p.Seeds["anger"], p.Seeds["joy"], p.Seeds["sadness"] = 5000, 5000, 5000 },
+		"empty summary":      func(p *CustomStyleProfile) { p.Summary = " " },
+		"sum too big":        func(p *CustomStyleProfile) { p.Seeds["fear"], p.Seeds["envy"], p.Seeds["pride"] = 9000, 8000, 9000 },
+		"missing one seed":   func(p *CustomStyleProfile) { delete(p.Seeds, "surprise") },
 	}
 	for name, mutate := range cases {
 		p := base()

@@ -39,22 +39,22 @@ func TestSlotLabelFallsBackHonestly(t *testing.T) {
 
 func TestLocalizeEventTextTouchesOnlyActorSlot(t *testing.T) {
 	a := Agent{Name: "小兰", UserNickname: "琛柯"}
-	userLine := "[22:09][BAB][聊天][用户]：你就是我的小猫吗？"
-	if got, want := localizeEventText(a, userLine), "[22:09][BAB][聊天][琛柯]：你就是我的小猫吗？"; got != want {
+	userLine := "[2026-12-03][22:09][BAB][对话][用户]：你就是我的小猫吗？"
+	if got, want := localizeEventText(a, userLine), "[2026-12-03][22:09][BAB][对话][琛柯]：你就是我的小猫吗？"; got != want {
 		t.Fatalf("user line = %q, want %q", got, want)
 	}
-	agentLine := "[22:09][BAB][大脑][智能体]：今天，我开始认识「琛柯」。"
-	if got, want := localizeEventText(a, agentLine), "[22:09][BAB][大脑][我]：今天，我开始认识「琛柯」。"; got != want {
+	agentLine := "[2026-12-03][22:09][BAB][思考][智能体]：今天，我开始认识「琛柯」。"
+	if got, want := localizeEventText(a, agentLine), "[2026-12-03][22:09][BAB][思考][我]：今天，我开始认识「琛柯」。"; got != want {
 		t.Fatalf("agent line = %q, want %q", got, want)
 	}
 	// New lines already carry labels and must pass through untouched.
-	newLine := "[22:10][BAB][聊天][我]：这句是我说的"
+	newLine := "[2026-12-03][22:10][BAB][对话][我]：这句是我说的"
 	if got := localizeEventText(a, newLine); got != newLine {
 		t.Fatalf("new line was rewritten: %q", got)
 	}
 	// The word inside the text must survive: only 「][角色]：」 is a slot.
-	body := "[22:10][BAB][聊天][用户]：智能体 这个词不是我说的"
-	if got, want := localizeEventText(a, body), "[22:10][BAB][聊天][琛柯]：智能体 这个词不是我说的"; got != want {
+	body := "[2026-12-03][22:10][BAB][对话][用户]：智能体 这个词不是我说的"
+	if got, want := localizeEventText(a, body), "[2026-12-03][22:10][BAB][对话][琛柯]：智能体 这个词不是我说的"; got != want {
 		t.Fatalf("body text was rewritten: %q", got)
 	}
 	if got := localizeEventText(a, ""); got != "" {
@@ -65,11 +65,11 @@ func TestLocalizeEventTextTouchesOnlyActorSlot(t *testing.T) {
 func TestLocalizeEventLinesKeepsOrder(t *testing.T) {
 	a := Agent{Name: "小兰", UserNickname: "琛柯"}
 	in := []string{
-		"[08:00][BAB][聊天][用户]：早",
-		"[08:01][BAB][聊天][智能体]：早呀",
+		"[2026-12-03][08:00][BAB][对话][用户]：早",
+		"[2026-12-03][08:01][BAB][对话][智能体]：早呀",
 	}
 	out := localizeEventLines(a, in)
-	if len(out) != 2 || out[0] != "[08:00][BAB][聊天][琛柯]：早" || out[1] != "[08:01][BAB][聊天][我]：早呀" {
+	if len(out) != 2 || out[0] != "[2026-12-03][08:00][BAB][对话][琛柯]：早" || out[1] != "[2026-12-03][08:01][BAB][对话][我]：早呀" {
 		t.Fatalf("lines = %#v", out)
 	}
 	if localizeEventLines(a, nil) != nil {
@@ -80,11 +80,11 @@ func TestLocalizeEventLinesKeepsOrder(t *testing.T) {
 func TestHubLineUsesSelfLabel(t *testing.T) {
 	a := Agent{Name: "小兰", UserNickname: "琛柯"}
 	e := HubEvent{At: "2026-12-03 22:51", Project: "BAB", Function: FuncChat, Actor: ActorAgent, Text: "嗯。"}
-	if got, want := e.LineWith(a), "[22:51][BAB][聊天][我]：嗯。"; got != want {
+	if got, want := e.LineWith(a), "[2026-12-03][22:51][BAB][对话][我]：嗯。"; got != want {
 		t.Fatalf("line = %q, want %q", got, want)
 	}
 	u := HubEvent{At: "2026-12-03 22:52", Function: FuncChat, Actor: ActorUser, Text: "呐。"}
-	if got, want := u.LineWith(a), "[22:52][BAB][聊天][琛柯]：呐。"; got != want {
+	if got, want := u.LineWith(a), "[2026-12-03][22:52][BAB][对话][琛柯]：呐。"; got != want {
 		t.Fatalf("user line = %q, want %q", got, want)
 	}
 }

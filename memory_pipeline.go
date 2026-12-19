@@ -464,7 +464,7 @@ func foldSummaryToMine(a Agent, day, body string) []MineEntry {
 func (p *memoryPipeline) Stats() map[string]any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	window, windowLines := p.layers.LiveWindow(p.hub.Recent(400), p.agent)
+	window, windowLines := p.layers.LiveWindow(p.hub.Recent(400), p.agent, time.Now())
 	_ = window
 	mine, _ := p.layers.MineAll()
 	daily, _ := filepath.Glob(filepath.Join(p.layers.dailyDir(), "*.md"))

@@ -98,7 +98,7 @@ func TestCallTokenActionThenReply(t *testing.T) {
 	port, _ := strconv.Atoi(u.Port())
 	st.ports.set("act", port)
 
-	st.enqueueModuleEvent("act", "动作模组", "msg", "msg:g1", "e1", ActorUser, "拉我进群", "", 1)
+	st.enqueueModuleEvent("act", "动作模组", "msg", "msg:g1", "e1", ActorUser, "拉我进群", "", 1, "", "module")
 	time.Sleep(400 * time.Millisecond)
 
 	mu.Lock()

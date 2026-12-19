@@ -1,8 +1,9 @@
 // 聊天页组装：骨架 DOM + 五个概念的接线（消息流 / 语音 / 保姆栏 / 状态 / 输入区）。
 
 import type {PanelCtx} from "../shell";
-import type {AgentView} from "../types";
+import type {AgentView, ImportReport} from "../types";
 import {esc} from "../core";
+import {showArchiveSetup} from "../../selector/archive";
 import {createConversation} from "./conversation";
 import {createChatVoice} from "./voice";
 import {bindPresence} from "./presence";
@@ -39,6 +40,7 @@ export const renderChatPage = (ctx: PanelCtx): void => {
     body.innerHTML = `
         <div class="chat-stage" id="chat-stage">
             <section class="chat-column">
+                ${agent?.needsSetup ? `<div class="chat-setup-hint" id="chat-setup-hint">这个智能体还没补全。<button class="mini-btn" id="chat-setup-open">现在补全</button></div>` : ""}
                 <div class="chat-column-head">
                     <h1 class="panel-title">聊天</h1>
                     <div class="chat-head-actions">
@@ -78,6 +80,11 @@ export const renderChatPage = (ctx: PanelCtx): void => {
     `;
 
     const stage = document.getElementById("chat-stage")!;
+    document.getElementById("chat-setup-open")?.addEventListener("click", async () => {
+        if (!agent) return;
+        const done = await showArchiveSetup(agent, {setupFields: agent.setupFields, mandatory: agent.mandatory} as ImportReport);
+        if (done) document.getElementById("chat-setup-hint")?.remove();
+    });
     const nannyOpen = document.getElementById("nanny-open") as HTMLButtonElement;
     const nannyLog = document.getElementById("nanny-log")!;
     mountNanny(stage, nannyLog, nannyOpen);

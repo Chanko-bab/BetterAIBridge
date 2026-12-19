@@ -60,7 +60,7 @@ export async function settle(p: Promise<unknown>): Promise<any> {
     }
 }
 
-// 情绪历史小图：虚线是 7000/7500/8500 分段，横轴每点一分钟。
+// 情绪历史小图：内部值仍用 7000/7500/8500 画线，标签按中心化显示轴写 +20/+25/+35。
 export function drawEmotionChart(
     cv: HTMLCanvasElement,
     samples: Array<{ values: Record<string, number> }>,
@@ -79,21 +79,21 @@ export function drawEmotionChart(
     ctx.fillStyle = "rgba(90,110,140,.85)";
     ctx.setLineDash([3, 3]);
     ([
-        [7000, "7000 我有点"],
-        [7500, "7500 我非常"],
-        [8500, "8500 我极度"],
-    ] as Array<[number, string]>).forEach(([v, label]) => {
+        [7000, "+20 我有点", 10],
+        [7500, "+25 我非常", -2],
+        [8500, "+35 我极度", -2],
+    ] as Array<[number, string, number]>).forEach(([v, label, dy]) => {
         const yy = y(v);
         ctx.beginPath();
         ctx.moveTo(0, yy);
         ctx.lineTo(W, yy);
         ctx.stroke();
-        ctx.fillText(label, 4, yy - 2);
+        ctx.fillText(label, 4, yy + dy);
     });
     ctx.setLineDash([]);
     if (samples.length < 2) {
         ctx.fillStyle = "rgba(90,110,140,.9)";
-        ctx.fillText("历史还不够（每 60 秒一个点）", 8, H / 2);
+        ctx.fillText("历史还不够（每 60 秒一个点）", 8, H - 22);
         return;
     }
     const colors: Record<string, string> = { anger: "#d9534f", joy: "#2e9e5b", sadness: "#4a7bd0", love: "#b0559e" };

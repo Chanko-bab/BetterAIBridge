@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest";
+import { CoordRuntime, type RuntimeHost } from "../src/tether/runtime";
+import { DynamicsLayer } from "../src/tether/dynamics";
+import { BodyRuntime } from "../src/live2d/body";
+import { createDebugEmotionValues } from "../src/live2d/body/debug-emotion";
+import {
+    compileLibraryDynamic,
+    compileLibraryForm,
+    libraryFormlessConfig,
+    listLibraryActions,
+    FORM_LIBRARY_SCHEMA_VERSION,
+} from "../src/live2d/body/form-library";
+
+function fakeRuntime(): CoordRuntime {
+    const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };
+    return new CoordRuntime(host, undefined, undefined, {}, new DynamicsLayer());
+}
+
+function makeBody(profile: "realistic" | "anime" | "streamer" = "realistic"): BodyRuntime {
+    const body = new BodyRuntime(fakeRuntime(), { profile, formlessMs: 50, dynamicForms: true });
+    const values = createDebugEmotionValues();
+    values.joy = 8000;
+    body.setEmotions(values);
+    body.setAutoGod(false);
+    expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+    return body;
+}
+
+function pathKeys(form: { enter: { path?: Record<string, unknown> }; stay?: { path?: Record<string, unknown> }; exit: { path?: Record<string, unknown> } }): string[] {
+    return [...Object.keys(form.enter.path ?? {}), ...Object.keys(form.stay?.path ?? {}), ...Object.keys(form.exit.path ?? {})];
+}
+
+describe("三层形库编译", () => {
+    it("唯一动态模板按神曲线覆盖 + 档位修饰编译，并保留旧动态形 id", () => {
+        const calm = compileLibraryDynamic("calm", "realistic", "neutral");
+        expect(calm).not.toBeNull();
+        expect(calm?.form).toMatchObject({
+            id: "natural_flow",
+            kind: "dynamic",
+            layer: "base",
+            default: true,
+            mode: "offset",
+            basis: "transition",
+            enter: { from: { kind: "god", id: "neutral" } },
+            exit: { to: { kind: "god", id: "neutral" } },
+            stay: { loop: true },
+        });
+        expect(calm?.form.motion).toEqual({
+            pathScale: { head: 0.2, capture: 0.25, body: 0.75 },
+            chainGain: 1,
+        });
+
+        const joy = compileLibraryDynamic("joy", "realistic", "playful");
+        expect(joy?.form.id).toBe("bouncy_sway");
+        expect(joy?.form.enter.from).toEqual({ kind: "god", id: "playful" });
+        expect(joy?.form.stay?.loop).toBe(true);
+        expect(joy?.form.motion).toBeUndefined();
+        expect(joy?.form.enter.path?.["HeadLine.x"]?.length).toBeGreaterThan(0);
+        expect(joy?.form.exit.path?.["CaptureLine.y"]?.length).toBeGreaterThan(0);
+
+        const anime = compileLibraryDynamic("joy", "anime", "playful")!;
+        const realistic = joy!;
+        const peak = (form: typeof anime.form) => Math.max(
+            ...Object.values(form.stay?.path ?? {}).flatMap((curve) => curve.map((k) => Math.abs(k.value))),
+        );
+        expect(peak(anime.form)).not.toBeCloseTo(peak(realistic.form), 6);
+        expect(anime.form.stay?.durationMs).not.toBe(realistic.form.stay?.durationMs);
+    });
+
+    it("读取唯一无形模板与档位机制参数", () => {
+        const realistic = libraryFormlessConfig("realistic")!;
+        const anime = libraryFormlessConfig("anime")!;
+        const streamer = libraryFormlessConfig("streamer")!;
+        expect(realistic.templateId).toBe("formless.base");
+        expect([realistic.enterMs, realistic.stayMs, realistic.exitMs]).toEqual([300, 600, 300]);
+        expect(anime.blinkDurationScale).toBeGreaterThan(realistic.blinkDurationScale);
+        expect(streamer.verticalCaptureScale).toBe(2);
+        expect(streamer.verticalTimeScale).toBeLessThan(1);
+    });
+
+    it("读取 form-library/1.0，并按神/档位过滤动作", () => {
+        expect(FORM_LIBRARY_SCHEMA_VERSION).toBe("form-library/1.0");
+        const actions = listLibraryActions("realistic", "calm");
+        expect(actions).toHaveLength(78);
+        expect(actions.find((a) => a.id === "small_nod")?.allowed).toBe(true);
+        expect(actions.find((a) => a.id === "chin_raise")?.allowed).toBe(false);
+
+        const allowed = compileLibraryForm("action", "small_nod", "realistic", "calm");
+        expect(allowed).not.toBeNull();
+        expect(allowed?.form).toMatchObject({
+            id: "lib_action_small_nod",
+            kind: "action",
+            mode: "offset",
+            basis: "delta",
+            enter: { from: { kind: "formless" } },
+            exit: { to: { kind: "formless" } },
+        });
+        expect(allowed?.form.stay?.durationMs).toBeGreaterThan(0);
+        expect(pathKeys(allowed!.form).length).toBeGreaterThan(0);
+        expect(compileLibraryForm("action", "chin_raise", "realistic", "calm")).toBeNull();
+        expect(compileLibraryForm("action", "not-a-template", "realistic", "calm")).toBeNull();
+    });
+
+    it("编译说话形时永不写入嘴型线", () => {
+        const speech = compileLibraryForm("speech", "speech", "realistic", "calm");
+        expect(speech).not.toBeNull();
+        expect(speech?.form.kind).toBe("speech");
+        expect(speech?.form.enter.path?.["HeadLine.y"]?.length).toBeGreaterThan(0);
+        expect(pathKeys(speech!.form).some((key) => key === "MouthLine" || key.startsWith("MouthLine."))).toBe(false);
+    });
+
+    it("三档修饰应用到动作路径与三段时长", () => {
+        const realistic = compileLibraryForm("action", "small_nod", "realistic", "calm")!;
+        const anime = compileLibraryForm("action", "small_nod", "anime", "calm")!;
+        const streamer = compileLibraryForm("action", "small_nod", "streamer", "calm")!;
+        const durations = (f: typeof anime) =>
+            [f.form.enter.how.durationMs, f.form.stay?.durationMs, f.form.exit.how.durationMs];
+        expect(durations(realistic)).not.toEqual(durations(anime));
+        const enterPeak = (f: typeof anime) => Math.max(
+            0,
+            ...Object.values(f.form.enter.path ?? {}).flatMap((curve) => curve.map((k) => Math.abs(k.value))),
+        );
+        expect(enterPeak(realistic)).toBeGreaterThan(0);
+        expect(enterPeak(realistic)).not.toBe(enterPeak(anime));
+        expect(streamer.form.enter.path).toBeDefined();
+    });
+
+    it("主播档说话形按 captureLayers 叠合多通道捕线", () => {
+        const streamer = compileLibraryForm("speech", "speech", "streamer", "joy")!;
+        const realistic = compileLibraryForm("speech", "speech", "realistic", "joy")!;
+        const stayY = streamer.form.stay?.path?.["CaptureLine.y"] ?? [];
+        const stayYReal = realistic.form.stay?.path?.["CaptureLine.y"] ?? [];
+        expect(stayY.length).toBeGreaterThan(stayYReal.length);
+        expect(stayY.length).toBeGreaterThanOrEqual(90);
+        expect(stayY[0]?.value).toBeCloseTo(0.16, 5);
+        expect(Math.max(...stayY.map((k) => k.value))).toBeGreaterThan(0.4);
+        const depth = streamer.form.stay?.path?.["CaptureLine.depth"] ?? [];
+        expect(depth.length).toBeGreaterThanOrEqual(90);
+        expect(depth[0]?.value).toBeCloseTo(0.17, 5);
+        expect(streamer.form.enter.path?.["CaptureLine.y"]?.length).toBeGreaterThan(20);
+        expect(streamer.form.exit.path?.["CaptureLine.y"]?.length).toBeGreaterThan(20);
+        for (const key of ["CaptureLine.x", "CaptureLine.y", "CaptureLine.depth", "CaptureLine.tilt"]) {
+            for (const k of streamer.form.stay?.path?.[key] ?? []) {
+                expect(Math.abs(k.value)).toBeLessThanOrEqual(1);
+            }
+        }
+    });
+
+    it("主播档动作形在库存主曲线上叠加呼吸与弹跳层", () => {
+        const streamer = compileLibraryForm("action", "small_nod", "streamer", "joy")!;
+        const anime = compileLibraryForm("action", "small_nod", "anime", "joy")!;
+        const streamerY = streamer.form.stay?.path?.["CaptureLine.y"] ?? [];
+        const animeY = anime.form.stay?.path?.["CaptureLine.y"] ?? [];
+        expect(streamerY.length).toBeGreaterThan(animeY.length);
+        expect(streamerY.length).toBeGreaterThanOrEqual(90);
+        expect(Math.min(...streamerY.map((k) => k.value))).toBeLessThan(Math.min(...animeY.map((k) => k.value)));
+        expect(streamer.form.enter.path?.["CaptureLine.y"]?.length).toBeGreaterThan(20);
+        expect(streamer.form.exit.path?.["CaptureLine.y"]?.length).toBeGreaterThan(20);
+    });
+
+    it("调试入口可以忽略神的动作策略，78 个动作全部可编译", () => {
+        expect(compileLibraryForm("action", "chin_raise", "realistic", "calm", { ignorePolicy: true })).not.toBeNull();
+        const actions = listLibraryActions("realistic", "calm", { ignorePolicy: true });
+        expect(actions).toHaveLength(78);
+        expect(actions.every((a) => a.allowed)).toBe(true);
+    });
+});
+
+describe("BodyRuntime 形库前景形", () => {
+    it("允许动作接管前景，结束后挂回默认动态形", () => {
+        const body = makeBody();
+        const actions = body.libraryActionList();
+        const allowed = actions.find((a) => a.allowed)!;
+        const denied = actions.find((a) => !a.allowed)!;
+        expect(body.enterLibraryAction(denied.id, { priority: 0 })).toBe(false);
+        expect(body.debugState().lastReject).toMatchObject({ code: "library_unavailable" });
+
+        expect(body.enterLibraryAction(allowed.id, { priority: 0 })).toBe(true);
+        expect(body.snapshot()).toMatchObject({
+            form: `lib_action_${allowed.id}`,
+            formKind: "action",
+            formPhase: "enter",
+            libraryForm: { templateId: allowed.id, kind: "action" },
+            emotionGod: "joy",
+        });
+
+        body.tick(20_000);
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.snapshot().formKind).toBe("dynamic");
+        expect(body.snapshot().emotionGod).toBe("joy");
+    });
+
+    it("说话在动作期间排队，动作结束后才播放；停止说话后退出前景并归位", () => {
+        const body = makeBody();
+        const allowed = body.libraryActionList().find((a) => a.allowed)!;
+        expect(body.enterLibraryAction(allowed.id, { priority: 0 })).toBe(true);
+        expect(body.setSpeechActive(true)).toBe(true);
+        expect(body.snapshot().libraryForm?.kind).toBe("action");
+        expect(body.snapshot().speechActive).toBe(true);
+
+        body.tick(20_000);
+        expect(body.snapshot().libraryForm).toMatchObject({ kind: "speech", templateId: "speech" });
+        expect(body.snapshot().form).toBe("lib_speech_speech");
+
+        expect(body.setSpeechActive(false)).toBe(true);
+        body.tick(20_000);
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.snapshot().speechActive).toBe(false);
+        expect(body.snapshot().formKind).toBe("dynamic");
+    });
+
+    it("逻辑神请求在前景形期间延后，结束后再执行换神", () => {
+        const body = makeBody();
+        const allowed = body.libraryActionList().find((a) => a.allowed)!;
+        expect(body.enterLibraryAction(allowed.id, { priority: 0 })).toBe(true);
+        expect(body.requestEmotionGod("love", { priority: 0 })).toBe(true);
+        expect(body.snapshot().libraryForm?.kind).toBe("action");
+        expect(body.snapshot().emotionGod).toBe("joy");
+
+        body.tick(20_000);
+        expect(body.snapshot().libraryForm).toBeNull();
+        body.tick(5_000);
+        expect(body.snapshot().emotionGod).toBe("love");
+        expect(body.snapshot().libraryForm).toBeNull();
+    });
+
+    it("前景形期间拒绝独显/普通形抢占", () => {
+        const body = makeBody();
+        const allowed = body.libraryActionList().find((a) => a.allowed)!;
+        expect(body.enterLibraryAction(allowed.id, { priority: 0 })).toBe(true);
+        expect(body.setSoloLayer("posture")).toBe(false);
+        expect(body.enterForm("yawn", { priority: 0 })).toBe(false);
+        expect(body.snapshot().libraryForm?.kind).toBe("action");
+    });
+
+    it("显式动作形不受 p 头线预算截断，小点头能带动头线上下", () => {
+        const rt = fakeRuntime();
+        const body = new BodyRuntime(rt, { profile: "anime", formlessMs: 50, dynamicForms: true });
+        body.setEmotions(createDebugEmotionValues());
+        body.setAutoGod(false);
+        expect(body.setEmotionGod("joy", { priority: 0 })).toBe(true);
+        expect(body.debugState().headBudget?.factor).toBeCloseTo(0, 6);
+
+        expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
+        expect(body.debugState().headBudget).toBeNull();
+        const ys: number[] = [];
+        for (let i = 0; i < 160; i += 1) {
+            body.tick(16);
+            rt.tick(0.016);
+            ys.push(rt.debugDynamics()?.values["HeadLine.y"] ?? 0);
+        }
+        expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.15);
+    });
+
+    it("调试动作选择可绕过神策略直接进入前景", () => {
+        const body = makeBody();
+        expect(body.setEmotionGod("calm", { priority: 0 })).toBe(true);
+        expect(body.libraryActionList().find((a) => a.id === "chin_raise")?.allowed).toBe(false);
+        expect(body.libraryActionList({ ignorePolicy: true }).every((a) => a.allowed)).toBe(true);
+        expect(body.enterLibraryAction("chin_raise", { priority: 0, ignorePolicy: true })).toBe(true);
+        expect(body.snapshot().libraryForm?.templateId).toBe("chin_raise");
+    });
+});

@@ -546,13 +546,13 @@ func (s *AppService) AnalyzeCustomStyle(req CreateDraft) (*CustomStyleProfile, e
 12 个情绪：joy 开心、love 喜欢、pride 自豪、anger 生气、anxiety 焦虑、fear 害怕、
 sadness 难过、shame 羞耻、disgust 厌恶、envy 嫉妒、surprise 惊讶、confusion 困惑。
 规则：
-- seeds 是初始值（−10…40）：普通人 0–20，极端性格才更高；至少要 3 项 |值| ≥ 8，尽量分开，不要都高。
+- seeds 是情绪的稳定起点（3500…6500，中性 5000，对应显示 -15…+15）：普通人偏离 5000 约 0–1500（每 100 点 = 1 个显示点）；至少要 3 项 |值−5000| ≥ 400，尽量分开，不要都高或都低；总和（高于 5000 的偏离之和）不超过 6000。
 - delta 是敏感度（0.6…1.4）：1.0 普通，越高越容易被这类事带动。
 - half_life 是回落倍率（0.8…1.25）：越容易被带动、退得越快，填小一点；越慢热填大一点。
-- reasonHome 是理智基线（−45…55）：越高越克制。
+- reasonHome 是理智基线（−100…100）：越高越克制；deltaReason 是理智变化强度（0.6…1.4），1.0 普通。
 - summary 一句话概括；logic 一句话说清“什么情况下会怎么反应”；rationale 一句话说明数值为什么这么配。
 - 只输出一个 JSON 对象，不要代码块、不要解释。格式：
-{"summary":"","logic":"","rationale":"","seeds":{"joy":0,"love":0,"pride":0,"anger":0,"anxiety":0,"fear":0,"sadness":0,"shame":0,"disgust":0,"envy":0,"surprise":0,"confusion":0},"reasonHome":0,"delta":{"joy":1.0,...12 个},"half_life":{"joy":1.0,...12 个}}`
+{"summary":"","logic":"","rationale":"","seeds":{"joy":5000,"love":5000,"pride":5000,"anger":5000,"anxiety":5000,"fear":5000,"sadness":5000,"shame":5000,"disgust":5000,"envy":5000,"surprise":5000,"confusion":5000},"reasonHome":0,"deltaReason":1.0,"delta":{"joy":1.0,...12 个},"half_life":{"joy":1.0,...12 个}}`
 	prompt := "名字：" + strings.TrimSpace(req.Name) + "\n"
 	if v := strings.TrimSpace(req.Gender); v != "" {
 		prompt += "性别：" + v + "\n"
@@ -585,7 +585,7 @@ sadness 难过、shame 羞耻、disgust 厌恶、envy 嫉妒、surprise 惊讶�
 	if err := validateGenerated(&p); err != nil {
 		return nil, err
 	}
-	p.Version = 2
+	p.Version = 3
 	p.Source = "generated"
 	p.GeneratedAt = nowStamp()
 	p.Model = cfg.Model

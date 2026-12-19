@@ -30,7 +30,8 @@ func TestEmotionCalibrationTargets(t *testing.T) {
 	}
 }
 
-// 单句重话的幅度：显示值 +15…+40 之间（太低等于没反应，太高等于一句话就满）。
+// 单句重话的幅度：中心化显示轴（-50…0…50）下，愤怒峰值 +7.5…+20
+// （太低等于没反应，太高等于一句话就满）。
 func TestSingleInsultAmplitude(t *testing.T) {
 	rep, err := runEmotionSim("傲娇", "一句重话", 1)
 	if err != nil {
@@ -42,7 +43,8 @@ func TestSingleInsultAmplitude(t *testing.T) {
 			peak = e.Peak
 		}
 	}
-	if peak < 15 || peak > 40 {
-		t.Fatalf("傲娇被骂一句的愤怒峰值 = %.1f，期望落在 15–40", peak)
+	off := peak
+	if off < 7.5 || off > 20 {
+		t.Fatalf("傲娇被骂一句的愤怒峰值 = %.1f，期望偏移 7.5–20", peak)
 	}
 }

@@ -4,6 +4,11 @@ package main
 // are constants on purpose: "主人" and "owner" were the old spelling and must
 // not grow back inside strings. Anything module-specific (QQ, group chat,
 // Bilibili) is supplied by the module at runtime and is never registered here.
+//
+// Function names are routing keys: they are the switch keys in defaultIntent,
+// classifyMemory and the log filters, and they are what the user reads in the
+// timeline. Renames therefore require a read-layer compatibility map in
+// displayFunction, not a data migration.
 const (
 	ActorUser  = "用户"
 	ActorAgent = "智能体"
@@ -11,23 +16,33 @@ const (
 
 	ProjectBAB = "BAB"
 
-	// FuncChat is ordinary chat; FuncBrain is the emotion/reason side of the
-	// agent; FuncSmallBrain is everything the restricted model produces — a
-	// memory digest or an urge. A drive is one dimension inside the small brain,
-	// not a function of its own. FuncRecall marks a turn that came out of
-	// remembering a past episode. A meeting is not a separate feature, so there
-	// is no FuncMeet.
-	FuncChat       = "聊天"
-	FuncBrain      = "大脑"
-	FuncSmallBrain = "小脑"
-	FuncRecall     = "回忆"
-	FuncSystem     = "系统"
+	// FuncChat is ordinary chat; FuncRecall marks a turn that came out of
+	// remembering a past episode (skip memory: the reply already carries it).
+	FuncChat   = "对话"
+	FuncRecall = "回想"
+	// FuncBrain is the reason/introspection channel: reflection, judgement,
+	// plans, and the drive urge. Digest, not write.
+	FuncBrain = "思考"
+	// FuncSmallBrain is the fast, pre-conscious judgement channel. Hint only,
+	// never memory; classifyRecall and the round's flash judgement feed it.
+	FuncSmallBrain = "直觉"
+	// FuncEmotion carries emotion changes only. 档位 (band) lines stay in the
+	// prompt and never become events; a change above threshold becomes one
+	// event here.
+	FuncEmotion = "心情"
+	// FuncSystem is the scene/observer channel: presence, arrivals, scene
+	// switches, co-presence of others.
+	FuncSystem = "现场"
 	// FuncDebug is the instrument channel: substrate levels, token counts and
 	// other numbers the agent can never feel. It is written to the timeline for
-	// diagnosis only — never memory, never the prompt.
-	FuncDebug = "调试"
+	// diagnosis only — never memory, never the prompt, rendered grey in the UI.
+	FuncDebug = "仪表"
 	// FuncPresence is the panel's online/busy/away switch. It is a hint-only
 	// function: the event tells the timeline that the user showed up or left,
 	// it never becomes memory and never enters the prompt.
 	FuncPresence = "状态"
+	// FuncTool is the launcher-side query channel (relations, functions). The
+	// result is fed back to the model inside the turn; the event only says what
+	// was looked up.
+	FuncTool = "查询"
 )

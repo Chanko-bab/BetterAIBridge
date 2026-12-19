@@ -32,6 +32,8 @@ export type PanelCtx = {
     applyBackdrop: () => Promise<void>;
     parkLive2D: () => void;
     navigate: (target: NavTarget) => void;
+    // 菜单重建后由路由提供，用于按当前页重新点亮 active。
+    markActiveCurrent?: () => void;
 };
 
 export type ShellInput = {
@@ -40,11 +42,11 @@ export type ShellInput = {
     runtime: RuntimeInfo | null;
     initialName: string;
     initialSlug: string;
-    pages: readonly (readonly [PageKey, string])[];
+    nav: {upper: readonly (readonly [PageKey, string])[]; lower: readonly (readonly [PageKey, string])[]};
 };
 
 export function buildShell(input: ShellInput): PanelCtx {
-    const {app, agent, runtime, initialName, initialSlug, pages} = input;
+    const {app, agent, runtime, initialName, initialSlug, nav} = input;
 
     let backdropGhost: HTMLDivElement | null = null;
     const ghostBackdrop = () => {
@@ -54,10 +56,12 @@ export function buildShell(input: ShellInput): PanelCtx {
         document.body.appendChild(backdropGhost);
         return backdropGhost;
     };
+    // 主题跟着智能体走：启动时先按上次的本地值铺底，再以 Appearance() 里的为准。
+    let activeTheme = localStorage.getItem("bab.theme") || "light";
     const applyTheme = (theme: string) => {
+        activeTheme = theme;
         const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
         document.body.dataset.theme = dark ? "dark" : "light";
-        localStorage.setItem("bab.theme", theme);
     };
     const applyFont = (font: string, size: number) => {
         const root = document.documentElement;
@@ -134,17 +138,15 @@ export function buildShell(input: ShellInput): PanelCtx {
                             ${avatarMarkup({name, avatarData: agent?.avatarData}, "panel-avatar")}
                             <div class="panel-name" id="side-name">${esc(name)}</div>
                         </div>
-                        <nav class="panel-nav" id="panel-nav">
-                            ${pages.slice(0, 5).map(([key, label], i) => `<button class="nav-item${i === 0 ? " active" : ""}" data-page="${key}">${label}</button>`).join("")}
+                        <nav class="panel-nav" id="panel-nav" aria-label="页面">
+                            ${nav.upper.map(([key, label], i) => `<button class="nav-item${i === 0 ? " active" : ""}" data-page="${key}">${label}</button>`).join("")}
                         </nav>
                     </div>
                     <div class="menu-middle">
-                        <div class="menu-label">PBAB</div>
-                        <nav class="panel-nav" id="module-nav"></nav>
-                        <div class="menu-empty" id="module-empty" hidden>暂无 PBAB</div>
+                        <nav class="panel-nav" id="module-nav" aria-label="模组入口"></nav>
                     </div>
                     <div class="menu-lower">
-                        ${pages.slice(5).map(([key, label]) => `<button class="nav-item" data-page="${key}">${label}</button>`).join("")}
+                        ${nav.lower.map(([key, label]) => `<button class="nav-item" data-page="${key}">${label}</button>`).join("")}
                         <button class="nav-item side-quit" id="side-quit">退出控制面板</button>
                     </div>
                 </aside>
@@ -203,10 +205,10 @@ export function buildShell(input: ShellInput): PanelCtx {
         navigate: () => {},
     };
 
-    // 中菜单栏：只列已绑定的 PBAB；每一项是该模组自己的页入口（不是回到 PBAB 页）。
-    // 安装/绑定/解绑后由 PBAB 页派发 bab:modules-changed 触发刷新。
+    // 中菜单栏：**模组的页入口**，不是功能菜单。
+    // 只显示「绑定给我的」和「我是成员的」模组；功能（functions[]）属于模组页内部，
+    // 不在这里展开成行——这是两套概念，别混。
     const moduleNav = document.getElementById("module-nav")!;
-    const moduleEmpty = document.getElementById("module-empty")!;
     // 状态点：运行中且 10 分钟内有事件 = 亮；不确定的一律暗点，别把菜单栏做成第二个日志页。
     const isLit = (m: { running?: boolean; lastEventAt?: string }): boolean => {
         if (!m.running || !m.lastEventAt) return false;
@@ -217,26 +219,37 @@ export function buildShell(input: ShellInput): PanelCtx {
         try {
             const mods = await AppService.ListModules() as unknown as {
                 id: string; name?: string; mode?: string; boundToMe?: boolean;
+                members?: string[]; enabled?: boolean;
                 running?: boolean; lastEventAt?: string;
             }[];
-            const mine = mods.filter((m) => m.boundToMe || (m.mode || "").toLowerCase() === "shared");
+            // 中菜单栏 = 模组页入口：绑定给我的，或 PBAB 页「选中」里勾了我的（共享类）。
+            const mine = mods.filter((m) =>
+                m.boundToMe || (m.members || []).includes(slug));
+            // 中菜单栏只列入口，没有模组时保持空白——不写标题、不写空态。
             moduleNav.innerHTML = mine.map((m) => `<button class="nav-item" data-module="${esc(m.id)}">
                 <span class="menu-dot${isLit(m) ? " on" : ""}"></span>${esc(m.name || m.id)}</button>`).join("");
-            moduleEmpty.hidden = mine.length > 0;
             moduleNav.querySelectorAll<HTMLButtonElement>("[data-module]").forEach((btn) => {
                 btn.addEventListener("click", () => ctx.navigate({module: btn.dataset.module || ""}));
             });
+            // 重建菜单会清掉 active；重建后按当前页重新点亮，别让「启用/停用」把位置弄丢。
+            ctx.markActiveCurrent?.();
         } catch {
-            moduleEmpty.hidden = false;
+            moduleNav.innerHTML = "";
         }
     };
     void fillModuleMenu();
     window.addEventListener("bab:modules-changed", () => void fillModuleMenu());
 
-    const savedTheme = localStorage.getItem("bab.theme");
-    applyTheme(savedTheme || "light");
+    // 先用本地值铺底（首启迁移），再读这个智能体自己的 appearance.json。
+    applyTheme(activeTheme);
+    void AppService.Appearance()
+        .then((raw) => {
+            const saved = String((raw as Record<string, unknown>)?.theme || "");
+            if (saved) applyTheme(saved);
+        })
+        .catch(() => {});
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-        if ((localStorage.getItem("bab.theme") || "light") === "system") applyTheme("system");
+        if (activeTheme === "system") applyTheme("system");
     });
     // 拖窗口改大小时先关掉所有过渡/动画，松手 180ms 后再恢复，
     // 否则每帧都在跑动画和整窗重绘，缩放过程会很卡。

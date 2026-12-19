@@ -5,10 +5,6 @@ import {finalize, PROBE_SCHEMA, type ParamLookup, type ProbeRow, type ProbeTable
 import {MEASURE_ORDER, STD_ALIASES} from "./facts";
 
 
-function aliasFor(id: string): string | undefined {
-  return STD_ALIASES[id]?.find((name) => cs !== undefined && name.length > 0);
-}
-
 function finite(n: unknown): number | null {
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 }
@@ -56,8 +52,18 @@ export function preExtract(input: {
         });
         continue;
       }
+      const aliases = STD_ALIASES[std] ?? [];
       const info = input.lookup(std);
-      const alias = info ? null : input.lookup(aliasFor(std) ?? "");
+      let alias: ReturnType<ParamLookup> = null;
+      if (!info) {
+        for (const name of aliases) {
+          const found = input.lookup(name);
+          if (found) {
+            alias = found;
+            break;
+          }
+        }
+      }
       const hit = info ?? alias;
       if (!hit) {
         rows.push({
@@ -76,7 +82,7 @@ export function preExtract(input: {
           pol: dof.param.pol ?? 1,
           polSource: "design",
           vis: -1,
-          note: `模型无 ${std}${aliasFor(std) ? ` 与别名 ${aliasFor(std)}` : ""}，该 DOF 运行期跳过`,
+          note: `模型无 ${std}${aliases.length ? ` 与别名 ${aliases.join("/")}` : ""}，该 DOF 运行期跳过`,
         });
         continue;
       }

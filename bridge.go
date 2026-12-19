@@ -162,7 +162,7 @@ func LoadBridgeRegistrations(modulesRoot string) ([]ModuleRegistration, []Bridge
 			continue
 		}
 		var manifest ModuleManifest
-		if err := json.Unmarshal(b, &manifest); err != nil {
+		if err := json.Unmarshal(trimBOM(b), &manifest); err != nil {
 			reg.issues = append(reg.issues, BridgeIssue{Module: entry.Name(), Field: "module.json", Message: "解析失败：" + err.Error()})
 			continue
 		}

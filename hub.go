@@ -68,13 +68,15 @@ type FunctionSpec struct {
 // builtinFunctions are the functions the launcher itself exposes today.
 // Modules register their own functions through the bridge shell.
 var builtinFunctions = []FunctionSpec{
-	{Project: ProjectBAB, ID: FuncChat, DisplayName: "聊天", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
-	{Project: ProjectBAB, ID: FuncRecall, DisplayName: "回忆", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
-	{Project: ProjectBAB, ID: FuncBrain, DisplayName: "大脑", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
-	{Project: ProjectBAB, ID: FuncSmallBrain, DisplayName: "小脑", Capabilities: []string{CapCallable, CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
-	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "系统", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
-	{Project: ProjectBAB, ID: FuncDebug, DisplayName: "调试", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncChat, DisplayName: "对话", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
+	{Project: ProjectBAB, ID: FuncRecall, DisplayName: "回想", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncBrain, DisplayName: "思考", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
+	{Project: ProjectBAB, ID: FuncSmallBrain, DisplayName: "直觉", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncEmotion, DisplayName: "心情", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
+	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "现场", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncDebug, DisplayName: "仪表", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncPresence, DisplayName: "状态", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncTool, DisplayName: "查询", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 }
 
 // BuiltinFunctions returns a copy of the launcher's own function catalog.
@@ -120,7 +122,7 @@ func defaultIntent(e HubEvent) string {
 	switch e.Function {
 	case FuncChat, FuncRecall:
 		return IntentReply
-	case FuncBrain, FuncSmallBrain, FuncSystem, FuncDebug, FuncPresence:
+	case FuncBrain, FuncSmallBrain, FuncEmotion, FuncSystem, FuncDebug, FuncPresence, FuncTool:
 		return IntentHint
 	}
 	return IntentReply
@@ -142,6 +144,9 @@ type HubEvent struct {
 	Intent     string   `json:"intent,omitempty"`
 	References []string `json:"references,omitempty"`
 	Knowledge  string   `json:"knowledge,omitempty"`
+	AskKind    string   `json:"askKind,omitempty"`
+	AskScope   string   `json:"askScope,omitempty"`
+	AskTarget  string   `json:"askTarget,omitempty"`
 	Importance int      `json:"importance,omitempty"`
 	Visibility string   `json:"visibility,omitempty"`
 	Memory     string   `json:"memory,omitempty"`
@@ -153,7 +158,7 @@ type HubEvent struct {
 }
 
 // Line renders one event the way the timeline shows it:
-// [HH:MM][项目][功能][对象]：事件. The prompt reuses it verbatim so that what
+// [日期][时间][项目][功能][对象]：事件. The prompt reuses it verbatim so that what
 // the agent reads and what the user reads are the same line.
 //
 // The object slot is a label, not a role word: the agent's own events say 「我」,
@@ -165,24 +170,80 @@ func (e HubEvent) Line() string {
 
 // LineWith is Line with the agent's names available for the object slot.
 func (e HubEvent) LineWith(a Agent) string {
-	clock := e.At
-	if t, err := time.Parse("2006-01-02 15:04", e.At); err == nil {
-		clock = t.Format("15:04")
-	} else if len(e.At) >= 5 {
-		clock = e.At[len(e.At)-5:]
-	}
+	date, clock := splitEventStamp(e.At)
 	project := e.Project
 	if project == "" {
 		project = "BAB"
 	}
-	return fmt.Sprintf("[%s][%s][%s][%s]：%s", clock, project, displayFunction(e.Function), slotLabel(a, e.Actor), e.Text)
+	text := e.Text
+	if e.AskKind != "" {
+		text = askLine(e)
+	}
+	return formatEventLine(date, clock, project, displayFunction(e.Function), slotLabel(a, e.Actor), text)
+}
+
+// splitEventStamp splits the stored "YYYY-MM-DD HH:MM" stamp into the date
+// and time slots of the canonical event line. A bare HH:MM from an old caller
+// is paired with today's date.
+func splitEventStamp(at string) (date, clock string) {
+	at = strings.TrimSpace(at)
+	if at == "" {
+		now := time.Now()
+		return now.Format("2006-01-02"), now.Format("15:04")
+	}
+	for _, layout := range []string{"2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02 15:04:05", time.RFC3339} {
+		if t, err := time.ParseInLocation(layout, at, time.Local); err == nil {
+			return t.Format("2006-01-02"), t.Format("15:04")
+		}
+	}
+	if len(at) >= 16 && at[4] == '-' && at[7] == '-' && at[10] == ' ' {
+		return at[:10], at[11:16]
+	}
+	if len(at) >= 5 {
+		return time.Now().Format("2006-01-02"), at[len(at)-5:]
+	}
+	return time.Now().Format("2006-01-02"), at
+}
+
+// formatEventLine is the single canonical event-line renderer.
+func formatEventLine(date, clock, project, function, actor, text string) string {
+	return fmt.Sprintf("[%s][%s][%s][%s][%s]：%s", date, clock, project, function, actor, text)
+}
+
+// askLine renders what a 查询 event looked up, e.g. 对象·库容 or
+// 功能·模组:QQ·天气. The result itself is never stored in the line.
+func askLine(e HubEvent) string {
+	switch e.AskKind {
+	case "object":
+		return "对象·" + e.AskTarget
+	case "function":
+		out := "功能·" + e.AskScope
+		if e.AskTarget != "" {
+			out += "·" + e.AskTarget
+		}
+		return out
+	}
+	return e.Text
 }
 
 // displayFunction maps legacy function names onto the single thinker. Old rows
 // still say 小脑 or 调试; new rows never do.
+// legacyFunctionNames maps the pre-split names onto today's functions. It is a
+// read-layer compatibility map: old JSONL rows keep their bytes, the timeline
+// and the prompt render them with the new names.
+var legacyFunctionNames = map[string]string{
+	"聊天": FuncChat,
+	"回忆": FuncRecall,
+	"大脑": FuncBrain,
+	"小脑": FuncSmallBrain,
+	"系统": FuncSystem,
+	"调试": FuncDebug,
+	"工具": FuncTool,
+}
+
 func displayFunction(f string) string {
-	if f == FuncSmallBrain || f == FuncDebug {
-		return FuncBrain
+	if mapped, ok := legacyFunctionNames[f]; ok {
+		return mapped
 	}
 	return f
 }
@@ -349,11 +410,9 @@ func classifyMemory(e HubEvent) string {
 	switch e.Function {
 	case FuncChat:
 		return MemoryWrite
-	case FuncRecall:
-		return MemoryWrite
-	case FuncBrain:
+	case FuncBrain, FuncEmotion:
 		return MemoryDigest
-	case FuncSmallBrain, FuncSystem, FuncPresence:
+	case FuncRecall, FuncSmallBrain, FuncSystem, FuncPresence, FuncDebug, FuncTool:
 		return MemorySkip
 	default:
 		return MemorySkip
@@ -377,14 +436,15 @@ func MemoryWorthy(e HubEvent) bool {
 
 // FormatEvent is the human/LLM-readable line from the design document.
 func FormatEvent(e HubEvent) string {
-	at := strings.TrimSpace(e.At)
-	if at == "" {
-		at = time.Now().Format("2006-01-02 15:04")
-	}
+	date, clock := splitEventStamp(e.At)
 	project := fallback(e.Project, ProjectBAB)
-	function := fallback(e.Function, FuncChat)
+	function := displayFunction(fallback(e.Function, FuncChat))
 	actor := fallback(e.Actor, ActorAgent)
-	return "[" + at + "][" + project + "][" + function + "][" + actor + "]：" + e.Text
+	text := e.Text
+	if e.AskKind != "" {
+		text = askLine(e)
+	}
+	return formatEventLine(date, clock, project, function, actor, text)
 }
 
 func fallback(s, d string) string {
@@ -540,10 +600,10 @@ func (h *Hub) Stats(since time.Time) []HubStat {
 		if at, err := time.ParseInLocation("2006-01-02 15:04", e.At, time.Local); err == nil && at.Before(since) {
 			continue
 		}
-		key := e.Function + "|" + e.Memory
+		key := displayFunction(e.Function) + "|" + e.Memory
 		row, ok := counts[key]
 		if !ok {
-			row = &HubStat{Function: e.Function, Memory: e.Memory}
+			row = &HubStat{Function: displayFunction(e.Function), Memory: e.Memory}
 			counts[key] = row
 		}
 		row.Count++

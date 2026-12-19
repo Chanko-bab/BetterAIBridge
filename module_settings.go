@@ -77,6 +77,11 @@ type ModuleSettingsView struct {
 	HasSchema bool            `json:"hasSchema"`
 	SecretSet map[string]bool `json:"secretSet,omitempty"`
 	Note      string          `json:"note,omitempty"`
+	// FieldErrors 是字段级校验结果（key → 人话）；保存失败时前端直接标红。
+	FieldErrors map[string]string `json:"fieldErrors,omitempty"`
+	// Running / RestartRequired 决定前端要不要显示「重启才生效」。
+	Running         bool `json:"running,omitempty"`
+	RestartRequired bool `json:"restartRequired,omitempty"`
 }
 
 // loadModuleSchema reads the first schema file that exists.
@@ -171,6 +176,11 @@ func (s *Store) ModuleSettings(id string) (ModuleSettingsView, error) {
 		return ModuleSettingsView{}, err
 	}
 	view := ModuleSettingsView{ModuleID: id, Title: title, Fields: fields, HasSchema: hasSchema, Values: map[string]any{}}
+	if m, err := readManifest(dir); err == nil {
+		_, running := s.moduleRunningPID(id)
+		view.Running = running
+		view.RestartRequired = running && !m.HotReload
+	}
 	if !hasSchema {
 		view.Note = "这个模组没有声明设置（settings.schema.json）。"
 		return view, nil
@@ -192,6 +202,43 @@ func (s *Store) ModuleSettings(id string) (ModuleSettingsView, error) {
 		}
 	}
 	return view, nil
+}
+
+// validateSettings 返回 key → 人话错误；空 map 表示通过。
+// 与保存共用同一套归一化，保证「界面上能看到的错」和「保存时的错」一致。
+func validateSettings(fields []ModuleField, values map[string]any) map[string]string {
+	errs := map[string]string{}
+	for _, f := range fields {
+		raw, provided := values[f.Key]
+		if f.Secret {
+			// 密码留空 = 不修改；必填只要求「已有或这次填了」。
+			if provided {
+				if text, _ := raw.(string); strings.TrimSpace(text) == "" {
+					continue
+				}
+			}
+			if f.Required && !provided {
+				errs[f.Key] = "必填"
+			}
+			continue
+		}
+		if !provided {
+			if f.Required {
+				errs[f.Key] = "必填"
+			}
+			continue
+		}
+		if isEmptyValue(raw) {
+			if f.Required {
+				errs[f.Key] = "必填"
+			}
+			continue
+		}
+		if _, problem := normalizeFieldValue(f, raw); problem != "" {
+			errs[f.Key] = problem
+		}
+	}
+	return errs
 }
 
 // SaveModuleSettings validates values against the schema and writes config.json.
@@ -216,7 +263,10 @@ func (s *Store) SaveModuleSettings(id string, values map[string]any) (ModuleSett
 	if err != nil {
 		return ModuleSettingsView{}, err
 	}
-	problems := make([]string, 0, 4)
+	if errs := validateSettings(fields, values); len(errs) > 0 {
+		// 不写盘、不丢输入：把错误按字段回给前端标红。
+		return ModuleSettingsView{ModuleID: id, FieldErrors: errs}, nil
+	}
 	for _, f := range fields {
 		raw, provided := values[f.Key]
 		if !provided {
@@ -230,23 +280,8 @@ func (s *Store) SaveModuleSettings(id string, values map[string]any) (ModuleSett
 			cfg[f.Key] = text
 			continue
 		}
-		normalized, problem := normalizeFieldValue(f, raw)
-		if problem != "" {
-			problems = append(problems, f.Label+"："+problem)
-			continue
-		}
+		normalized, _ := normalizeFieldValue(f, raw)
 		cfg[f.Key] = normalized
-	}
-	for _, f := range fields {
-		if !f.Required {
-			continue
-		}
-		if v, ok := cfg[f.Key]; !ok || isEmptyValue(v) {
-			problems = append(problems, f.Label+"：必填")
-		}
-	}
-	if len(problems) > 0 {
-		return ModuleSettingsView{}, errors.New(strings.Join(problems, "；"))
 	}
 	if err := saveModuleConfig(dir, cfg); err != nil {
 		return ModuleSettingsView{}, err

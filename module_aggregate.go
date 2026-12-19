@@ -27,6 +27,9 @@ const (
 type aggKey struct {
 	Module   string
 	Instance string
+	// Member 是这条批次的收件成员（P4-2）：共用/共处同一实例可能按成员分桶，
+	// 回传 run 时带上，模组才知道「是谁回的」。
+	Member string
 }
 
 type aggEvent struct {
@@ -39,7 +42,9 @@ type aggBatch struct {
 	key      aggKey
 	project  string
 	function string
+	replyTo  string // P4-2：host=只留宿主场景；module=回传给模组（缺省）
 	events   []aggEvent
+	firstAt  time.Time // 批内第一条事件入窗的时间，算平均延迟用
 	timer    *time.Timer
 }
 
@@ -53,21 +58,23 @@ func (s *Store) aggState() map[aggKey]*aggBatch {
 }
 
 // enqueueModuleEvent 把一条已落 hub 的事件放进聚合窗口。
-// hubID 为空时不参与回复，只当记录。
-func (s *Store) enqueueModuleEvent(moduleID, moduleName, function, instance, hubID, actor, text, intent string, importance int) {
+// hubID 为空时不参与回复，只当记录。member 是收件成员，replyTo 是回执去向
+// （host 只留宿主场景、module 回传模组，缺省 module）。
+func (s *Store) enqueueModuleEvent(moduleID, moduleName, function, instance, hubID, actor, text, intent string, importance int, member, replyTo string) {
 	if strings.TrimSpace(hubID) == "" || text == "" {
 		return
 	}
 	if actor == ActorAgent || intent == "hint" {
 		return // 只对用户/第三方说话回应；hint 只进上下文（见文件头）
 	}
-	key := aggKey{Module: moduleID, Instance: instance}
+	s.metricBook().eligible(moduleID)
+	key := aggKey{Module: moduleID, Instance: instance, Member: strings.TrimSpace(member)}
 	window, maxBatch := s.aggregateSettings(moduleID, function)
 
 	aggMu.Lock()
 	b := s.aggState()[key]
 	if b == nil {
-		b = &aggBatch{key: key, project: moduleName, function: function}
+		b = &aggBatch{key: key, project: moduleName, function: function, replyTo: replyTo, firstAt: time.Now()}
 		s.aggState()[key] = b
 	}
 	b.events = append(b.events, aggEvent{ID: hubID, Actor: actor, Text: text})
@@ -161,26 +168,37 @@ func parseCallToken(reply string) (clean, action string, params map[string]any) 
 // replyToBatch 请内核生成一句回复，再把回复回传给模组（run 动词）。
 // 回复里若带 <<call:动作 {...}>>，先执行一次动作（run + 注册建议），再回传正文。
 func (s *Store) replyToBatch(b *aggBatch, events []aggEvent) {
+	s.metricBook().batch(b.key.Module)
 	ids := make([]string, 0, len(events))
 	for _, e := range events {
 		ids = append(ids, e.ID)
 	}
-	reply, hubID, err := s.callModuleReply(b, events)
+	reply, hubID, refs, err := s.callModuleReply(b, events)
+	latency := time.Since(b.firstAt)
 	if err != nil {
+		s.metricBook().reply(b.key.Module, 0, len(events), 0, err)
 		s.logModuleEvent(b.key.Module, "REJECT", "回复失败："+err.Error())
 		return
 	}
-	s.logModuleEvent(b.key.Module, "OK", fmt.Sprintf("reply %s id=%s refs=%d", b.key.Instance, hubID, len(ids)))
+	s.metricBook().reply(b.key.Module, refs, len(events), latency, nil)
+	s.logModuleEvent(b.key.Module, "OK", fmt.Sprintf("reply %s id=%s refs=%d", b.key.Instance, hubID, refs))
 
 	clean, action, params := parseCallToken(reply)
 	if action != "" {
-		payload := map[string]any{"instance": b.key.Instance, "action": action, "params": params}
-		if out, aerr := newModuleRPC(s, b.key.Module).call("run", payload); aerr != nil {
-			s.logModuleEvent(b.key.Module, "REJECT", "动作失败："+aerr.Error())
-		} else {
-			s.logModuleEvent(b.key.Module, "OK", "action "+action)
-			s.applyRegisterSuggestions(b.key.Module, out)
-		}
+		// 回复里的 <<call:…>> 属于「回复时机」的动作，source=reply。
+		_, _ = s.runAction(b.key.Module, b.key.Instance, action, "reply", params)
+	}
+	// P7 B2：正文里显式的 <<act:…>> 是「思考中主动动作」，剥掉后各自执行。
+	clean, acts := extractActTokens(clean)
+	for _, a := range acts {
+		_, _ = s.runAction(b.key.Module, b.key.Instance, a.Action, "thinking", a.Params)
+	}
+
+	// P4-2：replyTo=host 时回复只留在宿主场景（内核已写 hub），不回传模组；
+	// 缺省/显式 module 才走 run 回传（房间自己就是场景）。
+	if b.replyTo == "host" {
+		s.logModuleEvent(b.key.Module, "OK", fmt.Sprintf("reply host %s id=%s refs=%d（只留宿主场景）", b.key.Instance, hubID, refs))
+		return
 	}
 
 	// 阶段二：回传模组。模组没运行/没实现 run 只记日志，不影响 hub 已写下的回复。
@@ -194,6 +212,9 @@ func (s *Store) forwardReply(b *aggBatch, reply string, ids []string) {
 		"reply":      reply,
 		"references": ids,
 	}
+	if b.key.Member != "" {
+		payload["member"] = b.key.Member
+	}
 	if out, err := newModuleRPC(s, b.key.Module).call("run", payload); err != nil {
 		s.logModuleEvent(b.key.Module, "REJECT", "回传模组失败："+err.Error())
 		return
@@ -202,11 +223,12 @@ func (s *Store) forwardReply(b *aggBatch, reply string, ids []string) {
 	}
 }
 
-// callModuleReply 调内核 /v1/modules/reply，拿回一句回复与它的 hub 行 id。
-func (s *Store) callModuleReply(b *aggBatch, events []aggEvent) (string, string, error) {
+// callModuleReply 调内核 /v1/modules/reply，拿回一句回复、它的 hub 行 id，以及
+// 这条回复实际引用到的事件数（P6 引用完整率用；老内核不回 refs 时按 0 算）。
+func (s *Store) callModuleReply(b *aggBatch, events []aggEvent) (string, string, int, error) {
 	m, err := s.getModule(b.key.Module)
 	if err != nil {
-		return "", "", err
+		return "", "", 0, err
 	}
 	desc, prompt := "", ""
 	for _, f := range m.Functions {
@@ -224,33 +246,37 @@ func (s *Store) callModuleReply(b *aggBatch, events []aggEvent) (string, string,
 		"source":      b.key.Module,
 		"events":      events,
 	}
+	if b.key.Member != "" {
+		body["member"] = b.key.Member
+	}
 	raw, _ := json.Marshal(body)
 	target := strings.TrimSuffix(s.KernelURL(), "/") + "/v1/modules/reply"
 	req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(raw))
 	if err != nil {
-		return "", "", err
+		return "", "", 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	client := &http.Client{Timeout: replyCallTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", "", 0, err
 	}
 	defer resp.Body.Close()
 	var out struct {
 		OK    bool   `json:"ok"`
 		Reply string `json:"reply"`
 		ID    string `json:"id"`
+		Refs  int    `json:"refs"`
 		Error string `json:"error"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", "", err
+		return "", "", 0, err
 	}
 	if !out.OK || strings.TrimSpace(out.Reply) == "" {
 		if out.Error == "" {
 			out.Error = "内核没给回复"
 		}
-		return "", "", fmt.Errorf("%s", out.Error)
+		return "", "", 0, fmt.Errorf("%s", out.Error)
 	}
-	return out.Reply, out.ID, nil
+	return out.Reply, out.ID, out.Refs, nil
 }

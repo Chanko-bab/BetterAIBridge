@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,8 @@ type ModuleManifest struct {
 	Author ModuleAuthor `json:"author,omitempty"`
 	// Registration 决定实例注册要不要审批：auto / approval（缺省 approval）。
 	Registration string `json:"registration,omitempty"`
+	// HotReload 表示改设置不需要重启进程；缺省 false（改完提示重启）。
+	HotReload bool `json:"hotReload,omitempty"`
 	// Page 是模组页除第 1 栏外的栏型与顺序；空 = 默认 [functions, config, log]。
 	Page []PageSlot `json:"page,omitempty"`
 	// Views 是作者申请的自定义展示栏；只有出现在 Page 里才渲染。
@@ -44,6 +47,13 @@ type ModuleManifest struct {
 	// Functions 是模组对外声明的“功能表”：一个功能一行，菜单二级项与运行入口都按它生成。
 	// 老包没有这个字段时按“只有概览”处理，不算错。
 	Functions []ModuleFunction `json:"functions,omitempty"`
+	// Framework 是四类判别与派生声明（绑定/共用/共处/非绑定）。
+	// 缺省时按绑定类处理，见 module_framework.go。
+	Framework *ModuleFramework `json:"framework,omitempty"`
+	// Gates 是门模组声明要占的门（只能占启动器清单里已有的门）。
+	Gates []GateClaim `json:"gates,omitempty"`
+	// Deps 是模组安装时需要的下载依赖；只做下载+校验+落盘，不执行安装脚本。
+	Deps []ModuleDep `json:"deps,omitempty"`
 }
 
 // ModuleFunction 声明一个可被启动器调用的功能。endpoint 是相对模组 HTTP 根路径的
@@ -75,8 +85,137 @@ type ModuleAuthor struct {
 
 // PageSlot 决定模组页除第 1 栏之外的栏型与顺序；顺序由作者定。
 type PageSlot struct {
-	Slot string `json:"slot"`
-	Key  string `json:"key,omitempty"`
+	Slot   string `json:"slot"`
+	Key    string `json:"key,omitempty"`
+	Hidden bool   `json:"hidden,omitempty"`
+}
+
+// defaultPageSlots 是内置栏的固定默认顺序；第 1 栏 identity 不在此列，由启动器渲染。
+var defaultPageSlots = []string{"binding", "functions", "config", "log", "conversations", "actions", "audit", "rpc"}
+
+// pageSlotKnown 判断 slot 是否是内置栏；view-* 由视图声明单独判断。
+func pageSlotKnown(slot string) bool {
+	for _, s := range defaultPageSlots {
+		if s == slot {
+			return true
+		}
+	}
+	return false
+}
+
+// resolvedPageSlots 返回模组页实际的栏顺序：声明顺序去重，缺的默认栏按默认顺序补在后面；
+// identity 永远不进列表（第 1 栏由启动器渲染）。view 栏归一成 view-<key>。
+func resolvedPageSlots(m ModuleManifest) []string {
+	if len(m.Page) == 0 {
+		out := make([]string, len(defaultPageSlots))
+		copy(out, defaultPageSlots)
+		return out
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(defaultPageSlots)+len(m.Page))
+	for _, p := range m.Page {
+		id := pageSlotID(p)
+		if id == "" || id == "identity" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if p.Hidden {
+			continue // 声明了但不上页：占位不渲染，也不让默认顺序补回来
+		}
+		out = append(out, id)
+	}
+	for _, slot := range defaultPageSlots {
+		if !seen[slot] {
+			out = append(out, slot)
+		}
+	}
+	return out
+}
+
+// pageSlotID 把 page 声明归一成前端用的栏 id：view 栏 → view-<key>。
+func pageSlotID(p PageSlot) string {
+	slot := strings.ToLower(strings.TrimSpace(p.Slot))
+	if slot == "view" {
+		key := strings.TrimSpace(p.Key)
+		if key == "" {
+			return ""
+		}
+		return "view-" + key
+	}
+	return slot
+}
+
+// validateModulePage 校验作者声明的 page：栏数、重复、非法栏、identity、未知视图。
+func validateModulePage(m ModuleManifest) []BridgeIssue {
+	issues := []BridgeIssue{}
+	add := func(field, msg string) {
+		issues = append(issues, BridgeIssue{Module: m.ID, Field: field, Message: msg})
+	}
+	if len(m.Page) > 20 {
+		add("page", "栏数超过 20（第 1 栏固定，不计入）")
+	}
+	views := map[string]bool{}
+	for _, v := range m.Views {
+		views[strings.TrimSpace(v.Key)] = true
+	}
+	seenSlot := map[string]bool{}
+	seenView := map[string]bool{}
+	for i, p := range m.Page {
+		field := fmt.Sprintf("page[%d]", i)
+		slot := strings.ToLower(strings.TrimSpace(p.Slot))
+		switch {
+		case slot == "":
+			add(field, "slot 为空")
+			continue
+		case slot == "identity":
+			add(field, "第 1 栏（identity）由启动器固定，不能声明或隐藏")
+			continue
+		case slot == "view":
+			key := strings.TrimSpace(p.Key)
+			if key == "" {
+				add(field, "view 栏缺 key")
+				continue
+			}
+			if !views[key] {
+				add(field, "view 栏引用未知 key："+key)
+				continue
+			}
+			if seenView[key] {
+				add(field, "视图 "+key+" 重复声明")
+				continue
+			}
+			seenView[key] = true
+			continue
+		case strings.HasPrefix(slot, "view-"):
+			key := strings.TrimSpace(p.Key)
+			if key == "" {
+				key = strings.TrimPrefix(slot, "view-")
+			}
+			if !views[key] {
+				add(field, "view 栏引用未知 key："+key)
+				continue
+			}
+			if seenView[key] {
+				add(field, "视图 "+key+" 重复声明")
+				continue
+			}
+			seenView[key] = true
+			continue
+		case !pageSlotKnown(slot):
+			add(field, "未知栏 "+slot+"（可用："+strings.Join(defaultPageSlots, "/")+" 或 view+key）")
+			continue
+		}
+		if strings.TrimSpace(p.Key) != "" {
+			add(field, "栏 "+slot+" 不接受 key")
+			continue
+		}
+		if seenSlot[slot] {
+			add(field, "栏 "+slot+" 重复声明")
+			continue
+		}
+		seenSlot[slot] = true
+	}
+	return issues
 }
 
 // ModuleViewSlot 是作者申请的自定义展示栏。
@@ -101,16 +240,19 @@ func (m ModuleManifest) Mode() string {
 
 type ModuleView struct {
 	ModuleManifest
-	Mode        string `json:"mode"`
-	Dir         string `json:"dir"`
-	BoundTo     string `json:"boundTo,omitempty"`
-	BoundName   string `json:"boundName,omitempty"`
-	BoundToMe   bool   `json:"boundToMe,omitempty"`
-	Enabled     bool   `json:"enabled,omitempty"`
-	Running     bool   `json:"running"`
-	PID         int    `json:"pid,omitempty"`
-	AppRequired string `json:"appRequired,omitempty"`
-	AppOK       bool   `json:"appOk"`
+	Mode        string   `json:"mode"`
+	Class       string   `json:"class"`
+	Dir         string   `json:"dir"`
+	BoundTo     string   `json:"boundTo,omitempty"`
+	BoundName   string   `json:"boundName,omitempty"`
+	BoundToMe   bool     `json:"boundToMe,omitempty"`
+	Enabled     bool     `json:"enabled,omitempty"`
+	Members     []string `json:"members,omitempty"`
+	Presence    []string `json:"presence,omitempty"`
+	Running     bool     `json:"running"`
+	PID         int      `json:"pid,omitempty"`
+	AppRequired string   `json:"appRequired,omitempty"`
+	AppOK       bool     `json:"appOk"`
 	// LastEventAt 是该模组最近一条信息统筹事件的时间（RFC3339），没有就是空。
 	// 菜单栏用它决定状态点亮不亮：运行中且 10 分钟内有事件才算“亮”。
 	LastEventAt string `json:"lastEventAt,omitempty"`
@@ -120,6 +262,9 @@ type moduleRunning struct {
 	PID     int    `json:"pid"`
 	Agent   string `json:"agent"`
 	Started string `json:"started"`
+	// Port 是这次运行实际用的端口。进程重启后模组还在跑（独占/服务模组），
+	// 靠它把端口找回来，否则 health/测试调用会报“没声明 port”。
+	Port int `json:"port,omitempty"`
 }
 
 func (s *Store) modulesRoot() string { return filepath.Join(s.Root, "modules") }
@@ -200,27 +345,17 @@ func readManifest(dir string) (ModuleManifest, error) {
 			return ModuleManifest{}, errors.New("views 里有条目缺 key")
 		}
 		switch strings.ToLower(strings.TrimSpace(v.Kind)) {
-		case "", "text", "list", "table", "link":
+		case "", "text", "list", "table", "link", "html", "iframe":
 		default:
 			return ModuleManifest{}, fmt.Errorf("view %s 的 kind 不认识：%s", v.Key, v.Kind)
 		}
 		viewKeys[v.Key] = true
 	}
-	for _, p := range m.Page {
-		slot := strings.ToLower(strings.TrimSpace(p.Slot))
-		switch slot {
-		case "functions", "config", "log":
-			if strings.TrimSpace(p.Key) != "" {
-				return ModuleManifest{}, fmt.Errorf("栏位 %s 不接受 key", slot)
-			}
-		case "view":
-			key := strings.TrimSpace(p.Key)
-			if key == "" || !viewKeys[key] {
-				return ModuleManifest{}, fmt.Errorf("page 里的 view 栏引用未知 key：%q", p.Key)
-			}
-		default:
-			return ModuleManifest{}, fmt.Errorf("page 里的栏型不认识：%s", slot)
-		}
+	if issues := validateModulePage(m); len(issues) > 0 {
+		return ModuleManifest{}, fmt.Errorf("%s：%s", issues[0].Field, issues[0].Message)
+	}
+	if issue := m.FrameworkIssue(); issue != "" {
+		return ModuleManifest{}, errors.New(issue)
 	}
 	return m, nil
 }
@@ -282,7 +417,10 @@ func (s *Store) ListModules() ([]ModuleView, error) {
 		if err != nil {
 			continue
 		}
-		view := ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: dir, BoundTo: bindings[m.ID].Agent, Enabled: bindings[m.ID].Enabled}
+		view := ModuleView{ModuleManifest: m, Mode: m.Mode(), Class: string(m.Class()), Dir: dir, BoundTo: bindings[m.ID].Agent, Enabled: bindings[m.ID].Enabled, Members: bindings[m.ID].Members}
+		if m.Class() == ClassSharedCoexist {
+			view.Presence = s.readPresence(m.ID, bindings[m.ID].Members)
+		}
 		view.AppRequired = strings.TrimSpace(m.App)
 		view.AppOK = view.AppRequired == appVersion
 		if pid, ok := s.moduleRunningPID(m.ID); ok {
@@ -295,12 +433,36 @@ func (s *Store) ListModules() ([]ModuleView, error) {
 	return out, nil
 }
 
-// moduleDataDir 决定模组运行数据放哪：独占跟模组走，共享按智能体分目录，
-// 服务模组是全局一份。配置（config.json）不在这里，仍然是模组级设置。
+// moduleDataDir 决定模组运行数据放哪：绑定/非绑定是模组一份；
+// 共用是池 + 每人分片；共处是房间 + 每人分片。
+// 配置（config.json）不在这里，仍然是模组级设置。
+// VisibleFunctionView 是菜单里的一行：一个「功能层」（functions[].key）。
+// P5-1：菜单单位是功能层，不是模组；未启用、非绑定类、不属于该智能体的都不出现。
+type VisibleFunctionView struct {
+	ModuleID    string `json:"moduleId"`
+	ModuleName  string `json:"moduleName"`
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Class       string `json:"class"`
+	Slot        string `json:"slot"`
+	Running     bool   `json:"running"`
+	LastEventAt string `json:"lastEventAt,omitempty"`
+}
+
 func (s *Store) moduleDataDir(m ModuleManifest, slug string) string {
 	base := filepath.Join(s.ModuleDir(m.ID), "data")
-	if m.Mode() == "shared" && slug != "" {
-		return filepath.Join(base, slug)
+	switch m.Class() {
+	case ClassSharedCommon:
+		if slug == "" {
+			return filepath.Join(base, "pool")
+		}
+		return filepath.Join(base, "members", slug)
+	case ClassSharedCoexist:
+		if slug == "" {
+			return filepath.Join(base, "room")
+		}
+		return filepath.Join(base, "members", slug)
 	}
 	return base
 }
@@ -311,15 +473,63 @@ func (s *Store) moduleRunningPID(id string) (int, bool) {
 		return 0, false
 	}
 	var r moduleRunning
-	if json.Unmarshal(b, &r) != nil || r.PID <= 0 || !pidAlive(r.PID) {
+	if json.Unmarshal(trimBOM(b), &r) != nil || r.PID <= 0 || !pidAlive(r.PID) {
 		_ = os.Remove(s.moduleRunningPath(id))
 		return 0, false
 	}
+	if r.Port > 0 {
+		// 已经收养过同一端口：不再每次列表都探活。
+		if s.ports.get(id) == r.Port {
+			return r.PID, true
+		}
+		// 进程活着但端口不可达 = 半启动/卡死，按崩溃残留清理，置未运行。
+		if !s.modulePortReachable(r.Port) {
+			_ = os.Remove(s.moduleRunningPath(id))
+			return 0, false
+		}
+		s.ports.set(id, r.Port)
+		return r.PID, true
+	}
+	// 升级前的旧记录没有端口：保持原行为，不能探活只能先认。
+	s.adoptRunningPort(id, r.Port)
 	return r.PID, true
 }
 
-// BindModule applies the module's own binding policy. Exclusive modules can be
-// held by one agent; shared/service modules are never exclusively locked.
+// modulePortReachable 用 /health 探活，只认 200。
+func (s *Store) modulePortReachable(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d/health", port)
+	client := &http.Client{Timeout: 800 * time.Millisecond}
+	for i := 0; i < 2; i++ {
+		req, err := http.NewRequest(http.MethodGet, url, nil)
+		if err == nil {
+			req.Header.Set(moduleGatewayHeader, ModuleToken())
+			resp, err := client.Do(req)
+			if err == nil {
+				resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					return true
+				}
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return false
+}
+
+// adoptRunningPort 在进程重启后把还活着的模组的端口接回来。
+// 没写端口的旧记录（升级前的 module_running/*.json）什么也不做。
+func (s *Store) adoptRunningPort(id string, port int) {
+	if port <= 0 || s.ports.get(id) > 0 {
+		return
+	}
+	s.ports.set(id, port)
+}
+
+// BindModule applies the module's own binding policy. Only bound-class modules
+// take an exclusive owner; shared classes are selected per agent on the PBAB page.
 func (s *Store) BindModule(id, slug string) error {
 	m, err := s.getModule(id)
 	if err != nil {
@@ -328,22 +538,28 @@ func (s *Store) BindModule(id, slug string) error {
 	if slug == "" {
 		return errors.New("智能体为空")
 	}
+	if m.Class() != ClassBound {
+		return errors.New("只有绑定类可以绑定；共用/共处类请在 PBAB 页「选中」里勾选智能体")
+	}
 	bindings := s.loadBindings()
 	b := bindings[id]
-	if b.Agent != "" && b.Agent != slug && m.Mode() == "exclusive" {
+	if b.Agent != "" && b.Agent != slug {
 		return fmt.Errorf("「%s」已绑定到 %s", m.Name, b.Agent)
 	}
-	if m.Mode() == "exclusive" {
-		b.Agent = slug
-	} else {
-		// 共享/服务模组不做独占绑定；启用与权限仍按模块粒度记在这一份状态里。
-		b.Agent = ""
-	}
+	b.Agent = slug
 	bindings[id] = b
 	return s.saveBindings(bindings)
 }
 
+// UnbindModule 只解除绑定类的归属；共享类的成员改选走 SetModuleMembers。
 func (s *Store) UnbindModule(id string) error {
+	m, err := s.getModule(id)
+	if err != nil {
+		return err
+	}
+	if m.Class() != ClassBound {
+		return errors.New("只有绑定类可以解绑；共用/共处类请在 PBAB 页「选中」里改成员")
+	}
 	bindings := s.loadBindings()
 	b := bindings[id]
 	b.Agent = ""
@@ -363,7 +579,15 @@ func (s *Store) getModule(id string) (ModuleManifest, error) {
 
 // InstallModule installs a directory or .pbab/.zip into <data>/modules/<id>.
 // Existing modules are kept unless force is set.
+// InstallModule 是旧入口：不带绑定输入，交给 InstallModuleWith 按类默认处理。
 func (s *Store) InstallModule(source string, force bool) (ModuleView, error) {
+	return s.InstallModuleWith(source, force, "", nil)
+}
+
+// InstallModuleWith 安装并按四类写入初始绑定：
+// bound 要 agent；common/coexist 要 members；unbound 不收绑定输入。
+// 写入的绑定一律 enabled=false，装完提示“已安装未启用”。
+func (s *Store) InstallModuleWith(source string, force bool, agent string, members []string) (ModuleView, error) {
 	source = strings.TrimSpace(source)
 	if source == "" {
 		return ModuleView{}, errors.New("路径为空")
@@ -400,6 +624,24 @@ func (s *Store) InstallModule(source string, force bool) (ModuleView, error) {
 	if check := checkModuleDir(moduleRoot); !check.OK {
 		return ModuleView{}, fmt.Errorf("模组校验未通过：%s", check.summary())
 	}
+	class := m.Class()
+	if err := validateGateClaims(m); err != nil {
+		return ModuleView{}, err
+	}
+	agent, members, err = s.normalizeInstallBinding(m, class, agent, members)
+	if err != nil {
+		return ModuleView{}, err
+	}
+	// deps 在进入 modules/ 之前落盘：失败时 staging 随 defer 清掉，不会留下半装目录。
+	deps, err := parseDeps(m.Deps)
+	if err != nil {
+		return ModuleView{}, fmt.Errorf("依赖声明有误：%v", err)
+	}
+	if len(deps) > 0 {
+		if err := applyDeps(moduleRoot, deps, s.FetchDep); err != nil {
+			return ModuleView{}, err
+		}
+	}
 	target := s.ModuleDir(m.ID)
 	if _, err := os.Stat(target); err == nil && !force {
 		return ModuleView{}, fmt.Errorf("「%s」已经安装", m.Name)
@@ -415,7 +657,75 @@ func (s *Store) InstallModule(source string, force bool) (ModuleView, error) {
 			return ModuleView{}, err
 		}
 	}
-	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: target, BoundTo: s.loadBindings()[m.ID].Agent, Enabled: s.loadBindings()[m.ID].Enabled}, nil
+	if len(deps) > 0 {
+		_ = writeDepsManifest(target, deps, s)
+	}
+	bindings := s.loadBindings()
+	b := bindings[m.ID]
+	b.Agent = agent
+	b.Members = members
+	b.Enabled = false
+	bindings[m.ID] = b
+	if err := s.saveBindings(bindings); err != nil {
+		return ModuleView{}, err
+	}
+	if err := os.MkdirAll(s.moduleDataDir(m, ""), 0o755); err != nil {
+		return ModuleView{}, err
+	}
+	for _, member := range members {
+		if err := os.MkdirAll(s.moduleDataDir(m, member), 0o755); err != nil {
+			return ModuleView{}, err
+		}
+	}
+	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Class: string(class), Dir: target, BoundTo: agent, Enabled: false}, nil
+}
+
+// normalizeInstallBinding 校验并规整四类安装输入。
+func (s *Store) normalizeInstallBinding(m ModuleManifest, class ModuleClass, agent string, members []string) (string, []string, error) {
+	agent = strings.TrimSpace(agent)
+	agents, err := s.Agents()
+	if err != nil {
+		return "", nil, err
+	}
+	known := map[string]bool{}
+	for _, a := range agents {
+		known[a.Slug] = true
+	}
+	switch class {
+	case ClassBound:
+		// 装 pbab 时不选主人：空 agent 合法，绑定回 PBAB 页做；给了就校验存在。
+		if agent == "" {
+			return "", nil, nil
+		}
+		if !known[agent] {
+			return "", nil, fmt.Errorf("智能体不存在：%s", agent)
+		}
+		return agent, nil, nil
+	case ClassSharedCommon, ClassSharedCoexist:
+		out := make([]string, 0, len(members))
+		seen := map[string]bool{}
+		for _, raw := range members {
+			slug := strings.TrimSpace(raw)
+			if slug == "" || seen[slug] {
+				continue
+			}
+			if !known[slug] {
+				return "", nil, fmt.Errorf("智能体不存在：%s", slug)
+			}
+			seen[slug] = true
+			out = append(out, slug)
+		}
+		// 装 pbab 时不收成员：装完是“已安装未选中”，成员回 PBAB 页「选中」里勾。
+		if agent != "" {
+			return "", nil, errors.New("共享类不接受单个主人，请用成员列表")
+		}
+		return "", out, nil
+	default: // unbound
+		if agent != "" || len(members) > 0 {
+			return "", nil, errors.New("非绑定类不接受绑定输入")
+		}
+		return "", nil, nil
+	}
 }
 
 func findManifest(root string) (string, error) {
@@ -528,15 +838,31 @@ func unzipSafe(path, dst string) error {
 	return nil
 }
 
-// StartModule launches the module entry for an agent. It refuses to cross an
-// exclusive binding and records the PID for the module page.
+// StartModule launches the module entry for an agent. Bound modules record their
+// owner; shared modules only start for an already-selected member.
 func (s *Store) StartModule(id, slug string) (ModuleView, error) {
-	if err := s.BindModule(id, slug); err != nil {
-		return ModuleView{}, err
-	}
 	m, err := s.getModule(id)
 	if err != nil {
 		return ModuleView{}, err
+	}
+	switch m.Class() {
+	case ClassBound:
+		if err := s.BindModule(id, slug); err != nil {
+			return ModuleView{}, err
+		}
+	case ClassSharedCommon, ClassSharedCoexist:
+		if slug == "" {
+			return ModuleView{}, errors.New("共享类要先在 PBAB 页选中智能体再启动")
+		}
+		members := s.loadBindings()[id].Members
+		if !containsSlug(members, slug) {
+			return ModuleView{}, fmt.Errorf("「%s」没被选中给 %s，先在 PBAB 页勾选", m.Name, slug)
+		}
+	case ClassUnbound:
+		// 声明了门的非绑定类（门模组）必须能跑，否则没人接门调用；纯登记类仍不启动。
+		if len(m.Gates) == 0 {
+			return ModuleView{}, errors.New("非绑定类不启动进程，只登记到能力页")
+		}
 	}
 	if pid, ok := s.moduleRunningPID(m.ID); ok {
 		return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id].Agent, Enabled: s.loadBindings()[id].Enabled, Running: true, PID: pid}, nil
@@ -581,6 +907,7 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		"BAB_MODULE_ID="+m.ID,
 		"BAB_MODULE_DATA="+dataDir,
 		"BAB_MODULE_TOKEN="+ModuleToken(),
+		"BAB_MODULE_CONFIG="+filepath.Join(s.ModuleDir(m.ID), "config.json"),
 	)
 	if port > 0 {
 		env = append(env, fmt.Sprintf("BAB_MODULE_PORT=%d", port))
@@ -606,7 +933,7 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		// The child inherited the handle; our copy can go.
 		_ = logFile.Close()
 	}
-	rec := moduleRunning{PID: cmd.Process.Pid, Agent: slug, Started: time.Now().Format(time.RFC3339)}
+	rec := moduleRunning{PID: cmd.Process.Pid, Agent: slug, Started: time.Now().Format(time.RFC3339), Port: port}
 	b, _ := json.Marshal(rec)
 	if err := os.MkdirAll(filepath.Dir(s.moduleRunningPath(m.ID)), 0o755); err != nil {
 		_ = cmd.Process.Kill()
@@ -617,6 +944,11 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		return ModuleView{}, err
 	}
 	_ = cmd.Process.Release()
+	// 门模组：进程起来后占门；占不到就回滚（停进程），不留半占状态。
+	if err := s.occupyGateClaims(m); err != nil {
+		_ = s.StopModule(id)
+		return ModuleView{}, err
+	}
 	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id].Agent, Enabled: s.loadBindings()[id].Enabled, Running: true, PID: rec.PID}, nil
 }
 
@@ -624,6 +956,7 @@ func (s *Store) StopModule(id string) error {
 	pid, ok := s.moduleRunningPID(id)
 	if !ok {
 		s.ports.drop(id)
+		s.releaseGateClaims(id)
 		return nil
 	}
 	cmd := exec.Command("taskkill", "/PID", fmt.Sprint(pid), "/T", "/F")
@@ -631,5 +964,6 @@ func (s *Store) StopModule(id string) error {
 	_ = cmd.Run()
 	_ = os.Remove(s.moduleRunningPath(id))
 	s.ports.drop(id)
+	s.releaseGateClaims(id)
 	return nil
 }

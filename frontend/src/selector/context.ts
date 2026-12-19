@@ -14,6 +14,6 @@ export const mode: "selector" | "agent" | "create" | "detail" | "downloads" | "n
                         : "selector";
 export const initialSlug = params.get("slug") || "";
 export const initialName = params.get("name") || "";
-export const initialPage: PageKey = ["chat", "services", "mods", "settings", "live2d", "appearance", "logs"].includes(params.get("page") || "")
+export const initialPage: PageKey = ["chat", "relations", "notes", "folder", "live2d", "mods", "settings", "appearance", "logs"].includes(params.get("page") || "")
     ? (params.get("page") as PageKey)
     : "chat";

@@ -6,6 +6,9 @@
  */
 
 import { CoordRuntime } from "../tether/runtime";
+import { DynamicsLayer, type DynamicsDebug, type ProfileName } from "../tether/dynamics";
+import { BodyRuntime } from "./body";
+import type { BodyAssetPort } from "./body";
 import { makeStageAdapter } from "../tether/stageAdapter";
 import { mountDebugOverlay, type DebugOverlayHandle } from "../tether/debugOverlay";
 import type { RegionSpec } from "../tether/inputMap";
@@ -24,31 +27,50 @@ export interface TetherDeps {
     regionSpec(): RegionSpec;
     /** 提线兜底位移，写回空间（归一化 0..1） */
     setOffset(x: number, y: number): void;
+    /** 皮套自带表情/动作的通道；缺省即模型没有资产 */
+    assets?: BodyAssetPort;
 }
 
 export interface Tether {
     runtime: CoordRuntime;
+    /** 神/形/表情目标层：只写目标 S，不直接写参 */
+    readonly body: BodyRuntime;
     tick(): void;
     setDof(lineId: string, dofKey: string, value: number): void;
     debugState(): Record<string, number>;
     onDof(cb: ((lineId: string, dofKey: string, value: number) => void) | null): void;
     mountOverlay(popHost: HTMLElement): void;
     setVisible(visible: boolean): void;
+    /** 调试抽屉的「皮套动作」页：恢复动态拟真并让身体运行时接管预览。 */
+    setBodyPreview(enabled: boolean): void;
     refresh(): void;
     setCalib(calib: Record<string, DofCalib>): void;
     readonly calibrated: boolean;
+    /** 调试叠层/探针接管时关闭动态拟真；恢复时从当前姿态继续。 */
+    setDynamicsEnabled(enabled: boolean): void;
+    setDynamicsProfile(profile: ProfileName): void;
+    setDynamicsAuthority(authority: Record<string, number>): void;
+    setDriversEnabled(enabled: boolean): void;
+    debugDynamics(): DynamicsDebug | null;
     dispose(): void;
 }
 
 export function createTether(deps: TetherDeps): Tether {
     let dofListener: ((lineId: string, dofKey: string, value: number) => void) | null = null;
 
-    const runtime = new CoordRuntime(makeStageAdapter({
-        hasParam: (id) => deps.paramIndex(id) >= 0,
-        writeParam: (id, v) => deps.writeParam(id, v),
-        // 模型没有接骨架的位置参数时，用整体位移兜底（与调试台同一套）
-        setOffset: (x, y) => deps.setOffset(x, y),
-    }));
+    const runtime = new CoordRuntime(
+        makeStageAdapter({
+            hasParam: (id) => deps.paramIndex(id) >= 0,
+            writeParam: (id, v) => deps.writeParam(id, v),
+            // 模型没有接骨架的位置参数时，用整体位移兜底（与调试台同一套）
+            setOffset: (x, y) => deps.setOffset(x, y),
+        }),
+        undefined,
+        undefined,
+        {},
+        new DynamicsLayer(),
+    );
+    const body = new BodyRuntime(runtime, { assets: deps.assets });
 
     // 调试叠层：拖动每条线直接驱动 runtime；onDof 回调让右侧「参数调试」滑条跟着走
     const overlay: DebugOverlayHandle = mountDebugOverlay({
@@ -60,12 +82,15 @@ export function createTether(deps: TetherDeps): Tether {
 
     return {
         runtime,
+        body,
         tick() {
+            body.tick();
             runtime.tick();
         },
         setDof(lineId: string, dofKey: string, value: number) {
             runtime.setDof(lineId as never, dofKey, value);
             runtime.tick();
+            overlay.refresh();
         },
         debugState() {
             const out: Record<string, number> = {};
@@ -86,9 +111,21 @@ export function createTether(deps: TetherDeps): Tether {
             overlay.setVisible(false);
         },
         setVisible(visible: boolean) {
-            if (visible) overlay.attach(deps.debugHost);
+            // 参数调试期间人工接管：停掉动态拟真，避免拖动与呼吸/眨眼打架
+            runtime.setDynamicsEnabled(!visible);
+            body.setPaused(visible);
+            body.setTakeover(visible ? "manual" : "none");
+            // 页面重建后 debugHost 可能是已经脱离 DOM 的旧节点；始终挂到当前画布的宿主
+            if (visible) overlay.attach(deps.canvas.parentElement ?? deps.debugHost);
             overlay.setVisible(visible);
             if (visible) overlay.refresh();
+        },
+        setBodyPreview(enabled: boolean) {
+            if (!enabled) return;
+            runtime.setDynamicsEnabled(true);
+            body.setPaused(false);
+            body.setTakeover("none");
+            overlay.setVisible(false);
         },
         refresh() {
             overlay.refresh();
@@ -98,6 +135,24 @@ export function createTether(deps: TetherDeps): Tether {
         },
         get calibrated() {
             return runtime.calibrated;
+        },
+        setDynamicsEnabled(enabled: boolean) {
+            runtime.setDynamicsEnabled(enabled);
+            body.setPaused(!enabled);
+            body.setTakeover(enabled ? "none" : "manual");
+        },
+        setDynamicsProfile(profile: ProfileName) {
+            body.setProfile(profile);
+            runtime.setDynamicsProfile(profile);
+        },
+        setDynamicsAuthority(authority: Record<string, number>) {
+            runtime.setDynamicsAuthority(authority);
+        },
+        setDriversEnabled(enabled: boolean) {
+            runtime.setDriversEnabled(enabled);
+        },
+        debugDynamics() {
+            return runtime.debugDynamics();
         },
         dispose() {
             overlay.dispose();

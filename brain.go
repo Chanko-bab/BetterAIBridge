@@ -187,6 +187,14 @@ func (b *Brain) Advance(now time.Time) {
 	b.advanceLocked(now)
 }
 
+// ResetClock sets the lazy clock without moving any substrate. A locked leave
+// resumes with this so offline hours do not decay the body.
+func (b *Brain) ResetClock(now time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.updatedAt = now
+}
+
 func (b *Brain) advanceLocked(now time.Time) {
 	if b.updatedAt.IsZero() {
 		b.updatedAt = now

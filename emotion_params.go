@@ -50,6 +50,17 @@ type emotionParamsFile struct {
 		UpClamp   [2]float64 `json:"upClamp"`
 		DownClamp [2]float64 `json:"downClamp"`
 	} `json:"reason"`
+	Load struct {
+		HalfLifeMinutes float64 `json:"halfLifeMinutes"`
+		Max             float64 `json:"max"`
+	} `json:"load"`
+	Activation struct {
+		HalfLifeMinutes   float64 `json:"halfLifeMinutes"`
+		Base              float64 `json:"base"`
+		ReleaseFraction   float64 `json:"releaseFraction"`
+		ReleasePerVisible float64 `json:"releasePerVisible"`
+		ReleasePerLoad    float64 `json:"releasePerLoad"`
+	} `json:"activation"`
 	Inhibit []inhibitParam      `json:"inhibit"`
 	Rules   []ruleParam         `json:"rules"`
 	Stimuli map[string][][2]any `json:"stimuli"`
@@ -107,18 +118,9 @@ func applyEmotionParams(p emotionParamsFile) (warnings []string) {
 	emotionHalfLife = half
 
 	if len(p.Bands) > 0 {
-		ok := len(p.Bands) == 4
-		if ok {
-			for i := 1; i < 4; i++ {
-				if p.Bands[i] <= p.Bands[i-1] {
-					ok = false
-				}
-			}
-		}
-		if ok && p.Bands[0] > emotionNeutral && p.Bands[3] <= emotionUnitMax {
-			emotionBands = append([]float64{}, p.Bands...)
-		} else {
-			warnings = append(warnings, "emotion_params: bands 必须是 4 个递增、落在 5000–10000 的档位，忽略")
+		ok := len(p.Bands) == 3 && p.Bands[0] == 7000 && p.Bands[1] == 7500 && p.Bands[2] == 8500
+		if !ok {
+			warnings = append(warnings, "emotion_params: bands 固定为 7000/7500/8500，忽略")
 		}
 	}
 
@@ -151,6 +153,56 @@ func applyEmotionParams(p emotionParamsFile) (warnings []string) {
 	}
 	if p.Reason.DownClamp[0] >= 1 && p.Reason.DownClamp[0] <= p.Reason.DownClamp[1] && p.Reason.DownClamp[1] <= 3 {
 		reasonDownClamp = p.Reason.DownClamp
+	}
+
+	if p.Load.HalfLifeMinutes != 0 {
+		if p.Load.HalfLifeMinutes >= 0.5 && p.Load.HalfLifeMinutes <= 100000 {
+			loadHalfLifeMinutes = p.Load.HalfLifeMinutes
+		} else {
+			warnings = append(warnings, "emotion_params: load.halfLifeMinutes 需在 0.5–100000 之间，忽略")
+		}
+	}
+	if p.Load.Max != 0 {
+		if p.Load.Max > 0 && p.Load.Max <= emotionUnitMax {
+			loadMax = p.Load.Max
+		} else {
+			warnings = append(warnings, "emotion_params: load.max 需在 0–10000 之间，忽略")
+		}
+	}
+	if p.Activation.HalfLifeMinutes != 0 {
+		if p.Activation.HalfLifeMinutes >= 0.1 && p.Activation.HalfLifeMinutes <= 720 {
+			activationHalfLifeMinutes = p.Activation.HalfLifeMinutes
+		} else {
+			warnings = append(warnings, "emotion_params: activation.halfLifeMinutes 需在 0.1–720 之间，忽略")
+		}
+	}
+	if p.Activation.Base != 0 {
+		if p.Activation.Base >= 0 && p.Activation.Base <= 1 {
+			activationBase = p.Activation.Base
+		} else {
+			warnings = append(warnings, "emotion_params: activation.base 需在 0–1 之间，忽略")
+		}
+	}
+	if p.Activation.ReleaseFraction != 0 {
+		if p.Activation.ReleaseFraction >= 0 && p.Activation.ReleaseFraction <= 1 {
+			activationReleaseFraction = p.Activation.ReleaseFraction
+		} else {
+			warnings = append(warnings, "emotion_params: activation.releaseFraction 需在 0–1 之间，忽略")
+		}
+	}
+	if p.Activation.ReleasePerVisible != 0 {
+		if p.Activation.ReleasePerVisible >= 1 && p.Activation.ReleasePerVisible <= 100000 {
+			activationReleasePerVisible = p.Activation.ReleasePerVisible
+		} else {
+			warnings = append(warnings, "emotion_params: activation.releasePerVisible 需在 1–100000 之间，忽略")
+		}
+	}
+	if p.Activation.ReleasePerLoad != 0 {
+		if p.Activation.ReleasePerLoad >= 1 && p.Activation.ReleasePerLoad <= 100000 {
+			activationReleasePerLoad = p.Activation.ReleasePerLoad
+		} else {
+			warnings = append(warnings, "emotion_params: activation.releasePerLoad 需在 1–100000 之间，忽略")
+		}
 	}
 
 	if len(p.Inhibit) > 0 {

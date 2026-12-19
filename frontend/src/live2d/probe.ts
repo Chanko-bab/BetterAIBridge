@@ -27,8 +27,6 @@ export interface ProbeDeps {
     stopTicker(): void;
     /** 恢复自动帧（外壳自己判断是否 paused） */
     startTicker(): void;
-    /** 收尾未完成的眨眼，避免残值留在眼开合参数上 */
-    resetMicro(): void;
 }
 
 export interface Probe {
@@ -142,8 +140,7 @@ export function createProbe(deps: ProbeDeps): Probe {
                 const meta = info(id);
                 if (meta) deps.setRawParam(id, meta.def);
             }
-            // 收尾未完成的眨眼：微动被 probeOn 挡掉后，残值会一直留在眼开合参数上
-            deps.resetMicro();
+            // 动态层/表情/嘴型整帧已被 probing() 挡掉，无需单独收尾微动
             // ticker：帧只由 shot 手动推进，避免两次取帧之间被 ticker 插入
             deps.stopTicker();
             internal.on("beforeModelUpdate", probeHandler);

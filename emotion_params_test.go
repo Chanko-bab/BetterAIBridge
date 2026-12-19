@@ -20,7 +20,7 @@ func TestEmbeddedEmotionParamsMatchCode(t *testing.T) {
 			t.Fatalf("halfLife[%s] = %v, want %v", key, got, v)
 		}
 	}
-	if len(p.Bands) != 4 || p.Bands[0] != 6000 || p.Bands[3] != 9500 {
+	if len(p.Bands) != 3 || p.Bands[0] != 7000 || p.Bands[1] != 7500 || p.Bands[2] != 8500 {
 		t.Fatalf("bands = %v", p.Bands)
 	}
 	if p.Prompt.Enter != 7500 || p.Prompt.Exit != 7000 || p.Prompt.Hold != 9500 || p.Prompt.EveryMinutes != 15 {

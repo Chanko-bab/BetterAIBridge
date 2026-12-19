@@ -1,0 +1,643 @@
+{
+  "version": 1,
+  "source": "live2d_actions.go:94-151",
+  "poses": [
+    {
+      "id": "pose_C_C",
+      "preset": "C:C",
+      "label": "正视前方",
+      "head": {
+        "x": 0,
+        "y": 0
+      },
+      "gaze": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_C_N",
+      "preset": "C:N",
+      "label": "头正·眼上",
+      "head": {
+        "x": 0,
+        "y": 0
+      },
+      "gaze": {
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_C_NE",
+      "preset": "C:NE",
+      "label": "头正·眼右上",
+      "head": {
+        "x": 0,
+        "y": 0
+      },
+      "gaze": {
+        "x": 1,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_C_E",
+      "preset": "C:E",
+      "label": "头正·眼右",
+      "head": {
+        "x": 0,
+        "y": 0
+      },
+      "gaze": {
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_C_SE",
+      "preset": "C:SE",
+      "label": "头正·眼右下",
+      "head": {
+        "x": 0,
+        "y": 0
+      },
+      "gaze": {
+        "x": 1,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_C_S",
+      "preset": "C:S",
+      "label": "头正·眼下",
+      "head": {
+        "x": 0,
+        "y": 0
+      },
+      "gaze": {
+        "x": 0,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_C_SW",
+      "preset": "C:SW",
+      "label": "头正·眼左下",
+      "head": {
+        "x": 0,
+        "y": 0
+      },
+      "gaze": {
+        "x": -1,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_C_W",
+      "preset": "C:W",
+      "label": "头正·眼左",
+      "head": {
+        "x": 0,
+        "y": 0
+      },
+      "gaze": {
+        "x": -1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_C_NW",
+      "preset": "C:NW",
+      "label": "头正·眼左上",
+      "head": {
+        "x": 0,
+        "y": 0
+      },
+      "gaze": {
+        "x": -1,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_N_C",
+      "preset": "N:C",
+      "label": "头上·眼正",
+      "head": {
+        "x": 0,
+        "y": 1
+      },
+      "gaze": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_N_N",
+      "preset": "N:N",
+      "label": "头上·眼上",
+      "head": {
+        "x": 0,
+        "y": 1
+      },
+      "gaze": {
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_N_NE",
+      "preset": "N:NE",
+      "label": "头上·眼右上",
+      "head": {
+        "x": 0,
+        "y": 1
+      },
+      "gaze": {
+        "x": 1,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_N_E",
+      "preset": "N:E",
+      "label": "头上·眼右",
+      "head": {
+        "x": 0,
+        "y": 1
+      },
+      "gaze": {
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_N_W",
+      "preset": "N:W",
+      "label": "头上·眼左",
+      "head": {
+        "x": 0,
+        "y": 1
+      },
+      "gaze": {
+        "x": -1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_N_NW",
+      "preset": "N:NW",
+      "label": "头上·眼左上",
+      "head": {
+        "x": 0,
+        "y": 1
+      },
+      "gaze": {
+        "x": -1,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_NE_C",
+      "preset": "NE:C",
+      "label": "头右上·眼正",
+      "head": {
+        "x": 1,
+        "y": 1
+      },
+      "gaze": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_NE_N",
+      "preset": "NE:N",
+      "label": "头右上·眼上",
+      "head": {
+        "x": 1,
+        "y": 1
+      },
+      "gaze": {
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_NE_NE",
+      "preset": "NE:NE",
+      "label": "头右上·眼右上",
+      "head": {
+        "x": 1,
+        "y": 1
+      },
+      "gaze": {
+        "x": 1,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_NE_E",
+      "preset": "NE:E",
+      "label": "头右上·眼右",
+      "head": {
+        "x": 1,
+        "y": 1
+      },
+      "gaze": {
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_E_C",
+      "preset": "E:C",
+      "label": "头右·眼正",
+      "head": {
+        "x": 1,
+        "y": 0
+      },
+      "gaze": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_E_N",
+      "preset": "E:N",
+      "label": "头右·眼上",
+      "head": {
+        "x": 1,
+        "y": 0
+      },
+      "gaze": {
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_E_NE",
+      "preset": "E:NE",
+      "label": "头右·眼右上",
+      "head": {
+        "x": 1,
+        "y": 0
+      },
+      "gaze": {
+        "x": 1,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_E_E",
+      "preset": "E:E",
+      "label": "头右·眼右",
+      "head": {
+        "x": 1,
+        "y": 0
+      },
+      "gaze": {
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_E_SE",
+      "preset": "E:SE",
+      "label": "头右·眼右下",
+      "head": {
+        "x": 1,
+        "y": 0
+      },
+      "gaze": {
+        "x": 1,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_E_S",
+      "preset": "E:S",
+      "label": "头右·眼下",
+      "head": {
+        "x": 1,
+        "y": 0
+      },
+      "gaze": {
+        "x": 0,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_SE_C",
+      "preset": "SE:C",
+      "label": "头右下·眼正",
+      "head": {
+        "x": 1,
+        "y": -1
+      },
+      "gaze": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_SE_E",
+      "preset": "SE:E",
+      "label": "头右下·眼右",
+      "head": {
+        "x": 1,
+        "y": -1
+      },
+      "gaze": {
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_SE_SE",
+      "preset": "SE:SE",
+      "label": "头右下·眼右下",
+      "head": {
+        "x": 1,
+        "y": -1
+      },
+      "gaze": {
+        "x": 1,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_SE_S",
+      "preset": "SE:S",
+      "label": "头右下·眼下",
+      "head": {
+        "x": 1,
+        "y": -1
+      },
+      "gaze": {
+        "x": 0,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_S_C",
+      "preset": "S:C",
+      "label": "头下·眼正",
+      "head": {
+        "x": 0,
+        "y": -1
+      },
+      "gaze": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_S_E",
+      "preset": "S:E",
+      "label": "头下·眼右",
+      "head": {
+        "x": 0,
+        "y": -1
+      },
+      "gaze": {
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_S_SE",
+      "preset": "S:SE",
+      "label": "头下·眼右下",
+      "head": {
+        "x": 0,
+        "y": -1
+      },
+      "gaze": {
+        "x": 1,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_S_S",
+      "preset": "S:S",
+      "label": "头下·眼下",
+      "head": {
+        "x": 0,
+        "y": -1
+      },
+      "gaze": {
+        "x": 0,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_S_SW",
+      "preset": "S:SW",
+      "label": "头下·眼左下",
+      "head": {
+        "x": 0,
+        "y": -1
+      },
+      "gaze": {
+        "x": -1,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_S_W",
+      "preset": "S:W",
+      "label": "头下·眼左",
+      "head": {
+        "x": 0,
+        "y": -1
+      },
+      "gaze": {
+        "x": -1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_SW_C",
+      "preset": "SW:C",
+      "label": "头左下·眼正",
+      "head": {
+        "x": -1,
+        "y": -1
+      },
+      "gaze": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_SW_S",
+      "preset": "SW:S",
+      "label": "头左下·眼下",
+      "head": {
+        "x": -1,
+        "y": -1
+      },
+      "gaze": {
+        "x": 0,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_SW_SW",
+      "preset": "SW:SW",
+      "label": "头左下·眼左下",
+      "head": {
+        "x": -1,
+        "y": -1
+      },
+      "gaze": {
+        "x": -1,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_SW_W",
+      "preset": "SW:W",
+      "label": "头左下·眼左",
+      "head": {
+        "x": -1,
+        "y": -1
+      },
+      "gaze": {
+        "x": -1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_W_C",
+      "preset": "W:C",
+      "label": "头左·眼正",
+      "head": {
+        "x": -1,
+        "y": 0
+      },
+      "gaze": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_W_N",
+      "preset": "W:N",
+      "label": "头左·眼上",
+      "head": {
+        "x": -1,
+        "y": 0
+      },
+      "gaze": {
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_W_S",
+      "preset": "W:S",
+      "label": "头左·眼下",
+      "head": {
+        "x": -1,
+        "y": 0
+      },
+      "gaze": {
+        "x": 0,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_W_SW",
+      "preset": "W:SW",
+      "label": "头左·眼左下",
+      "head": {
+        "x": -1,
+        "y": 0
+      },
+      "gaze": {
+        "x": -1,
+        "y": -1
+      }
+    },
+    {
+      "id": "pose_W_W",
+      "preset": "W:W",
+      "label": "头左·眼左",
+      "head": {
+        "x": -1,
+        "y": 0
+      },
+      "gaze": {
+        "x": -1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_W_NW",
+      "preset": "W:NW",
+      "label": "头左·眼左上",
+      "head": {
+        "x": -1,
+        "y": 0
+      },
+      "gaze": {
+        "x": -1,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_NW_C",
+      "preset": "NW:C",
+      "label": "头左上·眼正",
+      "head": {
+        "x": -1,
+        "y": 1
+      },
+      "gaze": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_NW_N",
+      "preset": "NW:N",
+      "label": "头左上·眼上",
+      "head": {
+        "x": -1,
+        "y": 1
+      },
+      "gaze": {
+        "x": 0,
+        "y": 1
+      }
+    },
+    {
+      "id": "pose_NW_W",
+      "preset": "NW:W",
+      "label": "头左上·眼左",
+      "head": {
+        "x": -1,
+        "y": 1
+      },
+      "gaze": {
+        "x": -1,
+        "y": 0
+      }
+    },
+    {
+      "id": "pose_NW_NW",
+      "preset": "NW:NW",
+      "label": "头左上·眼左上",
+      "head": {
+        "x": -1,
+        "y": 1
+      },
+      "gaze": {
+        "x": -1,
+        "y": 1
+      }
+    }
+  ]
+}

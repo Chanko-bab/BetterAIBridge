@@ -26,11 +26,33 @@ func TestMindPausesOnHardRounds(t *testing.T) {
 	}
 }
 
-// 单情绪显示点 80 也暂停。
+// 单情绪显示值 90 也暂停。
 func TestMindPausesOnPeak(t *testing.T) {
 	st := &mindState{}
-	if paused, _ := updateMindAfterRound(st, []braEvalSummary{{Total: 2, Peak: 82}}); !paused {
-		t.Fatal("峰值 82 应暂停")
+	if paused, _ := updateMindAfterRound(st, []braEvalSummary{{Total: 2, Peak: 92}}); !paused {
+		t.Fatal("峰值 92 应暂停")
+	}
+}
+
+// 中心化显示轴后，峰值到 40 就暂停。
+func TestMindPausesOnCenteredPeak(t *testing.T) {
+	st := &mindState{}
+	if paused, _ := updateMindAfterRound(st, []braEvalSummary{{Total: 2, Peak: 40}}); !paused {
+		t.Fatal("显示峰值 40 应暂停")
+	}
+}
+
+// 暂停中，峰值仍在恢复线（35）上方时不能恢复。
+func TestMindStaysPausedAboveCenteredResumeLine(t *testing.T) {
+	st := &mindState{Paused: true}
+	recent := []braEvalSummary{{Total: 1, Peak: 40}}
+	for i := 0; i < 3; i++ {
+		if _, resumed := updateMindAfterRound(st, recent); resumed {
+			t.Fatalf("第 %d 轮峰值 40 不该恢复", i+1)
+		}
+	}
+	if !st.Paused {
+		t.Fatal("峰值 40 应仍处于暂停")
 	}
 }
 

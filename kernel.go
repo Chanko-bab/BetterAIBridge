@@ -92,13 +92,25 @@ type Kernel struct {
 	listener    net.Listener
 	chatMu      sync.Mutex
 
-	agent     Agent
-	scene     string
-	emotion   *EmotionEngine
-	hub       *Hub
-	mem       *MemStore
-	memLayers *MemLayers
-	memPipe   *memoryPipeline
+	// 关系网观察器（R3）：小模型回写对象卡与日记；relationDegraded 记录最近一次失败。
+	relationObserver *relationObserver
+	relationDegraded string
+
+	agent           Agent
+	scene           string
+	emotion         *EmotionEngine
+	body            *BodyContext
+	bodyMu          sync.Mutex
+	bodySnapshot    BodySnapshot
+	bodyVocab       BodyVocabulary
+	bodyLoaded      bool
+	bodyEmitter     func(BodyCommand)
+	bodyLastCommand *BodyCommand
+	bodyLastReject  string
+	hub             *Hub
+	mem             *MemStore
+	memLayers       *MemLayers
+	memPipe         *memoryPipeline
 
 	// lastUserEvent is the id of the turn's user line, so the reply can cite
 	// what it answers instead of floating free on the timeline.
@@ -178,6 +190,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		agent:       agent,
 		scene:       agent.Scene,
 		emotion:     emotion,
+		body:        NewBodyContext(),
 		hub:         NewHub(agentDir),
 		mem:         NewMemStore(agentDir),
 		memLayers:   NewMemLayers(agentDir),
@@ -301,6 +314,8 @@ func (k *Kernel) Start() error {
 	mux.HandleFunc("/emotion", k.handleEmotion)
 	mux.HandleFunc("/prompt", k.handlePrompt)
 	mux.HandleFunc("/background", k.handleBackground)
+	mux.HandleFunc("/body/report", k.handleBodyReport)
+	mux.HandleFunc("/body/state", k.handleBodyState)
 	// P3：模组事件（由启动器回调网关校验后转发；内核只负责写 hub）。
 	mux.HandleFunc("/v1/modules/event", k.handleModuleEvent)
 	mux.HandleFunc("/v1/modules/reply", k.handleModuleReply)
@@ -505,7 +520,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.drainNotices()
 	hints := k.takeHints()
 	metAt := k.metAtTime()
-	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent)
+	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent, now)
 	summary := k.memLayers.SummaryBlock(now)
 	var mine string
 	if plan.Kind == "direct" {
@@ -550,14 +565,18 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		return ChatReply{Text: line, Mode: "local", MessageID: id, Segments: segments}, nil
 	}
 	actions := k.buildActionsPrompt()
-	prompt := BuildPromptWithActions(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, actions, now)
+	bodyContext := k.body.PromptBlock()
+	bodyVocab := k.BodyVocabularyPrompt(text)
+	// 关系网只注入当前回复对象这一层；没有卡就是空串，整层丢弃。
+	objectLayer := (&Store{Root: k.dataRoot}).RelationLayer(k.slug, "user:owner", agent.UserNickname)
+	prompt := BuildPromptWithObjectBodyAndVocab(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, actions, objectLayer, bodyContext, bodyVocab, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
 	emoIn, subIn := k.emotion.DriveInputs(now)
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
-		prompt = BuildPromptWithActions(agent, persona, "", mood, recall, presence, hint, hints, live, summary, mine, metAt, timeExtra, actions, now)
+		prompt = BuildPromptWithObjectBodyAndVocab(agent, persona, "", mood, recall, presence, hint, hints, live, summary, mine, metAt, timeExtra, actions, objectLayer, bodyContext, bodyVocab, now)
 		k.record(HubEvent{
-			At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent, Intent: IntentCall,
+			At: now.Format("2006-01-02 15:04"), Function: FuncEmotion, Actor: ActorAgent, Intent: IntentHint,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
 			Memory: MemorySkip, Cooldown: "drive:" + driveID, Source: "drives",
 		})
@@ -588,9 +607,16 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		}
 		return ChatReply{}, err
 	}
+	// 内置查询：模型写了〔查询：对象 X〕或〔查询：功能 启动器|模组:Y〕就查一次、
+	// 回灌一次；只跳一次。旧标记〔关系网：X〕仍兼容为对象查询。
+	reply = k.queryToolHop(ctx, cfg, prompt.System, history, reply, now)
 	// Saying something out loud is what satisfies "表达", not merely feeling it.
 	if strings.TrimSpace(reply) != "" {
 		k.drives.Satisfy("share", now)
+	}
+	reply, bodyKind, bodyID := parseReplyBody(reply)
+	if bodyKind != "" {
+		k.applyReplyBody(bodyKind, bodyID)
 	}
 	reply, actionIDs := parseReplyActions(reply)
 	if len(actionIDs) > 0 {
@@ -601,6 +627,12 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	segments := splitReply(reply)
 	id := k.startReply(segments, replyFunc, label, now)
 	k.maybeDigest()
+	// 关系网观察器在后台攒批；不阻塞回复，失败只降级不打扰用户。
+	go func(text, reply string) {
+		observeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		k.observeRelationTurn(observeCtx, cfg, text, reply, time.Now())
+	}(text, reply)
 	return ChatReply{Text: reply, Mode: "llm", MessageID: id, Segments: segments}, nil
 }
 
@@ -624,7 +656,7 @@ func (k *Kernel) classifyRecall(ctx context.Context, text string, plan RecallPla
 	}
 	recent := ""
 	if k.memLayers != nil {
-		recent, _ = k.memLayers.LiveWindow(k.hub.Recent(12), k.agent)
+		recent, _ = k.memLayers.LiveWindow(k.hub.Recent(12), k.agent, time.Now())
 	}
 	input := "最近的对话：\n" + recent + "\n\n这一句：" + text
 	cctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
@@ -639,6 +671,18 @@ func (k *Kernel) classifyRecall(ctx context.Context, text string, plan RecallPla
 	out := parseRecallGate(raw, plan)
 	if k.recallGate != nil {
 		k.recallGate.put(text, out)
+	}
+	// 直觉：模型改写了规则判断时，记一条“我当时隐约觉得……”。
+	if out.From == "model" && out.Kind != plan.Kind {
+		line := "我觉出她在问过去的事。"
+		if out.Kind == "skip" {
+			line = "我觉出她不是真的在问过去。"
+		}
+		k.record(HubEvent{
+			At: time.Now().Format("2006-01-02 15:04"), Function: FuncSmallBrain, Actor: ActorAgent,
+			Text: line, Intent: IntentHint, Memory: MemorySkip,
+			Cooldown: "intuition:recall", Source: "intuition",
+		})
 	}
 	return out
 }
@@ -661,7 +705,8 @@ func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 	if err != nil || !ok {
 		return "", false, false
 	}
-	if !MemoryWorthy(e) {
+	// memory=skip 是调用方明确说「这条别进记忆」；P7 B1 起模组事件按实例的记忆权限决定。
+	if e.Memory == MemorySkip || !MemoryWorthy(e) {
 		return e.ID, true, false
 	}
 	at := time.Now()
@@ -743,12 +788,18 @@ func (k *Kernel) drainNotices() {
 	}
 }
 
-// noticeFunction keeps every notice under 大脑. Substrate readings are still
-// instrument output, but they are separated by visibility (debug), not by a
-// second function name: the log shows one thinker, and the numbers never reach
-// the prompt.
+// noticeFunction routes a body notice to the function that owns it: emotion
+// and drive belong to 心情, reason/insight to 思考, substrate readings to the
+// debug-only 仪表 channel. Empty Kind keeps the old behaviour (思考).
 func noticeFunction(n EngineNotice) string {
-	_ = n
+	switch n.Kind {
+	case "emotion", "drive":
+		return FuncEmotion
+	case "substrate":
+		return FuncDebug
+	case "reason", "insight":
+		return FuncBrain
+	}
 	return FuncBrain
 }
 
@@ -1075,7 +1126,20 @@ func (k *Kernel) EmotionState() map[string]any {
 	if k.emotion == nil {
 		return map[string]any{"started": false}
 	}
-	return k.emotion.StateView()
+	out := k.emotion.StateView()
+	if k.brainEval != nil {
+		seq, changes := k.brainEval.AppliedState()
+		out["brainEval"] = map[string]any{"seq": seq, "changes": changes}
+	}
+	return out
+}
+
+// LockEmotionOnLeave freezes emotion and substrates when the agent process exits.
+func (k *Kernel) LockEmotionOnLeave() error {
+	if k.emotion == nil {
+		return nil
+	}
+	return k.emotion.LockOnLeave()
 }
 
 // EmotionDebug returns the read-only debug snapshot (params + recent history).
@@ -1083,7 +1147,11 @@ func (k *Kernel) EmotionDebug() emotionDebug {
 	if k.emotion == nil {
 		return emotionDebug{}
 	}
-	return k.emotion.Debug()
+	d := k.emotion.Debug()
+	if k.brainEval != nil {
+		d.BrainEval = k.brainEval.DebugView()
+	}
+	return d
 }
 
 // BrainState proxies the substrate diagnostics to the app service without
@@ -1175,7 +1243,7 @@ func (k *Kernel) PromptPreview() Prompt {
 	}
 	now := time.Now()
 	presence := presenceBlock(loadPresence(k.agentDir))
-	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent)
+	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent, now)
 	return BuildPromptWithMemoryLayers(agent, persona, "", mood, "", presence, "", nil, live, k.memLayers.SummaryBlock(now), "", k.metAtTime(), nil, now)
 }
 
@@ -1219,6 +1287,9 @@ type moduleEventBody struct {
 	Importance int      `json:"importance,omitempty"`
 	Summary    string   `json:"summary,omitempty"`
 	Source     string   `json:"source,omitempty"`
+	// P7 B1：网关按实例权限带进来；false 时只进 hub，不写记忆、不动情绪。
+	Memory  bool `json:"memory,omitempty"`
+	Emotion bool `json:"emotion,omitempty"`
 }
 
 // handleModuleEvent 写一条来自 PBAB 的事件。鉴权与准入在启动器网关做过了，
@@ -1275,7 +1346,11 @@ func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 	if source == "" {
 		source = "pbab"
 	}
-	id, hubOK, _ := k.recordRef(HubEvent{
+	memory := MemorySkip
+	if body.Memory {
+		memory = MemoryWrite
+	}
+	id, hubOK, memOK := k.recordRef(HubEvent{
 		At:         time.Now().Format("2006-01-02 15:04"),
 		Project:    project,
 		Function:   function,
@@ -1286,6 +1361,7 @@ func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 		Knowledge:  KnowledgeObserved,
 		Importance: importance,
 		Visibility: visibility,
+		Memory:     memory,
 		Summary:    strings.TrimSpace(body.Summary),
 		Source:     source,
 	})
@@ -1293,7 +1369,32 @@ func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "写信息统筹失败"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	memoryReason := ""
+	if !memOK {
+		if !body.Memory {
+			memoryReason = "权限未开"
+		} else {
+			memoryReason = "不值得记"
+		}
+	}
+	emotionDone := false
+	if body.Emotion && k.emotion != nil {
+		k.emotion.NoteMessage(text, actor == ActorUser)
+		emotionDone = true
+	}
+	emotionReason := ""
+	if !emotionDone {
+		if !body.Emotion {
+			emotionReason = "权限未开"
+		} else {
+			emotionReason = "情绪引擎不可用"
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "id": id,
+		"memory": memOK, "memoryReason": memoryReason,
+		"emotion": emotionDone, "emotionReason": emotionReason,
+	})
 }
 
 // moduleReplyEvent 是启动器聚合后送进来的一条事件（P4）。
@@ -1308,6 +1409,7 @@ type moduleReplyBody struct {
 	Project     string             `json:"project"`
 	Function    string             `json:"function"`
 	Instance    string             `json:"instance"`
+	Member      string             `json:"member,omitempty"` // P4-2：这一批的收件成员（共用/共处）
 	Description string             `json:"description,omitempty"`
 	Prompt      string             `json:"prompt,omitempty"`
 	Source      string             `json:"source,omitempty"`
@@ -1415,7 +1517,7 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "写信息统筹失败"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": reply, "id": id})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": reply, "id": id, "refs": len(refs)})
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

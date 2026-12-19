@@ -47,7 +47,7 @@ func TestInterruptedReplyWritesOnlySentSegments(t *testing.T) {
 	joined := strings.Join(k.mem.Recent(1), "\n")
 	first := reply.Segments[0]
 	second := reply.Segments[1]
-	const marker = "][BAB][聊天][我]："
+	const marker = "][BAB][对话][我]："
 	agentLines := 0
 	for _, line := range k.mem.Recent(1) {
 		idx := strings.Index(line, marker)
@@ -65,7 +65,7 @@ func TestInterruptedReplyWritesOnlySentSegments(t *testing.T) {
 	if strings.Contains(joined, first+second) {
 		t.Fatalf("没发出去的第二段不该落盘：%s", joined)
 	}
-	// 一条 [大脑] 打断提示，外加下一轮要用的"刚刚"。
+	// 一条 [思考] 打断提示，外加下一轮要用的"刚刚"。
 	found := false
 	for _, e := range k.hub.Recent(10) {
 		if e.Function == FuncBrain && strings.Contains(e.Text, "上一句话还没说完") {
@@ -105,7 +105,7 @@ func TestFullySpokenReplyIsPersistedOnce(t *testing.T) {
 	lines := k.mem.Recent(1)
 	n := 0
 	for _, line := range lines {
-		if strings.Contains(line, "[BAB][聊天][我]：") {
+		if strings.Contains(line, "[BAB][对话][我]：") {
 			n++
 		}
 	}

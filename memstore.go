@@ -18,7 +18,9 @@ import (
 //
 // One file per day: entity/memory/YYYY.MM.DD.txt. The first line of a fresh
 // file is the date (for humans); every following line is
-// [HH:MM][项目][功能][人物]：正文, exactly the same shape as the hub event line.
+// [日期][时间][项目][功能][人物]：正文, exactly the same shape as the hub event line.
+// Legacy files whose rows start with [HH:MM] stay readable: readers add the
+// day from the file name without rewriting the file.
 type MemStore struct {
 	dir string
 	mu  sync.Mutex
@@ -45,7 +47,7 @@ func (m *MemStore) Append(at time.Time, project, function, actor, text string) e
 	if text == "" {
 		return nil
 	}
-	line := fmt.Sprintf("[%s][%s][%s][%s]：%s", at.Format("15:04"), project, function, actor, text)
+	line := formatEventLine(at.Format("2006-01-02"), at.Format("15:04"), project, function, actor, text)
 	_, err := m.appendLine(at.Format("2006.01.02"), line)
 	return err
 }
@@ -113,13 +115,15 @@ func (m *MemStore) Recent(days int) []string {
 	}
 	var out []string
 	for _, name := range names {
+		day := strings.TrimSuffix(name, ".txt")
 		b, err := os.ReadFile(filepath.Join(m.dir, name))
 		if err != nil {
 			continue
 		}
 		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
 			if strings.HasPrefix(line, "[") {
-				out = append(out, line)
+				out = append(out, normalizeMemoryLine(day, line))
 			}
 		}
 	}
@@ -155,19 +159,28 @@ func (m *MemStore) rangeHits(from, to time.Time) []memHit {
 			continue
 		}
 		for _, line := range strings.Split(string(b), "\n") {
-			if !strings.HasPrefix(line, "[") || len(line) < 7 || line[3] != ':' {
+			line = strings.TrimSpace(line)
+			lineDate, clock, _, ok := parseMemoryLine(line)
+			if !ok {
 				continue
 			}
-			hh, e1 := strconv.Atoi(line[1:3])
-			mm, e2 := strconv.Atoi(line[4:6])
-			if e1 != nil || e2 != nil {
+			if lineDate == "" {
+				lineDate = day.Format("2006-01-02")
+			}
+			dayTime, err := time.ParseInLocation("2006-01-02", lineDate, from.Location())
+			if err != nil {
 				continue
 			}
-			at := time.Date(day.Year(), day.Month(), day.Day(), hh, mm, 0, 0, from.Location())
+			clockTime, err := time.Parse("15:04", clock)
+			if err != nil {
+				continue
+			}
+			at := time.Date(dayTime.Year(), dayTime.Month(), dayTime.Day(), clockTime.Hour(), clockTime.Minute(), 0, 0, from.Location())
 			if at.Before(from) || at.After(to) {
 				continue
 			}
-			out = append(out, memHit{day: day.Format("2006-01-02"), line: strings.TrimSpace(line)})
+			hitDay := dayTime.Format("2006-01-02")
+			out = append(out, memHit{day: hitDay, line: normalizeMemoryLine(hitDay, line)})
 		}
 	}
 	return out
@@ -374,7 +387,8 @@ func (m *MemStore) Migrate(srcDir string, apply bool) (MemMigrateResult, error) 
 				continue
 			}
 			res.Lines++
-			rows = append(rows, row{day: day, line: fmt.Sprintf("[%s][%s][%s][%s]：%s", clock, project, function, actor, text)})
+			date := strings.ReplaceAll(day, ".", "-")
+			rows = append(rows, row{day: day, line: formatEventLine(date, clock, project, function, actor, text)})
 		}
 		return nil
 	})
@@ -390,8 +404,13 @@ func (m *MemStore) Migrate(srcDir string, apply bool) (MemMigrateResult, error) 
 	seen := map[string]bool{}
 	for _, name := range m.dayFiles() {
 		b, _ := os.ReadFile(filepath.Join(m.dir, name))
+		day := strings.TrimSuffix(name, ".txt")
 		for _, line := range strings.Split(string(b), "\n") {
-			seen[strings.TrimSuffix(name, ".txt")+"\x00"+line] = true
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			seen[day+"\x00"+normalizeMemoryLine(day, line)] = true
 		}
 	}
 	for _, r := range rows {
@@ -443,6 +462,44 @@ func parseOldLine(line string) (clock, text string) {
 	text = strings.TrimSpace(line[5:])
 	text = strings.TrimLeft(text, "-—·、 ")
 	return clock, text
+}
+
+// parseMemoryLine splits either a canonical [YYYY-MM-DD][HH:MM]... row or a
+// legacy [HH:MM]... row. The date is empty for legacy rows; the caller knows
+// the day from the file name.
+func parseMemoryLine(line string) (date, clock, rest string, ok bool) {
+	if len(line) >= 19 && line[0] == '[' && line[11] == ']' && line[12] == '[' && line[18] == ']' && line[5] == '-' && line[8] == '-' && line[15] == ':' {
+		date, clock = line[1:11], line[13:18]
+		if _, err := time.Parse("2006-01-02", date); err != nil {
+			return "", "", "", false
+		}
+		if _, err := time.Parse("15:04", clock); err != nil {
+			return "", "", "", false
+		}
+		return date, clock, line[19:], true
+	}
+	if len(line) >= 7 && line[0] == '[' && line[3] == ':' && line[6] == ']' {
+		clock = line[1:6]
+		if _, err := time.Parse("15:04", clock); err != nil {
+			return "", "", "", false
+		}
+		return "", clock, line[7:], true
+	}
+	return "", "", "", false
+}
+
+// normalizeMemoryLine renders a stored row in the canonical shape for readers
+// without rewriting the file. Legacy rows get the date from their day file.
+func normalizeMemoryLine(day, line string) string {
+	line = strings.TrimSpace(line)
+	date, clock, rest, ok := parseMemoryLine(line)
+	if !ok {
+		return line
+	}
+	if date == "" {
+		date = strings.ReplaceAll(day, ".", "-")
+	}
+	return "[" + date + "][" + clock + "]" + rest
 }
 
 // migratePrefix maps an old door/external path to (project, function, actor).

@@ -32,6 +32,13 @@ func (s *Store) ensureGateway() (string, error) {
 	s.gatewayURL = url
 	s.mu.Unlock()
 
+	srv := &http.Server{Handler: s.gatewayMux()}
+	go func() { _ = srv.Serve(ln) }()
+	return url, nil
+}
+
+// gatewayMux 组装回调路由。抽出来是为了让压测直接挂 httptest，不必真监听端口。
+func (s *Store) gatewayMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		if !s.gatewayAuth(w, r) {
@@ -86,10 +93,70 @@ func (s *Store) ensureGateway() (string, error) {
 
 	// P3：事件上行。校验绑定/启用/实例/权限后转给内核写 hub。
 	mux.HandleFunc("/v1/modules/event", s.handleModuleEvent)
+	// W3：群聊成员/回合/发言。成员表与回执号由启动器统一维护。
+	mux.HandleFunc("/v1/modules/members", s.handleMembersList)
+	mux.HandleFunc("/v1/modules/turn", s.handleMemberTurn)
+	mux.HandleFunc("/v1/modules/respond", s.handleMemberRespond)
+	mux.HandleFunc("/v1/modules/deliver", s.handleMemberDeliver)
+	mux.HandleFunc("/v1/modules/inbox", s.handleMemberInbox)
+	// G1：门调用入口。模组不直连门模组，统一走启动器。
+	mux.HandleFunc("/v1/gates/", s.handleGateCall)
+	return mux
+}
 
-	srv := &http.Server{Handler: mux}
-	go func() { _ = srv.Serve(ln) }()
-	return url, nil
+// SetGateCaller 由面板在 agent 模式启动时注入门调用实现。
+func (s *Store) SetGateCaller(fn func(caller, name string, args map[string]any) (map[string]any, error)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gateFn = fn
+}
+
+func (s *Store) gateCaller() func(caller, name string, args map[string]any) (map[string]any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gateFn
+}
+
+// handleGateCall 处理 POST /v1/gates/<name>：token + 模组身份 + {agent,args}。
+func (s *Store) handleGateCall(w http.ResponseWriter, r *http.Request) {
+	if !s.gatewayAuth(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "只接受 POST"})
+		return
+	}
+	name := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/v1/gates/"))
+	if name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺少门名字"})
+		return
+	}
+	var req struct {
+		Agent string         `json:"agent"`
+		Args  map[string]any `json:"args"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是 JSON"})
+		return
+	}
+	fn := s.gateCaller()
+	if fn == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "门服务还没就绪"})
+		return
+	}
+	args := req.Args
+	if args == nil {
+		args = map[string]any{}
+	}
+	if req.Agent != "" {
+		args["agent"] = req.Agent
+	}
+	res, err := fn(strings.TrimSpace(r.Header.Get(moduleHeader)), name, args)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // gatewayAuth 校验 token：既认 X-Bab-Token，也认 Authorization: Bearer。

@@ -71,6 +71,7 @@ func TestProfileSyncsGeneratedPersona(t *testing.T) {
 }
 
 func TestExportAndDeleteAgent(t *testing.T) {
+	t.Setenv("BAB_ARCHIVE_DIR", t.TempDir())
 	st, err := openStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -188,6 +189,7 @@ func TestSelectorMutexIsExclusive(t *testing.T) {
 }
 
 func TestImportAgentArchiveCreatesFreshCopy(t *testing.T) {
+	t.Setenv("BAB_ARCHIVE_DIR", t.TempDir())
 	st, err := openStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

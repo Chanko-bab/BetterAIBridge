@@ -160,6 +160,17 @@ export class CoordRuntime {
     this.directLayer.set(values, blendResiduals);
   }
 
+  /** 单键直写（换神强制眨眼等）：保留其他直写键，值为 null 时只释放该键并钉住弹簧。 */
+  setDirectNorm(key: string, value: number | null): void {
+    if (value === null) {
+      this.directLayer.remove(key);
+      return;
+    }
+    const next = this.directLayer.entries();
+    next[key] = clamp(value, -1, 1);
+    this.directLayer.set(next, true);
+  }
+
   /**
    * 推进一帧并写参/位移。dt 省略时按 performance.now() 计算帧间隔。
    * 动态层关闭（无层/调试叠层打开/探针接管）时直接把当前输出 resolve 写参。
@@ -257,6 +268,10 @@ export class CoordRuntime {
   /** 常驻驱动开关（呼吸/眨眼/视线/重心）。 */
   setDriversEnabled(enabled: boolean): void {
     this.driversEnabled = enabled;
+  }
+
+  isDriversEnabled(): boolean {
+    return this.driversEnabled;
   }
 
   /** 重新播种驱动并回到语义目标（切模型/重启）。 */

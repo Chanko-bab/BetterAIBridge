@@ -4,6 +4,35 @@ let voiceAudio: HTMLAudioElement | null = null;
 let voiceFinish: (() => void) | null = null;
 let voiceCtx: AudioContext | null = null;
 let voiceRaf = 0;
+let voicePlaying = false;
+let chatSpeakingFallback = false;
+let publishedSpeech = false;
+const voicePlaybackListeners = new Set<(playing: boolean) => void>();
+const publishSpeech = () => {
+    const active = voicePlaying || chatSpeakingFallback;
+    if (active === publishedSpeech) return;
+    publishedSpeech = active;
+    for (const listener of voicePlaybackListeners) {
+        try { listener(active); } catch { /* 监听方异常不影响播放 */ }
+    }
+};
+const setVoicePlaying = (playing: boolean) => {
+    if (voicePlaying === playing) return;
+    voicePlaying = playing;
+    publishSpeech();
+};
+/** 聊天 activity 的 speaking 兜底：没有实际音频起播事件时也能进入说话形。 */
+export const setChatSpeakingFallback = (active: boolean) => {
+    if (chatSpeakingFallback === active) return;
+    chatSpeakingFallback = active;
+    publishSpeech();
+};
+/** 订阅真实语音播放态；回调会立即收到当前状态。 */
+export const onVoicePlaybackChange = (listener: (playing: boolean) => void): (() => void) => {
+    voicePlaybackListeners.add(listener);
+    try { listener(voicePlaying || chatSpeakingFallback); } catch { /* 忽略初始通知异常 */ }
+    return () => { voicePlaybackListeners.delete(listener); };
+};
 export const VOICE_BARS = 12;
 const voiceWaveEl = () => document.getElementById("voice-wave");
 export const paintVoiceWave = (levels: number[]) => {
@@ -30,6 +59,7 @@ export const stopVoicePlayback = () => {
     const finish = voiceFinish;
     voiceFinish = null;
     if (finish) finish();
+    setVoicePlaying(false);
     showVoiceWave(false);
 };
 export const playVoiceBase64 = (b64: string, mime: string, onStart?: (seconds: number) => void) => new Promise<void>((resolve) => {
@@ -43,13 +73,19 @@ export const playVoiceBase64 = (b64: string, mime: string, onStart?: (seconds: n
     const finish = () => {
         if (voiceFinish === finish) voiceFinish = null;
         URL.revokeObjectURL(url);
-        if (voiceAudio === audio) voiceAudio = null;
-        showVoiceWave(false);
+        if (voiceAudio === audio) {
+            voiceAudio = null;
+            showVoiceWave(false);
+        }
+        if (!voiceAudio) setVoicePlaying(false);
         resolve();
     };
     voiceFinish = finish;
     audio.onended = finish;
     audio.onerror = finish;
+    audio.onplaying = () => {
+        if (voiceAudio === audio) setVoicePlaying(true);
+    };
     let reported = false;
     const reportStart = () => {
         if (reported) return;
@@ -84,5 +120,8 @@ export const playVoiceBase64 = (b64: string, mime: string, onStart?: (seconds: n
     } catch {
         /* 波形不可用不影响播放 */
     }
-    void audio.play().then(reportStart).catch(finish);
+    void audio.play().then(() => {
+        if (voiceAudio === audio) setVoicePlaying(true);
+        reportStart();
+    }).catch(finish);
 });

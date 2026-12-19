@@ -71,23 +71,24 @@ func continuousSteps(text string, count int, gap time.Duration) []simStep {
 type simEmotion struct {
 	Key     string  `json:"key"`
 	Name    string  `json:"name"`
-	Peak    float64 `json:"peak"`    // 最高显示值（旧版刻度 −10…100）
+	Peak    float64 `json:"peak"`    // 最高显示值（显示 -50…0…+50，内部值 ÷ 100 − 50）
 	End     float64 `json:"end"`     // 结束时显示值
 	FallMin float64 `json:"fallMin"` // 从峰值回落到 37%（63% 已衰减）的分钟数；未回落记 -1
 }
 
 type simReport struct {
-	Style        string       `json:"style"`
-	Script       string       `json:"script"`
-	Hours        float64      `json:"hours"`
-	Peaks        []simEmotion `json:"emotions"`
-	EnterCount   int          `json:"enterCount"`    // 跨过 7500 的次数
-	PromptMin    int          `json:"promptMinutes"` // 注入提示的分钟数
-	PromptRatio  float64      `json:"promptRatio"`   // 注入分钟 / 总分钟
-	Oscillations int          `json:"oscillations"`  // 进入→退出 的来回次数
-	HoldMax      float64      `json:"holdMaxMinutes"`
-	ReasonStart  float64      `json:"reasonStart"`
-	ReasonEnd    float64      `json:"reasonEnd"`
+	Style         string       `json:"style"`
+	Script        string       `json:"script"`
+	Hours         float64      `json:"hours"`
+	Peaks         []simEmotion `json:"emotions"`
+	EnterCount    int          `json:"enterCount"`    // 跨过 7500 的次数
+	PromptMin     int          `json:"promptMinutes"` // 注入提示的分钟数
+	PromptRatio   float64      `json:"promptRatio"`   // 注入分钟 / 总分钟
+	Oscillations  int          `json:"oscillations"`  // 进入→退出 的来回次数
+	HoldMax       float64      `json:"holdMaxMinutes"`
+	ReasonStart   float64      `json:"reasonStart"`
+	ReasonEnd     float64      `json:"reasonEnd"`
+	ActivationMax float64      `json:"activationMax"`
 }
 
 func runEmotionSim(style, scriptName string, hours float64) (simReport, error) {
@@ -142,6 +143,7 @@ func runEmotionSim(style, scriptName string, hours float64) (simReport, error) {
 	holdStart := time.Time{}
 	holdMax := 0.0
 	prevIn := false
+	maxActivation := 0.0
 
 	step := time.Minute
 	eventIdx := 0
@@ -165,6 +167,11 @@ func runEmotionSim(style, scriptName string, hours float64) (simReport, error) {
 		vals := make(map[string]float64, len(e.state.Values))
 		for k, v := range e.state.Values {
 			vals[k] = v
+		}
+		for _, a := range e.state.Activation {
+			if a > maxActivation {
+				maxActivation = a
+			}
 		}
 		e.mu.Unlock()
 
@@ -220,15 +227,16 @@ func runEmotionSim(style, scriptName string, hours float64) (simReport, error) {
 	e.mu.Unlock()
 
 	out := simReport{
-		Style:        style,
-		Script:       script.Label,
-		Hours:        hours,
-		EnterCount:   enters,
-		PromptMin:    promptMinutes,
-		Oscillations: exits,
-		HoldMax:      holdMax,
-		ReasonStart:  math.Round(reasonStart*10) / 10,
-		ReasonEnd:    math.Round(e.state.Reason*10) / 10,
+		Style:         style,
+		Script:        script.Label,
+		Hours:         hours,
+		EnterCount:    enters,
+		PromptMin:     promptMinutes,
+		Oscillations:  exits,
+		HoldMax:       holdMax,
+		ReasonStart:   math.Round(reasonStart*10) / 10,
+		ReasonEnd:     math.Round(e.state.Reason*10) / 10,
+		ActivationMax: math.Round(maxActivation*1000) / 1000,
 	}
 	for _, key := range emotionKeys {
 		p := peaks[key]
@@ -252,8 +260,5 @@ func runEmotionSim(style, scriptName string, hours float64) (simReport, error) {
 }
 
 func displayValue(unit float64) float64 {
-	if unit < emotionNeutral {
-		return (unit - emotionNeutral) / 500
-	}
-	return (unit - emotionNeutral) / 50
+	return clamp(unit/100-50, -50, 50)
 }

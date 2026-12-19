@@ -75,6 +75,11 @@ type AgentView struct {
 	Running    bool   `json:"running"`
 	DataRoot   string `json:"dataRoot,omitempty"`
 	AvatarData string `json:"avatarData,omitempty"`
+	// NeedsSetup/SetupFields/Mandatory 来自 entity/config/setup.json，
+	// 让选择器在打开前还能提醒用户补全导入时留白的字段。
+	NeedsSetup  bool     `json:"needsSetup,omitempty"`
+	SetupFields []string `json:"setupFields,omitempty"`
+	Mandatory   bool     `json:"mandatory,omitempty"`
 }
 
 type runningRecord struct {
@@ -95,6 +100,45 @@ type Store struct {
 	agg map[aggKey]*aggBatch
 	// kernelURL 是当前面板内核的地址（如 http://127.0.0.1:52342），P3 事件转发用。
 	kernelURL string
+	// metrics 是 P6 的本次运行指标（重启清零），见 module_metrics.go。
+	metrics *metricSet
+	// alerts 是 W6 的阈值告警冷却表，见 module_metrics_alerts.go。
+	alerts *alertBook
+	// eventRates/rpcRates 是 P6 的每分钟限流窗口，见 module_limits.go。
+	eventRates  rateBook
+	rpcRates    rateBook
+	actionRates rateBook // P7 B2：主动动作按「实例|动作」限流
+	// convBook 是 P7 B3 的会话聚合视图（见 module_conversation.go）。
+	convBook conversationBook
+	// eventSeen 是 P4 的事件去重表：客户端带 eventId 重试时同一 id 只投一次。
+	eventSeenMu sync.Mutex
+	eventSeen   map[string]time.Time
+	// kernelAgent 是当前内核绑定的智能体 slug（P4 投递时用它判断"本机收件人"）。
+	kernelAgent string
+	// gates 是门注册表：占有人运行时状态（不落盘），采用者在 gates.json。
+	gates gateBook
+	// gateRates 是门调用的每分钟限流，键 gate|<名字>（按门不按人）。
+	gateRates rateBook
+	// gateFn 是门调用实现（由 AppService 注入），回调网关用它处理 /v1/gates/<name>。
+	gateFn func(caller, name string, args map[string]any) (map[string]any, error)
+	// memBook 是 W3-P1 的群聊成员/回合状态（不落盘），见 module_members.go。
+	memBook *memberBook
+	// inbox 是 P2 投递面的成员收件箱（落盘 inbox.json），见 module_inbox.go。
+	inbox *inboxBook
+}
+
+// SetKernelAgent 记录当前内核是谁的（P4：本机收件人判断用）。
+func (s *Store) SetKernelAgent(slug string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.kernelAgent = strings.TrimSpace(slug)
+}
+
+// KernelAgent 返回当前内核绑定的智能体 slug（可能为空）。
+func (s *Store) KernelAgent() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.kernelAgent
 }
 
 // SetKernelURL 记录内核地址；内核没起来时为空。
@@ -134,12 +178,15 @@ func openStore(root string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{Root: root}
+	s.convBook.root = root
+	bindModuleTokenFile(root)
 	for _, d := range []string{"agents", "running", "show", "locks"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
 			return nil, err
 		}
 	}
 	packsSetRoot(root)
+	go s.conversationFlusher()
 	return s, nil
 }
 

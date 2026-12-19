@@ -54,8 +54,16 @@ if (-not $SkipFrontend) {
     & $Node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json
     if ($LASTEXITCODE -ne 0) { throw "tsc 失败（exit $LASTEXITCODE）" }
     Write-Host "== vite build ==" -ForegroundColor Cyan
-    & $Node node_modules/vite/bin/vite.js build
-    if ($LASTEXITCODE -ne 0) { throw "vite build 失败（exit $LASTEXITCODE）" }
+    Write-Host "== vite build ==" -ForegroundColor Cyan
+    # vite 把 chunk 过大之类的提示写到 stderr，直接 & 调用会被 Windows PowerShell 当成
+    # NativeCommandError，让整个构建退出码变 1。这里 stdout/stderr 各自落文件，只按进程 exit code 判定。
+    $viteOut = Join-Path $Cache "vite-out.log"
+    $viteErr = Join-Path $Cache "vite-err.log"
+    Remove-Item $viteOut, $viteErr -Force -ErrorAction SilentlyContinue
+    $viteProc = Start-Process -FilePath $Node -ArgumentList @("node_modules/vite/bin/vite.js", "build") -WorkingDirectory (Get-Location).Path -NoNewWindow -Wait -PassThru -RedirectStandardOutput $viteOut -RedirectStandardError $viteErr
+    if (Test-Path $viteOut) { Get-Content $viteOut | ForEach-Object { Write-Host $_ } }
+    if (Test-Path $viteErr) { Get-Content $viteErr | ForEach-Object { Write-Host $_ -ForegroundColor DarkYellow } }
+    if ($viteProc.ExitCode -ne 0) { throw "vite build 失败（exit $($viteProc.ExitCode)）" }
   } finally { Pop-Location }
 }
 

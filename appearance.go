@@ -36,6 +36,7 @@ type Appearance struct {
 	Opacity   float64 `json:"opacity"`            //
 	Font      string  `json:"font,omitempty"`     // 字体名，白名单内
 	FontSize  int     `json:"fontSize,omitempty"` // 100 / 110 / 120（百分比）
+	Theme     string  `json:"theme,omitempty"`    // light / dark / system；空 = light
 	UpdatedAt string  `json:"updatedAt,omitempty"`
 }
 
@@ -144,6 +145,7 @@ func loadAppearance(agentDir string) Appearance {
 	app.Opacity = clampOpacity(app.Opacity)
 	app.Font = normalizeFont(app.Font)
 	app.FontSize = normalizeFontSize(app.FontSize)
+	app.Theme = normalizeTheme(app.Theme)
 	if app.Image != "" {
 		if !isGalleryImage(app.Image) {
 			app.Image = ""
@@ -344,6 +346,7 @@ func (s *AppService) Appearance() map[string]any {
 		"version":  "",
 		"font":     "",
 		"fontSize": 100,
+		"theme":    "light",
 		"images":   0,
 	}
 	dir, err := s.appearanceAgentDir()
@@ -355,6 +358,9 @@ func (s *AppService) Appearance() map[string]any {
 	out["opacity"] = app.Opacity
 	out["font"] = app.Font
 	out["fontSize"] = app.FontSize
+	if app.Theme != "" {
+		out["theme"] = app.Theme
+	}
 	out["images"] = len(listGallery(dir))
 	if app.Image != "" {
 		out["hasImage"] = true
@@ -436,6 +442,35 @@ func (s *AppService) SaveTypography(font string, fontSize int) (Appearance, erro
 	app := loadAppearance(dir)
 	app.Font = normalizeFont(font)
 	app.FontSize = normalizeFontSize(fontSize)
+	app.UpdatedAt = time.Now().Format(time.RFC3339)
+	if err := saveAppearance(dir, app); err != nil {
+		return Appearance{}, err
+	}
+	return app, nil
+}
+
+// normalizeTheme keeps the theme inside the three values the panel offers.
+// 空值按 light 存，这样未设置过的智能体行为与旧版本一致。
+func normalizeTheme(theme string) string {
+	switch strings.ToLower(strings.TrimSpace(theme)) {
+	case "dark":
+		return "dark"
+	case "system":
+		return "system"
+	default:
+		return "light"
+	}
+}
+
+// SaveTheme stores the panel theme for this agent.主题跟着智能体走，
+// 同一个人换智能体时会看到各自的口味，而不是全局面板一套。
+func (s *AppService) SaveTheme(theme string) (Appearance, error) {
+	dir, err := s.appearanceAgentDir()
+	if err != nil {
+		return Appearance{}, err
+	}
+	app := loadAppearance(dir)
+	app.Theme = normalizeTheme(theme)
 	app.UpdatedAt = time.Now().Format(time.RFC3339)
 	if err := saveAppearance(dir, app); err != nil {
 		return Appearance{}, err

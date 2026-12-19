@@ -1,5 +1,6 @@
 import {AppService} from "../../bindings/betteraibridge";
 import {errText, esc} from "./core";
+import {mountPbabAudit} from "./pbab-audit";
 import type {PanelCtx} from "./shell";
 
 // 日志页：内核日志 + 情绪/记忆枢纽轮询。
@@ -45,6 +46,7 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
                 </div>
                 <div class="bridge-view" id="bridge-view">读取中…</div>
             </div>
+            <div id="mod-audit-all"></div>
         `;
         const pre = document.getElementById("log-view")!;
         const load = async () => {
@@ -67,32 +69,40 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
         let hubRows: HubRow[] = [];
         const intentLabel = (i: string) => i === "reply" ? "回复" : i === "hint" ? "提示" : i === "call" ? "调用" : i || "回复";
         const memoryLabel = (m: string) => m === "write" ? "写记忆" : m === "digest" ? "只归档" : "内部";
-        // 日志只写规范行：[时间][项目][功能][对象]：事件；其余字段只进悬停。
+        // 日志只写规范行：[日期][时间][项目][功能][对象]：事件；其余字段只进悬停。
         const hubLine = (r: HubRow): string => {
             const at = (r.at || "").trim();
+            const date = at.length >= 10 ? at.slice(0, 10) : "";
             const clock = at.length >= 16 ? at.slice(11, 16) : at;
-            // 旧数据里还有「小脑」「调试」两个功能名：显示上一律并入「大脑」。
-            const fn = r.function === "小脑" || r.function === "调试" ? "大脑" : r.function;
+            // 旧功能名只在显示层映射到新名；数据本身不迁移。
+            const legacy: Record<string, string> = {
+                "聊天": "对话", "回忆": "回想", "大脑": "思考", "小脑": "直觉",
+                "系统": "现场", "调试": "仪表", "工具": "查询",
+            };
+            const fn = legacy[r.function] || r.function;
             let text = r.text;
             if (r.function === "调试") text = text.replace(/^小脑判断：/, "");
-            // 旧数据里「大脑」的念头外面包着一层全角括号；新数据不再包，这里只剥历史行。
-            if (fn === "大脑" && text.length > 2 && text.startsWith("（") && text.endsWith("）")) {
+            // 旧数据里思考的念头外面包着一层全角括号；新数据不再包，这里只剥历史行。
+            if (fn === "思考" && text.length > 2 && text.startsWith("（") && text.endsWith("）")) {
                 text = text.slice(1, -1);
             }
-            // 档位是给人看的，和内心话同属一条事件；智能体只读括号里那句。
+            // 情绪数值只留在 Summary（悬停 JSON），正文只有那句内心话；
+            // 旧行的内心话还裹着全角括号，这里剥掉。
             const summary = (r.summary || "").trim();
             if (summary) {
-                const inner = text.replace(/^（/, "").replace(/）$/, "");
-                text = `小脑：${summary}` + (inner ? `（${inner}）` : "");
+                text = text.replace(/^（/, "").replace(/）$/, "");
             }
-            const head = `[${clock}][${r.project}][${fn}][${r.actor}]`;
+            // 不进上下文/提示词的功能（仪表等 debug 行）整行压暗，功能名单独标灰。
+            const offPrompt = r.visibility === "debug" || fn === "仪表";
+            const fnMark = offPrompt ? `<span class="hub-fn-off">${esc(fn)}</span>` : esc(fn);
+            const head = `[${date}][${clock}][${r.project}][${fnMark}][${r.actor}]`;
             const meta = JSON.stringify({
                 seq: r.seq, at: r.at, role: r.role || "", intent: r.intent, memory: r.memory,
                 knowledge: r.knowledge, importance: r.importance, summary: r.summary || "",
                 visibility: r.visibility, references: r.references || [],
             });
             // 调试行是仪器读数：照旧显示，但压暗，和「想法」区分开。
-            const cls = r.visibility === "debug" ? "hub-line hub-debug" : "hub-line";
+            const cls = offPrompt ? "hub-line hub-debug" : "hub-line";
             return `<div class="${cls}" title="${esc(meta)}">${esc(head)}：${esc(text)}</div>`;
         };
         const paintHub = () => {
@@ -173,4 +183,5 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
         };
         document.getElementById("bridge-refresh")!.addEventListener("click", () => void loadBridge());
         await loadBridge();
+        await mountPbabAudit(document.getElementById("mod-audit-all")!);
 };

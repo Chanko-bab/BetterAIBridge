@@ -171,10 +171,10 @@ func TestKernelRecallTurnRecordsRecallFunction(t *testing.T) {
 	}
 	lines := k.mem.Recent(1)
 	last := lines[len(lines)-1]
-	if !strings.Contains(last, "[BAB][回忆][我]：") {
+	if !strings.Contains(last, "[BAB][回想][我]：") {
 		t.Fatalf("回忆回复没有记成回忆：%s", last)
 	}
-	if !strings.Contains(k.hub.PromptHistory(10), "[BAB][回忆][") {
+	if !strings.Contains(k.hub.PromptHistory(10), "[BAB][回想][") {
 		t.Fatalf("hub 里没有回忆事件：%s", k.hub.PromptHistory(10))
 	}
 }

@@ -74,6 +74,7 @@ func TestShippedTemplatesValidate(t *testing.T) {
 
 func TestEventLineTemplate(t *testing.T) {
 	out, err := Render(tplEventLine, map[string]string{
+		"date":     "2026-12-15",
 		"time":     "18:42",
 		"project":  ProjectBAB,
 		"function": FuncChat,
@@ -83,7 +84,7 @@ func TestEventLineTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out != "[18:42][BAB][聊天][用户]：你好。" {
+	if out != "[2026-12-15][18:42][BAB][对话][用户]：你好。" {
 		t.Fatalf("event line = %q", out)
 	}
 }

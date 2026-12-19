@@ -17,6 +17,7 @@
     "untitled-pixi-live2d-engine": "1.5.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "typescript": "^5.9.3",
     "vite": "^8.2.4",
     "vitest": "^3.2.7"

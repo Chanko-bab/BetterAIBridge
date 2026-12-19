@@ -1,0 +1,325 @@
+import type { ProfileName } from "../../tether/dynamics";
+import type { DebugEmotionKey, DebugEmotionValues } from "./debug-emotion";
+
+export type TransitionType = "spring" | "curve" | "cut";
+
+export interface TransitionSpec {
+    type: TransitionType;
+    durationMs?: number;
+    ease?: string;
+}
+
+/** 形进入时的起始基底：delta 相对神/姿态偏移；transition 从当前实际姿态过渡到路径。 */
+export type FormBasis = "delta" | "transition";
+
+export interface CurveKeyframe {
+    atMs: number;
+    value: number;
+    ease?: string;
+}
+
+/** 形三段的目标端点：回到某个神，或落在“无形”状态。 */
+export type FormEndpoint = { kind: "god"; id: string } | { kind: "formless" };
+
+/** 一条曲线路径可按 DOF 提供关键帧。 */
+export type FormPath = Record<string, CurveKeyframe[]>;
+
+export type FormPhase = "enter" | "stay" | "exit";
+
+/** 形类别：动作形、神的常驻动态形、预留口型/语音形。 */
+export type FormKind = "action" | "dynamic" | "speech";
+/** 形的叠加层：base 归神基线，overlay 叠加在基线上。 */
+export type FormLayer = "base" | "overlay";
+
+export interface FormMotionPathScale {
+    head?: number;
+    capture?: number;
+    body?: number;
+}
+
+export interface FormMotionStyle {
+    /** 按 DOF 组缩放动态形烘焙路径；缺省 1。 */
+    pathScale?: FormMotionPathScale;
+    /** 缩放动态形激活时的共享运动链输出；缺省 1，允许 0..2。 */
+    chainGain?: number;
+}
+
+export interface BodyAssetSpec {
+    kind: "engineExpr" | "engineMotion";
+    id: string;
+    play: "toggle" | "once";
+}
+
+/**
+ * 皮套自带资产的执行端口。BodyRuntime 只发语义（显示/播放哪个资产），
+ * 不知道模型有没有这些资产；has* 返回 false 时按缺资源降级。
+ */
+export interface BodyAssetPort {
+    hasExpression(id: string): boolean;
+    hasMotion(id: string): boolean;
+    /** null 表示清掉身体层占着的表情 */
+    showExpression(id: string | null): void;
+    /** 播放一次自带动作；resolve(true) 表示自然播完，false 表示被打断/失败 */
+    playMotion(id: string): Promise<boolean>;
+    stopMotion(): void;
+}
+
+export type BodyDimension = "posture" | "expression";
+
+/** 姿态神下的一个具体姿态/神态情况；只有列出的维度由该 case 接管 */
+export interface BodyCase {
+    id: string;
+    label: string;
+    aliases?: string[];
+    dimension: BodyDimension;
+    /** H：头朝向，[-1,1]；仅 posture 可用 */
+    head?: { x: number; y: number };
+    /** G：视线中心，[-1,1]；仅 posture 可用 */
+    gaze?: { x: number; y: number };
+    targets?: Record<string, number>;
+    transitionMs?: number;
+    residualLock?: string[];
+}
+
+export interface ActiveGod {
+    godId: string;
+    /** 省略时使用该神的 extremeCase */
+    caseId?: string;
+}
+
+export interface ActiveGodInfo {
+    godId: string;
+    caseId: string;
+    dimension: BodyDimension;
+}
+
+export interface GodSpec {
+    id: string;
+    label: string;
+    /** 神之下位神「表情」的显示名（神之表情由 face 参数组成） */
+    expressionLabel?: string;
+    aliases?: string[];
+    targets?: Record<string, number>;
+    face?: Record<string, number>;
+    forms?: string[];
+    expressionAsset?: string | null;
+    residualLock?: string[];
+    emotion?: string[];
+    cases?: BodyCase[];
+    /** 有 cases 时必填；setGod 默认取这个情况 */
+    extremeCase?: string;
+}
+
+export interface FormSpec {
+    id: string;
+    label: string;
+    aliases?: string[];
+    kind?: FormKind;
+    layer?: FormLayer;
+    /** 该神默认常驻动态形。 */
+    default?: boolean;
+    /** 动态形的运动风格参数（仅 kind="dynamic" 可用）。 */
+    motion?: FormMotionStyle;
+    mode?: "offset" | "absolute";
+    /** 缺省时按 mode 推断：absolute→transition，其余→delta。 */
+    basis?: FormBasis;
+    /** 旧格式入端点；三段格式用 from。 */
+    enter: { fromGod?: string; from?: FormEndpoint; how: TransitionSpec; path?: FormPath };
+    /** 三段格式的停留段。 */
+    stay?: { path?: FormPath; durationMs?: number; loop?: boolean };
+    /** 旧格式出端点；三段格式用 to。 */
+    exit: { toGod?: string; to?: FormEndpoint; how: TransitionSpec; path?: FormPath };
+    /** 旧格式的整条曲线。 */
+    curves?: FormPath;
+    /** 旧格式时长；三段格式由各段决定。 */
+    durationMs?: number;
+    loop?: boolean;
+    residualLock?: string[];
+    asset?: BodyAssetSpec;
+}
+
+export interface FaceSpec {
+    id: string;
+    label: string;
+    aliases?: string[];
+    /** 纯资产表情脸可以省略 targets */
+    targets?: Record<string, number>;
+    /** 皮套自带表情（只能是 engineExpr + toggle） */
+    asset?: BodyAssetSpec;
+}
+
+/** 新主界面的一级神：12 个情绪 + 1 个平静状态，只做分组与默认态。 */
+export interface EmotionGodSpec {
+    id: string;
+    label: string;
+    kind: "emotion" | "calm";
+    aliases?: string[];
+    /** 默认观感使用的旧风格库基座。 */
+    baseStyle: string;
+    /** 默认常驻动态形（属于 baseStyle）。 */
+    defaultDynamic: string;
+    /** 默认表情下位神，必须归属本神且 styleId === baseStyle。 */
+    defaultExpression: string;
+    /** 默认姿态下位神，必须归属本神且 styleId === baseStyle。 */
+    defaultPosture: string;
+    /** 视觉展示顺序。 */
+    lowerGods: string[];
+}
+
+/** 视觉层的一个下位神条目，只引用旧风格 + case，不复制参数。 */
+export interface LowerGodSpec {
+    id: string;
+    label: string;
+    emotionId: string;
+    styleId: string;
+    caseId: string;
+    visualDimension: BodyDimension;
+    technicalDimension: BodyDimension;
+    aliases?: string[];
+    /** 可选：覆盖源风格的默认动态形。 */
+    dynamicId?: string;
+    provenance: "directory" | "authored";
+    sourceDir?: string;
+    sourceFile?: string;
+}
+
+/** 姿态下位神 × 表情下位神的独立组合实体；不再从 baseStyle 偷带整张旧脸。 */
+export interface StackGodSpec {
+    id: string;
+    label: string;
+    aliases?: string[];
+    /** 可选：仅用于分组/过滤，不强制等于 lower 的 emotionId。 */
+    emotionId?: string;
+    postureId: string;
+    expressionId: string;
+    /** 可选：显式体态基座；缺省即只叠加姿态+表情两层。 */
+    baseStyle?: string;
+    /** 可选：显式动态形；缺省不挂动态形。 */
+    dynamicId?: string;
+    tags?: string[];
+}
+
+export interface BodyCatalog {
+    version: 1;
+    gods: GodSpec[];
+    forms: FormSpec[];
+    faces: FaceSpec[];
+    /** 情绪神分组；旧目录缺省时保持旧行为。 */
+    emotionGods?: EmotionGodSpec[];
+    /** 视觉下位神视图；旧目录缺省时保持旧行为。 */
+    lowerGods?: LowerGodSpec[];
+    /** 姿态×表情叠加神；缺省时保持旧行为。 */
+    stackGods?: StackGodSpec[];
+}
+
+export interface BodySnapshot {
+    god: string;
+    /** 当前有效风格基座；legacy 选择与 god 相同。 */
+    style?: string;
+    /** 当前情绪神 ID（仅情绪层激活时）。 */
+    emotionGod?: string;
+    /** 当前叠加神 ID（仅叠加神激活时）。 */
+    stackGod?: string;
+    /** 当前激活的下位神 ID（默认表情也会出现在这里）。 */
+    lowerGods?: string[];
+    /** case 模式下当前激活的神/情况；legacy 目录可省略 */
+    activeGods?: ActiveGodInfo[];
+    form: string | null;
+    formElapsedMs?: number;
+    formPhase?: FormPhase;
+    formBasis?: FormBasis;
+    formKind?: FormKind;
+    formLayer?: FormLayer;
+    /** 三段切换途中、不持有任何神的“无形”状态。 */
+    formless?: boolean;
+    /** 当前形库前景形（动作/说话）；底层神与下位神仍保持逻辑状态。 */
+    libraryForm?: { templateId: string; kind: "action" | "speech"; label: string } | null;
+    /** 真实语音/模拟说话是否仍期望说话形。 */
+    speechActive?: boolean;
+    /** 正在前往的目标神（包括无形过渡中）。 */
+    switchTo?: string;
+    /** 情绪神换神过渡（三阶段）中的诊断信息。 */
+    transition?: {
+        targetEmotionId: string;
+        elapsedMs: number;
+        totalMs: number;
+        headNear: boolean;
+        eyeNear: boolean;
+        pTrigger: number;
+    } | null;
+    lastReject?: { code: string; reason: string } | null;
+    /** 同神内慢漂移的状态（不换神）。 */
+    drift?: { from: string; to: string; elapsedMs: number; durationMs: number };
+    scale: number;
+    profile: ProfileName;
+    expressionAsset?: string | null;
+    /** 本轮因模型缺能力而降级的资产（expr:xxx / motion:xxx） */
+    degradedAssets?: string[];
+    /** 当前模型缺失的 DOF（lineId.key）：运行期跳过，不写入参数 */
+    missingDofs?: string[];
+    /** 当前通过别名/标定改绑的 DOF：std 是冻结表名，param 是实际写入名 */
+    mappedAliases?: Array<{ key: string; std: string; param: string }>;
+    takeover: "none" | "manual" | "probe";
+    face: string | null;
+    /** 调试独显层：仅显示该维度，其余层静止。 */
+    soloLayer?: "posture" | "expression" | null;
+    /** 当前是否处于无神低态（全情绪 <5000；主播档可能低头）。 */
+    lowState?: boolean;
+    /** 自动选神状态（生产/调试用）。 */
+    autoGod?: boolean;
+    /** 静态提线核对：暂停动态形与自动选神，H/G 满幅、不经过 p。 */
+    inspectHold?: boolean;
+    manualOverride?: boolean;
+    policyBaseline?: { kind: "low" | "calm" | "emotion"; godId: string | null; primaryEmotion?: DebugEmotionKey; primaryValue?: number } | null;
+}
+
+export interface BodyRuntimeOptions {
+    catalog?: BodyCatalog;
+    initialGod?: string;
+    initialGodPriority?: number;
+    profile?: ProfileName;
+    emotionIntensity?: number;
+    traitBias?: number;
+    isDofAvailable?: (dofKey: string) => boolean;
+    /** 皮套自带资产通道；缺省即视为模型没有资产（全部降级） */
+    assets?: BodyAssetPort;
+    /** 无形过渡时长（ms），默认 220。 */
+    formlessMs?: number;
+    /** 神动态化 idle 层；true 用默认参数，false/缺省关闭。 */
+    idle?: boolean | import("./idle-layer").IdleLayerOptions;
+    /** 初始情绪向量；提供后行为幅度替代旧 intensity。 */
+    emotions?: DebugEmotionValues;
+    /** 是否启用情绪主导自动选神。 */
+    autoGod?: boolean;
+    /** 是否挂载每神默认动态形；缺省启用。 */
+    dynamicForms?: boolean;
+    /** 下位抽签随机源（测试注入；生产用 Math.random）。 */
+    rng?: () => number;
+    /** 平静专属动作调度：空闲多久后抽一个动作，默认 45~75s。 */
+    calmActionIntervalMs?: [number, number];
+    /** 平静专属自动动作候选；缺省使用内置轻动作集。 */
+    calmActionIds?: string[];
+}
+
+export interface BodyRequestOptions {
+    priority?: number;
+    /** 调试入口：忽略神的动作倾向策略，直接编译并播放形。 */
+    ignorePolicy?: boolean;
+    /** 下位神取静态 H/G 核对：不挂动态形、不走情绪 p，直到退出或切到其他命令。 */
+    staticPose?: boolean;
+}
+
+/** 调试调试面板进入前的身体状态快照，关闭时原样恢复。 */
+export interface BodyDebugRestore {
+    god: string;
+    style?: string;
+    emotionGod?: string;
+    lowerGods?: string[];
+    godPriority: number;
+    activeGods?: ActiveGod[];
+    form: string | null;
+    formPriority?: number | null;
+    face: string | null;
+    emotions?: DebugEmotionValues | null;
+    autoGod?: boolean;
+}

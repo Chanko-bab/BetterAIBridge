@@ -20,7 +20,7 @@ func seedMemory(t *testing.T, agentDir string, day string, n int) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	line := "[10:00][BAB][聊天][用户]：今天说了一件很长的事，我记下来了。\n"
+	line := "[" + strings.ReplaceAll(day, ".", "-") + "][10:00][BAB][对话][用户]：今天说了一件很长的事，我记下来了。\n"
 	var b strings.Builder
 	b.WriteString(day + "\n\n")
 	for b.Len() < n {

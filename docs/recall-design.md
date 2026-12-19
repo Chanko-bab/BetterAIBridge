@@ -33,7 +33,7 @@
 
 `MemStore.RangeText(from, to, maxLines, maxChars)`：
 
-- 只读 `entity/memory/YYYY.MM.DD.txt`，按行首 `[HH:MM]` 还原时间；
+- 只读 `entity/memory/YYYY.MM.DD.txt`，按行首 `[日期][时间]` 还原时间；旧文件中的 `[HH:MM]` 行按文件名补日期，仍可读取；
 - 闭区间过滤，旧的在前；
 - 超过 40 行或 1200 字（`recallBudgetRunes`）时**丢最早的**，保留最近的；
 - 按天分组，带「## 11 月 18 日」日期头，避免把两天的对话混成一天。

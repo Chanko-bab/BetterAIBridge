@@ -38,29 +38,34 @@ func TestCheckModuleDirRequiresMatchingApp(t *testing.T) {
 }
 
 // 运行数据目录：独占跟模组走，共享按智能体分，服务全局。
-func TestModuleDataDirFollowsBindingMode(t *testing.T) {
+func TestModuleDataDirFollowsClass(t *testing.T) {
 	st, err := openStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		mode string
-		slug string
-		want []string
+		class string
+		slug  string
+		want  []string
 	}{
-		{"exclusive", "xiaolan", []string{"data"}},
-		{"shared", "xiaolan", []string{"data", "xiaolan"}},
-		{"shared", "amiao", []string{"data", "amiao"}},
-		{"service", "xiaolan", []string{"data"}},
-		{"", "xiaolan", []string{"data"}},
+		{"bound", "xiaolan", []string{"data"}},
+		{"shared-common", "", []string{"data", "pool"}},
+		{"shared-common", "xiaolan", []string{"data", "members", "xiaolan"}},
+		{"shared-common", "amiao", []string{"data", "members", "amiao"}},
+		{"shared-coexist", "", []string{"data", "room"}},
+		{"shared-coexist", "xiaolan", []string{"data", "members", "xiaolan"}},
+		{"unbound", "xiaolan", []string{"data"}},
+		{"", "xiaolan", []string{"data"}}, // 缺省按绑定类
 	}
 	for _, c := range cases {
 		m := ModuleManifest{ID: "demo"}
-		m.Binding.Mode = c.mode
+		if c.class != "" {
+			m.Framework = &ModuleFramework{Type: c.class}
+		}
 		got := st.moduleDataDir(m, c.slug)
 		want := filepath.Join(append([]string{st.ModuleDir("demo")}, c.want...)...)
 		if got != want {
-			t.Fatalf("mode=%q slug=%q 得到 %s，期望 %s", c.mode, c.slug, got, want)
+			t.Fatalf("class=%q slug=%q 得到 %s，期望 %s", c.class, c.slug, got, want)
 		}
 	}
 }
@@ -120,19 +125,25 @@ func TestModuleDataDirCreatedOnStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Create("小兰"); err != nil {
+	owner, err := st.Create("小兰")
+	if err != nil {
 		t.Fatal(err)
 	}
+	slug := owner.Slug
 	writeModule(t, root, "shared-demo",
-		`{"id":"shared-demo","name":"Shared","version":"0.1.0","app":"`+appVersion+`","binding":{"mode":"shared"},"entry":"run.cmd"}`,
+		`{"id":"shared-demo","name":"Shared","version":"0.1.0","app":"`+appVersion+`","framework":{"type":"shared-common"},"entry":"run.cmd"}`,
 		map[string]string{"run.cmd": "@echo off\r\nping -n 5 127.0.0.1 >nul\r\n"})
-	view, err := st.StartModule("shared-demo", "xiaolan")
+	// 共享类：先选中（PBAB 页的动作），再启动。
+	if err := st.SetModuleMembers("shared-demo", []string{slug}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := st.StartModule("shared-demo", slug)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.StopModule(view.ID) }()
-	dir := filepath.Join(st.ModuleDir("shared-demo"), "data", "xiaolan")
+	dir := filepath.Join(st.ModuleDir("shared-demo"), "data", "members", slug)
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		t.Fatalf("共享模组数据目录没有建出来：%s", dir)
+		t.Fatalf("共用模组成员数据目录没有建出来：%s", dir)
 	}
 }

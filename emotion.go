@@ -38,6 +38,16 @@ var (
 	promptHold  = 9500.0
 	promptEvery = 15 * time.Minute
 
+	// 情绪激活（方案 B）：滞留 Load 过半衰期衰减；事件直接触达的情绪按
+	// visible/Release 抬高 Activation，再过半衰期落回 0。二者都只读快照。
+	loadHalfLifeMinutes         = 180.0
+	loadMax                     = 4000.0
+	activationHalfLifeMinutes   = 5.0
+	activationBase              = 0.5
+	activationReleaseFraction   = 0.35
+	activationReleasePerVisible = 1000.0
+	activationReleasePerLoad    = 2000.0
+
 	reasonHighLine = 70.0
 	reasonLowLine  = -70.0
 
@@ -67,8 +77,8 @@ var emotionHalfLife = map[string]float64{
 	"disgust": 30, "envy": 120, "surprise": 2, "confusion": 10,
 }
 
-var emotionBands = []float64{6000, 7250, 8500, 9500}
-var emotionBandNames = []string{"几乎没有", "有一点", "明显", "很强", "到顶了"}
+var emotionBands = []float64{7000, 7500, 8500}
+var emotionBandNames = []string{"有点", "非常", "极度"}
 
 // Prompt lines are first-person. They are the only place emotions become
 // text; reason has no corresponding table. Three bands: 有点 / 非常 / 极度.
@@ -184,6 +194,7 @@ var emotionStylesFS embed.FS
 type styleProfile struct {
 	Group       string             `json:"group"`
 	Seeds       map[string]float64 `json:"seeds"`
+	ReasonHome  float64            `json:"reason_home"`
 	Delta       map[string]float64 `json:"delta"`
 	DeltaReason float64            `json:"delta_reason,omitempty"`
 	HalfLife    map[string]float64 `json:"half_life"`
@@ -223,11 +234,7 @@ func styleOf(name string) styleProfile {
 
 func styleReason(name string) float64 {
 	p := styleOf(name)
-	v, ok := p.Seeds["calm"]
-	if !ok {
-		return 0
-	}
-	return clamp(v, -45, 55)
+	return clamp(p.ReasonHome, reasonMin, reasonMax)
 }
 
 type emotionHabit struct {
@@ -268,6 +275,9 @@ type emotionState struct {
 	EventsToday    int                     `json:"events_today,omitempty"`
 	Started        bool                    `json:"started"`
 	SeedStyle      string                  `json:"seed_style,omitempty"`
+	Load           map[string]float64      `json:"load,omitempty"`
+	Activation     map[string]float64      `json:"activation,omitempty"`
+	LeaveLocked    bool                    `json:"leave_locked,omitempty"`
 }
 
 type EmotionEngine struct {
@@ -283,6 +293,20 @@ type EmotionEngine struct {
 	history      []emotionSample  // 详情页调试用，只在内存
 	lastSampleAt time.Time
 	bandRises    []emotionBandRise // 本次 PromptBlock 里向上跨的档，主动说话的冲动源
+	transitions  map[string]emotionTransition
+}
+
+// braEvalEmotionTransitionDuration is the time the small model's banded
+// emotion changes take to travel from the current value to the new target.
+// Direct events and debug writes stay immediate; only brain-evaluated band
+// changes use this ramp.
+const braEvalEmotionTransitionDuration = 1500 * time.Millisecond
+
+type emotionTransition struct {
+	from     float64
+	to       float64
+	start    time.Time
+	duration time.Duration
 }
 
 // emotionBandRise 记一次「情绪往上跨了一档」。只给主动判断用，不落盘。
@@ -328,6 +352,9 @@ func (e *EmotionEngine) now() time.Time {
 // Emotion and reason notices are agent-visible; substrate notices are debug
 // only and never leave the hub.
 type EngineNotice struct {
+	// Kind routes the notice: "emotion"/"drive" → 心情, "reason"/"insight" →
+	// 思考, "substrate" → 仪表. Empty falls back to 思考.
+	Kind       string
 	Text       string
 	Knowledge  string
 	Importance int
@@ -367,6 +394,7 @@ func (e *EmotionEngine) noteSubstrateLocked(before map[string]float64) {
 		return
 	}
 	e.pushNoticeLocked(EngineNotice{
+		Kind: "substrate",
 		Text: "体内 " + strings.Join(parts, " "), Knowledge: KnowledgeInteroception,
 		Importance: 1, Visibility: VisibilityDebug, Memory: MemorySkip,
 		Cooldown: "substrate:" + dominant,
@@ -433,16 +461,31 @@ func (e *EmotionEngine) Load() error {
 		return fmt.Errorf("emotion state: %w", err)
 	}
 	e.state = normalizeEmotionState(st)
+	locked := e.state.LeaveLocked
+	if locked {
+		now := e.now()
+		e.state.LeaveLocked = false
+		e.state.UpdatedAt = float64(now.Unix())
+		if e.brain != nil {
+			e.brain.ResetClock(now)
+		}
+	}
 	if !e.state.Started {
 		e.seedLocked()
+		return nil
+	}
+	if locked {
+		return e.saveLocked()
 	}
 	return nil
 }
 
 func (e *EmotionEngine) blank() emotionState {
 	st := emotionState{
-		Version: 2, Unit: "act10000",
+		Version: 3, Unit: "act10000",
 		Values:      map[string]float64{},
+		Load:        map[string]float64{},
+		Activation:  map[string]float64{},
 		Reason:      e.reasonHome,
 		ReasonHome:  e.reasonHome,
 		ReasonModel: "reason-v1",
@@ -469,15 +512,25 @@ func (e *EmotionEngine) seedLocked() {
 	}
 	for _, k := range emotionKeys {
 		p := e.profile.Seeds[k]
-		e.state.Values[k] = toEmotionUnit(k, p)
+		e.state.Values[k] = clamp(p, emotionUnitMin, emotionUnitMax)
 	}
-	e.state.ReasonHome = clamp(e.reasonHome, -45, 55)
+	e.state.ReasonHome = clamp(e.reasonHome, reasonMin, reasonMax)
 	e.state.Reason = e.state.ReasonHome
+	if e.state.Load == nil {
+		e.state.Load = map[string]float64{}
+	}
+	if e.state.Activation == nil {
+		e.state.Activation = map[string]float64{}
+	}
+	for _, k := range emotionKeys {
+		e.state.Load[k] = 0
+		e.state.Activation[k] = 0
+	}
 	e.state.ReasonModel = "reason-v1"
 	e.state.Started = true
 	e.state.SeedStyle = e.style
 	e.state.Unit = "act10000"
-	e.state.Version = 2
+	e.state.Version = 3
 	e.state.UpdatedAt = float64(e.now().Unix())
 	e.saveLocked()
 }
@@ -485,6 +538,19 @@ func (e *EmotionEngine) seedLocked() {
 func (e *EmotionEngine) Save() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.saveLocked()
+}
+
+// LockOnLeave 在智能体进程关闭前调用：把情绪与体内状态冻结在当前值。
+// 下次 Load 会把时钟拨回恢复时刻，离线时长不参与衰减。隐藏窗口/托盘不算离开。
+func (e *EmotionEngine) LockOnLeave() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	if e.brain != nil {
+		e.brain.Advance(now)
+	}
+	e.state.LeaveLocked = true
 	return e.saveLocked()
 }
 
@@ -510,6 +576,12 @@ func normalizeEmotionState(st emotionState) emotionState {
 	if st.Habit == nil {
 		st.Habit = map[string]emotionHabit{}
 	}
+	if st.Load == nil {
+		st.Load = map[string]float64{}
+	}
+	if st.Activation == nil {
+		st.Activation = map[string]float64{}
+	}
 	// Old act1000: 13 values, calm included. New: 12 values + reason.
 	if oldCalm, ok := st.Values["calm"]; ok {
 		if st.ReasonHome == 0 && st.Reason == 0 {
@@ -533,6 +605,8 @@ func normalizeEmotionState(st emotionState) emotionState {
 			st.Values[k] = emotionNeutral
 		}
 		st.Values[k] = clamp(st.Values[k], emotionUnitMin, emotionUnitMax)
+		st.Load[k] = clamp(st.Load[k], 0, loadMax)
+		st.Activation[k] = clamp(st.Activation[k], 0, 1)
 	}
 	if st.ReasonModel == "" {
 		st.ReasonModel = "reason-v1"
@@ -540,7 +614,7 @@ func normalizeEmotionState(st emotionState) emotionState {
 	if st.ReasonHome == 0 && st.Reason != 0 {
 		st.ReasonHome = st.Reason
 	}
-	st.Version = 2
+	st.Version = 3
 	return st
 }
 
@@ -554,11 +628,17 @@ func clamp(v, lo, hi float64) float64 {
 	return v
 }
 
+// 显示轴：情绪内部 0…5000…10000 → 显示 -10…0…+100。
+// 0..5000 映射到 -10..0（每点 500 内部单位），5000..10000 映射到 0..100
+// （每点 50 内部单位）；理智仍为 -100…+100。
 func toEmotionUnit(key string, display float64) float64 {
 	if key == "reason" {
 		return clamp(display, reasonMin, reasonMax)
 	}
-	return clamp(emotionNeutral+display*50, emotionUnitMin, emotionUnitMax)
+	if display <= 0 {
+		return clamp((display+10)*500, emotionUnitMin, emotionUnitMax)
+	}
+	return clamp(5000+display*50, emotionUnitMin, emotionUnitMax)
 }
 
 func fromEmotionUnit(key string, unit float64) float64 {
@@ -566,24 +646,42 @@ func fromEmotionUnit(key string, unit float64) float64 {
 		return clamp(unit, reasonMin, reasonMax)
 	}
 	unit = clamp(unit, emotionUnitMin, emotionUnitMax)
-	return clamp((unit-emotionNeutral)/50, -100, 100)
+	if unit <= emotionNeutral {
+		return clamp(unit/500-10, -10, 0)
+	}
+	return clamp((unit-emotionNeutral)/50, 0, 100)
 }
 
 func (e *EmotionEngine) sensitivity(key string) float64 {
-	v := 1.0
-	if key == "reason" {
-		if d := e.profile.DeltaReason; d > 0 {
-			v = clamp(d, 0.6, 1.4)
-		}
-	} else if e.profile.Delta != nil {
-		if d, ok := e.profile.Delta[key]; ok && d > 0 {
-			v = clamp(d, 0.1, 2)
-		}
-	}
+	v := e.profileStrength(key)
 	if e.brain != nil {
 		v *= e.brain.Gain(key)
 	}
 	return clamp(v, 0.1, 2)
+}
+
+// profileStrength 是底子给某一维的变化强度（不含基质/习惯等附加项）。
+func (e *EmotionEngine) profileStrength(key string) float64 {
+	if key == "reason" {
+		if d := e.profile.DeltaReason; d > 0 {
+			return clamp(d, customDeltaMin, customDeltaMax)
+		}
+	} else if e.profile.Delta != nil {
+		if d, ok := e.profile.Delta[key]; ok && d > 0 {
+			return clamp(d, 0.1, 2)
+		}
+	}
+	return 1
+}
+
+// extraGain 把旧的附加项折成相对核心公式的系数；与旧 sensitivity 合并后
+// 的乘积保持一致，因此不改变旧标定的默认行为。
+func (e *EmotionEngine) extraGain(key string) float64 {
+	strength := e.profileStrength(key)
+	if strength <= 0 {
+		return 1
+	}
+	return e.sensitivity(key) / strength
 }
 
 // reasonGainFactor keeps reason a hidden modulator: high reason damps new
@@ -622,6 +720,7 @@ func (e *EmotionEngine) halfLife(key string) float64 {
 }
 
 func (e *EmotionEngine) decayLocked(now time.Time) {
+	e.advanceTransitionsLocked(now)
 	if e.state.UpdatedAt <= 0 {
 		e.state.UpdatedAt = float64(now.Unix())
 		return
@@ -633,16 +732,27 @@ func (e *EmotionEngine) decayLocked(now time.Time) {
 	if e.brain != nil {
 		e.brain.Advance(now)
 	}
-	home := clamp(e.state.ReasonHome, -45, 55)
+	home := clamp(e.state.ReasonHome, reasonMin, reasonMax)
 	reasonFactor := e.reasonGainFactor()
+	loadF := 0.0
+	if loadHalfLifeMinutes > 0 {
+		loadF = math.Pow(0.5, dt/loadHalfLifeMinutes)
+	}
+	actF := 0.0
+	if activationHalfLifeMinutes > 0 {
+		actF = math.Pow(0.5, dt/activationHalfLifeMinutes)
+	}
 	for _, k := range emotionKeys {
-		target := float64(emotionNeutral)
-		if e.brain != nil {
-			target = e.brain.Base(k)
-		}
+		target := e.baselineLocked(k)
 		half := math.Max(1, e.halfLife(k)*reasonFactor)
 		f := math.Pow(0.5, dt/half)
 		e.state.Values[k] = clamp(target+(e.state.Values[k]-target)*f, emotionUnitMin, emotionUnitMax)
+		e.state.Load[k] = clamp(e.state.Load[k]*loadF, 0, loadMax)
+		a := clamp(e.state.Activation[k]*actF, 0, 1)
+		if a < 0.01 {
+			a = 0
+		}
+		e.state.Activation[k] = a
 	}
 	// reason is a slow homeostatic variable; returns to its style home.
 	// 5ht 高、oa 低时回得更快；反过来更容易卡在低处。
@@ -654,6 +764,97 @@ func (e *EmotionEngine) decayLocked(now time.Time) {
 	e.state.Reason = clamp(home+(e.state.Reason-home)*f, reasonMin, reasonMax)
 	e.state.UpdatedAt = float64(now.Unix())
 	e.maybeSampleLocked(now)
+}
+
+// advanceTransitionsLocked 把进行中的情绪线性过渡推进到 now。所有读入口
+// 都应先经过它，保证页面、提示词和调试读到的都是同一时刻的插值。
+func (e *EmotionEngine) advanceTransitionsLocked(now time.Time) {
+	if len(e.transitions) == 0 {
+		return
+	}
+	for key, tr := range e.transitions {
+		if _, ok := e.state.Values[key]; !ok {
+			delete(e.transitions, key)
+			continue
+		}
+		if tr.duration <= 0 {
+			e.state.Values[key] = clamp(tr.to, emotionUnitMin, emotionUnitMax)
+			delete(e.transitions, key)
+			continue
+		}
+		t := float64(now.Sub(tr.start)) / float64(tr.duration)
+		if t < 0 {
+			t = 0
+		}
+		if t >= 1 {
+			e.state.Values[key] = clamp(tr.to, emotionUnitMin, emotionUnitMax)
+			delete(e.transitions, key)
+			continue
+		}
+		e.state.Values[key] = clamp(tr.from+(tr.to-tr.from)*t, emotionUnitMin, emotionUnitMax)
+	}
+}
+
+// baselineLocked 是某个情绪当前的稳定目标：底子 seeds + 基质基线偏移。
+func (e *EmotionEngine) baselineLocked(key string) float64 {
+	target := float64(emotionNeutral)
+	if e.brain != nil {
+		target = e.brain.Base(key)
+	}
+	if seed, ok := e.profile.Seeds[key]; ok {
+		target += seed - emotionNeutral
+	}
+	return clamp(target, emotionUnitMin, emotionUnitMax)
+}
+
+type emotionSplit struct {
+	raw        float64
+	visible    float64
+	release    float64
+	loadAfter  float64
+	activation float64
+}
+
+// splitEmotionLocked 把一次情绪变化拆成即时的 visible 与滞留 Load；
+// 滞留项再按理智放出 release。不修改状态，供预览与真正写入共用。
+func (e *EmotionEngine) splitEmotionLocked(emo string, raw float64) emotionSplit {
+	r := clamp(e.state.Reason, reasonMin, reasonMax)
+	norm := r / reasonMax
+	express := clamp(1-0.35*norm, 0.65, 1.35)
+	visible := raw * express
+	held := raw * (1 - express)
+	load := clamp(e.state.Load[emo]+held, 0, loadMax)
+	releaseReason := clamp(1-0.25*norm, 0.75, 1.25)
+	release := load * activationReleaseFraction * releaseReason
+	if release > load {
+		release = load
+	}
+	if release < 0 {
+		release = 0
+	}
+	act := clamp(activationBase+
+		math.Abs(visible)/activationReleasePerVisible+
+		release/activationReleasePerLoad, 0, 1)
+	return emotionSplit{
+		raw:        raw,
+		visible:    visible,
+		release:    release,
+		loadAfter:  clamp(load-release, 0, loadMax),
+		activation: act,
+	}
+}
+
+func (e *EmotionEngine) applyEmotionRawLocked(emo string, raw float64) emotionSplit {
+	// A direct event or debug write is an explicit override; any pending
+	// brain-evaluated ramp for this key must not overwrite it later.
+	delete(e.transitions, emo)
+	sp := e.splitEmotionLocked(emo, raw)
+	e.state.Values[emo] = clamp(e.state.Values[emo]+sp.visible+sp.release, emotionUnitMin, emotionUnitMax)
+	e.state.Load[emo] = sp.loadAfter
+	if sp.activation > e.state.Activation[emo] {
+		e.state.Activation[emo] = sp.activation
+	}
+	return sp
 }
 
 func (e *EmotionEngine) inhibitLocked() {
@@ -686,18 +887,23 @@ func (e *EmotionEngine) applyLocked(emo string, delta float64, why, source strin
 	if delta == 0 {
 		return
 	}
+	if strings.TrimSpace(why) == "" || strings.TrimSpace(source) == "" {
+		return
+	}
 	now := e.now()
 	e.decayLocked(now)
+	var applied emotionSplit
 	if emo == "reason" {
-		e.applyReasonLocked(delta, why, source, scale)
+		applied = e.applyReasonLocked(delta, why, source, scale)
 	} else {
 		if _, ok := e.state.Values[emo]; !ok {
 			return
 		}
 		key := emo + ":" + why
-		eff := delta * emotionUnit * scale * e.habitFactor(key, now) * e.sensitivity(emo) * e.reasonGainFactor()
-		e.state.Values[emo] = clamp(e.state.Values[emo]+eff, emotionUnitMin, emotionUnitMax)
-		e.recordDeltaLocked(emo, eff, now)
+		raw := delta * emotionUnit * scale * e.reasonGainFactor() * e.profileStrength(emo) *
+			e.extraGain(emo) * e.habitFactor(key, now)
+		applied = e.applyEmotionRawLocked(emo, raw)
+		e.recordDeltaLocked(emo, applied.visible+applied.release, now)
 		h := e.state.Habit[key]
 		h.Count++
 		h.Last = now.Unix()
@@ -706,17 +912,18 @@ func (e *EmotionEngine) applyLocked(emo string, delta float64, why, source strin
 	e.state.EventsToday++
 	e.state.Day = now.Format("2006-01-02")
 	e.state.UpdatedAt = float64(now.Unix())
-	_ = e.appendEventLocked(emo, delta, why, source, now)
+	_ = e.appendEventLocked(emo, delta, why, source, now, applied)
 }
 
-func (e *EmotionEngine) applyReasonLocked(delta float64, why, source string, scale float64) {
+func (e *EmotionEngine) applyReasonLocked(delta float64, why, source string, scale float64) emotionSplit {
 	// old calm display delta: 0.06 = 6 display points; soft saturation above 40.
 	// One display point of reason is 5 internal points: a strong event such as
 	// an apology moves reason by about two points, not forty.
-	eff := delta * 5 * scale * e.sensitivity("reason")
+	raw := delta * 5 * scale * e.profileStrength("reason") * e.extraGain("reason")
 	if e.brain != nil {
-		eff *= e.brain.ReasonFactor(eff > 0)
+		raw *= e.brain.ReasonFactor(raw > 0)
 	}
+	eff := raw
 	p := e.state.Reason
 	gain := 1.0
 	if (eff > 0 && p > 40) || (eff < 0 && p < -40) {
@@ -727,11 +934,13 @@ func (e *EmotionEngine) applyReasonLocked(delta float64, why, source string, sca
 	// number itself never goes into the prompt.
 	if p < reasonHighLine && e.state.Reason >= reasonHighLine {
 		e.pushNoticeLocked(EngineNotice{
+			Kind: "reason",
 			Text: "我忽然觉得脑子里那根弦绷得很紧。", Knowledge: KnowledgeInteroception,
 			Importance: 2, Visibility: VisibilityAgent, Memory: MemoryDigest, Cooldown: "reason:high",
 		})
 	} else if p > reasonLowLine && e.state.Reason <= reasonLowLine {
 		e.pushNoticeLocked(EngineNotice{
+			Kind: "reason",
 			Text: "我整个人往下沉，什么都不太想管了。", Knowledge: KnowledgeInteroception,
 			Importance: 2, Visibility: VisibilityAgent, Memory: MemoryDigest, Cooldown: "reason:low",
 		})
@@ -740,15 +949,18 @@ func (e *EmotionEngine) applyReasonLocked(delta float64, why, source string, sca
 	h.Count++
 	h.Last = e.now().Unix()
 	e.state.Habit["reason:"+why] = h
+	return emotionSplit{raw: raw}
 }
 
-func (e *EmotionEngine) appendEventLocked(emo string, delta float64, why, source string, now time.Time) error {
+func (e *EmotionEngine) appendEventLocked(emo string, delta float64, why, source string, now time.Time, applied emotionSplit) error {
 	if err := os.MkdirAll(e.dir, 0o755); err != nil {
 		return err
 	}
 	rec := map[string]any{
 		"at": now.Format(time.RFC3339), "emo": emo, "delta": delta,
 		"why": why, "source": source,
+		"raw_eff": applied.raw, "visible": applied.visible, "release": applied.release,
+		"load": applied.loadAfter, "activation": applied.activation,
 	}
 	b, _ := json.Marshal(rec)
 	f, err := os.OpenFile(e.eventsPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
@@ -851,15 +1063,12 @@ func (e *EmotionEngine) ApplyStimulus(kind string) {
 	_ = e.saveLocked()
 }
 
-// Three persistent bands. Each band has its own enter/exit threshold so a
-// value hovering on a boundary does not flip the wording every turn.
+// Three persistent bands with strict thresholds (no hysteresis): 7000/7500/8500.
+// The old 5-band table and exit thresholds are intentionally gone.
 const (
 	emotionBandLowEnter  = 7000.0
-	emotionBandLowExit   = 6850.0
 	emotionBandMidEnter  = 7500.0
-	emotionBandMidExit   = 7350.0
 	emotionBandHighEnter = 8500.0
-	emotionBandHighExit  = 8350.0
 
 	// A change line needs a real move, not the drift of decay: one heavy
 	// rule is about 2200 unit points, so 600 is "something happened".
@@ -869,23 +1078,9 @@ const (
 	emotionDeltaKeep     = 64
 )
 
-// bandFor returns the band a value sits in, honouring the band it came from
-// so the exit threshold is lower than the enter threshold.
-func bandFor(v float64, prev int) int {
-	switch prev {
-	case 3:
-		if v >= emotionBandHighExit {
-			return 3
-		}
-	case 2:
-		if v >= emotionBandMidExit && v < emotionBandHighEnter {
-			return 2
-		}
-	case 1:
-		if v >= emotionBandLowExit && v < emotionBandMidEnter {
-			return 1
-		}
-	}
+// bandFor returns the band a value sits in. Thresholds are strict and do not
+// depend on the previous band (no hysteresis).
+func bandFor(v float64, _ int) int {
 	switch {
 	case v >= emotionBandHighEnter:
 		return 3
@@ -989,55 +1184,35 @@ func (e *EmotionEngine) PromptBlock() string {
 		}
 	}
 
-	type cand struct {
-		key string
-		val float64
-	}
-	var first, second cand
+	// 12 emotions maintain their own persistent band state. Drops only remove or
+	// replace the persistent line; no exit/fall line is ever emitted.
 	for _, k := range emotionKeys {
 		v := e.state.Values[k]
-		if v > first.val {
-			second = first
-			first = cand{k, v}
-		} else if v > second.val {
-			second = cand{k, v}
-		}
-	}
-
-	shown := 0
-	for _, c := range []cand{first, second} {
-		if c.key == "" {
-			continue
-		}
-		prev := e.state.Bands[c.key]
-		band := bandFor(c.val, prev)
+		prev := e.state.Bands[k]
+		band := bandFor(v, prev)
 		if band == 0 {
-			if prev > 0 {
-				push(bandFallLine(c.key, prev))
-			}
-			e.state.Bands[c.key] = 0
+			e.state.Bands[k] = 0
 			continue
 		}
-		if prev > 0 && band < prev {
-			push(bandFallLine(c.key, prev))
-		}
-		// A jump of two bands still gets the change line first, so a sharp
-		// rise has a beginning instead of appearing at full height.
 		if prev == 0 && band >= 2 {
-			push(deltaLine(c.key, true))
+			// 跨两档跳升：先补一条正向变化句。
+			line := deltaLine(k, true)
+			push(line)
+			e.pushNoticeLocked(EngineNotice{
+				Kind: "emotion", Text: line, Knowledge: KnowledgeInteroception, Importance: 2,
+				Visibility: VisibilityAgent, Memory: MemoryDigest, Cooldown: "emotion:" + line,
+			})
 		}
-		if shown < 2 {
-			push(bandLine(c.key, band))
-			shown++
-		}
+		push(bandLine(k, band))
 		if band > prev {
-			e.bandRises = append(e.bandRises, emotionBandRise{Key: c.key, From: prev, To: band, At: now})
+			e.bandRises = append(e.bandRises, emotionBandRise{Key: k, From: prev, To: band, At: now})
 		}
-		e.state.Bands[c.key] = band
+		e.state.Bands[k] = band
 	}
 
-	// Change channel: only emotions below the first band, newest real move
-	// wins, and one per emotion per cooldown window.
+	// Change channel: rising only. Below the first band (and not in a band),
+	// positive cumulative movement >= 600 over the window earns one line per
+	// cooldown. Falls never trigger this channel.
 	var deltaEmo string
 	var deltaSum float64
 	for _, k := range emotionKeys {
@@ -1045,31 +1220,29 @@ func (e *EmotionEngine) PromptBlock() string {
 			continue
 		}
 		sum := e.deltaSumLocked(k)
-		if math.Abs(sum) < emotionDeltaRise {
+		if sum < emotionDeltaRise {
 			continue
 		}
 		if last := e.state.DeltaAt[k]; last > 0 && now.Unix()-last < int64(emotionDeltaCooldown.Seconds()) {
 			continue
 		}
-		if math.Abs(sum) > math.Abs(deltaSum) {
+		if sum > deltaSum {
 			deltaEmo, deltaSum = k, sum
 		}
 	}
 	if deltaEmo != "" {
-		push(deltaLine(deltaEmo, deltaSum > 0))
+		line := deltaLine(deltaEmo, true)
+		push(line)
+		e.pushNoticeLocked(EngineNotice{
+			Kind: "emotion", Text: line, Knowledge: KnowledgeInteroception, Importance: 2,
+			Visibility: VisibilityAgent, Memory: MemoryDigest, Cooldown: "emotion:" + line,
+		})
 		if e.state.DeltaAt == nil {
 			e.state.DeltaAt = map[string]int64{}
 		}
 		e.state.DeltaAt[deltaEmo] = now.Unix()
 	}
 
-	for _, line := range lines {
-		e.pushNoticeLocked(EngineNotice{
-			Text: line, Knowledge: KnowledgeInteroception, Importance: 2,
-			Visibility: VisibilityAgent, Memory: MemoryDigest,
-			Cooldown: "emotion:" + line,
-		})
-	}
 	_ = e.saveLocked()
 	return strings.Join(lines, "\n")
 }
@@ -1080,6 +1253,7 @@ func (e *EmotionEngine) PromptBlock() string {
 func (e *EmotionEngine) PromptPreview() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.advanceTransitionsLocked(e.now())
 	key := ""
 	val := 0.0
 	for _, k := range emotionKeys {
@@ -1149,10 +1323,14 @@ func (e *EmotionEngine) StateView() map[string]any {
 	e.decayLocked(e.now())
 	values := map[string]float64{}
 	display := map[string]float64{}
+	loads := map[string]float64{}
+	activations := map[string]float64{}
 	levels := map[string]int{}
 	for _, k := range emotionKeys {
 		values[k] = math.Round(e.state.Values[k]*10) / 10
 		display[k] = math.Round(fromEmotionUnit(k, e.state.Values[k])*10) / 10
+		loads[k] = math.Round(e.state.Load[k]*10) / 10
+		activations[k] = math.Round(e.state.Activation[k]*1000) / 1000
 		levels[k] = emotionLevel(e.state.Values[k])
 	}
 	return map[string]any{
@@ -1162,6 +1340,8 @@ func (e *EmotionEngine) StateView() map[string]any {
 		"reasonHome": math.Round(e.state.ReasonHome*10) / 10,
 		"reasonBand": reasonBand(e.state.Reason), "reasonModel": e.state.ReasonModel,
 		"style": e.style, "started": e.state.Started,
+		"leaveLocked": e.state.LeaveLocked,
+		"load":        loads, "activation": activations,
 	}
 }
 
