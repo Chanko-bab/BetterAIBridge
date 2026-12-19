@@ -316,7 +316,7 @@ export class BodyRuntime {
         this.apply();
     }
     /** 把当前神的默认动态形挂到底座形槽；调用方负责 apply。 */
-    private mountDefaultDynamicForm(priority: number): void {
+    private mountDefaultDynamicForm(priority: number, capture?: Map<string, number>): void {
         if (!this.dynamicFormsEnabled) return;
         const override = this.dynamicOverride ? this.forms.get(this.dynamicOverride) : undefined;
         let form: FormSpec | null | undefined = override && isDynamicForm(override) ? override : undefined;
@@ -332,7 +332,13 @@ export class BodyRuntime {
         }
         if (!form) return;
         this.activeForm = { form, elapsedMs: 0, priority };
-        this.activeForm.capture = this.captureActual();
+        this.activeForm.capture = capture ?? this.captureActual();
+    }
+    /** 连续过渡的提线集合：除视线本身的跳眼外，所有受管提线都从当前值起步/收尾。 */
+    private continuityKeys(): string[] {
+        return this.managed
+            .map((item) => item.key)
+            .filter((key) => key !== "EyeLine.x" && key !== "EyeLine.y");
     }
     /** 形库动态模板按逻辑神取参数；没有情绪选择时按基座风格找对应神。 */
     private libraryDynamicSpiritId(): string | null {
@@ -926,10 +932,15 @@ export class BodyRuntime {
         this.headBudget = budget;
         this.runtime.setDynamicsMotionGain(style?.chainGain ?? 1);
         this.runtime.setDynamicsMotionHeadGain(budget?.factor ?? 1);
+        // 头线带是“不得传送”的软包络：预算突然收紧（动作退出、低态恢复等）时，
+        // 先至少容纳当前实际头线位置，再由形/动态层把状态平滑带回预算内；
+        // 否则动力层会把带外状态在同一帧硬夹回带边，产生可见瞬跳。
+        const heldX = budget ? Math.max(budget.max.x, Math.abs(this.readActualNorm("HeadLine.x"))) : 0;
+        const heldY = budget ? Math.max(budget.max.y, Math.abs(this.readActualNorm("HeadLine.y"))) : 0;
         this.runtime.setDynamicsHeadBand(budget
             ? {
-                x: { min: budget.min.x, max: budget.max.x },
-                y: { min: budget.min.y, max: budget.max.y },
+                x: { min: -heldX, max: heldX },
+                y: { min: -heldY, max: heldY },
             }
             : null);
     }
@@ -1229,12 +1240,12 @@ export class BodyRuntime {
             keyScale,
             (key) => explicitForm ? 1 : (isHeadLineKey(key) ? headScale : s),
         );
-        if (phase === "enter" && formBasis(form) === "transition" && active.capture) {
+        if (phase === "enter" && active.capture) {
             const duration = enterDurationMs(form);
-            blendFromCapture(norms, formCurveKeys(form), active.capture, duration > 0 ? local / duration : 1);
+            blendFromCapture(norms, this.continuityKeys(), active.capture, duration > 0 ? local / duration : 1);
         } else if (phase === "exit" && active.exitCapture) {
             const duration = exitDurationMs(form);
-            blendFromCapture(norms, formCurveKeys(form), active.exitCapture, duration > 0 ? local / duration : 1);
+            blendFromCapture(norms, this.continuityKeys(), active.exitCapture, duration > 0 ? local / duration : 1);
         }
         this.writeTargets(norms);
         this.caseRuntime.setPlan({});
@@ -1325,6 +1336,7 @@ export class BodyRuntime {
     private completeForm(): void {
         const active = this.activeForm;
         if (!active) return;
+        const handoff = this.captureActual();
         const library = this.libraryForeground && this.libraryForeground.formId === active.form.id
             ? this.libraryForeground
             : null;
@@ -1400,7 +1412,7 @@ export class BodyRuntime {
                     this.stackId = drawn.stackId;
                 }
             }
-            this.mountDefaultDynamicForm(this.spiritPriority);
+            this.mountDefaultDynamicForm(this.spiritPriority, handoff);
             this.apply();
             return;
         }
@@ -1425,7 +1437,7 @@ export class BodyRuntime {
             if (selection) {
                 this.applyEmotionSelection(selection);
                 if (drawn) this.stackId = drawn.stackId;
-                this.mountDefaultDynamicForm(this.spiritPriority);
+                this.mountDefaultDynamicForm(this.spiritPriority, handoff);
                 this.apply();
                 return;
             }
@@ -1433,7 +1445,7 @@ export class BodyRuntime {
         if (wasDynamic) {
             const to = formToEndpoint(active.form);
             if (to?.kind === "spirit" && this.spirits.has(to.id)) this.spiritId = to.id;
-            this.mountDefaultDynamicForm(this.spiritPriority);
+            this.mountDefaultDynamicForm(this.spiritPriority, handoff);
             this.apply();
             return;
         }
@@ -1457,7 +1469,7 @@ export class BodyRuntime {
                 this.apply();
                 return;
             }
-            this.mountDefaultDynamicForm(this.spiritPriority);
+            this.mountDefaultDynamicForm(this.spiritPriority, handoff);
             this.apply();
             return;
         }
@@ -1469,7 +1481,7 @@ export class BodyRuntime {
             this.activeCases = resolved ? [resolved] : [];
             if (!resolved) this.caseRuntime.clear();
         }
-        this.mountDefaultDynamicForm(this.spiritPriority);
+        this.mountDefaultDynamicForm(this.spiritPriority, handoff);
         this.apply();
     }
     private beginFormless(
