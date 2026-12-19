@@ -58,6 +58,7 @@ import {
     classifySpiritDistance,
     computeSpiritTransitionFrame,
     SPIRIT_TRANSITION_MS,
+    SPIRIT_TRANSITION_NEAR_EYE_MS,
     transitionBlinkScale,
     type SpiritTransitionFrame,
     type TransitionSnapshot,
@@ -70,6 +71,7 @@ import {
     type EmotionSelection,
     type LowerSlots,
 } from "./emotion-plan";
+import { lowerTrackProgress, splitLowerTrackKeys } from "./lower-tracks";
 import type {
   ActiveSpirit,
   BodyCatalog,
@@ -131,6 +133,8 @@ interface SpiritTransitionState {
     eyeNear: boolean;
     driverWasEnabled: boolean;
     formlessConfig: ReturnType<typeof libraryFormlessConfig>;
+    targetSelection: EmotionSelection;
+    startNorms: Map<string, number>;
 }
 interface LibraryForegroundState {
     formId: string;
@@ -913,7 +917,63 @@ export class BodyRuntime {
             locks.add("RightEyeLine.y");
         }
         this.lockKeys = syncDynamicsLocks(this.runtime, this.lockKeys, locks);
-        const norms = buildRestNorms(this.managed);
+        // 头部、视线、捕线、眼睑由换神帧直接接管；其余 DOF 按姿态/表情两条轨道
+        // 各自从过渡起点走向目标，不再统一按 1200ms 线性混合。
+        const s = this.currentScale;
+        const headScale = this.headScaleNow();
+        const selection = trans.targetSelection;
+        const targetSpirit = this.spirits.get(selection.styleId);
+        const targetNorms = targetSpirit
+            ? buildSpiritBaseNorms({
+                managed: this.managed,
+                spirit: targetSpirit,
+                scale: s,
+                headScale,
+            })
+            : buildRestNorms(this.managed);
+        for (const c of selection.cases) {
+            const factor = this.caseScale(c);
+            const targets = caseTargetsForScale(c, (_item, key) =>
+                key && isHeadLineKey(key) ? headScale : factor);
+            for (const [key, value] of Object.entries(targets)) {
+                if (!this.managedByKey.has(key)) continue;
+                targetNorms.set(key, clamp(value, -1, 1));
+            }
+        }
+        const eyeLandMs = this.transitionEyeLandMs(trans);
+        const progress = lowerTrackProgress({
+            elapsedMs: trans.elapsedMs,
+            totalMs: trans.totalMs,
+            eyeLandMs,
+            headLandMs: trans.totalMs,
+        });
+        const split = splitLowerTrackKeys(
+            this.managed,
+            selection.postureCase,
+            selection.expressionCase,
+        );
+        const expressionKeys = new Set(split.expression);
+        const postureKeys = new Set(split.posture);
+        const norms = new Map<string, number>();
+        const frameKeys = new Set<string>([
+            "HeadLine.x",
+            "HeadLine.y",
+            "EyeLine.x",
+            "EyeLine.y",
+            "CaptureLine.x",
+            "CaptureLine.y",
+            "LeftEyeLine.y",
+            "RightEyeLine.y",
+        ]);
+        for (const m of this.managed) {
+            if (frameKeys.has(m.key)) continue;
+            const from = trans.startNorms.get(m.key) ?? m.restNorm;
+            const to = targetNorms.get(m.key) ?? m.restNorm;
+            const u = expressionKeys.has(m.key) ? progress.expression : progress.posture;
+            let value = from + (to - from) * u;
+            if (postureKeys.has(m.key)) value += frame.coupled[m.key] ?? 0;
+            norms.set(m.key, clamp(value, -1, 1));
+        }
         const put = (key: string, value: number) => {
             if (!this.managedByKey.has(key)) return;
             norms.set(key, clamp(value, -1, 1));
@@ -926,11 +986,6 @@ export class BodyRuntime {
         put("CaptureLine.y", frame.capture.y);
         put("LeftEyeLine.y", frame.eyelids.left);
         put("RightEyeLine.y", frame.eyelids.right);
-        // 头线位移联动身线/肩线；捕线已由 frame.capture 直接给出。
-        for (const [key, delta] of Object.entries(frame.coupled)) {
-            if (!this.managedByKey.has(key)) continue;
-            norms.set(key, clamp((norms.get(key) ?? 0) + delta, -1, 1));
-        }
         if (!trans.eyeNear) {
             // 动态层弹簧/限速跟不上 140ms 级的闭眼，近距仍需常驻眨眼驱动；
             // 远距强制眨眼直接覆盖最终输出，保证在闭眼点确实合上再切视线。
@@ -944,6 +999,11 @@ export class BodyRuntime {
     private releaseTransitionEyeOverrides(): void {
         this.runtime.setDirectNorm("LeftEyeLine.y", null);
         this.runtime.setDirectNorm("RightEyeLine.y", null);
+    }
+    private transitionEyeLandMs(trans: SpiritTransitionState): number {
+        const formless = trans.formlessConfig;
+        if (trans.eyeNear) return formless?.nearEyeMs ?? SPIRIT_TRANSITION_NEAR_EYE_MS;
+        return 140 * (formless?.blinkDurationScale ?? transitionBlinkScale(this.profile));
     }
     private endSpiritTransition(restoreDrivers = true): void {
         const trans = this.spiritTransition;
@@ -968,6 +1028,7 @@ export class BodyRuntime {
         const staticGaze = this.transitionStaticGaze(selection);
         if (!staticGaze) return false;
         const start = this.captureTransitionSnapshot();
+        const startNorms = this.displayedNorms();
         const pTrigger = headAmplitudeFactor(this.emotionValueOf(emotion.id));
         // 头线分级目标按设计固定为 p_trigger×H_static；过渡中的运动目标再随实时 p(t) 变化。
         const headTargetAtTrigger = {
@@ -1011,6 +1072,8 @@ export class BodyRuntime {
             eyeNear: eyeDistance.near,
             driverWasEnabled,
             formlessConfig,
+            targetSelection: selection,
+            startNorms,
         };
         this.apply();
         return true;
@@ -1194,16 +1257,22 @@ export class BodyRuntime {
         const locks = new Set<string>();
         for (const c of this.activeCases) for (const key of c.residualLock) locks.add(key);
         this.lockKeys = syncDynamicsLocks(this.runtime, this.lockKeys, locks);
+        const postureCase = this.activeCases.find((c) => c.dimension === "posture");
+        const expressionCase = this.activeCases.find((c) => c.dimension === "expression");
+        const split = splitLowerTrackKeys(this.managed, postureCase, expressionCase);
         const plan: Record<string, CasePlanEntry> = {};
-        for (const [key, entry] of Object.entries(composeCaseTargets(
-            this.activeCases,
-            (c) => c.transitionMs,
-            (c, key) => this.caseScale(c, key),
-        ))) {
-            if (!this.managedByKey.has(key)) continue;
-            if (this.isDofAvailable && !this.isDofAvailable(key)) continue;
-            plan[key] = entry;
-        }
+        const addCasePlan = (c: ResolvedCase | undefined, keys: string[]) => {
+            if (!c) return;
+            const targets = caseTargetsForScale(c, (_item, key) => this.caseScale(c, key));
+            for (const key of keys) {
+                if (!this.managedByKey.has(key)) continue;
+                if (this.isDofAvailable && !this.isDofAvailable(key)) continue;
+                if (!(key in targets)) continue;
+                plan[key] = { value: targets[key], durationMs: c.transitionMs };
+            }
+        };
+        addCasePlan(postureCase, split.posture);
+        addCasePlan(expressionCase, split.expression);
         this.caseRuntime.setPlan(plan);
         const face = this.faceId ? this.faces.get(this.faceId) : undefined;
         const norms = pureStack
@@ -2071,7 +2140,7 @@ export class BodyRuntime {
         if (this.spiritTransition) {
             const trans = this.spiritTransition;
             trans.elapsedMs += dt;
-            if (trans.elapsedMs >= trans.totalMs) this.finishSpiritTransition();
+            if (trans.elapsedMs >= trans.totalMs + this.transitionEyeLandMs(trans)) this.finishSpiritTransition();
             else this.apply();
             return;
         }
@@ -2199,6 +2268,13 @@ export class BodyRuntime {
                     headNear: this.spiritTransition.headNear,
                     eyeNear: this.spiritTransition.eyeNear,
                     pTrigger: this.spiritTransition.pTrigger,
+                    eyeLandMs: this.transitionEyeLandMs(this.spiritTransition),
+                    progress: lowerTrackProgress({
+                        elapsedMs: this.spiritTransition.elapsedMs,
+                        totalMs: this.spiritTransition.totalMs,
+                        eyeLandMs: this.transitionEyeLandMs(this.spiritTransition),
+                        headLandMs: this.spiritTransition.totalMs,
+                    }),
                 }
                 : null,
             lastReject: this.lastReject ? { ...this.lastReject } : null,

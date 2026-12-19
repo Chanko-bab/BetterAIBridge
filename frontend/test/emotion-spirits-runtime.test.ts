@@ -278,7 +278,7 @@ describe("情绪神运行层", () => {
         legacy.tick(120);
         expect(legacy.snapshot().spirit).toBe("formless");
         expect(legacy.snapshot().switchTo).toBe("calm");
-        legacy.tick(1200);
+        legacy.tick(1600);
         expect(legacy.snapshot()).toMatchObject({
             spirit: "calm", style: "neutral", emotionSpirit: "calm",
             lowerSpirits: ["calm_pose_C_C", "calm_expr_neutral"],
@@ -333,7 +333,7 @@ describe("情绪神桥与词表", () => {
         expect(body.snapshot()).toMatchObject({
             spirit: "formless", style: "formless", switchTo: "calm", formless: false,
         });
-        body.tick(1200);
+        body.tick(1600);
         expect(body.snapshot()).toMatchObject({
             spirit: "calm", style: "neutral", emotionSpirit: "calm",
             lowerSpirits: ["calm_pose_C_C", "calm_expr_neutral"],

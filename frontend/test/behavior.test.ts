@@ -281,7 +281,7 @@ describe("身体运行时接入", () => {
         expect(body.debugState().transition).toMatchObject({ targetEmotionId: "joy" });
         body.tick(500);
         expect(body.debugState().transition).toMatchObject({ elapsedMs: 500 });
-        body.tick(700);
+        body.tick(1000);
         expect(body.snapshot().spirit).toBe("joy");
         expect(body.snapshot().style).toBe("playful");
         expect(body.debugState().transition).toBeNull();
@@ -363,7 +363,7 @@ describe("身体运行时接入", () => {
         expect(body.snapshot().form).toBeNull();
         body.tick(600);
         expect(body.debugState().transition).not.toBeNull();
-        body.tick(600);
+        body.tick(1000);
         expect(body.snapshot().spirit).toBe("joy");
         expect(body.snapshot().style).toBe("playful");
         expect(body.snapshot().form).toBe("bouncy_sway");
@@ -380,13 +380,13 @@ describe("身体运行时接入", () => {
 
         body.setEmotions(values({ joy: 6999 }));
         body.tick(600);
-        body.tick(600);
+        body.tick(1000);
         expect(body.snapshot().spirit).toBe("calm");
         expect(body.debugState().lowState).toBe(false);
 
         body.setEmotions(values({ joy: 7000 }));
         body.tick(600);
-        body.tick(600);
+        body.tick(1000);
         expect(body.snapshot().spirit).toBe("joy");
         expect(body.snapshot().style).toBe("playful");
     });
@@ -398,7 +398,7 @@ describe("身体运行时接入", () => {
         body.setAutoSpirit(true);
         expect(body.snapshot().switchTo).toBe("love");
         body.tick(600);
-        body.tick(600);
+        body.tick(1000);
         expect(body.snapshot().spirit).toBe("love");
         expect(body.snapshot().style).toBe("intimate");
     });
@@ -411,7 +411,7 @@ describe("身体运行时接入", () => {
         body.setAutoSpirit(true);
         expect(body.snapshot().switchTo).toBe("joy");
         body.tick(600);
-        body.tick(600);
+        body.tick(1000);
         expect(body.snapshot().spirit).toBe("joy");
     });
 
@@ -424,7 +424,7 @@ describe("身体运行时接入", () => {
         body.setAutoSpirit(true);
         expect(body.snapshot().switchTo).toBe("joy");
         body.tick(600);
-        body.tick(600);
+        body.tick(1000);
         expect(body.snapshot().spirit).toBe("joy");
     });
 });

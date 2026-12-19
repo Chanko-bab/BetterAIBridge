@@ -148,7 +148,7 @@ describe("换神过渡计算", () => {
 });
 
 describe("换神运行时", () => {
-    it("按 pTrigger×H_static 分级；p=30% 的抬头近距换神在 1.2s 内完成且不跳头", () => {
+    it("按 pTrigger×H_static 分级；p=30% 的姿态槽 1.2s 到位，表情槽完成后交棒且不跳头", () => {
         const values = createDebugEmotionValues();
         values.joy = 7000;
         values.pride = 7000;
@@ -177,9 +177,17 @@ describe("换神运行时", () => {
         expect(Math.abs(laterY)).toBeLessThanOrEqual(0.3 + 1e-6);
         expect(laterY).toBeGreaterThan(midY);
 
-        const beforeFinishY = rt.debugDynamics()?.values["HeadLine.y"] ?? 0;
         body.tick(610);
         rt.tick(0.61);
+        // 表情槽在眼线落点后才起步，独立完成后再结束整段换神。
+        expect(body.debugState().transition).not.toBeNull();
+        // 完结前后逐帧检查头线连续：交棒给默认动态形时不应出现瞬跳。
+        let beforeFinishY = rt.debugDynamics()?.values["HeadLine.y"] ?? 0;
+        for (let i = 0; i < 40 && body.debugState().transition; i += 1) {
+            beforeFinishY = rt.debugDynamics()?.values["HeadLine.y"] ?? 0;
+            body.tick(16);
+            rt.tick(0.016);
+        }
         expect(body.debugState().transition).toBeNull();
         expect(body.snapshot()).toMatchObject({
             spirit: "pride",
@@ -236,6 +244,9 @@ describe("换神运行时", () => {
 
         far.body.tick(1200);
         far.rt.tick(1.2);
+        expect(far.body.debugState().transition).not.toBeNull();
+        far.body.tick(250);
+        far.rt.tick(0.25);
         expect(far.body.debugState().transition).toBeNull();
         expect(far.rt.debugDynamics()!.authority["LeftEyeLine.y"]).toBe(1);
         expect(far.rt.debugDynamics()!.authority["RightEyeLine.y"]).toBe(1);

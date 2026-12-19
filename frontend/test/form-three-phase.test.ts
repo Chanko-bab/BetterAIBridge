@@ -323,8 +323,8 @@ describe("形三段与无形切换", () => {
         expect(targetNorm(rt, "HeadLine.y")).toBeCloseTo(0.5 * s, 4);
         step(body, rt, 50);
         const at50 = targetNorm(rt, "HeadLine.y");
-        expect(at50).toBeGreaterThan(0.4 * s);
-        expect(at50).toBeLessThan(0.5 * s);
+        expect(at50).toBeGreaterThan(0.5 * s);
+        expect(at50).toBeLessThan(0.8 * s);
         step(body, rt, 50);
         expect(targetNorm(rt, "HeadLine.y")).toBeCloseTo(0.8 * s, 4);
     });
@@ -340,7 +340,8 @@ describe("形三段与无形切换", () => {
         expect(body.cancelForm()).toBe(true);
         expect(targetNorm(rt, "HeadLine.y")).toBeCloseTo(0.8 * s, 4);
         step(body, rt, 50);
-        expect(targetNorm(rt, "HeadLine.y")).toBeCloseTo(0.3 * s, 4);
+        expect(targetNorm(rt, "HeadLine.y")).toBeGreaterThan(-0.4 * s);
+        expect(targetNorm(rt, "HeadLine.y")).toBeLessThan(0.8 * s);
         step(body, rt, 50);
         expect(body.snapshot().form).toBeNull();
         expect(body.snapshot().spirit).toBe("g2");

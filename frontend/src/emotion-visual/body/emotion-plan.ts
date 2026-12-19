@@ -13,6 +13,8 @@ export interface EmotionSelection {
     styleId: string;
     lowerIds: LowerSlots;
     cases: ResolvedCase[];
+    postureCase?: ResolvedCase;
+    expressionCase?: ResolvedCase;
     /** 下位神覆盖的动态形（无覆盖时用有效基座的默认动态形）。 */
     dynamicId?: string;
 }
@@ -70,6 +72,8 @@ export function resolveEmotionSelection(
         if (!resolved || resolved.dimension !== lower.technicalDimension) return null;
         cases.push(resolved);
     }
+    const postureCase = posture ? cases[0] : undefined;
+    const expressionCase = expression ? cases[posture ? 1 : 0] : undefined;
     const ids: LowerSlots = {};
     if (posture) ids.posture = posture.id;
     if (expression) ids.expression = expression.id;
@@ -78,6 +82,8 @@ export function resolveEmotionSelection(
         styleId,
         lowerIds: ids,
         cases,
+        postureCase,
+        expressionCase,
         dynamicId: posture?.dynamicId ?? expression?.dynamicId,
     };
 }
