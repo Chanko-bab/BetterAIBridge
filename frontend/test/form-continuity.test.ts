@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { BodyRuntime } from "../src/emotion-visual/body";
 import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { DEBUG_EMOTION_KEYS } from "../src/emotion-visual/body/debug-emotion";
+import {
+    compileLibraryDynamic,
+    compileLibraryForm,
+    listLibraryActions,
+    pathDurationMs,
+} from "../src/emotion-visual/body/form-library";
 import { retimePath } from "../src/emotion-visual/body/form-plan";
-import type { FormPath } from "../src/emotion-visual/body/types";
+import type { FormPath, FormSpec } from "../src/emotion-visual/body/types";
 import { cs } from "../src/emotion-visual/tether/coordinateSystem";
-import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
+import { DynamicsLayer, type ProfileName } from "../src/emotion-visual/tether/dynamics";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 
 describe("形时间重采样", () => {
@@ -19,6 +26,117 @@ describe("形时间重采样", () => {
         const retimed = retimePath(path, 360)!;
         expect(retimed["HeadLine.y"].map((k) => k.atMs)).toEqual([0, 180, 360]);
         expect(retimed["HeadLine.y"].map((k) => k.value)).toEqual([0, 0.8, 0]);
+    });
+});
+
+const PROFILES: ProfileName[] = ["realistic", "anime", "streamer"];
+const SPIRITS = [...DEBUG_EMOTION_KEYS, "calm"];
+
+function edgeValue(path: FormPath | undefined, key: string, edge: "start" | "end"): number {
+    const curve = path?.[key];
+    if (!curve || curve.length === 0) return 0;
+    return edge === "start" ? curve[0].value : curve[curve.length - 1].value;
+}
+
+function phaseGap(pathA: FormPath | undefined, pathB: FormPath | undefined, key: string): number {
+    return Math.abs(edgeValue(pathA, key, "end") - edgeValue(pathB, key, "start"));
+}
+
+function* allPathKeys(form: FormSpec): Generator<string> {
+    const keys = new Set<string>();
+    for (const phase of [form.enter, form.stay, form.exit]) {
+        for (const key of Object.keys(phase?.path ?? {})) keys.add(key);
+    }
+    for (const key of keys) yield key;
+}
+
+function durationOf(form: FormSpec, phase: "enter" | "stay" | "exit"): number {
+    if (phase === "stay") return form.stay?.durationMs ?? 0;
+    return form[phase]?.how?.durationMs ?? 0;
+}
+
+function boundaryProblems(form: FormSpec, label: string): string[] {
+    const problems: string[] = [];
+    for (const phase of ["enter", "stay", "exit"] as const) {
+        const path = form[phase]?.path;
+        const expected = durationOf(form, phase);
+        if (!path) {
+            if (expected > 0) problems.push(`${label} ${phase}: 缺少 path，但相位时长 ${expected}ms`);
+            continue;
+        }
+        const actual = pathDurationMs(path);
+        if (Math.abs(actual - expected) > 1e-3) {
+            problems.push(`${label} ${phase}: path ${actual}ms != 相位 ${expected}ms`);
+        }
+    }
+    for (const key of allPathKeys(form)) {
+        // 眼线是允许的跳眼通道；其余提线在相位边界不得有断点。
+        if (key.startsWith("EyeLine.")) continue;
+        const gaps: Array<[string, number]> = [
+            ["enter→stay", phaseGap(form.enter?.path, form.stay?.path, key)],
+            ["stay→exit", phaseGap(form.stay?.path, form.exit?.path, key)],
+        ];
+        if ((form.mode ?? "offset") === "offset") {
+            // MouthLine.open 在形库数据中本身就是以 -1 表示闭合的绝对嘴型通道，
+            // 其余 offset 通道退出收敛到 0。两者都必须回到各自的静息值。
+            const rest = key === "MouthLine.open" ? -1 : 0;
+            gaps.push([`exit→rest(${rest})`, Math.abs(edgeValue(form.exit?.path, key, "end") - rest)]);
+        }
+        for (const [edge, gap] of gaps) {
+            if (gap > 1e-3) problems.push(`${label} ${edge} ${key}: gap=${gap.toFixed(6)}`);
+        }
+    }
+    if (form.stay?.loop) {
+        for (const key of Object.keys(form.stay.path ?? {})) {
+            if (key.startsWith("EyeLine.")) continue;
+            const gap = Math.abs(edgeValue(form.stay.path, key, "start") - edgeValue(form.stay.path, key, "end"));
+            if (gap > 1e-3) problems.push(`${label} stay loop ${key}: gap=${gap.toFixed(6)}`);
+        }
+    }
+    return problems;
+}
+
+describe("全量形相位边界与时长一致性", () => {
+    it("所有动作/说话编译后相位时长与位置连续", () => {
+        const problems: string[] = [];
+        for (const profile of PROFILES) {
+            const actions = listLibraryActions(profile, null, { ignorePolicy: true });
+            expect(actions.length).toBeGreaterThan(0);
+            for (const action of actions) {
+                const compiled = compileLibraryForm("action", action.id, profile, null, { ignorePolicy: true });
+                if (!compiled) {
+                    problems.push(`${profile}/${action.id}: 调试放开策略仍无法编译`);
+                    continue;
+                }
+                problems.push(...boundaryProblems(compiled.form, `${profile}/${action.id}`));
+            }
+            const speech = compileLibraryForm("speech", "speech", profile, null);
+            expect(speech).not.toBeNull();
+            if (speech) problems.push(...boundaryProblems(speech.form, `${profile}/speech`));
+            // 带神策略/档位修饰的样本：覆盖每档每个神的说话形与一个动作形。
+            for (const spirit of SPIRITS) {
+                const spiritSpeech = compileLibraryForm("speech", "speech", profile, spirit);
+                if (spiritSpeech) problems.push(...boundaryProblems(spiritSpeech.form, `${profile}/${spirit}/speech`));
+                const spiritAction = compileLibraryForm("action", "small_nod", profile, spirit, { ignorePolicy: true });
+                if (spiritAction) problems.push(...boundaryProblems(spiritAction.form, `${profile}/${spirit}/small_nod`));
+            }
+        }
+        expect(problems, problems.slice(0, 20).join("\n")).toEqual([]);
+    });
+
+    it("13 神×三档动态形相位时长一致且边界无断点", () => {
+        const problems: string[] = [];
+        for (const profile of PROFILES) {
+            for (const spirit of SPIRITS) {
+                const compiled = compileLibraryDynamic(spirit, profile, spirit);
+                if (!compiled) {
+                    problems.push(`${profile}/${spirit}: 动态形无法编译`);
+                    continue;
+                }
+                problems.push(...boundaryProblems(compiled.form, `${profile}/${spirit}`));
+            }
+        }
+        expect(problems, problems.slice(0, 20).join("\n")).toEqual([]);
     });
 });
 
