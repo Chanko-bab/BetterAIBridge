@@ -564,17 +564,15 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		k.maybeDigest()
 		return ChatReply{Text: line, Mode: "local", MessageID: id, Segments: segments}, nil
 	}
-	actions := k.buildActionsPrompt()
 	bodyContext := k.body.PromptBlock()
-	bodyVocab := k.BodyVocabularyPrompt(text)
 	// 关系网只注入当前回复对象这一层；没有卡就是空串，整层丢弃。
 	objectLayer := (&Store{Root: k.dataRoot}).RelationLayer(k.slug, "user:owner", agent.UserNickname)
-	prompt := BuildPromptWithObjectBodyAndVocab(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, actions, objectLayer, bodyContext, bodyVocab, now)
+	prompt := BuildPromptWithObjectAndBody(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, "", objectLayer, bodyContext, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
 	emoIn, subIn := k.emotion.DriveInputs(now)
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
-		prompt = BuildPromptWithObjectBodyAndVocab(agent, persona, "", mood, recall, presence, hint, hints, live, summary, mine, metAt, timeExtra, actions, objectLayer, bodyContext, bodyVocab, now)
+		prompt = BuildPromptWithObjectAndBody(agent, persona, "", mood, recall, presence, hint, hints, live, summary, mine, metAt, timeExtra, "", objectLayer, bodyContext, now)
 		k.record(HubEvent{
 			At: now.Format("2006-01-02 15:04"), Function: FuncEmotion, Actor: ActorAgent, Intent: IntentHint,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -613,10 +611,6 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	// Saying something out loud is what satisfies "表达", not merely feeling it.
 	if strings.TrimSpace(reply) != "" {
 		k.drives.Satisfy("share", now)
-	}
-	reply, bodyKind, bodyID := parseReplyBody(reply)
-	if bodyKind != "" {
-		k.applyReplyBody(bodyKind, bodyID)
 	}
 	reply, actionIDs := parseReplyActions(reply)
 	if len(actionIDs) > 0 {

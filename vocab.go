@@ -30,6 +30,9 @@ const (
 	// prompt and never become events; a change above threshold becomes one
 	// event here.
 	FuncEmotion = "心情"
+	// FuncBody records executed body behaviors for the timeline and resident
+	// prompt. It is hint-only and never memory material.
+	FuncBody = "身体"
 	// FuncSystem is the scene/observer channel: presence, arrivals, scene
 	// switches, co-presence of others.
 	FuncSystem = "现场"

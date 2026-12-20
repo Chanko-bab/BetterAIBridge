@@ -97,7 +97,7 @@ func BuildPromptWithDrive(a Agent, persona, memory, mood, recall, presence, driv
 // drive hint and the current mood, so it reads as a recent fact rather than a
 // standing rule.
 func BuildPromptWithHints(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, timeExtra []string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", "", "", "", "", "", "", timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", "", "", "", "", "", timeExtra, now)
 }
 
 // BuildPromptWithFirstMeet is BuildPromptWithHints plus the "初见" layer: the
@@ -105,36 +105,30 @@ func BuildPromptWithHints(a Agent, persona, memory, mood, recall, presence, driv
 // the familiarity is not. metAt is the lifecycle meeting time; a zero value
 // (never talked to, bad file) simply drops the layer.
 func BuildPromptWithFirstMeet(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, hub string, metAt time.Time, timeExtra []string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", "", "", hub, "", "", firstMeetBlock(a, metAt, now), timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", "", hub, "", "", firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
 // BuildPromptWithMemoryLayers 是记忆三层（在读日志 / 日志摘要 / 我的记忆）的入口。
 func BuildPromptWithMemoryLayers(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", "", "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
 // BuildPromptWithActions 在记忆三层之上加「身体」段：立绘能做的动作与表情。
 // 没有立绘时 actions 为空，这一层会被整段丢掉。
 func BuildPromptWithActions(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, actions string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, "", "", "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, "", "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
 // BuildPromptWithObject 在 BuildPromptWithActions 之上加「我对这个对象」一层：
 // 只对当前回复对象注入一次，≤300 字；object 为空时整层丢弃。
 func BuildPromptWithObject(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, actions, object string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, object, "", "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, object, "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
 // BuildPromptWithObjectAndBody adds the resident body layer: exactly the two
 // deterministic lines 刚刚/现在. It sits after time and before presence.
 func BuildPromptWithObjectAndBody(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, actions, object, body string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, object, body, "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
-}
-
-// BuildPromptWithObjectBodyAndVocab adds the per-turn active-machine
-// vocabulary after the body layer. The vocabulary is empty on ordinary turns.
-func BuildPromptWithObjectBodyAndVocab(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, actions, object, body, bodyVocab string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, object, body, bodyVocab, live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, object, body, live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
 func actionsBlock(body string) string {
@@ -151,14 +145,6 @@ func bodyBlock(body string) string {
 		return ""
 	}
 	return trimRunes(body, bodyPromptBudgetRunes)
-}
-
-func bodyVocabBlock(body string) string {
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return ""
-	}
-	return "# 身体可用词表\n" + trimRunes(body, bodyVocabPromptBudgetRunes)
 }
 
 func summaryBlock(body string) string {
@@ -186,7 +172,7 @@ func mineBlock(body string) string {
 	return "# 我的记忆\n（我翻到的旧事，按日期或重要度放着。）\n" + body
 }
 
-func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, actions, object, body, bodyVocab, hub, summary, mine, firstMeet string, timeExtra []string, now time.Time) Prompt {
+func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, actions, object, body, hub, summary, mine, firstMeet string, timeExtra []string, now time.Time) Prompt {
 	persona = strings.TrimSpace(persona)
 	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
 	hub = tailLines(strings.TrimSpace(hub), hubBudgetRunes)
@@ -205,7 +191,6 @@ func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string,
 		newLayer("firstmeet", "初见", firstMeet),
 		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
 		newLayer("body", "身体", bodyBlock(body)),
-		newLayer("body_vocab", "身体可用词表", bodyVocabBlock(bodyVocab)),
 		newLayer("presence", "对方现在的状态", presence),
 		newLayer("drive", "现在想干什么", driveBlock(drive)),
 		newLayer("hints", "刚刚", hintBody),

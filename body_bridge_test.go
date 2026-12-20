@@ -69,8 +69,40 @@ func TestBodyReportStoresStateAndAppliesEvent(t *testing.T) {
 		t.Fatalf("快照未保存：%+v", snapshot)
 	}
 	slots := state["slots"].(map[string]string)
-	if slots["now"] != "摆出自信的姿态" || slots["just"] != "" {
+	if slots["newer"] != "摆出自信的姿态" || slots["older"] != "" {
 		t.Fatalf("两槽不对：%+v", slots)
+	}
+}
+
+func TestBodyReportRecordsBodyEvent(t *testing.T) {
+	k := newTestKernel(t, "阿辰")
+	report := sampleBodyReport()
+	report.Event = &BodyEvent{ID: "action:small_nod", Label: "轻点头", Scene: "房间"}
+	before := len(k.hub.Recent(100))
+	if !k.BodyReport(report) {
+		t.Fatal("首个事件应生效")
+	}
+	state := k.BodyState()
+	lines := state["slots"].(map[string]string)
+	if !strings.Contains(lines["newer"], "轻点头") {
+		t.Fatalf("missing line: %+v", lines)
+	}
+	events := k.hub.Recent(100)
+	if len(events) != before+1 {
+		t.Fatalf("应写入一条 [身体] Hub 事件，得到 %d 条", len(events)-before)
+	}
+	last := events[len(events)-1]
+	if last.Function != FuncBody || last.Text != "轻点头" || last.Actor != ActorAgent ||
+		last.Knowledge != KnowledgeInteroception || last.Memory != MemorySkip ||
+		last.Source != "body" || last.Intent != IntentHint {
+		t.Fatalf("Hub 事件字段不对：%+v", last)
+	}
+	// 2 秒内同 id 被合并，不应重复写 Hub。
+	if k.BodyReport(report) {
+		t.Fatal("重复事件应被合并")
+	}
+	if got := len(k.hub.Recent(100)); got != before+1 {
+		t.Fatalf("被合并事件不应写 Hub，当前 %d", got)
 	}
 }
 

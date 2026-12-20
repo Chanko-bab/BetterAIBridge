@@ -73,6 +73,7 @@ var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncBrain, DisplayName: "思考", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
 	{Project: ProjectBAB, ID: FuncSmallBrain, DisplayName: "直觉", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncEmotion, DisplayName: "心情", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
+	{Project: ProjectBAB, ID: FuncBody, DisplayName: "身体", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "现场", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncDebug, DisplayName: "仪表", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncPresence, DisplayName: "状态", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
@@ -122,7 +123,7 @@ func defaultIntent(e HubEvent) string {
 	switch e.Function {
 	case FuncChat, FuncRecall:
 		return IntentReply
-	case FuncBrain, FuncSmallBrain, FuncEmotion, FuncSystem, FuncDebug, FuncPresence, FuncTool:
+	case FuncBrain, FuncSmallBrain, FuncEmotion, FuncBody, FuncSystem, FuncDebug, FuncPresence, FuncTool:
 		return IntentHint
 	}
 	return IntentReply
@@ -412,7 +413,7 @@ func classifyMemory(e HubEvent) string {
 		return MemoryWrite
 	case FuncBrain, FuncEmotion:
 		return MemoryDigest
-	case FuncRecall, FuncSmallBrain, FuncSystem, FuncPresence, FuncDebug, FuncTool:
+	case FuncRecall, FuncSmallBrain, FuncBody, FuncSystem, FuncPresence, FuncDebug, FuncTool:
 		return MemorySkip
 	default:
 		return MemorySkip

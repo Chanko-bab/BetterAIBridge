@@ -20,10 +20,10 @@ const (
 // BodySnapshot is the renderer's factual state. It is deliberately flat: the
 // kernel never sees parameters, only the current 神/形/脸/资产 and profile.
 type BodySnapshot struct {
-	Spirit             string   `json:"spirit"`
+	Spirit          string   `json:"spirit"`
 	Style           string   `json:"style,omitempty"`
-	EmotionSpirit      string   `json:"emotionSpirit,omitempty"`
-	LowerSpirits       []string `json:"lowerSpirits,omitempty"`
+	EmotionSpirit   string   `json:"emotionSpirit,omitempty"`
+	LowerSpirits    []string `json:"lowerSpirits,omitempty"`
 	Form            string   `json:"form"`
 	FormElapsedMs   float64  `json:"formElapsedMs,omitempty"`
 	Scale           float64  `json:"scale"`
@@ -36,25 +36,25 @@ type BodySnapshot struct {
 
 // BodyVocabEntry is one selectable thing in the active-machine vocabulary.
 type BodyVocabEntry struct {
-	Kind    string   `json:"kind"`
-	ID      string   `json:"id"`
-	Label   string   `json:"label"`
-	Aliases []string `json:"aliases,omitempty"`
+	Kind       string   `json:"kind"`
+	ID         string   `json:"id"`
+	Label      string   `json:"label"`
+	Aliases    []string `json:"aliases,omitempty"`
 	FromSpirit string   `json:"fromSpirit,omitempty"`
 	ToSpirit   string   `json:"toSpirit,omitempty"`
-	Play    string   `json:"play,omitempty"`
-	Legacy  bool     `json:"legacy,omitempty"`
+	Play       string   `json:"play,omitempty"`
+	Legacy     bool     `json:"legacy,omitempty"`
 }
 
 type BodyVocabulary struct {
 	Spirits      []BodyVocabEntry `json:"spirits"`
-	Styles    []BodyVocabEntry `json:"styles,omitempty"`
+	Styles       []BodyVocabEntry `json:"styles,omitempty"`
 	LowerSpirits []BodyVocabEntry `json:"lowerSpirits,omitempty"`
-	Forms     []BodyVocabEntry `json:"forms"`
-	Actions   []BodyVocabEntry `json:"actions,omitempty"`
-	Speech    []BodyVocabEntry `json:"speech,omitempty"`
-	Faces     []BodyVocabEntry `json:"faces"`
-	Assets    []BodyVocabEntry `json:"assets"`
+	Forms        []BodyVocabEntry `json:"forms"`
+	Actions      []BodyVocabEntry `json:"actions,omitempty"`
+	Speech       []BodyVocabEntry `json:"speech,omitempty"`
+	Faces        []BodyVocabEntry `json:"faces"`
+	Assets       []BodyVocabEntry `json:"assets"`
 }
 
 type BodyReport struct {
@@ -157,12 +157,12 @@ func cleanBodyEntries(in []BodyVocabEntry, kind string, max int, play string) []
 func cleanBodyVocabulary(v BodyVocabulary) BodyVocabulary {
 	return BodyVocabulary{
 		Spirits:      cleanBodyEntries(v.Spirits, "spirit", 16, ""),
-		Styles:    cleanBodyEntries(v.Styles, "style", 16, ""),
+		Styles:       cleanBodyEntries(v.Styles, "style", 16, ""),
 		LowerSpirits: cleanBodyEntries(v.LowerSpirits, "lower", 80, ""),
-		Forms:     cleanBodyEntries(v.Forms, "form", 32, ""),
-		Actions:   cleanBodyEntries(v.Actions, "action", 128, ""),
-		Speech:    cleanBodyEntries(v.Speech, "speech", 4, ""),
-		Faces:     cleanBodyEntries(v.Faces, "face", 16, ""),
+		Forms:        cleanBodyEntries(v.Forms, "form", 32, ""),
+		Actions:      cleanBodyEntries(v.Actions, "action", 128, ""),
+		Speech:       cleanBodyEntries(v.Speech, "speech", 4, ""),
+		Faces:        cleanBodyEntries(v.Faces, "face", 16, ""),
 		Assets: func() []BodyVocabEntry {
 			out := make([]BodyVocabEntry, 0, len(v.Assets))
 			for _, e := range v.Assets {
@@ -202,6 +202,9 @@ func (k *Kernel) BodyReport(report BodyReport) bool {
 		if copyEv.At.IsZero() {
 			copyEv.At = time.Now()
 		}
+		if strings.TrimSpace(copyEv.Scene) == "" {
+			copyEv.Scene = k.scene
+		}
 		ev = &copyEv
 	}
 	k.bodyMu.Lock()
@@ -210,7 +213,19 @@ func (k *Kernel) BodyReport(report BodyReport) bool {
 	k.bodyLoaded = true
 	k.bodyMu.Unlock()
 	if ev != nil && k.body != nil {
-		return k.body.Apply(*ev)
+		applied := k.body.Apply(*ev)
+		if applied {
+			k.record(HubEvent{
+				At:        ev.At.Format("2006-01-02 15:04"),
+				Function:  FuncBody,
+				Actor:     ActorAgent,
+				Text:      ev.Label,
+				Knowledge: KnowledgeInteroception,
+				Memory:    MemorySkip,
+				Source:    "body",
+			})
+		}
+		return applied
 	}
 	return false
 }
@@ -227,15 +242,15 @@ func (k *Kernel) BodyState() map[string]any {
 	lastCommand := k.bodyLastCommand
 	lastReject := k.bodyLastReject
 	k.bodyMu.Unlock()
-	just, now := "", ""
+	older, newer := "", ""
 	if k.body != nil {
-		just, now = k.body.Slots()
+		older, newer = k.body.Slots()
 	}
 	return map[string]any{
 		"loaded":      loaded,
 		"snapshot":    snapshot,
 		"vocabulary":  vocab,
-		"slots":       map[string]string{"just": just, "now": now},
+		"slots":       map[string]string{"older": older, "newer": newer},
 		"lastCommand": lastCommand,
 		"lastReject":  lastReject,
 	}

@@ -25,6 +25,53 @@ func TestBodyContextKeepsTwoFixedLines(t *testing.T) {
 	}
 }
 
+func TestBodyFunctionIsHintOnlyAndNoMemory(t *testing.T) {
+	spec, ok := functionSpecFor(FuncBody)
+	if !ok || spec.DisplayName != "身体" || spec.Memory != MemorySkip || spec.DefaultIntent != IntentHint {
+		t.Fatalf("body function spec wrong: %+v ok=%v", spec, ok)
+	}
+	hasHintOnly := false
+	for _, c := range spec.Capabilities {
+		if c == CapHintOnly {
+			hasHintOnly = true
+		}
+	}
+	if !hasHintOnly {
+		t.Fatalf("body function must be hint_only: %+v", spec)
+	}
+	if _, in := memRoundFunctions[FuncBody]; in {
+		t.Fatal("body must not enter LiveWindow")
+	}
+}
+
+func TestBodyLiveWindowExcludesBodyEvents(t *testing.T) {
+	now := time.Date(2026, 12, 20, 14, 30, 0, 0, time.Local)
+	at := now.Add(-time.Minute).Format("2006-01-02 15:04")
+	events := []HubEvent{
+		{At: at, Function: FuncBody, Actor: ActorAgent, Text: "轻点头", Visibility: VisibilityAgent},
+		{At: at, Function: FuncChat, Actor: ActorUser, Text: "你好呀", Visibility: VisibilityAgent},
+	}
+	got, _ := NewMemLayers(t.TempDir()).LiveWindow(events, Agent{Name: "小兰", UserNickname: "阿辰"}, now)
+	if strings.Contains(got, "轻点头") {
+		t.Fatalf("body event leaked into LiveWindow: %q", got)
+	}
+	if !strings.Contains(got, "你好呀") {
+		t.Fatalf("user chat missing from LiveWindow: %q", got)
+	}
+}
+
+func TestMainPromptHasBodyLinesButNoOldActionVocabulary(t *testing.T) {
+	p := BuildPromptWithObjectAndBody(Agent{Name: "库容"}, "", "", "", "", "", "", nil, "", "", "", time.Time{}, nil, "", "", "[10:00][房间][身体][我]：轻点头", time.Now())
+	if !strings.Contains(p.System, "轻点头") {
+		t.Fatal("body lines missing")
+	}
+	for _, bad := range []string{"<<body:", "<<act:", "动作：", "姿势：", "身体可用词表"} {
+		if strings.Contains(p.System, bad) {
+			t.Fatalf("main prompt leaked %q", bad)
+		}
+	}
+}
+
 func TestBodyContextEmptyBeforeFirstEvent(t *testing.T) {
 	if got := NewBodyContext().PromptBlock(); got != "" {
 		t.Fatalf("got %q", got)
