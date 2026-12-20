@@ -1,4 +1,5 @@
 export { BodyRuntime } from "./runtime";
+export { DEBUG_ACTION_OPTIONS, DEBUG_BASE_OPTIONS } from "./types";
 export { createBodyAssetPort } from "./assets";
 export { bodyCatalog, loadBodyCatalog, validateBodyCatalog } from "./catalog";
 export { profileGain, solveIntensity } from "./intensity";

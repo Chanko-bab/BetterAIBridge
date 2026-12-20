@@ -377,6 +377,21 @@ export interface BodyRequestOptions {
     staticPose?: boolean;
 }
 
+/** 调试面板动作/强制 legacy 形：debug 来源，可抢占当前前景（不清队列），并绕过动作倾向策略。 */
+export const DEBUG_ACTION_OPTIONS: BodyRequestOptions = {
+    priority: 0,
+    source: "debug",
+    allowPreempt: true,
+    ignorePolicy: true,
+};
+
+/** 调试面板换神/情绪请求：debug 来源，可抢占当前前景（不清队列）。 */
+export const DEBUG_BASE_OPTIONS: BodyRequestOptions = {
+    priority: 0,
+    source: "debug",
+    allowPreempt: true,
+};
+
 /** 调试调试面板进入前的身体状态快照，关闭时原样恢复。 */
 export interface BodyDebugRestore {
     spirit: string;

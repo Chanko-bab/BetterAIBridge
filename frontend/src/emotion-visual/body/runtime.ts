@@ -2897,6 +2897,7 @@ export class BodyRuntime {
     }
     recordReject(code: string, reason: string, extra?: { priority?: number; source?: BodyRequestSource }): void {
         this.lastReject = { code, reason, ...(extra ?? {}) };
+        console.debug("[body] reject", { code, reason, ...(extra ?? {}) });
     }
     clearReject(): void {
         this.lastReject = null;

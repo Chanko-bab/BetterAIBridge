@@ -16,6 +16,7 @@ import type {
 import type { ProfileName } from "../tether/dynamics";
 import { formFromSpiritId, isDynamicForm } from "../body/form-plan";
 import type { HeadBudget } from "../body/head-budget";
+import { DEBUG_ACTION_OPTIONS, DEBUG_BASE_OPTIONS } from "../body/types";
 import {
     DEBUG_EMOTION_BASELINE,
     DEBUG_EMOTION_KEYS,
@@ -117,7 +118,7 @@ function dimLabel(dimension: BodyDimension): string {
 export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
     const el = document.createElement("div");
     el.className = "bd-panel";
-    el.innerHTML = `<div class="bd-hint" data-bd-hint>情绪神 = 基座 + 默认姿态 + 默认表情 + 默认动态形；姿态是 H（头线位置）× G（视线世界位置）的组合。调试姿态为静态核对：暂停动态形与自动选神，直接按所选 H/G 满幅显示，不经过情绪 p。自动运行时头线才按情绪 p（≤5000 为 0，7000/7500/8500/10000 = 30%/40%/60%/80%）缩放，眼/捕/身不乘 p；显式动作形不受 p 限制；说话为独立叠加层，不占前景</div>
+    el.innerHTML = `<div class="bd-hint" data-bd-hint>情绪神 = 基座 + 默认姿态 + 默认表情 + 默认动态形；姿态是 H（头线位置）× G（视线世界位置）的组合。调试姿态为静态核对：暂停动态形与自动选神，直接按所选 H/G 满幅显示，不经过情绪 p。自动运行时头线才按情绪 p（≤5000 为 0，7000/7500/8500/10000 = 30%/40%/60%/80%）缩放，眼/捕/身不乘 p；显式动作形不受 p 限制；说话为独立叠加层，不占前景。请求式换神/形在忙时入队，仅 debug 来源可抢占当前前景（不清空已排队意图）；直接 set* 为强入口，会立即取消当前形并清空队列</div>
         <div class="bd-block">
             <div class="bd-title">档位（皮套自动） <span class="bd-sub" data-bd-profile-now></span></div>
             <div class="bd-faces" data-bd-profiles></div>
@@ -139,7 +140,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         </div>
         <div class="bd-block">
             <div class="bd-title">形库前景（动作）与说话叠加 <span class="bd-sub" data-bd-library-now></span></div>
-            <div class="bd-sub">按部位分组，调试入口全部可点（不受当前神的动作倾向限制）；说话为独立叠加层，可由真实语音或下方按钮触发，不占前景、不打断动作</div>
+            <div class="bd-sub">按部位分组，调试入口全部可点（不受当前神的动作倾向限制）；说话为独立叠加层，可由真实语音（TTS，受 setSpeechAudio 控制）或下方按钮触发（仅预览槽），不占前景、不打断动作</div>
             <details class="bd-stack-details">
                 <summary>形库动作 <span class="bd-sub" data-bd-library-count></span></summary>
                 <div class="bd-lower-list bd-stack-list" data-bd-library-actions></div>
@@ -147,15 +148,17 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             <div class="bd-lower-row">
                 <div class="bd-lower-title">说话叠加与前景控制</div>
                 <div class="bd-lower-list">
-                    <button type="button" class="bd-btn" data-bd-speech>模拟说话</button>
+                    <button type="button" class="bd-btn" data-bd-speech>预览说话（无声，模拟嘴型与叠加）</button>
                     <button type="button" class="bd-btn bd-cancel" data-bd-library-cancel>取消前景形</button>
                 </div>
             </div>
+            <div class="bd-sub" data-bd-speech-note></div>
         </div>
         <div class="bd-block">
             <div class="bd-title">神（情绪 / 风格） <span class="bd-sub" data-bd-spirit-now></span></div>
             <div class="bd-sub" data-bd-switch-now></div>
             <div class="bd-sub" data-bd-transition-now></div>
+            <div class="bd-sub" data-bd-queue-now></div>
             <div class="bd-sub" data-bd-reject-now></div>
             <label class="bd-check"><input type="checkbox" data-bd-direct> 直切（调试对照，不经过无形）</label>
             <div class="bd-spirit-list" data-bd-spirits></div>
@@ -185,6 +188,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
     const spiritNow = el.querySelector<HTMLElement>("[data-bd-spirit-now]")!;
     const switchNow = el.querySelector<HTMLElement>("[data-bd-switch-now]")!;
     const transitionNow = el.querySelector<HTMLElement>("[data-bd-transition-now]")!;
+    const queueNow = el.querySelector<HTMLElement>("[data-bd-queue-now]")!;
     const rejectNow = el.querySelector<HTMLElement>("[data-bd-reject-now]")!;
     const directBox = el.querySelector<HTMLInputElement>("[data-bd-direct]")!;
     const profileNow = el.querySelector<HTMLElement>("[data-bd-profile-now]")!;
@@ -194,6 +198,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
     const libraryCount = el.querySelector<HTMLElement>("[data-bd-library-count]")!;
     const libraryActionsWrap = el.querySelector<HTMLElement>("[data-bd-library-actions]")!;
     const speechButton = el.querySelector<HTMLButtonElement>("[data-bd-speech]")!;
+    const speechNote = el.querySelector<HTMLElement>("[data-bd-speech-note]")!;
     const libraryCancelButton = el.querySelector<HTMLButtonElement>("[data-bd-library-cancel]")!;
 
     const values: DebugEmotionValues = createDebugEmotionValues();
@@ -291,6 +296,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             } | null;
             lastReject?: { code: string; reason: string } | null;
             headBudget?: HeadBudget | null;
+            pendingQueue?: Array<{ kind: string; id?: string; priority: number; source: string }>;
         };
         const tr = dbg.transition;
         transitionNow.textContent = tr
@@ -299,6 +305,14 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         rejectNow.textContent = dbg.lastReject
             ? `上次拒绝：${dbg.lastReject.code} · ${dbg.lastReject.reason}`
             : "";
+        const queue = dbg.pendingQueue ?? [];
+        queueNow.textContent = queue.length > 0
+            ? `待执行队列：${queue.length} 条（${queue.map((q) => `${q.kind}${q.id ? `:${q.id}` : ""}#${q.priority}`).join(" / ")}）`
+            : "待执行队列：0 条";
+        const previewingSpeech = snap.speechSource === "preview";
+        speechButton.classList.toggle("is-active", previewingSpeech);
+        speechButton.textContent = previewingSpeech ? "停止预览说话（无声）" : "预览说话（无声，模拟嘴型与叠加）";
+        speechNote.textContent = previewingSpeech ? "仅预览槽；真实 TTS 仍由 setSpeechAudio 控制" : "";
         const profileLabel = PROFILE_LABELS.find(([id]) => id === snap.profile)?.[1] ?? snap.profile;
         profileNow.textContent = `当前：${profileLabel}`;
         if (lastProfiles !== snap.profile) {
@@ -402,8 +416,6 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
                 }).join("");
                 return `<div class="bd-library-group"><div class="bd-lower-title">${esc(label)} <span class="bd-sub">${list.length}</span></div><div class="bd-lower-list bd-library-actions">${buttons}</div></div>`;
             }).join("");
-            speechButton.classList.toggle("is-active", snap.speechActive === true);
-            speechButton.textContent = snap.speechActive ? "停止模拟说话" : "模拟说话";
             libraryCancelButton.disabled = !libraryForm;
         }
         const renderEmotion = (e: EmotionSpiritSpec): string => {
@@ -639,7 +651,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         if (target.dataset.bdEmotionSpirit) {
             const emotionId = target.dataset.bdEmotionSpirit;
             if (!directBox.checked) {
-                body.requestEmotionSpirit(emotionId, { priority: 0 });
+                body.requestEmotionSpirit(emotionId, DEBUG_BASE_OPTIONS);
             } else {
                 body.setEmotionSpirit(emotionId, { priority: 0 });
             }
@@ -658,7 +670,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         } else if (target.dataset.bdSpirit) {
             const spiritId = target.dataset.bdSpirit;
             if (!directBox.checked) {
-                body.requestSpirit(spiritId, { priority: 0 });
+                body.requestSpirit(spiritId, DEBUG_BASE_OPTIONS);
             } else {
                 body.setFace(null);
                 body.setSpirit(spiritId, { priority: 0 });
@@ -681,7 +693,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
                     if (expr) entries.push({ spiritId: expr.spiritId, caseId: expr.caseId });
                     if (!body.setSpirits(entries, { priority: 0 })) body.setSpirit(fromSpirit, { priority: 0 });
                 }
-                body.enterForm(formId, { priority: 0 });
+                body.enterForm(formId, DEBUG_ACTION_OPTIONS);
             }
         } else if (target.hasAttribute("data-bd-form-cancel")) {
             body.cancelForm();
@@ -690,11 +702,11 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             const snap = body.snapshot();
             if (snap.libraryForm?.kind === "action" && snap.libraryForm.templateId === actionId) {
                 body.cancelLibraryForeground();
-            } else if (!body.enterLibraryAction(actionId, { priority: 0, ignorePolicy: true })) {
+            } else if (!body.enterLibraryAction(actionId, DEBUG_ACTION_OPTIONS)) {
                 body.recordReject("library_action_rejected", "当前无法播放动作（可能被更高优先级或无形占用）");
             }
         } else if (target.hasAttribute("data-bd-speech")) {
-            body.setSpeechActive(body.snapshot().speechActive !== true);
+            body.setSpeechActive(body.snapshot().speechSource !== "preview");
         } else if (target.hasAttribute("data-bd-library-cancel")) {
             body.cancelLibraryForeground();
         } else if (target.hasAttribute("data-bd-face")) {

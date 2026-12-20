@@ -11,12 +11,14 @@ import type {ProfileName} from "../tether/dynamics/types";
 import { isDynamicForm } from "./form-plan";
 import { librarySpeechInfo, resolveLegacyFormAlias } from "./form-library";
 import { shapeEvent, type ShapeStart } from "./action-log";
+import type { BodyRequestOptions, BodyRequestSource } from "./types";
 
 export interface BodyCommand {
     kind: string;
     id: string;
     priority?: number;
     source?: string;
+    allowPreempt?: boolean;
 }
 
 export interface BodyEvent {
@@ -196,6 +198,15 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
     const id = String(cmd?.id || "").trim();
     if (!kind || !id) return {ok: false};
     const priority = typeof cmd.priority === "number" && Number.isFinite(cmd.priority) ? cmd.priority : 0;
+    // 只有显式标注 debug 来源的请求才可抢占当前前景；其余一律按手动请求处理（忙时入队，绝不抢占）。
+    const source: BodyRequestSource = cmd.source === "debug" ? "debug" : "manual";
+    const allowPreempt = cmd.source === "debug" && cmd.allowPreempt === true;
+    const requestOptions: BodyRequestOptions = {
+        priority,
+        source,
+        allowPreempt,
+        ...(source === "debug" ? { ignorePolicy: true } : {}),
+    };
     const clear = id === "none" || id === "off" || id === "cancel";
     const body = stage.body();
     const reject = (code: string, reason: string): ApplyBodyResult => {
@@ -217,7 +228,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
         case "spirit": {
             const emotion = resolveEmotionSpirit(stage, id);
             if (emotion) {
-                if (!body.requestEmotionSpirit(emotion.id, {priority})) {
+                if (!body.requestEmotionSpirit(emotion.id, requestOptions)) {
                     return reject("emotion_switch_rejected", "当前无法切换到该情绪神");
                 }
                 body.clearReject();
@@ -248,7 +259,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
             if (legacy?.kind === "action") {
                 const action = body.libraryActionList().find((a) => a.id === legacy.targetId && a.allowed);
                 if (!action) return reject("unknown_action", "当前神/档位没有这个动作");
-                if (!body.enterLibraryAction(action.id, {priority})) {
+                if (!body.enterLibraryAction(action.id, requestOptions)) {
                     return reject("action_rejected", "当前无法进入该动作");
                 }
                 body.clearReject();
@@ -257,7 +268,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
             if (legacy?.kind === "emotion") {
                 const emotion = resolveEmotionSpirit(stage, legacy.targetId);
                 if (!emotion) return reject("unknown_spirit", "没有这个神");
-                if (!body.requestEmotionSpirit(emotion.id, {priority})) {
+                if (!body.requestEmotionSpirit(emotion.id, requestOptions)) {
                     return reject("emotion_switch_rejected", "当前无法切换到该情绪神");
                 }
                 body.clearReject();
@@ -265,7 +276,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
             }
             const form = resolveForm(stage, id);
             if (!form) return {ok: false};
-            if (!body.enterForm(form.id, {priority})) return {ok: false};
+            if (!body.enterForm(form.id, requestOptions)) return {ok: false};
             return shapeResult("form", form.id);
         }
         case "action": {
@@ -277,7 +288,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
             }
             const action = body.libraryActionList().find((a) => a.id === id && a.allowed);
             if (!action) return reject("unknown_action", "当前神/档位没有这个动作");
-            if (!body.enterLibraryAction(action.id, {priority})) {
+            if (!body.enterLibraryAction(action.id, requestOptions)) {
                 return reject("action_rejected", "当前无法进入该动作");
             }
             body.clearReject();
