@@ -189,7 +189,10 @@ func (k *Kernel) SetBodyEmitter(fn func(BodyCommand)) {
 }
 
 // BodyReport stores the renderer's latest snapshot/vocabulary and applies an
-// optional execution event to the two resident body slots.
+// optional 形 execution event to the two resident body slots. Snapshot/vocabulary
+// always sync (so state changes are visible to the debug view), but only real
+// foreground 形 events may enter the context and produce a [身体] Hub line;
+// state changes such as 神/风格/表情/姿态/档位/上线 are dropped here as a guard.
 func (k *Kernel) BodyReport(report BodyReport) bool {
 	if k == nil {
 		return false
@@ -197,7 +200,7 @@ func (k *Kernel) BodyReport(report BodyReport) bool {
 	snapshot := cleanBodySnapshot(report.Snapshot)
 	vocab := cleanBodyVocabulary(report.Vocabulary)
 	var ev *BodyEvent
-	if report.Event != nil && strings.TrimSpace(report.Event.Label) != "" {
+	if report.Event != nil && strings.TrimSpace(report.Event.Label) != "" && isShapeBodyEvent(*report.Event) {
 		copyEv := *report.Event
 		if copyEv.At.IsZero() {
 			copyEv.At = time.Now()

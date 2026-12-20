@@ -20,6 +20,7 @@ import {
     type VisualSpiritSelection,
 } from "./behavior";
 import { createDebugEmotionValues, type DebugEmotionKey, type DebugEmotionValues } from "./debug-emotion";
+import type { ShapeStart } from "./action-log";
 import { buildManagedDofs, normFromValue, writeNormTargets, type ManagedDof } from "./managed";
 import { buildCaseFormNorms, buildSpiritBaseNorms, buildLegacyNorms } from "./legacy-plan";
 import {
@@ -207,6 +208,8 @@ export class BodyRuntime {
     private soloSavedForm: ActiveForm | null = null;
     private libraryForeground: LibraryForegroundState | null = null;
     private libraryPending: LibraryPendingSwitch | null = null;
+    /** 真实开始的前景形（仅“形”）；由 BodyBridge 取走生成 [身体] 日志。取消/自然结束/顶替不记录。 */
+    private shapeStarts: ShapeStart[] = [];
     private speechWanted = false;
     private speechOverlay: SpeechOverlay | null = null;
     private readonly calmActionRange: [number, number];
@@ -1872,6 +1875,16 @@ export class BodyRuntime {
         const fg = this.libraryForeground;
         return fg ? {formId: fg.formId, templateId: fg.templateId, kind: fg.kind, label: fg.label} : null;
     }
+    /** 取走自上次调用以来真正开始的形（按启动顺序）；供桥按“最新一条”生成日志。 */
+    takeShapeStarts(): ShapeStart[] {
+        const starts = this.shapeStarts;
+        this.shapeStarts = [];
+        return starts;
+    }
+    /** 最近一次真实开始的形，不移除队列；供命令结果复用同一条事件，避免文案/ID 分叉。 */
+    lastShapeStart(): ShapeStart | null {
+        return this.shapeStarts.length > 0 ? this.shapeStarts[this.shapeStarts.length - 1] : null;
+    }
     private librarySpiritId(): string | null {
         if (this.lowState || this.libraryForeground?.wasLowState) return null;
         if (this.visualEmotionId) return this.visualEmotionId;
@@ -1904,6 +1917,21 @@ export class BodyRuntime {
         this.applyVisualSpiritOverride(compiled.visualSpirit ?? null);
         this.apply();
         this.beginFormMotion(this.activeForm);
+        if (compiled.kind === "action") {
+            // 只有这里（以及下方显式 legacy form 分支）是形真正开始的地方；情绪神/风格神切换、动态形轮播、
+            // 自动选神、取消/完成都不记录日志事件。
+            const info = this.libraryActionList({ ignorePolicy: true }).find((a) => a.id === compiled.templateId);
+            this.shapeStarts.push({
+                kind: "action",
+                id: compiled.templateId,
+                label: compiled.label,
+                ...(compiled.category ? {category: compiled.category} : {}),
+                ...(info?.summary ? {summary: info.summary} : {}),
+                ...(compiled.visualSpirit ? {visualSpirit: compiled.visualSpirit} : {}),
+                ...(this.emotionId ? {emotionId: this.emotionId} : {}),
+                ...(this.spiritId ? {styleId: this.spiritId} : {}),
+            });
+        }
         return true;
     }
     enterForm(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
@@ -1951,6 +1979,16 @@ export class BodyRuntime {
         this.caseRuntime.clear();
         this.apply();
         this.beginFormMotion(this.activeForm);
+        // 显式 legacy 静态形才算形；动态形（natural_flow 等）是持续状态，不记日志。
+        if (!isDynamicForm(form)) {
+            this.shapeStarts.push({
+                kind: "form",
+                id: form.id,
+                label: form.label || form.id,
+                ...(this.emotionId ? {emotionId: this.emotionId} : {}),
+                ...(this.spiritId ? {styleId: this.spiritId} : {}),
+            });
+        }
         return true;
     }
     cancelForm(): boolean {

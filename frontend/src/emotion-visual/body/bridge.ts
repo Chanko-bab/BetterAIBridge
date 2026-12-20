@@ -2,13 +2,15 @@
  * 职责：Go↔TS 身体桥，上报舞台词汇/快照并执行内核身体命令。
  * 为什么是一个概念：词汇表、快照与命令都服务于同一条“内核 ↔ 身体状态”同步链路；
  * 命令校验与动作执行仍委托 BodyRuntime（优先级、fromSpirit、资产降级都在那里）。
- * 边界：词汇表只报此刻真正存在的资产；事件只报可读短句，供 prompt 的“刚刚/现在”两行使用。
+ * 边界：词汇表只报此刻真正存在的资产；事件只在“形”真正开始时由 BodyRuntime 记录，
+ *       再翻译成具体行为短句供日志与 prompt 的“刚刚/现在”两行使用。神/风格/表情/姿态/档位等状态变化不产生事件。
  */
 
 import type {Live2DStageHandle} from "../../live2d/types";
 import type {ProfileName} from "../tether/dynamics/types";
 import { isDynamicForm } from "./form-plan";
 import { librarySpeechInfo, resolveLegacyFormAlias } from "./form-library";
+import { shapeEvent, type ShapeStart } from "./action-log";
 
 export interface BodyCommand {
     kind: string;
@@ -182,18 +184,11 @@ function resolveFace(stage: Live2DStageHandle, id: string) {
     return cat.faces.find((f) => f.id === id || (f.aliases || []).includes(id));
 }
 
-function spiritEvent(stage: Live2DStageHandle, spiritId: string): BodyEvent {
-    const emotion = resolveEmotionSpirit(stage, spiritId);
-    if (emotion) return {id: `spirit:${emotion.id}`, label: `换成${emotion.label}的神情`};
-    const spirit = resolveSpirit(stage, spiritId);
-    return {id: `spirit:${spiritId}`, label: spirit ? `摆出${spirit.label}的姿态` : "换了个姿态"};
-}
-
-function exprLabel(stage: Live2DStageHandle, id: string): string {
-    return stage.expressions().find((e) => e.id === id)?.label || id;
-}
-
-/** 应用一条身体命令；只做本地执行，上报由调用方负责。 */
+/**
+ * 应用一条身体命令；只做本地执行，上报由调用方负责。
+ * 只有真正启动前景形的命令才返回 event（取自 BodyRuntime 的形起点，文案与桥上报一致）；
+ * 换神/下位神/脸/自带表情/动作/说话/档位、取消与清空都不产生 [身体] 日志事件。
+ */
 export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): ApplyBodyResult {
     const rawKind = String(cmd?.kind || "").toLowerCase().trim();
     // Deprecated alias: older kernels emitted <<body:god:...>>; accept inbound only.
@@ -207,6 +202,13 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
         body.recordReject(code, reason);
         return {ok: false, code, reason};
     };
+    const shapeResult = (shapeKind: "action" | "form", shapeId: string): ApplyBodyResult => {
+        const start = body.lastShapeStart();
+        return {
+            ok: true,
+            ...(start && start.kind === shapeKind && start.id === shapeId ? {event: shapeEvent(start)} : {}),
+        };
+    };
     if (body.isTransitioning() && kind !== "spirit") {
         return reject("body_busy_transition", "换神过渡中，暂不接受其他身体命令");
     }
@@ -219,7 +221,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
                     return reject("emotion_switch_rejected", "当前无法切换到该情绪神");
                 }
                 body.clearReject();
-                return {ok: true, event: spiritEvent(stage, emotion.id)};
+                return {ok: true};
             }
             const spirit = resolveSpirit(stage, id);
             if (!spirit) return reject("unknown_spirit", "没有这个神");
@@ -227,20 +229,20 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
                 return reject("spirit_switch_rejected", "当前无法切换到该风格神");
             }
             body.clearReject();
-            return {ok: true, event: spiritEvent(stage, body.snapshot().spirit)};
+            return {ok: true};
         }
         case "lower": {
             const lower = resolveLowerSpirit(stage, id);
             if (!lower) return {ok: false};
             if (!body.setLowerSpirit(lower.id, {priority})) return {ok: false};
-            return {ok: true, event: spiritEvent(stage, body.snapshot().spirit)};
+            return {ok: true};
         }
         case "form": {
             if (clear) {
                 const before = body.snapshot();
                 if (!before.form) return {ok: true};
                 if (!body.cancelForm()) return {ok: false};
-                return {ok: true, event: spiritEvent(stage, body.snapshot().spirit)};
+                return {ok: true};
             }
             const legacy = resolveLegacyFormAlias(id);
             if (legacy?.kind === "action") {
@@ -250,7 +252,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
                     return reject("action_rejected", "当前无法进入该动作");
                 }
                 body.clearReject();
-                return {ok: true, event: {id: `action:${action.id}`, label: `做出${action.label}的动作`}};
+                return shapeResult("action", action.id);
             }
             if (legacy?.kind === "emotion") {
                 const emotion = resolveEmotionSpirit(stage, legacy.targetId);
@@ -259,19 +261,19 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
                     return reject("emotion_switch_rejected", "当前无法切换到该情绪神");
                 }
                 body.clearReject();
-                return {ok: true, event: spiritEvent(stage, emotion.id)};
+                return {ok: true};
             }
             const form = resolveForm(stage, id);
             if (!form) return {ok: false};
             if (!body.enterForm(form.id, {priority})) return {ok: false};
-            return {ok: true, event: {id: `form:${form.id}`, label: form.label || form.id}};
+            return shapeResult("form", form.id);
         }
         case "action": {
             if (clear) {
                 const before = body.libraryForegroundSnapshot();
                 if (!before) return {ok: true};
                 if (!body.cancelLibraryForeground()) return {ok: false};
-                return {ok: true, event: {id: "action:none", label: "收起了动作"}};
+                return {ok: true};
             }
             const action = body.libraryActionList().find((a) => a.id === id && a.allowed);
             if (!action) return reject("unknown_action", "当前神/档位没有这个动作");
@@ -279,7 +281,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
                 return reject("action_rejected", "当前无法进入该动作");
             }
             body.clearReject();
-            return {ok: true, event: {id: `action:${action.id}`, label: `做出${action.label}的动作`}};
+            return shapeResult("action", action.id);
         }
         case "speech": {
             const on = id === "on" || id === "start" || id === "true";
@@ -288,34 +290,29 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
             }
             if (!body.setSpeechActive(on)) return reject("speech_rejected", "当前无法开启说话叠加层");
             body.clearReject();
-            return {
-                ok: true,
-                ...(on ? {event: {id: "speech:on", label: "开始说话"}} : {}),
-            };
+            return {ok: true};
         }
         case "face": {
             if (clear) {
-                const before = body.snapshot().face;
                 if (!body.setFace(null)) return {ok: false};
-                return {ok: true, ...(before ? {event: {id: "face:none", label: "收起了表情"}} : {})};
+                return {ok: true};
             }
             const face = resolveFace(stage, id);
             if (!face) return {ok: false};
             if (!body.setFace(face.id)) return {ok: false};
-            return {ok: true, event: {id: `face:${face.id}`, label: face.label || face.id}};
+            return {ok: true};
         }
         case "expr": {
             if (clear) {
-                const before = body.snapshot().expressionAsset;
                 if (!body.setExpressionAsset(null, {priority})) return {ok: false};
-                return {ok: true, ...(before ? {event: {id: "expr:none", label: "收起了表情"}} : {})};
+                return {ok: true};
             }
             if (!body.setExpressionAsset(id, {priority})) return {ok: false};
-            return {ok: true, event: {id: `expr:${id}`, label: `做出${exprLabel(stage, id)}的表情`}};
+            return {ok: true};
         }
         case "motion": {
             if (!body.playMotionAsset(id, {priority})) return {ok: false};
-            return {ok: true, event: {id: `motion:${id}`, label: "做了个动作"}};
+            return {ok: true};
         }
         case "profile": {
             if (id !== "realistic" && id !== "anime" && id !== "streamer") return {ok: false};
@@ -342,7 +339,11 @@ function stateKey(s: BodySnapshotPayload): string {
     ]);
 }
 
-/** 身体桥实例：启动后立即上报一次，之后轮询快照变化并 POST；命令应用后立刻附加事件上报。 */
+/**
+ * 身体桥实例：启动后立即上报一次，之后轮询快照变化并 POST。
+ * 日志事件只来自 BodyRuntime 记录的“形起点”：自动动作/命令动作/手动动作一视同仁；
+ * 轮询只同步快照与词汇，不再从状态差异推断事件。同一上报窗口只发送最新一条形事件，避免陈旧动作刷屏。
+ */
 export class BodyBridge {
     private readonly stage: Live2DStageHandle;
     private readonly resolveBase: () => Promise<string> | string;
@@ -356,7 +357,8 @@ export class BodyBridge {
     private pendingFlush: {force: boolean; event?: BodyEvent} | null = null;
     private basePromise: Promise<string> | null = null;
     private lastSentKey = "";
-    private lastSentSnapshot: BodySnapshotPayload | null = null;
+    /** 上一次形事件上报失败时保留，待下次上报重试；新形事件会覆盖它。 */
+    private retryEvent?: BodyEvent;
 
     constructor(options: BodyBridgeOptions) {
         this.stage = options.stage;
@@ -368,6 +370,8 @@ export class BodyBridge {
 
     start(): void {
         if (this.stopped || this.timer !== null) return;
+        // 桥启动前已存在的形起点（如更早的预览/独立调用）不补记日志；首次上报只同步快照与词汇。
+        this.discardShapeStarts();
         void this.flush(true);
         this.timer = setInterval(() => {
             void this.flush(false);
@@ -385,18 +389,23 @@ export class BodyBridge {
     /** 调试预览期间暂停上报与命令处理，关闭后强制同步一次。 */
     suspend(): void {
         this.suspended = true;
+        this.pendingFlush = null;
+        this.discardShapeStarts();
     }
 
     resume(): void {
         if (!this.suspended) return;
         this.suspended = false;
+        // 调试预览期间点选的形不进入真实日志；恢复后只强制同步快照。
+        this.discardShapeStarts();
         void this.flush(true);
     }
 
     async handleCommand(cmd: BodyCommand): Promise<boolean> {
         if (this.stopped || this.suspended) return false;
         const result = applyBodyCommand(this.stage, cmd);
-        if (result.ok) await this.flush(true, result.event);
+        // 形事件统一从 BodyRuntime 的形起点队列取，命令结果里的 event 仅给直接调用方使用，避免重复上报。
+        if (result.ok) await this.flush(true);
         if (!result.ok && result.code && typeof globalThis.dispatchEvent === "function") {
             globalThis.dispatchEvent(new CustomEvent("body:rejected", {
                 detail: {
@@ -409,15 +418,9 @@ export class BodyBridge {
         return result.ok;
     }
 
-    /** 立即上报（测试与启动时用）；force=false 时仅在快照变化时发送。 */
+    /** 立即上报（测试与启动时用）；force=false 时仅在快照变化或出现新的形起点时发送。 */
     async flush(force = true, event?: BodyEvent): Promise<void> {
         if (this.stopped || this.suspended) return;
-        const snapshot = buildBodySnapshot(this.stage);
-        const key = stateKey(snapshot);
-        const prev = this.lastSentSnapshot;
-        let outEvent = event;
-        if (!outEvent && !force && key !== this.lastSentKey) outEvent = this.deriveEvent(prev, snapshot);
-        if (!force && !outEvent && key === this.lastSentKey) return;
         if (this.reporting) {
             this.pendingFlush = {
                 force: (this.pendingFlush?.force ?? false) || force,
@@ -425,6 +428,13 @@ export class BodyBridge {
             };
             return;
         }
+        const snapshot = buildBodySnapshot(this.stage);
+        const key = stateKey(snapshot);
+        // 只取真正开始的形；多个形在同一上报窗口内发生时取最新一条（被顶替/取消/自然结束的形不记日志）。
+        const starts = this.takeShapeStarts();
+        const shape = starts.length > 0 ? shapeEvent(starts[starts.length - 1]) : undefined;
+        const outEvent = event ?? shape ?? this.retryEvent;
+        if (!force && !outEvent && key === this.lastSentKey) return;
         this.reporting = true;
         try {
             const payload: BodyReportPayload = {
@@ -434,8 +444,9 @@ export class BodyBridge {
             };
             await this.post(payload);
             this.lastSentKey = key;
-            this.lastSentSnapshot = snapshot;
+            this.retryEvent = undefined;
         } catch (err) {
+            if (outEvent) this.retryEvent = outEvent;
             this.onError?.(err);
         } finally {
             this.reporting = false;
@@ -447,23 +458,13 @@ export class BodyBridge {
         }
     }
 
-    private deriveEvent(prev: BodySnapshotPayload | null, cur: BodySnapshotPayload): BodyEvent | undefined {
-        if (!prev) return undefined;
-        if (prev.spirit !== cur.spirit) return spiritEvent(this.stage, cur.spirit);
-        if (prev.style !== cur.style || JSON.stringify(prev.lowerSpirits) !== JSON.stringify(cur.lowerSpirits)) {
-            return spiritEvent(this.stage, cur.emotionSpirit ?? cur.spirit);
-        }
-        if (prev.form && !cur.form) return spiritEvent(this.stage, cur.spirit);
-        if (prev.face !== cur.face) {
-            if (!cur.face) return {id: "face:none", label: "收起了表情"};
-            return {id: `face:${cur.face}`, label: resolveFace(this.stage, cur.face)?.label || cur.face};
-        }
-        if (prev.expressionAsset !== cur.expressionAsset) {
-            if (!cur.expressionAsset) return {id: "expr:none", label: "收起了表情"};
-            return {id: `expr:${cur.expressionAsset}`, label: `做出${exprLabel(this.stage, cur.expressionAsset)}的表情`};
-        }
-        if (prev.profile !== cur.profile) return {id: `profile:${cur.profile}`, label: "换了个状态"};
-        return undefined;
+    private takeShapeStarts(): ShapeStart[] {
+        const body = this.stage.body() as unknown as { takeShapeStarts?: () => ShapeStart[] };
+        return typeof body.takeShapeStarts === "function" ? body.takeShapeStarts() : [];
+    }
+
+    private discardShapeStarts(): void {
+        this.takeShapeStarts();
     }
 
     private async base(): Promise<string> {

@@ -13,14 +13,44 @@ const (
 	bodyDebounceWindow = 2 * time.Second
 )
 
-// BodyEvent is an execution fact reported by the renderer's BodyRuntime.
-// Label is the short, already-humanized phrase (神/形/表情/动作), never a raw
-// parameter dump. Scene is the place the event happened in.
+// BodyEvent is an execution fact for a foreground 形 (action/form) actually
+// started by the renderer's BodyRuntime. Label is a concrete, already-humanized
+// behavior sentence such as “高兴地点了点头。”, never a raw parameter dump or a
+// state-change phrase (神/风格/表情/姿态/档位/上线 are not 形). Scene is the place
+// the event happened in.
 type BodyEvent struct {
 	ID    string    `json:"id,omitempty"`
 	Label string    `json:"label"`
 	Scene string    `json:"scene,omitempty"`
 	At    time.Time `json:"at,omitempty"`
+}
+
+// bodyShapePrefixes are the only BodyEvent ID families that describe an actual
+// foreground 形: a library action template or an explicit static legacy form.
+// 神/风格/下位神/脸/自带表情/动作资产/说话/档位/上线 are state changes, not 形.
+var bodyShapePrefixes = []string{"action:", "form:"}
+
+// bodyNonShapeSuffixes are command/clear tokens that never denote a real 形.
+var bodyNonShapeSuffixes = map[string]bool{
+	"": true, "none": true, "off": true, "on": true, "cancel": true, "stop": true, "clear": true,
+}
+
+// isShapeBodyEvent reports whether ev is an execution fact for a real foreground
+// 形. Only action:/form: IDs with a concrete target pass; state changes, control
+// tokens and unknown ID families are rejected before they can reach the Hub.
+func isShapeBodyEvent(ev BodyEvent) bool {
+	id := strings.ToLower(strings.TrimSpace(ev.ID))
+	for _, prefix := range bodyShapePrefixes {
+		if !strings.HasPrefix(id, prefix) {
+			continue
+		}
+		suffix := strings.TrimPrefix(id, prefix)
+		if bodyNonShapeSuffixes[suffix] || strings.ContainsAny(suffix, " \t\r\n") {
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 // BodyLine is one resident body behavior line.
@@ -136,9 +166,10 @@ func (b *BodyContext) PromptBlock() string {
 	return out.String()
 }
 
-// BodyEvent applies an execution event to the kernel's body context.
+// BodyEvent applies an execution event for a real foreground 形 to the kernel's
+// body context. Non-形 events (state changes, clears, unknown IDs) are ignored.
 func (k *Kernel) BodyEvent(ev BodyEvent) bool {
-	if k == nil || k.body == nil {
+	if k == nil || k.body == nil || !isShapeBodyEvent(ev) || strings.TrimSpace(ev.Label) == "" {
 		return false
 	}
 	return k.body.Apply(ev)

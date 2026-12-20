@@ -13,7 +13,7 @@ import (
 func TestBodyBehaviorDoesNotWriteMemory(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
 	report := sampleBodyReport()
-	report.Event = &BodyEvent{ID: "action:small_nod", Label: "轻点头", Scene: "房间"}
+	report.Event = &BodyEvent{ID: "action:small_nod", Label: "高兴地点了点头。", Scene: "房间"}
 	if !k.BodyReport(report) {
 		t.Fatal("事件应被身体上下文接受")
 	}
@@ -36,7 +36,7 @@ func TestBodyBehaviorDoesNotWriteMemory(t *testing.T) {
 			return nil
 		}
 		b, _ := os.ReadFile(path)
-		if strings.Contains(string(b), "轻点头") {
+		if strings.Contains(string(b), "高兴地点了点头") {
 			t.Errorf("身体行为写进了记忆文件 %s", path)
 		}
 		return nil
@@ -116,7 +116,7 @@ func TestBodyEventDedupOneHubLine(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
 	report := sampleBodyReport()
 	at := time.Now()
-	report.Event = &BodyEvent{ID: "action:small_nod", Label: "轻点头", Scene: "房间", At: at}
+	report.Event = &BodyEvent{ID: "action:small_nod", Label: "高兴地点了点头。", Scene: "房间", At: at}
 	if !k.BodyReport(report) {
 		t.Fatal("首个事件应记录")
 	}
@@ -126,7 +126,7 @@ func TestBodyEventDedupOneHubLine(t *testing.T) {
 	}
 	count := 0
 	for _, e := range k.hub.Recent(20) {
-		if e.Function == FuncBody && e.Text == "轻点头" {
+		if e.Function == FuncBody && e.Text == "高兴地点了点头。" {
 			count++
 		}
 	}

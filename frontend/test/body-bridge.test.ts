@@ -132,36 +132,41 @@ describe("身体命令应用", () => {
         expect(body.snapshot().speechOverlay).toBeUndefined();
     });
 
-    it("神/形/脸/自带表情/动作/档位都走 BodyRuntime 并给出可读事件", async () => {
+    it("只有形返回具体行为事件；神/脸/自带表情/动作/档位只执行、不产生身体日志事件", async () => {
         const { stage, body, setDynamicsProfile, assets } = fakeStage();
-        expect(applyBodyCommand(stage, { kind: "spirit", id: "confident", priority: 2 }).ok).toBe(true);
+        const spirit = applyBodyCommand(stage, { kind: "spirit", id: "confident", priority: 2 });
+        expect(spirit.ok).toBe(true);
+        expect(spirit.event).toBeUndefined();
         expect(body.snapshot().spirit).toBe("confident");
 
         const form = applyBodyCommand(stage, { kind: "form", id: "stand_tall", priority: 2 });
         expect(form.ok).toBe(true);
         expect(form.event?.id).toBe("action:stand_tall");
-        expect(form.event?.label).toContain("站直");
+        expect(form.event?.label).toBe("自信地挺直了身子。");
 
         const face = applyBodyCommand(stage, { kind: "face", id: "blush", priority: 2 });
         expect(face.ok).toBe(true);
-        expect(face.event?.label).toBe("脸红");
+        expect(face.event).toBeUndefined();
+        expect(body.snapshot().face).toBe("blush");
 
         const expr = applyBodyCommand(stage, { kind: "expr", id: "smile", priority: 2 });
         expect(expr.ok).toBe(true);
-        expect(expr.event?.label).toContain("微笑");
+        expect(expr.event).toBeUndefined();
         expect(body.snapshot().expressionAsset).toBe("smile");
 
         const exprOff = applyBodyCommand(stage, { kind: "expr", id: "none", priority: 2 });
         expect(exprOff.ok).toBe(true);
-        expect(exprOff.event?.label).toBe("收起了表情");
+        expect(exprOff.event).toBeUndefined();
         expect(body.snapshot().expressionAsset).toBeNull();
 
         const motion = applyBodyCommand(stage, { kind: "motion", id: "wave:0", priority: 2 });
         expect(motion.ok).toBe(true);
+        expect(motion.event).toBeUndefined();
         expect(assets.played).toContain("wave:0");
 
         const profile = applyBodyCommand(stage, { kind: "profile", id: "realistic", priority: 2 });
         expect(profile.ok).toBe(true);
+        expect(profile.event).toBeUndefined();
         expect(setDynamicsProfile).toHaveBeenCalledWith("realistic");
         expect(body.snapshot().profile).toBe("realistic");
     });
@@ -211,7 +216,8 @@ describe("BodyBridge 上报", () => {
 
             expect(await bridge.handleCommand({ kind: "spirit", id: "confident", priority: 0, source: "active" })).toBe(true);
             expect(calls).toHaveLength(2);
-            expect((calls[1].payload.event as { label: string }).label).toBe("摆出自信的姿态");
+            // 换神只同步状态，不产生 [身体] 事件
+            expect(calls[1].payload.event).toBeUndefined();
             expect((calls[1].payload.snapshot as { spirit: string }).spirit).toBe("confident");
             // 命令后快照变了，最后一次 key 已记录
             await bridge.flush(false);
@@ -219,14 +225,20 @@ describe("BodyBridge 上报", () => {
 
             expect(await bridge.handleCommand({ kind: "form", id: "stand_tall", priority: 0 })).toBe(true);
             expect(body.snapshot().form).toBe("lib_action_stand_tall");
+            expect(calls).toHaveLength(3);
+            expect(calls[2].payload.event).toEqual({ id: "action:stand_tall", label: "自信地挺直了身子。" });
             body.tick(1700);
             expect(body.snapshot().form).toBeNull();
-            // 自然完成：轮询发现变化并自动补事件（离开 confident，回到 neutral）
+            // 自然完成：只同步快照，不补任何“换神/收起”类事件
             await bridge.flush(false);
             expect(calls).toHaveLength(4);
-            expect(calls[3].payload.event).toBeTruthy();
+            expect(calls[3].payload.event).toBeUndefined();
             expect((calls[3].payload.snapshot as { spirit: string }).spirit).toBe("confident");
-            expect((calls[3].payload.event as { label: string }).label).toBe("摆出自信的姿态");
+            expect((calls[3].payload.snapshot as { form: string }).form).toBe("");
+            const labels = calls.map((c) => String((c.payload.event as { label?: string } | undefined)?.label ?? ""));
+            for (const label of labels) {
+                expect(label).not.toMatch(/换成|神情|姿态|换了个|收起了|做出|上线了/);
+            }
         } finally {
             bridge.stop();
         }

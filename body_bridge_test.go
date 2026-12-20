@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -56,9 +57,9 @@ func TestBodyReportStoresStateAndAppliesEvent(t *testing.T) {
 	k := &Kernel{body: NewBodyContext()}
 	report := sampleBodyReport()
 	report.Snapshot.Spirit = "confident"
-	report.Event = &BodyEvent{ID: "spirit:confident", Label: "摆出自信的姿态"}
+	report.Event = &BodyEvent{ID: "action:stand_tall", Label: "自信地挺直了身子。"}
 	if !k.BodyReport(report) {
-		t.Fatal("事件应被 BodyContext 接受")
+		t.Fatal("真实形事件应被 BodyContext 接受")
 	}
 	state := k.BodyState()
 	if state["loaded"] != true {
@@ -69,7 +70,7 @@ func TestBodyReportStoresStateAndAppliesEvent(t *testing.T) {
 		t.Fatalf("快照未保存：%+v", snapshot)
 	}
 	slots := state["slots"].(map[string]string)
-	if slots["newer"] != "摆出自信的姿态" || slots["older"] != "" {
+	if slots["newer"] != "自信地挺直了身子。" || slots["older"] != "" {
 		t.Fatalf("两槽不对：%+v", slots)
 	}
 }
@@ -77,14 +78,14 @@ func TestBodyReportStoresStateAndAppliesEvent(t *testing.T) {
 func TestBodyReportRecordsBodyEvent(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
 	report := sampleBodyReport()
-	report.Event = &BodyEvent{ID: "action:small_nod", Label: "轻点头", Scene: "房间"}
+	report.Event = &BodyEvent{ID: "action:small_nod", Label: "高兴地点了点头。", Scene: "房间"}
 	before := len(k.hub.Recent(100))
 	if !k.BodyReport(report) {
 		t.Fatal("首个事件应生效")
 	}
 	state := k.BodyState()
 	lines := state["slots"].(map[string]string)
-	if !strings.Contains(lines["newer"], "轻点头") {
+	if lines["newer"] != "高兴地点了点头。" {
 		t.Fatalf("missing line: %+v", lines)
 	}
 	events := k.hub.Recent(100)
@@ -92,7 +93,7 @@ func TestBodyReportRecordsBodyEvent(t *testing.T) {
 		t.Fatalf("应写入一条 [身体] Hub 事件，得到 %d 条", len(events)-before)
 	}
 	last := events[len(events)-1]
-	if last.Function != FuncBody || last.Text != "轻点头" || last.Actor != ActorAgent ||
+	if last.Function != FuncBody || last.Text != "高兴地点了点头。" || last.Actor != ActorAgent ||
 		last.Knowledge != KnowledgeInteroception || last.Memory != MemorySkip ||
 		last.Source != "body" || last.Intent != IntentHint {
 		t.Fatalf("Hub 事件字段不对：%+v", last)
@@ -103,6 +104,97 @@ func TestBodyReportRecordsBodyEvent(t *testing.T) {
 	}
 	if got := len(k.hub.Recent(100)); got != before+1 {
 		t.Fatalf("被合并事件不应写 Hub，当前 %d", got)
+	}
+}
+
+// 非形变化（换神/风格/表情/姿态/档位/说话/清空/上线）只同步快照与词表，
+// 不进入身体槽，也不产生任何 [身体] Hub 行；真实形事件才写入。
+func TestBodyReportDropsNonShapeEvents(t *testing.T) {
+	nonShape := []BodyEvent{
+		{ID: "spirit:calm", Label: "换成平静（状态）的神情"},
+		{ID: "spirit:joy", Label: "换成喜悦的神情"},
+		{ID: "spirit:confident", Label: "摆出自信的姿态"},
+		{ID: "style:playful", Label: "换了个姿态"},
+		{ID: "lower:joy_expr_pleasing", Label: "换成喜悦·抬眼陪笑的神情"},
+		{ID: "face:soft_smile", Label: "浅笑"},
+		{ID: "face:none", Label: "收起了表情"},
+		{ID: "expr:smile", Label: "做出微笑的表情"},
+		{ID: "expr:none", Label: "收起了表情"},
+		{ID: "motion:wave", Label: "做了个动作"},
+		{ID: "speech:on", Label: "开始说话"},
+		{ID: "profile:realistic", Label: "换了个状态"},
+		{ID: "action:none", Label: "收起了动作"},
+		{ID: "action:off", Label: "停止动作"},
+		{ID: "form:none", Label: "收起了形"},
+		{ID: "", Label: "上线了"},
+		{ID: "上线了", Label: "上线了"},
+		{ID: "action:", Label: "空动作"},
+		{ID: "form:   ", Label: "空形"},
+		{ID: "action: small_nod", Label: "带空格的形"},
+		{ID: "action:small_nod extra", Label: "带空格的形"},
+	}
+	for _, ev := range nonShape {
+		k := newTestKernel(t, "阿辰")
+		beforeHub := len(k.hub.Recent(1000))
+		olderBefore, newerBefore := k.body.Slots()
+		report := sampleBodyReport()
+		report.Snapshot.Spirit = "calm"
+		report.Event = &BodyEvent{ID: ev.ID, Label: ev.Label, Scene: ev.Scene}
+		if k.BodyReport(report) {
+			t.Errorf("非形事件不应被接受：%+v", ev)
+		}
+		if got := len(k.hub.Recent(1000)); got != beforeHub {
+			t.Errorf("非形事件不应写 Hub（%+v）：新增 %d 条", ev, got-beforeHub)
+		}
+		older, newer := k.body.Slots()
+		if older != olderBefore || newer != newerBefore {
+			t.Errorf("非形事件不应进身体槽（%+v）：(%q,%q) -> (%q,%q)", ev, olderBefore, newerBefore, older, newer)
+		}
+		state := k.BodyState()
+		if state["loaded"] != true {
+			t.Errorf("非形报告仍应保存 loaded：%+v", ev)
+		}
+		if snap := state["snapshot"].(BodySnapshot); snap.Spirit != "calm" {
+			t.Errorf("非形报告仍应同步快照：%+v -> %+v", ev, snap)
+		}
+	}
+}
+
+func TestBodyReportAcceptsOnlyActionOrStaticFormAsShape(t *testing.T) {
+	k := newTestKernel(t, "阿辰")
+	before := len(k.hub.Recent(1000))
+	for i, ev := range []BodyEvent{
+		{ID: "action:small_nod", Label: "高兴地点了点头。"},
+		{ID: "form:stand_tall", Label: "自信地挺直了身子。"},
+		{ID: "ACTION:float_down", Label: "失落地垂头。"},
+	} {
+		report := sampleBodyReport()
+		ev.Scene = "房间"
+		ev.At = time.Now().Add(time.Duration(i) * 3 * time.Second)
+		report.Event = &ev
+		if !k.BodyReport(report) {
+			t.Fatalf("真实形事件应被接受：%+v", ev)
+		}
+	}
+	if got := len(k.hub.Recent(1000)); got != before+3 {
+		t.Fatalf("三条真实形事件应写三条 Hub，实际新增 %d", got-before)
+	}
+	older, newer := k.body.Slots()
+	if older != "自信地挺直了身子。" || newer != "失落地垂头。" {
+		t.Fatalf("身体槽应保留最近两条形：(%q,%q)", older, newer)
+	}
+}
+
+func TestKernelBodyEventOnlyAcceptsShape(t *testing.T) {
+	k := newTestKernel(t, "阿辰")
+	if k.BodyEvent(BodyEvent{ID: "spirit:calm", Label: "换成平静（状态）的神情"}) {
+		t.Fatal("换神不是形，不应进入身体上下文")
+	}
+	if k.BodyEvent(BodyEvent{ID: "action:small_nod", Label: "   "}) {
+		t.Fatal("空文案不应进入身体上下文")
+	}
+	if !k.BodyEvent(BodyEvent{ID: "action:small_nod", Label: "高兴地点了点头。"}) {
+		t.Fatal("真实形事件应进入身体上下文")
 	}
 }
 
