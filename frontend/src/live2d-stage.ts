@@ -19,6 +19,7 @@ import { createShell } from "./live2d/shell";
 import { createSpace } from "./live2d/space";
 import { createTether } from "./live2d/tether";
 import { createVoice } from "./live2d/voice";
+import { resolveMouthWrite } from "./emotion-visual/body/speech-layer";
 import type { MouthCue } from "./live2d/mouth-timeline";
 import type {
     Live2DStageHandle,
@@ -89,7 +90,13 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
 
     // ---- 表现层：动作 / 语音；常驻驱动由动态拟真层负责 ----
     const motion = createMotion({model, engine});
-    const voice = createVoice(mouth);
+    // 嘴型由 tether.body.mouthOwner() 唯一裁决：voice 先写入缓冲值，帧末 tickVoice 再按 owner 决定是否落到引擎。
+    let voicePending = 0;
+    const voice = createVoice(mouth ? {
+        ids: mouth.ids,
+        read: mouth.read,
+        set: (value: number) => { voicePending = value; },
+    } : null);
     const bodyAssets = createBodyAssetPort({
         expressions: () => exprSpecs,
         motions: () => motionCapabilities(model),
@@ -158,7 +165,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         probing: () => probe.on(),
         tickExpression: () => expression.tick(),
-        tickVoice: mouth ? () => voice.tick() : null,
+        tickVoice: mouth ? () => {
+            voice.tick();
+            const value = resolveMouthWrite(tether.body.mouthOwner(), voicePending, tether.body.previewMouthLevel());
+            if (value !== null) mouth.set(value);
+        } : null,
         clearMask: () => paramMask.clear(),
         tickTether: () => tether.tick(),
         placeModel: () => space.placeModel(),

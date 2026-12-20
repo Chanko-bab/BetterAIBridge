@@ -212,6 +212,9 @@ export interface BodyCatalog {
     stackSpirits?: StackSpiritSpec[];
 }
 
+/** 嘴型唯一判据：tts/preview 说话通道、action（身体/动作写嘴型）、suppressed（独显/静态核对中说话被压制为闭合）。 */
+export type MouthOwner = "tts" | "preview" | "action" | "suppressed";
+
 export interface BodySnapshot {
     spirit: string;
     /** 当前有效风格基座；legacy 选择与 spirit 相同。 */
@@ -240,6 +243,8 @@ export interface BodySnapshot {
     speechActive?: boolean;
     /** 当前说话源：tts 优先于 preview；none 表示两槽皆空。 */
     speechSource?: "tts" | "preview" | "none";
+    /** 嘴型所有权：说话通道 / 身体动作 / 独显或静态核对下的强制闭合。 */
+    mouthOwner?: MouthOwner;
     /** TTS 说话叠加层诊断：与前景形、独显、低态可同时存在。 */
     speechOverlay?: { templateId: string; energy: number };
     /** 说话身体叠加增益 0..1（仅 11 条身体提线；嘴型由 speechSource/mouthOwner 决定，不受此增益影响）。 */

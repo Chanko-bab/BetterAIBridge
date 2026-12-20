@@ -95,6 +95,7 @@ import type {
     LowerSpiritSpec,
     StackSpiritSpec,
   BodyDimension,
+  MouthOwner,
 } from "./types";
 import {
     compileLibraryDynamic,
@@ -720,9 +721,18 @@ export class BodyRuntime {
     private speechSource(): "tts" | "preview" | "none" {
         return this.ttsOverlay ? "tts" : this.previewOverlay ? "preview" : "none";
     }
-    /** 调试预览嘴型当前开合（0..1）；无预览槽时为 null。 */
+    /** 嘴型唯一判据：tts/preview 说话通道、action（身体/动作写嘴型）、suppressed（独显/静态核对中说话被压为闭合）。 */
+    mouthOwner(): MouthOwner {
+        const speaking = this.ttsOverlay !== null || this.previewOverlay !== null;
+        if (this.inspectHold || this.soloLayer !== null) return speaking ? "suppressed" : "action";
+        if (this.ttsOverlay) return "tts";
+        if (this.previewOverlay) return "preview";
+        return "action";
+    }
+    /** 调试预览嘴型当前开合（0..1）；仅嘴型归 preview 时有效，其余 owner 返回 null。 */
     previewMouthLevel(): number | null {
-        return this.previewOverlay ? previewMouthAt(this.previewOverlay) : null;
+        if (this.mouthOwner() !== "preview" || !this.previewOverlay) return null;
+        return previewMouthAt(this.previewOverlay);
     }
 
     /** 说话身体叠加是否被硬暂停：静态核对、低态、独显、换神过渡、无形。 */
@@ -2309,6 +2319,7 @@ export class BodyRuntime {
                 : null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
+            mouthOwner: this.mouthOwner(),
             speechBodyGain: this.speechBodyGain,
             ...(this.activeSpeechOverlay()
                 ? { speechOverlay: { templateId: this.activeSpeechOverlay()!.compiled.templateId, energy: this.activeSpeechOverlay()!.energy } }
@@ -2362,6 +2373,7 @@ export class BodyRuntime {
                 : null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
+            mouthOwner: this.mouthOwner(),
             speechBodyGain: this.speechBodyGain,
             speechBodyTarget: this.speechBodyTarget,
             ...(this.activeSpeechOverlay()

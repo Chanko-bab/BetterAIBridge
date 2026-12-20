@@ -4,6 +4,7 @@
  */
 import { sampleCurve } from "./curve";
 import type { CompiledLibraryForm } from "./form-library";
+import type { MouthOwner } from "./types";
 
 export interface SpeechOverlay {
     compiled: CompiledLibraryForm;
@@ -38,6 +39,17 @@ export function previewMouthLevel(overlay: SpeechOverlay): number {
     const phase = (((overlay.elapsedMs % period) + period) % period) / period;
     const wave = 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
     return clamp01(SPEECH_PREVIEW.minOpen + (SPEECH_PREVIEW.maxOpen - SPEECH_PREVIEW.minOpen) * wave);
+}
+
+/**
+ * 嘴型写入裁决：渲染层每帧只按 owner 决定嘴型写什么。
+ * action 返回 null（不覆盖身体/动作写入）；suppressed 强制 0；tts/preview 取对应通道并夹到 0..1。
+ */
+export function resolveMouthWrite(owner: MouthOwner, voiceLevel: number, previewLevel: number | null): number | null {
+    if (owner === "action") return null;
+    if (owner === "suppressed") return 0;
+    if (owner === "preview") return clamp01(previewLevel ?? 0);
+    return clamp01(voiceLevel);
 }
 
 export function createSpeechOverlay(

@@ -94,7 +94,7 @@ describe("TTS 说话叠加层", () => {
         expect([...loudNorms.keys()].some((key) => key === "MouthLine" || key.startsWith("MouthLine."))).toBe(false);
     });
 
-    it("调试模拟说话不占前景；独显下仍可叠加", () => {
+    it("调试模拟说话不占前景；独显下说话身体叠加暂停且嘴型 suppressed", () => {
         const { body } = speakingBody();
         expect(body.setSpeechActive(true)).toBe(true);
         expect(body.snapshot().libraryForm).toBeNull();
@@ -103,8 +103,16 @@ describe("TTS 说话叠加层", () => {
         body.tick(16);
         expect(body.snapshot().soloLayer).toBe("posture");
         expect(body.snapshot().speechActive).toBe(true);
+        expect(body.snapshot().speechBodyGain).toBe(0);
+        expect(body.snapshot().speechSource).toBe("preview");
+        expect(body.mouthOwner()).toBe("suppressed");
+        expect(body.previewMouthLevel()).toBeNull();
         expect(body.setSoloLayer(null)).toBe(true);
+        body.tick(220);
+        expect(body.snapshot().speechBodyGain).toBe(1);
+        expect(body.mouthOwner()).toBe("preview");
         expect(body.setSpeechActive(false)).toBe(true);
         expect(body.snapshot().speechOverlay).toBeUndefined();
+        expect(body.mouthOwner()).toBe("action");
     });
 });
