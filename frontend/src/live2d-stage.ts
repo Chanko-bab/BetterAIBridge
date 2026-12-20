@@ -19,6 +19,7 @@ import { createShell } from "./live2d/shell";
 import { createSpace } from "./live2d/space";
 import { createTether } from "./live2d/tether";
 import { createVoice } from "./live2d/voice";
+import type { MouthCue } from "./live2d/mouth-timeline";
 import type {
     Live2DStageHandle,
     Live2DStageOptions,
@@ -289,9 +290,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         debugExpr() {
             return expression.debug();
         },
-        setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean) {
+        setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean, cue: MouthCue | null = null) {
             if (shell.isDisposed()) return;
-            voice.setAnalyser(analyser, playing);
+            voice.setAnalyser(analyser, playing, cue);
         },
         debugMouth() {
             if (shell.isDisposed() || !mouth) return 0;

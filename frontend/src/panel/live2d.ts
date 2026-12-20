@@ -24,7 +24,9 @@ import {openWiringModal} from "./live2d-page/wiring";
 import {mountBackgroundBox} from "./live2d-page/mount/background";
 import {mountTetherSliders} from "./live2d-page/mount/tether";
 import {mountViewControls} from "./live2d-page/mount/view";
-import {getVoiceAnalyser, onVoicePlaybackChange} from "./voice";
+import {onVoicePlaybackChange} from "./voice";
+import {syncVoicePlaybackToStage} from "./voice-stage-sync";
+import type {MouthCue} from "../live2d/mouth-timeline";
 
 let activeBodyBridge: BodyBridge | null = null;
 let bodyCommandBound = false;
@@ -52,6 +54,7 @@ export function createLive2DPage(ctx: PanelCtx) {
     let live2dPageToken = 0;
     let live2dVoiceAnalyser: AnalyserNode | null = null;
     let live2dVoicePlaying = false;
+    let live2dVoiceCue: MouthCue | null = null;
     let live2dVoiceUnsub: (() => void) | null = null;
     let live2dEmotionPoll: number | null = null;
     let live2dEmotionPolling = false;
@@ -216,12 +219,12 @@ export function createLive2DPage(ctx: PanelCtx) {
     const startBodyBridge = (handle: Live2DStageHandle) => {
         live2dBodyBridge?.stop();
         if (live2dVoiceUnsub) live2dVoiceUnsub();
-        live2dVoiceUnsub = onVoicePlaybackChange((playing) => {
+        live2dVoiceUnsub = onVoicePlaybackChange((playing, state) => {
             live2dVoicePlaying = playing;
-            live2dVoiceAnalyser = playing ? getVoiceAnalyser() : null;
+            live2dVoiceAnalyser = state.analyser;
+            live2dVoiceCue = state.cue;
             if (live2dStage === handle && live2dStage.isReady) {
-                live2dStage.setVoiceAnalyser(live2dVoiceAnalyser, live2dVoicePlaying);
-                live2dStage.body().setSpeechAudio(live2dVoiceAnalyser, live2dVoicePlaying);
+                syncVoicePlaybackToStage(live2dStage, state);
             }
         });
         ensureBodyCommandListener();
@@ -244,6 +247,13 @@ export function createLive2DPage(ctx: PanelCtx) {
         bridge.start();
     };
 
+    // 舞台重挂/新加载时，用缓存的完整播放态补一次同步；cue 只交嘴型，说话形仍只收 analyser/playing。
+    const replayVoiceTo = (target: Live2DStageHandle) => syncVoicePlaybackToStage(target, {
+        playing: live2dVoicePlaying,
+        analyser: live2dVoicePlaying ? live2dVoiceAnalyser : null,
+        cue: live2dVoicePlaying ? live2dVoiceCue : null,
+    });
+
     const attachLive2D = async (stage: HTMLElement, target: string, info: Live2DModelInfo, token: number) => {
         const caption = stage.querySelector<HTMLElement>(".l2d-stage-cap");
         const key = `${target}|${info.model3}|${info.installedAt}`;
@@ -251,8 +261,7 @@ export function createLive2DPage(ctx: PanelCtx) {
             if (live2dStage && live2dStageKey === key && live2dStage.isReady) {
                 live2dStage.attach(stage);
                 live2dStage.setPaused(false);
-                live2dStage.setVoiceAnalyser(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
-                live2dStage.body().setSpeechAudio(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
+                replayVoiceTo(live2dStage);
                 stage.classList.add("is-live");
                 if (!live2dBodyBridge) startBodyBridge(live2dStage);
                 syncEmotionFeed();
@@ -306,8 +315,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                     idleMotion: view.idleMotion !== false,
                 });
             }
-            handle.setVoiceAnalyser(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
-            handle.body().setSpeechAudio(live2dVoicePlaying ? live2dVoiceAnalyser : null, live2dVoicePlaying);
+            replayVoiceTo(handle);
             stage.classList.remove("is-loading");
             stage.classList.add("is-live");
             if (caption) caption.textContent = "站立 · 待机";

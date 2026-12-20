@@ -76,7 +76,7 @@ export const createConversation = (
                 if (ackOn) void AppService.AckReplySegment(state.id, i).catch(() => {});
                 if (ttsOn) {
                     const sp = await voice.fetchSpeech(seg);
-                    if (sp) await playVoiceBase64(sp.audio, sp.mime);
+                    if (sp) await playVoiceBase64(sp.audio, sp.mime, undefined, { text: seg, segmentIndex: i, segmentCount: segments.length });
                 }
                 if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
                 continue;
@@ -103,7 +103,7 @@ export const createConversation = (
                 paint();
                 if (ackOn) void AppService.AckReplySegment(state.id, i).catch(() => {});
                 void AppService.SetChatActivity("speaking", true);
-                await playVoiceBase64(speech.audio, speech.mime);
+                await playVoiceBase64(speech.audio, speech.mime, undefined, { text: seg, segmentIndex: i, segmentCount: segments.length });
                 void AppService.SetChatActivity("speaking", false);
                 if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
             } else {

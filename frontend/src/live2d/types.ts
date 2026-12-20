@@ -11,6 +11,8 @@ import type { ParamInfo, Shot } from "../emotion-visual/tether/probe";
 import type { DofCalib } from "../emotion-visual/tether/coordinateSystem";
 import type { DynamicsDebug, ProfileName } from "../emotion-visual/tether/dynamics/types";
 import type { BodyRuntime } from "../emotion-visual/body";
+import type { MouthCue } from "./mouth-timeline";
+import type { MouthDebug } from "./voice";
 
 export type Live2DStageStatus = "loading" | "ready" | "error";
 
@@ -80,9 +82,10 @@ export interface Live2DStageHandle {
     setPaused(paused: boolean): void;
     /**
      * 把正在播放的语音 analyser 交给模型：引擎自己每帧读音量写嘴型参数
-     * playing=false 时闭嘴（引擎下一帧把值写 0）
+     * playing=false 时闭嘴（引擎下一帧把值写 0）。
+     * 可选 cue 为文本口型时间轴；缺省或无 analyser 时由嘴型层走原波形回退或保持闭合。
      */
-    setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean): void;
+    setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean, cue?: MouthCue | null): void;
     applyView(view: ViewSettings): void;
     /** 播一个动作，播完（或 stopAction 打断）后 resolve */
     playAction(action: StageAction, ms?: number): Promise<boolean>;
@@ -105,7 +108,7 @@ export interface Live2DStageHandle {
     debugDynamics(): DynamicsDebug | null;
     /** 阶段 1 身体层：setSpirit/enterForm/setFace/setIntensity/snapshot/debugState */
     body(): BodyRuntime;
-    debugMouthRaw(): { rms: number; db: number; target: number; level: number };
+    debugMouthRaw(): MouthDebug;
     debugParams(): string[];
     /** 读任一参数当前值，排查表情用 */
     debugParam(id: string): number;
