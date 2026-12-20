@@ -44,7 +44,8 @@ describe("平静专属动作调度", () => {
         const { body } = newBody();
         body.tick(60);
         expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
-        body.tick(1200);
+        // small_nod 加强后三段为 340 + 1200 + 320 = 1860ms。
+        body.tick(2200);
         expect(body.snapshot().libraryForm).toBeNull();
 
         expect(body.setSpeechActive(true)).toBe(true);

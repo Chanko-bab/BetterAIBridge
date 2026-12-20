@@ -184,34 +184,38 @@ describe("三层形库编译", () => {
         expect(pathKeys(speech!.form).some((key) => key === "MouthLine" || key.startsWith("MouthLine."))).toBe(false);
     });
 
-    it("三档修饰应用到动作路径与三段时长", () => {
+    it("头部主导动作仍保留档位差异，但头线加强已直接落到三档编译结果", () => {
         const realistic = compileLibraryForm("action", "small_nod", "realistic", "calm")!;
         const anime = compileLibraryForm("action", "small_nod", "anime", "calm")!;
         const streamer = compileLibraryForm("action", "small_nod", "streamer", "calm")!;
         const durations = (f: typeof anime) =>
             [f.form.enter.how.durationMs, f.form.stay?.durationMs, f.form.exit.how.durationMs];
-        expect(durations(realistic)).not.toEqual(durations(anime));
-        const enterPeak = (f: typeof anime) => Math.max(
+        expect(durations(realistic)).toEqual([340, 1200, 320]);
+        expect(durations(anime)).toEqual([340, 1200, 320]);
+        expect(durations(streamer)).toEqual([340, 1200, 320]);
+        const headPeak = (f: typeof anime) => Math.max(
             0,
-            ...Object.values(f.form.enter.path ?? {}).flatMap((curve) => curve.map((k) => Math.abs(k.value))),
+            ...Object.entries(f.form.enter.path ?? {})
+                .filter(([key]) => key === "HeadLine.y")
+                .flatMap(([, curve]) => curve.map((k) => Math.abs(k.value))),
         );
-        expect(enterPeak(realistic)).toBeGreaterThan(0);
-        expect(enterPeak(realistic)).not.toBe(enterPeak(anime));
+        expect(headPeak(realistic)).toBeCloseTo(0.55, 4);
+        expect(headPeak(anime)).toBeCloseTo(0.55, 4);
         expect(streamer.form.enter.path).toBeDefined();
     });
 
     it("形相位不被缩短，路径末关键帧与实际相位时长对齐", () => {
         const compiled = compileLibraryForm("action", "chin_raise", "anime", "confident", { ignorePolicy: true })!;
-        expect(compiled.form.enter.how.durationMs).toBe(360);
-        expect(compiled.form.stay?.durationMs).toBe(620);
-        expect(compiled.form.exit.how.durationMs).toBe(300);
-        expect(pathDurationMs(compiled.form.enter.path)).toBe(360);
-        expect(pathDurationMs(compiled.form.stay?.path)).toBe(620);
-        expect(pathDurationMs(compiled.form.exit.path)).toBe(300);
+        expect(compiled.form.enter.how.durationMs).toBe(380);
+        expect(compiled.form.stay?.durationMs).toBe(1200);
+        expect(compiled.form.exit.how.durationMs).toBe(360);
+        expect(pathDurationMs(compiled.form.enter.path)).toBe(380);
+        expect(pathDurationMs(compiled.form.stay?.path)).toBe(1200);
+        expect(pathDurationMs(compiled.form.exit.path)).toBe(360);
         const anger = compileLibraryForm("action", "chin_raise", "anime", "anger", { ignorePolicy: true })!;
-        expect(anger.form.enter.how.durationMs).toBe(360);
-        expect(anger.form.stay?.durationMs).toBe(620);
-        expect(anger.form.exit.how.durationMs).toBe(300);
+        expect(anger.form.enter.how.durationMs).toBe(380);
+        expect(anger.form.stay?.durationMs).toBe(1200);
+        expect(anger.form.exit.how.durationMs).toBe(360);
         const dynamic = compileLibraryDynamic("anger", "anime", "anger")!;
         expect(dynamic.form.enter.how.durationMs).toBe(750);
         expect(dynamic.form.stay?.durationMs).toBe(8500);
@@ -257,6 +261,31 @@ describe("三层形库编译", () => {
         const actions = listLibraryActions("realistic", "calm", { ignorePolicy: true });
         expect(actions).toHaveLength(78);
         expect(actions.every((a) => a.allowed)).toBe(true);
+    });
+
+    it("点头、摇头、歪头组的主轴峰值与停留达到加强目标", () => {
+        const targets: Array<[string, string, number, number]> = [
+            ["small_nod", "HeadLine.y", 0.55, 1200],
+            ["nod_deep", "HeadLine.y", 0.68, 1200],
+            ["shake_head_light", "HeadLine.x", 0.55, 1300],
+            ["shake_head_firm", "HeadLine.x", 0.70, 1300],
+            ["tilt_head_left", "HeadLine.x", 0.55, 1200],
+            ["tilt_head_right", "HeadLine.x", 0.55, 1200],
+            ["tilt_and_wink", "HeadLine.x", 0.55, 1200],
+        ];
+        for (const [actionId, key, peak, stayMs] of targets) {
+            for (const profile of ["realistic", "anime", "streamer"] as const) {
+                const compiled = compileLibraryForm("action", actionId, profile, "calm", { ignorePolicy: true })!;
+                expect(compiled.form.stay?.durationMs).toBe(stayMs);
+                const values = (["enter", "stay", "exit"] as const).flatMap((phase) =>
+                    (compiled.form[phase]?.path?.[key] ?? []).map((k) => Math.abs(k.value)),
+                );
+                expect(Math.max(0, ...values)).toBeCloseTo(peak, 3);
+                // 退出必须完整归零，不能靠额外混合掩盖断点。
+                const exitCurve = compiled.form.exit.path?.[key] ?? [];
+                expect(exitCurve[exitCurve.length - 1]?.value).toBeCloseTo(0, 6);
+            }
+        }
     });
 });
 

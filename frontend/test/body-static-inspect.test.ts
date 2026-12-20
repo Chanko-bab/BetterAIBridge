@@ -171,4 +171,18 @@ describe("姿态语义缩放与静态提线核对", () => {
         expect(body.snapshot().soloLayer).toBe("posture");
         expect(normAt(rt, "HeadLine.y")).toBeCloseTo(1, 4);
     });
+
+    it("暂停期间切到静态姿态，恢复播放后必须立即提交目标而不是卡在旧姿势", () => {
+        const values = createDebugEmotionValues();
+        const { body, rt } = makeDynamicsBody({ initialSpirit: "calm", emotions: values, autoSpirit: false });
+        body.setPaused(true);
+        expect(body.setLowerSpirit("disgust_pose_NW_C", { priority: 0, staticPose: true })).toBe(true);
+        body.setPaused(false);
+        for (let i = 0; i < 30; i += 1) {
+            body.tick(16);
+            rt.tick(0.016);
+        }
+        expect(normAt(rt, "HeadLine.x")).toBeCloseTo(-1, 4);
+        expect(normAt(rt, "HeadLine.y")).toBeCloseTo(1, 4);
+    });
 });

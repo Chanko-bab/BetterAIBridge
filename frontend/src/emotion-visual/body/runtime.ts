@@ -2108,12 +2108,14 @@ export class BodyRuntime {
         this.apply();
     }
     setPaused(paused: boolean): void {
-        if (this.paused === paused) return;
         this.paused = paused;
         this.lastClockMs = null;
         if (paused) {
             this.caseRuntime.clear();
         }
+        // 即使在暂停期间重复暂停，恢复时也必须重新应用一次：参数调试/标定期间
+        // 目标可能已更新，但 apply() 在 paused 时不会写目标；切回皮套动作时若
+        // 误以为 paused 未变化而跳过 apply()，神/形的目标就会丢到下一帧甚至永久失效。
         else this.apply();
     }
     setTakeover(takeover: "none" | "manual" | "probe"): void {

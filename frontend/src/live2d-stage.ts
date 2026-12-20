@@ -148,8 +148,13 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     });
 
     // ---- 帧管线：单一整帧回调，探测期整帧让出（顺序见 frame.ts）----
+    // 写到引擎 update 完成（loadParameters 之后）：部分模型（如小幽灵）的渲染只认
+    // 这一时刻的参数值，beforeModelUpdate 里写入的值会被 loadParameters 还原掉。
+    let runFrame: (() => void) | null = null;
     const frame = createFrame({
-        onUpdate: (callback) => internal.on("beforeModelUpdate", callback),
+        onUpdate: (callback) => {
+            runFrame = callback;
+        },
         probing: () => probe.on(),
         tickExpression: () => expression.tick(),
         tickVoice: mouth ? () => voice.tick() : null,
@@ -157,6 +162,12 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tickTether: () => tether.tick(),
         placeModel: () => space.placeModel(),
     });
+    const originalInternalUpdate = internal.update.bind(internal);
+    internal.update = ((...args: Parameters<typeof internal.update>) => {
+        const result = originalInternalUpdate(...args);
+        runFrame?.();
+        return result;
+    }) as typeof internal.update;
 
     const capabilities = () => {
         const params: Record<string, boolean> = {};
@@ -199,10 +210,14 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         setDebugVisible(visible: boolean) {
             if (shell.isDisposed()) return;
+            // 关掉调试/回到皮套预览时必须终止残留探测；探测帧会把整条 tether 帧
+            // 管线短路，结果就是手动 setTetherDof 能动，神/形目标却永远不提交。
+            if (!visible) probe.end();
             tether.setVisible(visible);
         },
         setBodyPreview(enabled: boolean) {
             if (shell.isDisposed()) return;
+            if (enabled) probe.end();
             tether.setBodyPreview(enabled);
         },
         attach(target: HTMLElement) {
