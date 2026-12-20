@@ -4,6 +4,7 @@ import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime } from "../src/emotion-visual/body";
 import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
 import { previewMouthLevel, SPEECH_PREVIEW } from "../src/emotion-visual/body/speech-layer";
+import { compileLibraryForm } from "../src/emotion-visual/body/form-library";
 
 function fakeRuntime(): CoordRuntime {
     const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };
@@ -216,5 +217,142 @@ describe("说话 × 前景动作（speechBodyGain）", () => {
         expect(gainOf(body)).toBe(0);
         body.tick(16);
         expect(gainOf(body)).toBe(0);
+    });
+});
+
+describe("说话重编译（profile / 视觉神切换）", () => {
+    it("说话中切档：speechCompileKey 变、elapsedMs 不归零、预览嘴型连续推进", () => {
+        const { body } = speakingBody();
+        expect(body.setSpeechActive(true)).toBe(true);
+        body.tick(16);
+        body.tick(16);
+        body.tick(16);
+        const before = body.previewMouthLevel();
+        expect(before).not.toBeNull();
+        expect(body.debugState().speechCompileKey).toBe("speech|anime|joy");
+        expect(body.snapshot()).toMatchObject({ speechActive: true, speechSource: "preview", speechOverlay: { templateId: "speech" } });
+
+        expect(body.setProfile("realistic")).toBe(true);
+        expect(body.debugState().speechCompileKey).toBe("speech|realistic|joy");
+        expect(body.snapshot()).toMatchObject({ speechActive: true, speechSource: "preview", speechOverlay: { templateId: "speech" } });
+        // 重编译保留旧 overlay 的 elapsedMs：切换瞬间预览嘴型不跳回 0.11。
+        expect(body.previewMouthLevel()).toBeCloseTo(before!, 8);
+        body.tick(16);
+        expect(body.previewMouthLevel()).not.toBeCloseTo(before!, 6);
+        expect(body.previewMouthLevel()).toBeGreaterThanOrEqual(SPEECH_PREVIEW.minOpen - 1e-9);
+        expect(body.previewMouthLevel()).toBeLessThanOrEqual(SPEECH_PREVIEW.maxOpen + 1e-9);
+    });
+
+    it("说话中切情绪神：key 随 librarySpiritId 变，TTS 能量保留、预览嘴型连续", () => {
+        const { body } = speakingBody();
+        expect(body.setSpeechActive(true)).toBe(true);
+        body.tick(16);
+        const previewBefore = body.previewMouthLevel();
+        expect(previewBefore).not.toBeNull();
+        expect(body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        for (let i = 0; i < 12; i += 1) body.tick(16);
+        const energyBefore = body.snapshot().speechOverlay?.energy;
+        expect(energyBefore).toBeGreaterThan(0.45);
+        expect(body.debugState().speechCompileKey).toBe("speech|anime|joy");
+
+        expect(body.setEmotionSpirit("love", { priority: 0 })).toBe(true);
+        expect(body.debugState().speechCompileKey).toBe("speech|anime|love");
+        expect(body.snapshot()).toMatchObject({ speechActive: true, speechSource: "tts", speechOverlay: { templateId: "speech" } });
+        expect(body.snapshot().speechOverlay?.energy).toBeCloseTo(energyBefore!, 8);
+        expect(body.mouthOwner()).toBe("tts");
+        body.tick(16);
+        expect(body.mouthOwner()).toBe("tts");
+        // 停 TTS 后预览槽接管：其 elapsedMs 在重编译与 TTS 抢占显示期间均未重置/推进，嘴型与切换前一致。
+        expect(body.setSpeechAudio(null, false)).toBe(true);
+        expect(body.mouthOwner()).toBe("preview");
+        expect(body.previewMouthLevel()).toBeCloseTo(previewBefore!, 8);
+        body.tick(16);
+        expect(body.previewMouthLevel()).not.toBeCloseTo(previewBefore!, 6);
+    });
+
+    it("说话中切档后叠加采用新档位模板：与一开始就在新档说话等价", () => {
+        const { body: a, rt: rtA } = speakingBody();
+        const { body: b, rt: rtB } = speakingBody();
+        // a：先在 anime 开说话，再切到 realistic（触发重编译）；b：先切 realistic 再开说话（直接按新档编译）。
+        expect(a.setSpeechActive(true)).toBe(true);
+        expect(a.setProfile("realistic")).toBe(true);
+        expect(b.setProfile("realistic")).toBe(true);
+        expect(b.setSpeechActive(true)).toBe(true);
+        expect(a.debugState().speechCompileKey).toBe("speech|realistic|joy");
+        expect(b.debugState().speechCompileKey).toBe("speech|realistic|joy");
+        for (let i = 0; i < 14; i += 1) {
+            a.tick(16);
+            rtA.tick(0.016);
+            b.tick(16);
+            rtB.tick(0.016);
+        }
+        expect(a.snapshot().speechSource).toBe("preview");
+        // anime 的 speech 增益为默认 1，realistic/joy 的 HeadLine.y 增益 0.8566：未重编译时两者必有可见差异。
+        expect(geometry(rtA, "HeadLine", "y")).toBeCloseTo(geometry(rtB, "HeadLine", "y"), 8);
+        expect(geometry(rtA, "HeadLine", "x")).toBeCloseTo(geometry(rtB, "HeadLine", "x"), 8);
+        expect(geometry(rtA, "BodyLine", "x")).toBeCloseTo(geometry(rtB, "BodyLine", "x"), 8);
+    });
+
+    it("重编译失败：保留旧 overlay 不崩溃、记录一次 speech_compile、不每帧重试；重新开启才重试", () => {
+        const rt = fakeRuntime();
+        const calls: Array<{ profile: string; spirit: string | null }> = [];
+        const failing = (...args: Parameters<typeof compileLibraryForm>) => {
+            calls.push({ profile: args[2], spirit: args[3] });
+            return args[2] === "realistic" ? null : compileLibraryForm(...args);
+        };
+        const body = new BodyRuntime(rt, {
+            profile: "anime",
+            formlessMs: 50,
+            dynamicForms: true,
+            rng: () => 0.5,
+            compileSpeech: failing,
+        });
+        const values = createDebugEmotionValues();
+        values.joy = 8000;
+        body.setEmotions(values);
+        body.setAutoSpirit(false);
+        expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
+
+        expect(body.setSpeechActive(true)).toBe(true);
+        body.tick(16);
+        const before = body.previewMouthLevel();
+        expect(body.debugState().speechCompileKey).toBe("speech|anime|joy");
+        expect(body.debugState().lastReject).toBeNull();
+
+        // 切到会编译失败的档位：旧 overlay 保留、elapsedMs 与 energy 保留、speechActive 仍为 true。
+        expect(body.setProfile("realistic")).toBe(true);
+        expect(body.snapshot()).toMatchObject({ speechActive: true, speechSource: "preview", speechOverlay: { templateId: "speech" } });
+        expect(body.previewMouthLevel()).toBeCloseTo(before!, 8);
+        expect(body.debugState().speechCompileKey).toBe("speech|realistic|joy");
+        expect(body.debugState().lastReject).toMatchObject({ code: "speech_compile" });
+        expect(calls).toEqual([{ profile: "anime", spirit: "joy" }, { profile: "realistic", spirit: "joy" }]);
+
+        // 不每帧重复重试：失败 key 已记录，后续帧不再调用编译、不产生新的 reject（lastReject 不变）。
+        const rejectAfterFail = body.debugState().lastReject;
+        body.tick(16);
+        body.tick(16);
+        expect(calls).toHaveLength(2);
+        expect(body.debugState().lastReject).toEqual(rejectAfterFail);
+        expect(body.snapshot().speechActive).toBe(true);
+        expect(body.previewMouthLevel()).not.toBeCloseTo(before!, 6);
+
+        // 关闭后重新开启（仍在新档位）：再次尝试编译，仍失败则不开启、再记一次 reject。
+        expect(body.setSpeechActive(false)).toBe(true);
+        body.tick(16);
+        expect(body.setSpeechActive(true)).toBe(false);
+        expect(body.snapshot().speechActive).toBe(false);
+        expect(body.debugState().lastReject).toMatchObject({ code: "speech_compile" });
+        expect(calls).toHaveLength(3);
+        expect(calls[2]).toEqual({ profile: "realistic", spirit: "joy" });
+        body.tick(16);
+        body.tick(16);
+        expect(calls).toHaveLength(3); // 未开启成功，不每帧重试
+
+        // 切回可编译档位后重新开启成功。
+        expect(body.setProfile("anime")).toBe(true);
+        expect(body.setSpeechActive(true)).toBe(true);
+        expect(body.snapshot()).toMatchObject({ speechActive: true, speechSource: "preview", speechOverlay: { templateId: "speech" } });
+        expect(body.debugState().speechCompileKey).toBe("speech|anime|joy");
+        expect(calls).toHaveLength(4);
     });
 });

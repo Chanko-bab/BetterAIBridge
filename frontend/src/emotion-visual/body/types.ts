@@ -121,6 +121,8 @@ export interface FormSpec {
     /** 动态形的运动风格参数（仅 kind="dynamic" 可用）。 */
     motion?: FormMotionStyle;
     mode?: "offset" | "absolute";
+    /** 逐提线的应用口径覆盖：absolute 为绝对目标值（不叠 rest/基线），缺省沿用 mode。 */
+    valueModes?: Record<string, "absolute" | "offset">;
     /** 缺省时按 mode 推断：absolute→transition，其余→delta。 */
     basis?: FormBasis;
     /** 旧格式入端点；三段格式用 from。 */
@@ -316,6 +318,14 @@ export interface BodyRuntimeOptions {
     autoActionIntervalMs?: [number, number];
     /** 非平静自动动作候选；缺省使用当前神/档位允许的全部动作。 */
     autoActionIds?: string[];
+    /** 说话形编译入口（测试/调试可注入失败实现）；缺省使用真实 compileLibraryForm。 */
+    compileSpeech?: (
+        kind: "action" | "speech",
+        templateId: string,
+        profile: ProfileName,
+        spiritId: string | null,
+        options?: { ignorePolicy?: boolean },
+    ) => import("./form-library").CompiledLibraryForm | null;
 }
 
 export interface BodyRequestOptions {

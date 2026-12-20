@@ -173,11 +173,18 @@ export function applyFormPath(
     elapsedMs: number,
     keyScale?: (key: string) => number,
     scaleForKey?: (key: string) => number,
+    valueModes?: Record<string, "absolute" | "offset">,
 ): void {
     if (!path) return;
     for (const [key, curve] of Object.entries(path)) {
         if (!managed.some((item) => item.key === key)) continue;
         const value = sampleCurve(curve, elapsedMs);
+        if (valueModes?.[key] === "absolute") {
+            // 逐提线绝对口径（动作嘴型）：数据值本身即目标开合量，不叠基线、不乘缩放/增益。
+            // 旧 form.mode="absolute" 仍走下方按 scale/keyScale 缩放后覆盖的语义。
+            norms.set(key, clamp(value, -1, 1));
+            continue;
+        }
         const valueScale = scaleForKey ? scaleForKey(key) : scale;
         const scaledValue = value * valueScale * (keyScale?.(key) ?? 1);
         if (mode === "absolute") norms.set(key, clamp(scaledValue, -1, 1));

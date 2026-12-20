@@ -221,6 +221,9 @@ export class BodyRuntime {
     /** 真实 TTS 与调试预览各占一个槽，互不覆盖；显示优先级 TTS > 预览。 */
     private ttsOverlay: SpeechOverlay | null = null;
     private previewOverlay: SpeechOverlay | null = null;
+    /** 最近一次说话编译的归属键（speech|档位|形库神）；失败也记录失败 key，避免每帧重试。 */
+    private speechCompileKey: string | null = null;
+    private readonly compileSpeechFn: typeof compileLibraryForm;
     /** 说话身体叠加增益 0..1：无前景形时淡入到 1，前景形出现淡出到 0，硬暂停直接归零。 */
     private speechBodyGain = 0;
     private speechBodyTarget: 0 | 1 = 0;
@@ -263,6 +266,7 @@ export class BodyRuntime {
             write: (values) => this.runtime.setDirectNorms(values, !this.inspectHold),
         });
         this.drawRng = options.rng ?? Math.random;
+        this.compileSpeechFn = options.compileSpeech ?? compileLibraryForm;
         this.spiritPriority = clampPriority(options.initialSpiritPriority ?? 2);
         const initialEmotion = options.initialSpirit
             ? this.emotions.get(options.initialSpirit)
@@ -668,6 +672,7 @@ export class BodyRuntime {
     }
     private apply(): void {
         if (this.paused) return;
+        this.syncSpeechCompile();
         // 结构化状态变化（进入/离开过渡、低态、独显、前景形）立即反映到增益目标/硬暂停，
         // 不需要等到下一个 tick；dt=0 不推进淡入淡出。
         this.syncSpeechChannels(0);
@@ -780,7 +785,14 @@ export class BodyRuntime {
             const base = norms.get(key);
             if (base !== undefined) norms.set(key, clamp(base + delta, -1, 1));
         }
-        this.runtime.setTargets(writeNormTargets(this.managed, norms, this.isDofAvailable));
+        const targets = writeNormTargets(this.managed, norms, this.isDofAvailable);
+        // 嘴型唯一判据：只有 mouthOwner 为 action 时身体/动作才写 MouthLine.open；
+        // tts/preview 由渲染层按对应通道写嘴型，suppressed（独显/静态核对的说话）强制闭合，body 均不写。
+        if (this.mouthOwner() !== "action") {
+            const mouth = targets["MouthLine"];
+            if (mouth) delete mouth.open;
+        }
+        this.runtime.setTargets(targets);
     }
     /** 当前视觉神的头线 p 取值：换神看目标神；calm 取 12 情绪最大；低态为 0。 */
     private visualEmotionValue(): number {
@@ -1263,7 +1275,7 @@ export class BodyRuntime {
             active.pathStart = undefined;
             if (phase === "enter" || phase === "exit") {
                 const startMap = new Map(norms);
-                applyFormPath(startMap, this.managed, path, form.mode, activeScale, 0, keyScale, scaleForKey);
+                applyFormPath(startMap, this.managed, path, form.mode, activeScale, 0, keyScale, scaleForKey, form.valueModes);
                 active.pathStart = startMap;
             }
         }
@@ -1276,6 +1288,7 @@ export class BodyRuntime {
             local,
             keyScale,
             scaleForKey,
+            form.valueModes,
         );
         const phaseCapture = phase === "enter" ? active.capture : phase === "exit" ? active.exitCapture : undefined;
         if (phaseCapture && active.pathStart) {
@@ -1909,6 +1922,62 @@ export class BodyRuntime {
         }
         return this.startLibraryForeground(compiled, priority);
     }
+    /** 说话编译归属键：档位或当前形库神变化时需重编译。 */
+    private speechOverlayKey(): string {
+        return `speech|${this.profile}|${this.librarySpiritId() ?? ""}`;
+    }
+    /**
+     * 按当前档位/情绪神编译说话形并生成指定槽的新叠加层；保留旧槽的 elapsedMs 与 energy，
+     * 切换瞬间嘴型与能量不跳变。失败记录一次 speech_compile 并返回 null。
+     */
+    private compileSpeechOverlay(analyser: AnalyserNode | null, slot: "tts" | "preview"): SpeechOverlay | null {
+        const key = this.speechOverlayKey();
+        const compiled = this.compileSpeechFn("speech", "speech", this.profile, this.librarySpiritId());
+        this.speechCompileKey = key;
+        if (!compiled) {
+            this.recordReject("speech_compile", "当前档位或情绪神无法编译说话形，保留旧说话叠加");
+            return null;
+        }
+        const next = createSpeechOverlay(compiled, analyser);
+        const prev = slot === "tts" ? this.ttsOverlay : this.previewOverlay;
+        if (prev) {
+            next.elapsedMs = prev.elapsedMs;
+            next.energy = prev.energy;
+        }
+        return next;
+    }
+    /**
+     * 说话槽活跃期间，档位/情绪神变化时重编译并保留槽状态（elapsedMs/energy/analyser）；
+     * 失败只记一次 reject 并记下失败 key，后续帧不重复重试；全部槽关闭后清空 key，下次开启再试。
+     */
+    private syncSpeechCompile(): void {
+        if (this.ttsOverlay === null && this.previewOverlay === null) {
+            this.speechCompileKey = null;
+            return;
+        }
+        const key = this.speechOverlayKey();
+        if (key === this.speechCompileKey) return;
+        const compiled = this.compileSpeechFn("speech", "speech", this.profile, this.librarySpiritId());
+        this.speechCompileKey = key;
+        if (!compiled) {
+            this.recordReject("speech_compile", "当前档位或情绪神无法编译说话形，保留旧说话叠加");
+            return;
+        }
+        if (this.ttsOverlay) {
+            const prev = this.ttsOverlay;
+            const next = createSpeechOverlay(compiled, prev.analyser);
+            next.elapsedMs = prev.elapsedMs;
+            next.energy = prev.energy;
+            this.ttsOverlay = next;
+        }
+        if (this.previewOverlay) {
+            const prev = this.previewOverlay;
+            const next = createSpeechOverlay(compiled, null);
+            next.elapsedMs = prev.elapsedMs;
+            next.energy = prev.energy;
+            this.previewOverlay = next;
+        }
+    }
     /** 真实 TTS 音频驱动说话叠加层；不占用前景形，动作/换神/独显/无形/低态都可共存。 */
     setSpeechAudio(analyser: AnalyserNode | null, active: boolean): boolean {
         if (!active) {
@@ -1916,9 +1985,9 @@ export class BodyRuntime {
             this.apply();
             return true;
         }
-        const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
-        if (!compiled) return false;
-        this.ttsOverlay = createSpeechOverlay(compiled, analyser);
+        const next = this.compileSpeechOverlay(analyser, "tts");
+        if (!next) return false;
+        this.ttsOverlay = next;
         this.apply();
         return true;
     }
@@ -1929,9 +1998,9 @@ export class BodyRuntime {
             this.apply();
             return true;
         }
-        const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
-        if (!compiled) return false;
-        this.previewOverlay = createSpeechOverlay(compiled, null);
+        const next = this.compileSpeechOverlay(null, "preview");
+        if (!next) return false;
+        this.previewOverlay = next;
         this.apply();
         return true;
     }
@@ -2248,6 +2317,7 @@ export class BodyRuntime {
             this.lastClockMs = null;
         }
         // 增益推进放在所有分支/提前 return 之前：过渡、无形、三相位、前景形期间也要按帧结算淡出/淡入。
+        this.syncSpeechCompile();
         this.syncSpeechChannels(dt);
         this.caseRuntime.advance(dt);
         const overlay = this.activeSpeechOverlay();
@@ -2373,6 +2443,7 @@ export class BodyRuntime {
                 : null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
+            speechCompileKey: this.speechCompileKey,
             mouthOwner: this.mouthOwner(),
             speechBodyGain: this.speechBodyGain,
             speechBodyTarget: this.speechBodyTarget,

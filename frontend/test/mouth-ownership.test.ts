@@ -19,6 +19,11 @@ function allAt(amplitude: number): AnalyserNode {
     } as unknown as AnalyserNode;
 }
 
+function geometry(rt: CoordRuntime, line: string, dof: string): number {
+    const state = rt.targetState()[line as keyof ReturnType<CoordRuntime["targetState"]>] as Record<string, number> | undefined;
+    return state?.[dof] ?? 0;
+}
+
 function speakingBody() {
     const rt = fakeRuntime();
     const body = new BodyRuntime(rt, { profile: "anime", formlessMs: 50, dynamicForms: true, rng: () => 0.5 });
@@ -136,5 +141,81 @@ describe("嘴型所有权", () => {
         expect(resolveMouthWrite("suppressed", 0, null)).toBe(0);
         expect(resolveMouthWrite("action", 0.9, 0.33)).toBeNull();
         expect(resolveMouthWrite("action", 0, null)).toBeNull();
+    });
+});
+
+describe("动作嘴型绝对口径与 TTS 让位", () => {
+    // 数据：tether/form-library.json 中仅 yawn（enter 440ms→0.35、stay 1040ms→峰值 0.86）与
+    // laugh_big（enter 200ms→0.62、stay 1000ms→峰值 0.8）含 MouthLine.open，均为绝对开合量（-1 闭 … +1 全张）。
+    it("无语音时 yawn / laugh_big 的嘴型开合到位（峰值 > 0.3，归一化 > 0.65）", () => {
+        for (const id of ["yawn", "laugh_big"]) {
+            // 用无情绪的默认（中性）身体：嘴型静息基线为 rest=-1。旧 offset 口径下
+            // -1+0.86 只到 -0.14、-1+0.8 只到 -0.2；absolute 后应真实张开到 0.86/0.8 附近。
+            const rt = fakeRuntime();
+            const body = new BodyRuntime(rt, { profile: "anime", formlessMs: 50, dynamicForms: true, rng: () => 0.5 });
+            body.tick(16);
+            const before = geometry(rt, "MouthLine", "open");
+            expect(before).toBeLessThan(-0.9);
+            expect(body.enterLibraryAction(id, { priority: 0, ignorePolicy: true })).toBe(true);
+            let peak = -1;
+            for (let i = 0; i < 150; i += 1) {
+                body.tick(16);
+                peak = Math.max(peak, geometry(rt, "MouthLine", "open"));
+            }
+            expect(peak).toBeGreaterThan(0.3);
+            const normalized = (peak - before) / (1 - before);
+            expect(normalized).toBeGreaterThan(0.65);
+        }
+    });
+
+    it("TTS 活跃时动作不写 MouthLine.open；停 TTS 后恢复动作嘴型", () => {
+        const { body, rt } = speakingBody();
+        body.tick(16);
+        const before = geometry(rt, "MouthLine", "open");
+        expect(before).toBeLessThan(0.1);
+        expect(body.setSpeechAudio(allAt(0.4), true)).toBe(true);
+        body.tick(16);
+        expect(body.enterLibraryAction("yawn", { priority: 0, ignorePolicy: true })).toBe(true);
+        let duringTts = -1;
+        for (let i = 0; i < 20; i += 1) {
+            body.tick(16);
+            duringTts = Math.max(duringTts, geometry(rt, "MouthLine", "open"));
+        }
+        expect(body.mouthOwner()).toBe("tts");
+        expect(geometry(rt, "MouthLine", "open")).toBeCloseTo(before, 8); // body 未写嘴型
+        expect(duringTts).toBeCloseTo(before, 8);
+        expect(body.setSpeechAudio(null, false)).toBe(true);
+        expect(body.mouthOwner()).toBe("action");
+        let peak = -1;
+        for (let i = 0; i < 60; i += 1) {
+            body.tick(16);
+            peak = Math.max(peak, geometry(rt, "MouthLine", "open"));
+        }
+        expect(peak).toBeGreaterThan(0.3);
+    });
+
+    it("预览说话同样让位给预览嘴型；无说话时 body 恢复写嘴型", () => {
+        const { body, rt } = speakingBody();
+        body.tick(16);
+        const before = geometry(rt, "MouthLine", "open");
+        expect(before).toBeLessThan(0.1);
+        expect(body.setSpeechActive(true)).toBe(true);
+        expect(body.enterLibraryAction("laugh_big", { priority: 0, ignorePolicy: true })).toBe(true);
+        let duringPreview = -1;
+        for (let i = 0; i < 10; i += 1) {
+            body.tick(16);
+            duringPreview = Math.max(duringPreview, geometry(rt, "MouthLine", "open"));
+        }
+        expect(body.mouthOwner()).toBe("preview");
+        expect(geometry(rt, "MouthLine", "open")).toBeCloseTo(before, 8);
+        expect(duringPreview).toBeCloseTo(before, 8);
+        expect(body.setSpeechActive(false)).toBe(true);
+        expect(body.mouthOwner()).toBe("action");
+        let peak = -1;
+        for (let i = 0; i < 70; i += 1) {
+            body.tick(16);
+            peak = Math.max(peak, geometry(rt, "MouthLine", "open"));
+        }
+        expect(peak).toBeGreaterThan(0.3);
     });
 });

@@ -153,6 +153,8 @@ export interface CompiledLibraryForm {
     label: string;
     category: string;
     visualSpirit: string | null;
+    /** 逐提线口径覆盖（动作嘴型 absolute 等）；未声明即沿用 form.mode。 */
+    valueModes?: Record<string, "absolute" | "offset">;
 }
 export interface CompiledLibraryDynamic {
     form: FormSpec;
@@ -639,6 +641,14 @@ export function compileLibraryForm(
     const stayPath = retimePath(buildPath(template, kind, "stay", lineGains, captureGains, captureLayers), durations.stay);
     const exitPath = retimePath(buildPath(template, kind, "exit", lineGains, captureGains, captureLayers), durations.exit);
     const label = template.label || templateId;
+    // 动作模板里嘴型开合数据本身就是绝对开合量（-1 闭 … +1 全张），不叠 rest/神脸基线；
+    // 仅真正携带 MouthLine.open 曲线的动作声明，语音形与其余动作保持旧 offset 口径。
+    const hasMouthCurve = (path: FormPath | undefined): boolean =>
+        path !== undefined && Object.prototype.hasOwnProperty.call(path, "MouthLine.open");
+    const valueModes: Record<string, "absolute" | "offset"> | undefined = kind === "action"
+        && (hasMouthCurve(enterPath) || hasMouthCurve(stayPath) || hasMouthCurve(exitPath))
+        ? { "MouthLine.open": "absolute" }
+        : undefined;
     const req = spiritId ? library.spiritRequirements?.[spiritId] : undefined;
     const reqVisualSpirit = kind === "speech"
         ? (typeof req?.visualSpirit === "string" ? req.visualSpirit : (typeof req?.speech?.visualSpirit === "string" ? req.speech.visualSpirit : null))
@@ -656,6 +666,7 @@ export function compileLibraryForm(
         layer: "overlay",
         mode: "offset",
         basis: "delta",
+        ...(valueModes ? { valueModes } : {}),
         enter: { from: { kind: "formless" }, how: { type: "curve", durationMs: durations.enter, ease: "easeOut" }, path: enterPath },
         stay: { durationMs: durations.stay, path: stayPath },
         exit: { to: { kind: "formless" }, how: { type: "curve", durationMs: durations.exit, ease: "easeInOut" }, path: exitPath },
@@ -667,6 +678,7 @@ export function compileLibraryForm(
         label,
         category: template.category || (kind === "speech" ? "说话" : "动作"),
         visualSpirit,
+        ...(valueModes ? { valueModes } : {}),
     };
 }
 

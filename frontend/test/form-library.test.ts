@@ -15,6 +15,8 @@ import {
     sampleFormlessCurve,
     FORM_LIBRARY_SCHEMA_VERSION,
 } from "../src/emotion-visual/body/form-library";
+import { applyFormPath } from "../src/emotion-visual/body/form-plan";
+import { buildManagedDofs } from "../src/emotion-visual/body/managed";
 
 function fakeRuntime(): CoordRuntime {
     const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };
@@ -418,5 +420,57 @@ describe("BodyRuntime 形库前景形", () => {
             maxY = Math.max(maxY, y);
         }
         expect(maxY - minY).toBeGreaterThanOrEqual(0.02);
+    });
+});
+
+describe("嘴型绝对口径（valueModes）", () => {
+    it("编译声明：yawn / laugh_big 的 MouthLine.open 标为 absolute，其余形不声明", () => {
+        for (const id of ["yawn", "laugh_big"]) {
+            for (const profile of ["realistic", "anime", "streamer"] as const) {
+                const compiled = compileLibraryForm("action", id, profile, "joy", { ignorePolicy: true });
+                expect(compiled, `${profile}/${id}`).not.toBeNull();
+                expect(compiled!.valueModes).toEqual({ "MouthLine.open": "absolute" });
+                for (const path of [compiled!.form.enter.path, compiled!.form.stay?.path, compiled!.form.exit.path]) {
+                    expect(path?.["MouthLine.open"]?.length ?? 0).toBeGreaterThan(0);
+                }
+            }
+        }
+        const nod = compileLibraryForm("action", "small_nod", "anime", "joy", { ignorePolicy: true });
+        expect(nod).not.toBeNull();
+        expect(nod!.valueModes).toBeUndefined();
+        const speech = compileLibraryForm("speech", "speech", "anime", "joy");
+        expect(speech).not.toBeNull();
+        expect(speech!.valueModes).toBeUndefined();
+        // 数据文件未被改写：两模板的 enter 首帧仍为 -1（闭），stay 峰值 0.86 / 0.8。
+        const raw = rawLibrary as any;
+        expect(raw.templates.actions.yawn.lines["MouthLine.open"].phases.enter.keyframes[0].value).toBe(-1);
+        expect(raw.templates.actions.laugh_big.lines["MouthLine.open"].phases.enter.keyframes[0].value).toBe(-1);
+    });
+
+    it("applyFormPath：absolute 忽略 rest=-1 基线输出 clamp(value)；offset 保持累加", () => {
+        const managed = buildManagedDofs().list;
+        expect(managed.some((m) => m.key === "MouthLine.open")).toBe(true);
+        const modes = { "MouthLine.open": "absolute" as const };
+        const path = {
+            "MouthLine.open": [{ atMs: 0, value: 0.86 }],
+            "HeadLine.x": [{ atMs: 0, value: 0.3 }],
+        };
+        // 混合：嘴型 absolute → 0.86（不是 -1+0.86=-0.14）；头线未声明 → 旧 offset 口径累加。
+        const norms = new Map<string, number>([["MouthLine.open", -1], ["HeadLine.x", 0.2]]);
+        applyFormPath(norms, managed, path, "offset", 1, 0, undefined, undefined, modes);
+        expect(norms.get("MouthLine.open")).toBeCloseTo(0.86, 8);
+        expect(norms.get("HeadLine.x")).toBeCloseTo(0.5, 8);
+        // 无 valueModes：旧口径不变（rest -1 叠 0.86 → -0.14）。
+        const legacy = new Map<string, number>([["MouthLine.open", -1]]);
+        applyFormPath(legacy, managed, { "MouthLine.open": [{ atMs: 0, value: 0.86 }] }, "offset", 1, 0);
+        expect(legacy.get("MouthLine.open")).toBeCloseTo(-0.14, 8);
+        // absolute 仍限幅到 [-1, 1]。
+        const over = new Map<string, number>([["MouthLine.open", -1]]);
+        applyFormPath(over, managed, { "MouthLine.open": [{ atMs: 0, value: 1.4 }] }, "offset", 1, 0, undefined, undefined, modes);
+        expect(over.get("MouthLine.open")).toBe(1);
+        // 走绝对口径后，旧 offset 目标被覆盖（不残留 rest）。
+        const again = new Map<string, number>([["MouthLine.open", 0.4]]);
+        applyFormPath(again, managed, { "MouthLine.open": [{ atMs: 0, value: 0.2 }] }, "offset", 1, 0, undefined, undefined, modes);
+        expect(again.get("MouthLine.open")).toBeCloseTo(0.2, 8);
     });
 });
