@@ -15,7 +15,7 @@
  */
 
 export interface FrameTasks {
-    /** 每帧钩子的注册入口（Stage 放在引擎 update 完成之后执行） */
+    /** 每帧钩子的注册入口（Stage 挂在引擎 beforeModelUpdate：物理/表达式之后、coreModel.update 之前） */
     onUpdate(callback: () => void): void;
     /** 探测进行中：整帧必须只由探测写值决定 */
     probing(): boolean;

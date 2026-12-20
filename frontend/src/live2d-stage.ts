@@ -156,12 +156,13 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     });
 
     // ---- 帧管线：单一整帧回调，探测期整帧让出（顺序见 frame.ts）----
-    // 写到引擎 update 完成（loadParameters 之后）：部分模型（如小幽灵）的渲染只认
-    // 这一时刻的参数值，beforeModelUpdate 里写入的值会被 loadParameters 还原掉。
-    let runFrame: (() => void) | null = null;
+    // 必须挂在引擎的 beforeModelUpdate：引擎已跑完运动、表情、焦点与物理，即将 coreModel.update。
+    // 若改到 internal.update 之后再写，下一帧物理会在 core.update 前覆盖参数；例如大肥鱼
+    // physics3 直接输出 ParamAngleX/Y/Z，头线的写入会被弹回，表现成几何/参数手动可动、神/形不动。
+    // 小幽灵的残留探测帧短路由 probe.end() 负责，不靠 alter update 时序。
     const frame = createFrame({
         onUpdate: (callback) => {
-            runFrame = callback;
+            internal.on("beforeModelUpdate", callback);
         },
         probing: () => probe.on(),
         tickExpression: () => expression.tick(),
@@ -174,12 +175,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         tickTether: () => tether.tick(),
         placeModel: () => space.placeModel(),
     });
-    const originalInternalUpdate = internal.update.bind(internal);
-    internal.update = ((...args: Parameters<typeof internal.update>) => {
-        const result = originalInternalUpdate(...args);
-        runFrame?.();
-        return result;
-    }) as typeof internal.update;
 
     const capabilities = () => {
         const params: Record<string, boolean> = {};
