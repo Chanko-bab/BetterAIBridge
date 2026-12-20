@@ -87,6 +87,10 @@ describe("旧形兼容", () => {
             pollMs: 100000,
         });
         try {
+            // 新语义：手动 foreground 形不再被同级后续形瞬时硬切（glance_left 会继续播放，stand_tall 入队）；
+            // 先等前一个动作自然结束，再验证旧 form 命令经 bridge 启动 stand_tall。
+            for (let i = 0; i < 1000 && body.snapshot().libraryForm !== null; i++) body.tick(16);
+            expect(body.snapshot().libraryForm).toBeNull();
             expect(await bridge.handleCommand({ kind: "form", id: "stand_tall", priority: 0 })).toBe(true);
             expect(body.snapshot().libraryForm?.templateId).toBe("stand_tall");
             expect(buildBodySnapshot(stage).form).toBe("lib_action_stand_tall");

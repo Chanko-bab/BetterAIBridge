@@ -207,9 +207,9 @@ describe("形日志只在形实际发生时产生", () => {
             await bridge.flush(true);
             expect(calls).toHaveLength(1);
 
-            // 两个形在同一个上报窗口内先后启动（后者顶替前者）：只记最终真正留下的最新形
+            // 两个形在同一个上报窗口内先后启动（后一个为调试强制形，按新语义立即顶替前者）：只记最终真正留下的最新形
             expect(body.enterLibraryAction("small_nod", { priority: 0 })).toBe(true);
-            expect(body.enterLibraryAction("nod_and_smile", { priority: 0 })).toBe(true);
+            expect(body.enterLibraryAction("nod_and_smile", { priority: 0, source: "debug", allowPreempt: true })).toBe(true);
             await bridge.flush(false);
             expect(calls).toHaveLength(2);
             expect(calls[1].payload.event).toEqual({ id: "action:nod_and_smile", label: "笑着点了点头。" });
@@ -312,8 +312,10 @@ describe("形日志只在形实际发生时产生", () => {
             await vi.waitFor(() => expect(calls).toHaveLength(1));
             expect(calls[0].payload.event).toEqual({ id: "action:stand_tall", label: "挺直身子站好了。" });
 
-            // 第一次 POST 尚未返回时，第二个形顶替开始
-            const second = bridge.handleCommand({ kind: "action", id: "small_nod", priority: 0 });
+            // 第一次 POST 尚未返回时，调试强制形顶替开始（普通请求按新语义入队，不硬切当前形）；
+            // 通过一次非强制 flush 登记补报，待第一次上报完成后只补报最新实际开始的形。
+            expect(body.enterLibraryAction("small_nod", { priority: 0, source: "debug", allowPreempt: true })).toBe(true);
+            const second = bridge.flush(false);
             await vi.waitFor(() => expect(body.libraryForegroundSnapshot()?.templateId).toBe("small_nod"));
             release({ ok: true, status: 200 } as Response);
             await first;

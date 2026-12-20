@@ -340,7 +340,9 @@ describe("身体运行时接入", () => {
         const { body } = createRuntime(bodyCatalog, { formlessMs: 50 });
         body.setEmotions(values({ joy: 9000 }));
         body.setAutoSpirit(true);
-        body.setSpirit("neutral");
+        // 新语义：set* 写 basePriority = clampPriority(priority ?? 0)。此处用显式 p2 表示
+        // “手动覆盖只到 p2”，策略变化后的自动选神（auto p2）仍可接管；p0 手动直写会压住 auto p2。
+        body.setSpirit("neutral", { priority: 2 });
         body.tick(2000);
         expect(body.snapshot().spirit).toBe("neutral");
         expect(body.debugState().autoSpirit).toBe(true);

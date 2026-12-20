@@ -44,9 +44,15 @@ describe("调试预览恢复", () => {
         expect(body.snapshot().spirit).toBe("g1");
         expect(body.snapshot().form).toBe("off");
         expect(body.snapshot().face).toBeNull();
-        expect(body.setSpirit("g2", { priority: 2 })).toBe(false);
+        // set* 是直接强入口：不再受基底 priority 门禁，写入 basePriority 后立即落座
+        expect(body.setSpirit("g2", { priority: 2 })).toBe(true);
         body.tick(1001);
+        expect(body.snapshot().spirit).toBe("g2");
+        expect(body.debugState().spiritPriority).toBe(2);
+        // 再次恢复仍能还原原神、原形与原优先级
+        expect(body.debugRestore(saved)).toBe(true);
         expect(body.snapshot().spirit).toBe("g1");
+        expect(body.snapshot().form).toBe("off");
         expect(body.debugState().spiritPriority).toBe(0);
     });
 });

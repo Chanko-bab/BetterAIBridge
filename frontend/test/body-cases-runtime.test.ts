@@ -160,11 +160,13 @@ describe("BodyRuntime case 模式", () => {
         expect(onlyExpression.body.snapshot().spirit).toBe("smile");
     });
 
-    it("setSpirit 对 case 神取 extremeCase；优先级门控；可进入本神形但不接受其他神形；空集清空回退", () => {
+    it("setSpirit 对 case 神取 extremeCase；request 优先级门控；可进入本神形但不接受其他神形；空集清空回退", () => {
         const { body, rt } = setup();
         expect(body.setSpirit("骄傲", { priority: 0 })).toBe(true);
         expect(body.snapshot().activeSpirits).toEqual([{ spiritId: "proud", caseId: "p_extreme", dimension: "posture" }]);
-        expect(body.setSpirits([{ spiritId: "smile" }], { priority: 1 })).toBe(false);
+        // 新语义：set* 直接写 basePriority（无门禁）；request* 才受基底门禁约束。
+        // 当前基底 p0，低优先级 P1 的 requestSpirit 被拒且不改状态。
+        expect(body.requestSpirit("smile", { priority: 1 })).toBe(false);
         expect(body.snapshot().activeSpirits?.[0].spiritId).toBe("proud");
         expect(body.enterForm("wave")).toBe(false);
         expect(body.enterForm("nod", { priority: 0 })).toBe(true);

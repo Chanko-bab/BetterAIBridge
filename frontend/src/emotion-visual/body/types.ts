@@ -217,6 +217,41 @@ export interface BodyCatalog {
 /** 嘴型唯一判据：tts/preview 说话通道、action（身体/动作写嘴型）、suppressed（独显/静态核对中说话被压制为闭合）。 */
 export type MouthOwner = "tts" | "preview" | "action" | "suppressed";
 
+/** 请求来源：debug 调试面板/强制抢占；manual 手动/模型命令；auto 自动选神与自动动作。 */
+export type BodyRequestSource = "debug" | "manual" | "auto";
+
+/** 统一拒绝码（调试/自定义入口仍可传其它字符串）。 */
+export type BodyRejectCode =
+    | "priority"
+    | "foreground_busy"
+    | "busy"
+    | "transition_in_progress"
+    | "solo"
+    | "library_unavailable"
+    | "speech_compile"
+    | "superseded";
+
+/** 待执行意图（入队前形态，seq 由 runtime 赋）：前景动作/legacy 形、基底换神/情绪/低态共用同一队列。 */
+export type PendingIntentDraft =
+    | { kind: "action"; id: string; priority: number; source: BodyRequestSource; ignorePolicy?: boolean }
+    | { kind: "legacyForm"; id: string; priority: number; source: BodyRequestSource }
+    | { kind: "emotion"; id: string; priority: number; source: BodyRequestSource }
+    | { kind: "spirit"; id: string; priority: number; source: BodyRequestSource }
+    | { kind: "low"; priority: number; source: BodyRequestSource };
+
+/** 队列中的完整意图：按 (priority, seq) 排序。 */
+export type PendingIntent = PendingIntentDraft & { seq: number };
+
+/** 队列只读视图（snapshot/debugState 用）。 */
+export interface PendingQueueItem {
+    kind: PendingIntent["kind"];
+    id?: string;
+    priority: number;
+    source: BodyRequestSource;
+    ignorePolicy?: boolean;
+    seq: number;
+}
+
 export interface BodySnapshot {
     spirit: string;
     /** 当前有效风格基座；legacy 选择与 spirit 相同。 */
@@ -262,7 +297,9 @@ export interface BodySnapshot {
         eyeNear: boolean;
         pTrigger: number;
     } | null;
-    lastReject?: { code: string; reason: string } | null;
+    lastReject?: { code: string; reason: string; priority?: number; source?: BodyRequestSource } | null;
+    /** 待执行队列只读快照（不改动队列）。 */
+    pendingQueue?: PendingQueueItem[];
     /** 同神内慢漂移的状态（不换神）。 */
     drift?: { from: string; to: string; elapsedMs: number; durationMs: number };
     scale: number;
@@ -330,6 +367,10 @@ export interface BodyRuntimeOptions {
 
 export interface BodyRequestOptions {
     priority?: number;
+    /** 请求来源；缺省为 "manual"。 */
+    source?: BodyRequestSource;
+    /** 仅 source === "debug" 时生效：允许立即中止当前前景形/过渡并执行本次请求。 */
+    allowPreempt?: boolean;
     /** 调试入口：忽略神的动作倾向策略，直接编译并播放形。 */
     ignorePolicy?: boolean;
     /** 下位神取静态 H/G 核对：不挂动态形、不走情绪 p，直到退出或切到其他命令。 */

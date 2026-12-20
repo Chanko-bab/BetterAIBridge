@@ -355,13 +355,24 @@ describe("BodyRuntime 形库前景形", () => {
         expect(body.snapshot().libraryForm).toBeNull();
     });
 
-    it("前景形期间拒绝独显/普通形抢占", () => {
+    it("前景形期间拒绝独显；普通形请求不硬切而入队等待，自动来源被拒绝", () => {
         const body = makeBody();
         const allowed = body.libraryActionList().find((a) => a.allowed)!;
         expect(body.enterLibraryAction(allowed.id, { priority: 0 })).toBe(true);
         expect(body.setSoloLayer("posture")).toBe(false);
-        expect(body.enterForm("yawn", { priority: 0 })).toBe(false);
+        // 新语义：yawn 是 action alias；action 播放中普通 enterForm 不再被拒绝/硬切，而是接受并入队。
+        // fixture 对齐：joy+拟真档策略下 yawn 默认不允许（与 priority-queue 测试一致用 ignorePolicy 放开），
+        // 这样断言的是“前景占用时入队”而非策略拒绝。
+        expect(body.enterForm("yawn", { priority: 0, ignorePolicy: true })).toBe(true);
         expect(body.snapshot().libraryForm?.kind).toBe("action");
+        expect(body.snapshot().libraryForm?.templateId).toBe(allowed.id);
+        expect(body.debugState().pendingQueue).toEqual([
+            expect.objectContaining({ kind: "action", id: "yawn", priority: 0, source: "manual" }),
+        ]);
+        // 自动来源的形请求在前景形期间被拒绝：foreground_busy，且不积压。
+        expect(body.enterForm("yawn", { priority: 2, source: "auto", ignorePolicy: true })).toBe(false);
+        expect(body.debugState().lastReject).toMatchObject({ code: "foreground_busy" });
+        expect((body.debugState().pendingQueue as unknown[]).length).toBe(1);
     });
 
     it("显式动作形不受 p 头线预算截断，小点头能带动头线上下", () => {

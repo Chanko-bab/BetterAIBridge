@@ -171,15 +171,22 @@ describe("身体命令应用", () => {
         expect(body.snapshot().profile).toBe("realistic");
     });
 
-    it("未知 id、缺资产与低优先级抢占被拒绝且不改状态", () => {
+    it("未知 id 与低优先级 request 被拒绝且不改状态；set* 直接入口生效", () => {
         const { stage, body } = fakeStage();
         expect(applyBodyCommand(stage, { kind: "spirit", id: "ghost", priority: 0 }).ok).toBe(false);
-        expect(applyBodyCommand(stage, { kind: "spirit", id: "confident", priority: 3 }).ok).toBe(false);
+        // 新语义：风格神走 set*（直接强入口，无基底门禁）；情绪神走 requestEmotionSpirit（基底门禁）。
+        // 默认 basePriority=2，自动/低优先级的 P3 换神请求被拒且不改状态。
+        expect(applyBodyCommand(stage, { kind: "spirit", id: "joy", priority: 3 }).ok).toBe(false);
         expect(body.snapshot().spirit).toBe("neutral");
+        expect(body.debugState().lastReject?.code).toBe("emotion_switch_rejected");
         expect(applyBodyCommand(stage, { kind: "face", id: "soft_smile", priority: 0 }).ok).toBe(true);
+        // set* 直接入口：即使带 P0 也立即落座（写 basePriority=0）。
         expect(applyBodyCommand(stage, { kind: "spirit", id: "confident", priority: 0 }).ok).toBe(true);
-        // 当前神优先级为 0（主动机），自动源 P2 不能再抢占
-        expect(applyBodyCommand(stage, { kind: "spirit", id: "confident", priority: 2 }).ok).toBe(false);
+        expect(body.snapshot().spirit).toBe("confident");
+        // 当前基底优先级为 0：情绪神 request P2 过不了基底门禁，不改状态。
+        expect(applyBodyCommand(stage, { kind: "spirit", id: "love", priority: 2 }).ok).toBe(false);
+        expect(body.snapshot().spirit).toBe("confident");
+        expect(body.debugState().lastReject?.code).toBe("emotion_switch_rejected");
         expect(body.snapshot().face).toBe("soft_smile");
     });
 

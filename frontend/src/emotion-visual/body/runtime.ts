@@ -85,6 +85,7 @@ import type {
   BodyCatalog,
   BodyDebugRestore,
   BodyRequestOptions,
+  BodyRequestSource,
   BodyRuntimeOptions,
   BodySnapshot,
   EmotionSpiritSpec,
@@ -96,6 +97,9 @@ import type {
     StackSpiritSpec,
   BodyDimension,
   MouthOwner,
+  PendingIntent,
+  PendingIntentDraft,
+  PendingQueueItem,
 } from "./types";
 import {
     compileLibraryDynamic,
@@ -153,10 +157,11 @@ interface LibraryForegroundState {
     priority: number;
     wasLowState: boolean;
 }
-interface LibraryPendingSwitch {
-    kind: "emotion" | "spirit" | "low";
-    id?: string;
-    priority?: number;
+interface NormalizedBodyRequest {
+    priority: number;
+    source: BodyRequestSource;
+    /** 仅 source === "debug" 且显式 allowPreempt 时才允许抢占。 */
+    debugPreempt: boolean;
 }
 export class BodyRuntime {
     catalog: BodyCatalog;
@@ -215,7 +220,10 @@ export class BodyRuntime {
     private soloLayer: BodyDimension | null = null;
     private soloSavedForm: ActiveForm | null = null;
     private libraryForeground: LibraryForegroundState | null = null;
-    private libraryPending: LibraryPendingSwitch | null = null;
+    /** 统一待执行队列：动作/legacy 形与基底换神/低态共用，按 (priority, seq) 升序出队。 */
+    private intentQueue: PendingIntent[] = [];
+    private nextIntentSeq = 0;
+    private pumpingIntents = false;
     /** 真实开始的前景形（仅“形”）；由 BodyBridge 取走生成 [身体] 日志。取消/自然结束/顶替不记录。 */
     private shapeStarts: ShapeStart[] = [];
     /** 真实 TTS 与调试预览各占一个槽，互不覆盖；显示优先级 TTS > 预览。 */
@@ -467,13 +475,59 @@ export class BodyRuntime {
         }
         return capture;
     }
-    private effectivePriority(): number {
-        return Math.min(
-            this.spiritPriority,
-            this.activeForm?.priority ?? 99,
-            this.pendingSwitch?.priority ?? 99,
-            this.spiritTransition?.target.priority ?? 99,
-        );
+    /** 归一化请求参数：priority 缺省 0（最强），source 缺省 manual，只有 debug+allowPreempt 可抢占。 */
+    private normalizeRequest(options: BodyRequestOptions): NormalizedBodyRequest {
+        const source: BodyRequestSource = options.source ?? "manual";
+        return {
+            priority: clampPriority(options.priority ?? 0),
+            source,
+            debugPreempt: options.allowPreempt === true && source === "debug",
+        };
+    }
+    private isSpiritBusy(): boolean {
+        return this.spiritTransition !== null || this.formless;
+    }
+    private pendingQueueView(): PendingQueueItem[] {
+        return this.intentQueue.map((item) => ({
+            kind: item.kind,
+            ...(item.kind === "low" ? {} : { id: item.id }),
+            priority: item.priority,
+            source: item.source,
+            ...(item.kind === "action" && item.ignorePolicy ? { ignorePolicy: true } : {}),
+            seq: item.seq,
+        }));
+    }
+    /**
+     * 入队一个意图。精确重复（同 kind/id/priority/source 且已在队列）不重复入队仍返回 true；
+     * 自动动作/自动 legacy 形永不入队（返回 false）。
+     */
+    private enqueueIntent(intent: PendingIntentDraft): boolean {
+        if (intent.source === "auto" && (intent.kind === "action" || intent.kind === "legacyForm")) return false;
+        const id = intent.kind === "low" ? "" : intent.id;
+        const duplicate = this.intentQueue.some((item) =>
+            item.kind === intent.kind &&
+            (item.kind === "low" ? "" : item.id) === id &&
+            item.priority === intent.priority &&
+            item.source === intent.source);
+        if (duplicate) return true;
+        const entry = { ...intent, seq: ++this.nextIntentSeq } as PendingIntent;
+        this.intentQueue.push(entry);
+        console.debug("[body] enqueue", { kind: entry.kind, id, priority: entry.priority, source: entry.source, seq: entry.seq });
+        return true;
+    }
+    private pickNextIntent(): PendingIntent | null {
+        let best: PendingIntent | null = null;
+        for (const item of this.intentQueue) {
+            if (!best || item.priority < best.priority || (item.priority === best.priority && item.seq < best.seq)) best = item;
+        }
+        return best;
+    }
+    /** 显式取消/强切清空积压；allowPreempt 抢占不调用本方法。 */
+    private clearQueue(reason: string): void {
+        const count = this.intentQueue.length;
+        if (count === 0) return;
+        this.intentQueue = [];
+        console.debug("[body] clear-queue", { reason, count });
     }
     private scaleNow(): number {
         if (this.inspectHold) return 1;
@@ -540,21 +594,26 @@ export class BodyRuntime {
             this.policyBaseline = null;
         }
         if (choice.kind === "low") {
-            if (this.libraryForeground) {
-                this.libraryPending = { kind: "low" };
+            // 前景形/过渡/无形期间的低态策略：入队 low（自动，p2），不打断当前形，也不丢失。
+            if (this.hasForegroundForm() || this.isSpiritBusy()) {
+                if (!this.intentQueue.some((item) => item.kind === "low")) {
+                    this.enqueueIntent({ kind: "low", priority: 2, source: "auto" });
+                }
                 return;
             }
             if (!this.lowState) this.enterLowState();
             return;
         }
-        if (this.libraryForeground && this.libraryPending?.kind === "low") this.libraryPending = null;
+        // 离开待执行的低态策略（尚未执行的 low 被更强的换神/非低态策略取代）。
+        this.intentQueue = this.intentQueue.filter((item) => item.kind !== "low");
         if (this.lowState) this.leaveLowState();
         const target = choice.spiritId;
         if (!target) return;
         const already = this.spiritTransition?.target.targetEmotionId === target
-            || this.pendingSwitch?.targetEmotionId === target;
+            || this.pendingSwitch?.targetEmotionId === target
+            || this.intentQueue.some((item) => (item.kind === "emotion" || item.kind === "spirit") && item.id === target);
         if (!already && this.emotionId === target && !this.lowState) return;
-        this.requestEmotionSpiritInternal(target, { priority: 2 });
+        this.requestEmotionSpiritInternal(target, { priority: 2, source: "auto" });
     }
     /** 自动选神：自然档每拍按当前值；主播档只在新的 applied brain round 或初始轮。 */
     private evaluateAutoSpirit(): void {
@@ -840,6 +899,8 @@ export class BodyRuntime {
         if (this.soloLayer === layer) return true;
         if (layer !== null) {
             if (this.spiritTransition || this.formless || this.libraryForeground) return false;
+            // 进入独显：挂起的自动/队列意图不执行也不丢，退出独显后由 pumpIntents 继续。
+            this.clearQueue("solo");
             this.pauseAutoSpirit();
             if (this.activeForm) {
                 this.soloSavedForm = this.activeForm;
@@ -1202,6 +1263,7 @@ export class BodyRuntime {
         }
         if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
         this.apply();
+        this.pumpIntents();
     }
     private activePhase(active: ActiveForm): FormPhase {
         if (active.forcedExit) return "exit";
@@ -1402,6 +1464,10 @@ export class BodyRuntime {
         this.writeTargets(norms);
     }
     private completeForm(): void {
+        this.completeFormInternal();
+        this.pumpIntents();
+    }
+    private completeFormInternal(): void {
         const active = this.activeForm;
         if (!active) return;
         const handoff = this.displayedNorms();
@@ -1419,20 +1485,10 @@ export class BodyRuntime {
             this.activeForm = null;
             this.assetLayer.clearDegradedMotion();
             this.clearVisualSpiritOverride();
-            const pending = this.libraryPending;
-            if (pending) {
-                this.libraryPending = null;
-                if (pending.kind === "low") {
-                    this.enterLowState();
-                    return;
-                }
-                if (pending.kind === "emotion" && pending.id) {
-                    if (this.requestEmotionSpiritInternal(pending.id, { priority: pending.priority ?? 2 })) return;
-                }
-                if (pending.kind === "spirit" && pending.id) {
-                    if (this.requestSpiritInternal(pending.id, { priority: pending.priority ?? 0 })) return;
-                }
-            }
+            // 前景形已退出：先按 (priority, seq) 泵送队列；队列中有基底意图（如被延后的视觉神/情绪切换）
+            // 时由它接手（直接进入目标过渡/低态），不再先回逻辑神再二次过渡。
+            this.pumpIntents();
+            if (this.hasForegroundForm() || this.isSpiritBusy() || this.lowState) return;
             if (library.wasLowState) {
                 this.enterLowState();
                 return;
@@ -1487,6 +1543,10 @@ export class BodyRuntime {
             this.beginFormless(target, target.priority);
             return;
         }
+        // legacy 三相位形 exit 完成：若队列里有目标（换神触发的优雅 exit 会把目标放在队列中），
+        // 先出队执行（换神→beginFormless、动作→新前景形、低态→enterLowState），不再按原形端点落座。
+        this.pumpIntents();
+        if (this.hasForegroundForm() || this.isSpiritBusy() || this.lowState) return;
         if (active.baseEmotion) {
             const emotion = this.emotions.get(active.baseEmotion.emotionId);
             const drawn = emotion ? this.drawLowerForEntry(emotion, active.baseEmotion.lowerIds) : null;
@@ -1605,16 +1665,17 @@ export class BodyRuntime {
         if (this.emotionId !== previousEmotion) this.resetAutoActionScheduler();
         this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
+        this.pumpIntents();
     }
-    private clearActiveMotion(): void {
+    private clearActiveMotion(preserveSolo = false): void {
         this.inspectHold = false;
         this.lowState = false;
         this.libraryForeground = null;
-        this.libraryPending = null;
+        this.clearQueue("clear-motion");
         this.visualEmotionId = null;
         this.visualPrevSpiritId = null;
         this.visualPrevCases = [];
-        if (this.soloLayer) {
+        if (this.soloLayer && !preserveSolo) {
             this.soloLayer = null;
             this.soloSavedForm = null;
             this.runtime.setDynamicsEnabled(true);
@@ -1635,8 +1696,7 @@ export class BodyRuntime {
         if (!spirit) return false;
         const resolved = spirit.cases?.length ? resolveCase(spirit) : null;
         if (spirit.cases?.length && !resolved) return false;
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
+        const priority = clampPriority(options.priority ?? 0);
         this.beginManualOverride();
         this.clearActiveMotion();
         this.resetEmotionState();
@@ -1654,8 +1714,7 @@ export class BodyRuntime {
     setSpirits(entries: ActiveSpirit[], options: BodyRequestOptions = {}): boolean {
         const resolved = resolveActiveSpirits(this.spirits, entries);
         if (!resolved) return false;
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
+        const priority = clampPriority(options.priority ?? 0);
         if (resolved.length === 0 && this.activeCases.length === 0) return true;
         const oldPosture = this.activeCases.find((item) => item.dimension === "posture");
         const newPosture = resolved.find((item) => item.dimension === "posture");
@@ -1696,8 +1755,7 @@ export class BodyRuntime {
     setEmotionSpirit(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
         const emotion = this.emotions.get(idOrAlias);
         if (!emotion) return false;
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
+        const priority = clampPriority(options.priority ?? 0);
         const previousEmotion = this.emotionId;
         const drawn = this.drawLowerForEntry(emotion, this.emotionId === emotion.id ? this.lowerIds : defaultLowerIds(emotion));
         if (!drawn) return false;
@@ -1726,14 +1784,13 @@ export class BodyRuntime {
         const postureCase = resolveCase(postureSpirit, posture.caseId);
         const expressionCase = resolveCase(expressionSpirit, expression.caseId);
         if (!postureCase || !expressionCase) return false;
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
+        const priority = clampPriority(options.priority ?? 0);
         const baseStyle = stack.baseStyle && this.spirits.has(stack.baseStyle) ? stack.baseStyle : null;
         const fallback = this.spirits.has("neutral") ? "neutral" : this.catalog.spirits[0].id;
         const inspectHold = options.staticPose === true;
         if (inspectHold) this.pauseAutoSpirit();
         this.beginManualOverride();
-        this.clearActiveMotion();
+        this.clearActiveMotion(true);
         this.resetEmotionState();
         this.stackId = stack.id;
         this.spiritId = baseStyle ?? fallback;
@@ -1742,7 +1799,7 @@ export class BodyRuntime {
         this.activeCases = [postureCase, expressionCase];
         this.dynamicOverride = undefined;
         this.inspectHold = inspectHold;
-        if (!inspectHold && baseStyle && stack.dynamicId && this.dynamicFormsEnabled) {
+        if (!inspectHold && !this.soloLayer && baseStyle && stack.dynamicId && this.dynamicFormsEnabled) {
             const form = this.forms.get(stack.dynamicId);
             if (form && isDynamicForm(form)) {
                 this.activeForm = { form, elapsedMs: 0, priority };
@@ -1758,8 +1815,7 @@ export class BodyRuntime {
         if (!lower) return false;
         const emotion = this.emotions.get(lower.emotionId);
         if (!emotion) return false;
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
+        const priority = clampPriority(options.priority ?? 0);
         const slots: LowerSlots = this.emotionId === emotion.id
             ? { ...this.lowerIds }
             : defaultLowerIds(emotion);
@@ -1769,12 +1825,12 @@ export class BodyRuntime {
         const inspectHold = options.staticPose === true;
         if (inspectHold) this.pauseAutoSpirit();
         this.beginManualOverride();
-        this.clearActiveMotion();
+        this.clearActiveMotion(true);
         this.applyEmotionSelection(selection);
         this.spiritPriority = priority;
         this.stackId = null;
         this.inspectHold = inspectHold;
-        if (!inspectHold) this.mountDefaultDynamicForm(this.spiritPriority);
+        if (!inspectHold && !this.soloLayer) this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         return true;
     }
@@ -1792,16 +1848,15 @@ export class BodyRuntime {
         const emotion = this.emotions.get(this.emotionId);
         if (!emotion || !this.lowerIds[dimension]) return false;
         const priority = clampPriority(0);
-        if (priority > this.effectivePriority()) return false;
         const slots: LowerSlots = { ...this.lowerIds };
         delete slots[dimension];
         const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, slots);
         if (!selection) return false;
         this.beginManualOverride();
-        this.clearActiveMotion();
+        this.clearActiveMotion(true);
         this.applyEmotionSelection(selection);
         this.spiritPriority = priority;
-        this.mountDefaultDynamicForm(this.spiritPriority);
+        if (!this.soloLayer) this.mountDefaultDynamicForm(this.spiritPriority);
         this.apply();
         return true;
     }
@@ -1812,24 +1867,46 @@ export class BodyRuntime {
         return ok;
     }
     private requestEmotionSpiritInternal(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+        const req = this.normalizeRequest(options);
+        const emotion = this.emotions.get(idOrAlias);
+        if (!emotion) return false;
+        if (this.soloLayer) {
+            this.recordReject("solo", "独显中不能切换情绪神", { priority: req.priority, source: req.source });
+            return false;
+        }
+        // 前景形占用：只入队，不打断当前形；基底门禁在出队时重检（被更强基底取代则 superseded）。
+        if (this.hasForegroundForm()) {
+            if (!this.formless && this.emotionId === emotion.id) return true;
+            this.enqueueIntent({ kind: "emotion", id: emotion.id, priority: req.priority, source: req.source });
+            this.requestLegacyFormExit();
+            this.clearReject();
+            return true;
+        }
         if (this.inspectHold) {
             this.inspectHold = false;
             this.mountDefaultDynamicForm(this.spiritPriority);
             this.apply();
         }
-        const emotion = this.emotions.get(idOrAlias);
-        if (!emotion) return false;
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
-        if (this.libraryForeground) {
-            if (!this.formless && this.emotionId === emotion.id) return true;
-            this.libraryPending = { kind: "emotion", id: emotion.id, priority };
-            return true;
-        }
+        const priority = req.priority;
+        // 已在目标情绪神（非无形）：同神请求是 no-op，不重建循环也不受基底门禁影响。
         if (!this.formless && this.emotionId === emotion.id) return true;
+        if (priority > this.spiritPriority) {
+            this.recordReject("priority", "当前基底优先级更高，情绪神请求被拒绝", { priority, source: req.source });
+            return false;
+        }
         if (this.spiritTransition && this.spiritTransition.target.targetEmotionId === emotion.id) {
+            if (req.source === "auto" && priority > this.spiritTransition.target.priority) {
+                this.recordReject("transition_in_progress", "换神过渡进行中，自动请求不能覆盖更强/手动目标", { priority, source: req.source });
+                return false;
+            }
             this.spiritTransition.target.priority = priority;
             return true;
+        }
+        // 在途规则：手动立即重定向（最后一次手动生效）；自动仅当 priority <= 在途目标 priority 才可重定向。
+        const inFlight = this.spiritTransition?.target.priority ?? (this.formless ? this.pendingSwitch?.priority : undefined);
+        if (inFlight !== undefined && req.source === "auto" && priority > inFlight) {
+            this.recordReject("transition_in_progress", "换神过渡/无形进行中，自动请求不能覆盖更强/手动目标", { priority, source: req.source });
+            return false;
         }
         // 目标态在请求时抽一次，但记忆只在过渡真正完成时提交；
         // 被新请求打断的过渡不消耗目标神的类内不放回记忆。
@@ -1858,30 +1935,45 @@ export class BodyRuntime {
         return ok;
     }
     private requestSpiritInternal(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+        const req = this.normalizeRequest(options);
+        if (this.soloLayer) {
+            this.recordReject("solo", "独显中不能切换风格神", { priority: req.priority, source: req.source });
+            return false;
+        }
+        // 前景形占用：只入队，不打断 library 动作；legacy 三相位形走优雅 exit，由队列承接目标。
+        if (this.hasForegroundForm()) {
+            const pendingSpirit = this.spirits.get(idOrAlias);
+            if (!pendingSpirit) return false;
+            this.enqueueIntent({ kind: "spirit", id: pendingSpirit.id, priority: req.priority, source: req.source });
+            this.requestLegacyFormExit();
+            this.clearReject();
+            return true;
+        }
         if (this.inspectHold) {
             this.inspectHold = false;
             this.mountDefaultDynamicForm(this.spiritPriority);
             this.apply();
         }
-        if (this.libraryForeground) {
-            const pendingSpirit = this.spirits.get(idOrAlias);
-            if (!pendingSpirit) return false;
-            const priority = clampPriority(options.priority);
-            if (priority > this.effectivePriority()) return false;
-            this.libraryPending = { kind: "spirit", id: pendingSpirit.id, priority };
-            return true;
+        const inFlightSpirit = this.spiritTransition?.target.priority ?? (this.formless ? this.pendingSwitch?.priority : undefined);
+        if (inFlightSpirit !== undefined && req.source === "auto" && req.priority > inFlightSpirit) {
+            this.recordReject("transition_in_progress", "换神过渡/无形进行中，自动请求不能覆盖更强/手动目标", { priority: req.priority, source: req.source });
+            return false;
         }
-        if (this.spiritTransition) this.endSpiritTransition(true);
         const spirit = this.spirits.get(idOrAlias);
         if (!spirit) return false;
         const resolved = spirit.cases?.length ? resolveCase(spirit) : null;
         if (spirit.cases?.length && !resolved) return false;
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
-        if (!this.emotionId && this.spiritId === spirit.id && this.activeForm && isDynamicForm(this.activeForm.form) &&
-            !this.activeForm.forcedExit) {
+        const priority = req.priority;
+        // 已处于目标神且没有形/无形（或正在播放同神动态形）：请求同神是 no-op，不重建循环也不受基底门禁影响。
+        if (!this.emotionId && this.spiritId === spirit.id && !this.spiritTransition && !this.formless &&
+            (!this.activeForm || (isDynamicForm(this.activeForm.form) && !this.activeForm.forcedExit))) {
             return true;
         }
+        if (priority > this.spiritPriority) {
+            this.recordReject("priority", "当前基底优先级更高，风格神请求被拒绝", { priority, source: req.source });
+            return false;
+        }
+        if (this.spiritTransition) this.endSpiritTransition(true);
         if (this.activeForm) {
             this.pendingSwitch = { targetSpiritId: spirit.id, targetStyleId: spirit.id, priority };
             if (isThreePhaseForm(this.activeForm.form) && !this.activeForm.forcedExit) {
@@ -1898,29 +1990,183 @@ export class BodyRuntime {
             this.apply();
             return true;
         }
-        if (!this.emotionId && this.spiritId === spirit.id) return true;
         this.beginFormless({ targetSpiritId: spirit.id, targetStyleId: spirit.id }, priority);
         return true;
     }
+    /**
+     * 请求 legacy 三相位形优雅 exit（不瞬移、不丢目标）：仅非 library、非动态的三相位前景形，
+     * 且尚未 forcedExit 时触发；目标由 intentQueue 承接（不写 pendingSwitch）。
+     */
+    private requestLegacyFormExit(): void {
+        const active = this.activeForm;
+        if (!active || this.libraryForeground) return;
+        if (isDynamicForm(active.form) || !isThreePhaseForm(active.form) || active.forcedExit) return;
+        active.exitCapture = this.displayedNorms();
+        active.exitStartMs = active.elapsedMs;
+        active.forcedExit = true;
+        this.apply();
+    }
+    /**
+     * 中止当前前景形/过渡/无形，让位给调试强制请求（allowPreempt:true 且 source:"debug"）。
+     * 被抢占的当前形不入队、不执行；已排队的 intentQueue 保留（debug 抢占不清队列）。
+     */
+    private preemptCurrentForeground(id: string): void {
+        const replaced = this.libraryForeground?.templateId
+            ?? this.spiritTransition?.target.targetEmotionId
+            ?? this.pendingSwitch?.targetSpiritId
+            ?? this.activeForm?.form.id
+            ?? null;
+        console.debug("[body] preempt", {
+            by: "debug",
+            id,
+            replaced,
+            queued: this.intentQueue.length,
+        });
+        this.libraryForeground = null;
+        if (this.visualEmotionId !== null) this.clearVisualSpiritOverride();
+        this.endSpiritTransition(true);
+        this.formless = false;
+        this.formlessElapsedMs = 0;
+        this.pendingSwitch = null;
+        this.activeForm = null;
+        this.assetLayer.stopFormMotion();
+        this.assetLayer.stopManualMotion();
+        this.assetLayer.manualExpression = null;
+        this.assetLayer.clearDegradedMotion();
+        this.caseRuntime.clear();
+    }
+    /**
+     * 统一处理前景动作请求：独显拒绝；策略/目标校验由调用方完成；前景形/过渡/无形忙时：
+     * debug+allowPreempt 抢占（不清队列），auto 拒绝不入队，manual 入队（不打断当前形）；
+     * 空闲时直接启动并清理上一次拒绝记录。
+     */
+    private requestForegroundAction(
+        compiled: CompiledLibraryForm,
+        options: BodyRequestOptions,
+        fromQueue = false,
+    ): boolean {
+        const req = this.normalizeRequest(options);
+        if (this.soloLayer) {
+            this.recordReject("solo", "独显中不能启动动作形", { priority: req.priority, source: req.source });
+            return false;
+        }
+        const busy = this.hasForegroundForm() || this.isSpiritBusy();
+        if (busy) {
+            if (fromQueue) return false;
+            if (req.debugPreempt) {
+                this.preemptCurrentForeground(compiled.templateId);
+            } else if (this.hasForegroundForm()) {
+                if (req.source === "auto") {
+                    this.recordReject("foreground_busy", "前景形播放中，自动动作被拒绝", { priority: req.priority, source: req.source });
+                    return false;
+                }
+                this.enqueueIntent({
+                    kind: "action",
+                    id: compiled.templateId,
+                    priority: req.priority,
+                    source: req.source,
+                    ...(options.ignorePolicy === true ? { ignorePolicy: true } : {}),
+                });
+                this.clearReject();
+                return true;
+            } else {
+                if (req.source === "auto") {
+                    this.recordReject("busy", "换神过渡/无形中，自动动作被拒绝", { priority: req.priority, source: req.source });
+                    return false;
+                }
+                this.enqueueIntent({
+                    kind: "action",
+                    id: compiled.templateId,
+                    priority: req.priority,
+                    source: req.source,
+                    ...(options.ignorePolicy === true ? { ignorePolicy: true } : {}),
+                });
+                this.clearReject();
+                return true;
+            }
+        }
+        const ok = this.startLibraryForeground(compiled, req.priority);
+        if (ok) this.clearReject();
+        return ok;
+    }
     /** 形库动作（前景形）：启动后暂停自动选神/下位重抽，逻辑神保持；完成或取消后归位。 */
     enterLibraryAction(templateId: string, options: BodyRequestOptions = {}): boolean {
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) {
-            this.recordReject("priority", "当前前景形/逻辑神优先级更高，动作被拒绝");
-            return false;
-        }
-        if (this.soloLayer || this.formless || this.spiritTransition) {
-            this.recordReject("busy", "独显、无形或换神过渡中，不能启动动作形");
-            return false;
-        }
+        return this.enterLibraryActionInternal(templateId, options, false);
+    }
+    private enterLibraryActionInternal(
+        templateId: string,
+        options: BodyRequestOptions = {},
+        fromQueue = false,
+    ): boolean {
+        const req = this.normalizeRequest(options);
+        // 先编译：策略不允许/模板不存在直接拒绝，不进入队列（也不因独显而改报 solo）。
         const compiled = compileLibraryForm("action", templateId, this.profile, this.librarySpiritId(), {
             ignorePolicy: options.ignorePolicy === true,
         });
         if (!compiled) {
-            this.recordReject("library_unavailable", "当前情绪神或档位不允许该动作，或模板不存在");
+            this.recordReject("library_unavailable", "当前情绪神或档位不允许该动作，或模板不存在", { priority: req.priority, source: req.source });
             return false;
         }
-        return this.startLibraryForeground(compiled, priority);
+        return this.requestForegroundAction(compiled, options, fromQueue);
+    }
+    /**
+     * 出队并执行可运行的意图：按 (priority, seq) 升序循环；当前景形/过渡/无形忙时停止等待下一个完成回调。
+     * 基底意图出队时重检 priority <= basePriority，被更强/更新的基底结果取代则记 superseded 丢弃并继续。
+     */
+    private pumpIntents(): void {
+        if (this.pumpingIntents || this.soloLayer !== null) return;
+        this.pumpingIntents = true;
+        try {
+            while (!this.hasForegroundForm() && !this.isSpiritBusy() && this.intentQueue.length > 0) {
+                const next = this.pickNextIntent();
+                if (!next) break;
+                const idx = this.intentQueue.indexOf(next);
+                if (idx < 0) break;
+                this.intentQueue.splice(idx, 1);
+                const id = next.kind === "low" ? "" : next.id;
+                console.debug("[body] dequeue", { kind: next.kind, id, priority: next.priority, source: next.source, seq: next.seq });
+                if (next.kind === "action") {
+                    this.enterLibraryActionInternal(next.id, {
+                        priority: next.priority,
+                        source: next.source,
+                        ...(next.ignorePolicy === true ? { ignorePolicy: true } : {}),
+                    }, true);
+                    if (this.hasForegroundForm() || this.isSpiritBusy()) break;
+                    continue;
+                }
+                if (next.kind === "legacyForm") {
+                    this.enterFormInternal(next.id, { priority: next.priority, source: next.source }, true);
+                    if (this.hasForegroundForm() || this.isSpiritBusy()) break;
+                    continue;
+                }
+                // 基底意图：重新校验基底门禁与目标；失败/被取代后继续下一项（不阻塞动作队列）。
+                if (next.priority > this.spiritPriority) {
+                    this.recordReject("superseded", "队列中的基底意图被更强的基底结果取代", { priority: next.priority, source: next.source });
+                    continue;
+                }
+                if (next.kind === "low") {
+                    this.enterLowState();
+                    break;
+                }
+                if (next.kind === "emotion") {
+                    this.lastReject = null;
+                    const ok = this.requestEmotionSpiritInternal(next.id, { priority: next.priority, source: next.source });
+                    if (!ok && !this.lastReject) {
+                        this.recordReject("library_unavailable", "队列中的情绪神目标不可用", { priority: next.priority, source: next.source });
+                    }
+                    if (ok && (this.hasForegroundForm() || this.isSpiritBusy() || this.lowState)) break;
+                    continue;
+                }
+                this.lastReject = null;
+                const ok = this.requestSpiritInternal(next.id, { priority: next.priority, source: next.source });
+                if (!ok && !this.lastReject) {
+                    this.recordReject("library_unavailable", "队列中的风格神目标不可用", { priority: next.priority, source: next.source });
+                }
+                if (ok && (this.hasForegroundForm() || this.isSpiritBusy() || this.lowState)) break;
+            }
+        } finally {
+            this.pumpingIntents = false;
+        }
     }
     /** 说话编译归属键：档位或当前形库神变化时需重编译。 */
     private speechOverlayKey(): string {
@@ -2005,6 +2251,8 @@ export class BodyRuntime {
         return true;
     }
     cancelLibraryForeground(): boolean {
+        // 显式取消：立即丢弃所有待执行意图（不执行积压），当前前景形走优雅退出。
+        this.clearQueue("cancel-library");
         if (!this.libraryForeground) return false;
         return this.cancelForm();
     }
@@ -2076,19 +2324,56 @@ export class BodyRuntime {
         return true;
     }
     enterForm(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
+        return this.enterFormInternal(idOrAlias, options, false);
+    }
+    private enterFormInternal(idOrAlias: string, options: BodyRequestOptions = {}, fromQueue = false): boolean {
+        const req = this.normalizeRequest(options);
         const legacy = resolveLegacyFormAlias(idOrAlias);
         if (legacy?.kind === "action") {
-            return this.enterLibraryAction(legacy.targetId, options);
+            return this.enterLibraryActionInternal(legacy.targetId, options, fromQueue);
         }
         if (legacy?.kind === "emotion") {
-            return this.requestEmotionSpirit(legacy.targetId, { priority: options.priority });
+            const ok = this.requestEmotionSpiritInternal(legacy.targetId, {
+                priority: options.priority,
+                source: options.source,
+                allowPreempt: options.allowPreempt,
+            });
+            if (ok) this.beginManualOverride();
+            return ok;
         }
-        if (this.libraryForeground) return false;
-        if (this.spiritTransition) this.endSpiritTransition(true);
         const form = this.forms.get(idOrAlias);
         if (!form) return false;
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
+        if (this.soloLayer) {
+            this.recordReject("solo", "独显中不能启动形", { priority: req.priority, source: req.source });
+            return false;
+        }
+        // 前景形占用：只入队，不硬切当前形；legacy 三相位形随后走优雅 exit，由队列承接目标。
+        if (this.hasForegroundForm()) {
+            if (fromQueue) return false;
+            if (req.debugPreempt) {
+                this.preemptCurrentForeground(form.id);
+            } else if (req.source === "auto") {
+                this.recordReject("foreground_busy", "前景形播放中，自动形请求被拒绝", { priority: req.priority, source: req.source });
+                return false;
+            } else {
+                this.enqueueIntent({ kind: "legacyForm", id: form.id, priority: req.priority, source: req.source });
+                this.clearReject();
+                return true;
+            }
+        }
+        // 过渡/无形期间到达的 legacy 形：auto 拒绝（不积压）；debug 抢占先结束过渡/无形；
+        // manual 保持现有立即开始语义（过渡中下方 endSpiritTransition 后开始；无形中按 from=formless 直接开始）。
+        if (this.isSpiritBusy()) {
+            if (fromQueue) return false;
+            if (req.debugPreempt) {
+                this.preemptCurrentForeground(form.id);
+            } else if (req.source === "auto") {
+                this.recordReject("busy", "换神过渡/无形中，自动形请求被拒绝", { priority: req.priority, source: req.source });
+                return false;
+            }
+        }
+        if (this.spiritTransition) this.endSpiritTransition(true);
+        const priority = req.priority;
         const from = formFromEndpoint(form);
         if (!from) return false;
         if (from.kind === "spirit" && from.id !== this.spiritId) return false;
@@ -2118,6 +2403,7 @@ export class BodyRuntime {
         this.activeForm.capture = capture;
         this.assetLayer.clearDegradedMotion();
         this.caseRuntime.clear();
+        this.clearReject();
         this.apply();
         this.beginFormMotion(this.activeForm);
         // 显式 legacy 静态形才算形；动态形（natural_flow 等）是持续状态，不记日志。
@@ -2133,6 +2419,8 @@ export class BodyRuntime {
         return true;
     }
     cancelForm(): boolean {
+        // 显式取消：立即清空 intentQueue；三相位/library 形走既有 forcedExit 由 tick 收尾，不执行积压。
+        this.clearQueue("cancel-form");
         if (!this.activeForm) return false;
         if (isThreePhaseForm(this.activeForm.form)) {
             if (!this.activeForm.forcedExit) {
@@ -2187,8 +2475,7 @@ export class BodyRuntime {
         return true;
     }
     setExpressionAsset(id: string | null, options: BodyRequestOptions = {}): boolean {
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
+        void options;
         if (id === null) {
             this.assetLayer.manualExpression = null;
             this.apply();
@@ -2200,8 +2487,7 @@ export class BodyRuntime {
         return true;
     }
     playMotionAsset(id: string, options: BodyRequestOptions = {}): boolean {
-        const priority = clampPriority(options.priority);
-        if (priority > this.effectivePriority()) return false;
+        void options;
         return this.assetLayer.playManualMotion(id);
     }
     /** 情绪向量驱动行为幅度/微动/自动选神；null 等价 clearEmotions。 */
@@ -2316,44 +2602,50 @@ export class BodyRuntime {
             dt = Number.isFinite(dtMs) ? Math.max(0, dtMs) : 0;
             this.lastClockMs = null;
         }
-        // 增益推进放在所有分支/提前 return 之前：过渡、无形、三相位、前景形期间也要按帧结算淡出/淡入。
-        this.syncSpeechCompile();
-        this.syncSpeechChannels(dt);
-        this.caseRuntime.advance(dt);
-        const overlay = this.activeSpeechOverlay();
-        if (overlay) tickSpeechOverlay(overlay, dt);
-        if (this.spiritTransition) {
-            const trans = this.spiritTransition;
-            trans.elapsedMs += dt;
-            if (trans.elapsedMs >= trans.totalMs + this.transitionEyeLandMs(trans)) this.finishSpiritTransition();
-            else this.apply();
-            return;
-        }
-        if (this.formless) {
-            this.formlessElapsedMs += dt;
-            if (this.pendingSwitch && this.formlessElapsedMs >= this.formlessMs) this.finishFormless();
-            else this.apply();
-            return;
-        }
-        if (this.activeForm) {
-            const active = this.activeForm;
-            active.elapsedMs += dt;
-            if (isThreePhaseForm(active.form)) {
-                if (this.isThreePhaseDone(active)) {
+        // 单出口：无论走过渡/无形/前景形/调度哪条分支（含提前 return），帧末统一泵送意图队列；
+        // 忙时 pumpIntents 立即返回，空闲时才按 (priority, seq) 出队。
+        try {
+            // 增益推进放在所有分支/提前 return 之前：过渡、无形、三相位、前景形期间也要按帧结算淡出/淡入。
+            this.syncSpeechCompile();
+            this.syncSpeechChannels(dt);
+            this.caseRuntime.advance(dt);
+            const overlay = this.activeSpeechOverlay();
+            if (overlay) tickSpeechOverlay(overlay, dt);
+            if (this.spiritTransition) {
+                const trans = this.spiritTransition;
+                trans.elapsedMs += dt;
+                if (trans.elapsedMs >= trans.totalMs + this.transitionEyeLandMs(trans)) this.finishSpiritTransition();
+                else this.apply();
+                return;
+            }
+            if (this.formless) {
+                this.formlessElapsedMs += dt;
+                if (this.pendingSwitch && this.formlessElapsedMs >= this.formlessMs) this.finishFormless();
+                else this.apply();
+                return;
+            }
+            if (this.activeForm) {
+                const active = this.activeForm;
+                active.elapsedMs += dt;
+                if (isThreePhaseForm(active.form)) {
+                    if (this.isThreePhaseDone(active)) {
+                        this.completeForm();
+                        return;
+                    }
+                } else if (active.form.loop) {
+                    active.elapsedMs %= active.form.durationMs ?? 1;
+                } else if (active.elapsedMs >= (active.form.durationMs ?? 0)) {
                     this.completeForm();
                     return;
                 }
-            } else if (active.form.loop) {
-                active.elapsedMs %= active.form.durationMs ?? 1;
-            } else if (active.elapsedMs >= (active.form.durationMs ?? 0)) {
-                this.completeForm();
-                return;
             }
+            this.advanceBehavior(dt);
+            this.tickCalmActionScheduler(dt);
+            this.tickAutoActionScheduler(dt);
+            this.apply();
+        } finally {
+            this.pumpIntents();
         }
-        this.advanceBehavior(dt);
-        this.tickCalmActionScheduler(dt);
-        this.tickAutoActionScheduler(dt);
-        this.apply();
     }
     private isThreePhaseDone(active: ActiveForm): boolean {
         const form = active.form;
@@ -2413,6 +2705,7 @@ export class BodyRuntime {
             inspectHold: this.inspectHold,
             manualOverride: this.manualOverride,
             policyBaseline: this.policyBaseline,
+            pendingQueue: this.pendingQueueView(),
         };
     }
     debugState(): Record<string, unknown> {
@@ -2424,6 +2717,9 @@ export class BodyRuntime {
             visualEmotionSpirit: this.visualEmotionId ?? this.emotionId ?? null,
             lowerSpirits: this.selectedLowerIds(),
             spiritPriority: this.spiritPriority,
+            basePriority: this.spiritPriority,
+            pendingQueue: this.pendingQueueView(),
+            pumpingIntents: this.pumpingIntents,
             activeSpirits,
             caseState: this.caseRuntime.debug(),
             form: this.activeForm?.form.id ?? null,
@@ -2498,8 +2794,8 @@ export class BodyRuntime {
             exclusive: [...this.lockKeys],
         };
     }
-    recordReject(code: string, reason: string): void {
-        this.lastReject = { code, reason };
+    recordReject(code: string, reason: string, extra?: { priority?: number; source?: BodyRequestSource }): void {
+        this.lastReject = { code, reason, ...(extra ?? {}) };
     }
     clearReject(): void {
         this.lastReject = null;
