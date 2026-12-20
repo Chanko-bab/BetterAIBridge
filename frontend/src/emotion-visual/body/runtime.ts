@@ -57,6 +57,7 @@ import { computeHeadBudget, headAmplitudeFactor, isHeadLineKey, type HeadBudget 
 import {
     createSpeechOverlay,
     previewMouthLevel as previewMouthAt,
+    SPEECH_BODY_FADE,
     speechOverlayNorms,
     tickSpeechOverlay,
     type SpeechOverlay,
@@ -219,6 +220,9 @@ export class BodyRuntime {
     /** 真实 TTS 与调试预览各占一个槽，互不覆盖；显示优先级 TTS > 预览。 */
     private ttsOverlay: SpeechOverlay | null = null;
     private previewOverlay: SpeechOverlay | null = null;
+    /** 说话身体叠加增益 0..1：无前景形时淡入到 1，前景形出现淡出到 0，硬暂停直接归零。 */
+    private speechBodyGain = 0;
+    private speechBodyTarget: 0 | 1 = 0;
     private readonly calmActionRange: [number, number];
     private readonly calmActionIds: string[];
     private calmIdleMs = 0;
@@ -663,6 +667,9 @@ export class BodyRuntime {
     }
     private apply(): void {
         if (this.paused) return;
+        // 结构化状态变化（进入/离开过渡、低态、独显、前景形）立即反映到增益目标/硬暂停，
+        // 不需要等到下一个 tick；dt=0 不推进淡入淡出。
+        this.syncSpeechChannels(0);
         this.syncMotionBudget();
         if (this.soloLayer) {
             this.applySolo();
@@ -717,9 +724,44 @@ export class BodyRuntime {
     previewMouthLevel(): number | null {
         return this.previewOverlay ? previewMouthAt(this.previewOverlay) : null;
     }
-    /** 说话叠加增量；Track 层与基础层共用这一份增量。 */
+
+    /** 说话身体叠加是否被硬暂停：静态核对、低态、独显、换神过渡、无形。 */
+    private speechBodyPaused(): boolean {
+        return this.inspectHold
+            || this.lowState
+            || this.soloLayer !== null
+            || this.spiritTransition !== null
+            || this.formless;
+    }
+    /** 是否正在播放前景形（library 动作或 legacy 显式形）；动态形不算。 */
+    private hasForegroundForm(): boolean {
+        return this.libraryForeground !== null
+            || (this.activeForm !== null && !isDynamicForm(this.activeForm.form));
+    }
+    /** 推进说话身体增益；只影响 11 条身体提线，嘴型与 speechSource 不受影响。 */
+    private syncSpeechChannels(dtMs: number): void {
+        const dt = Number.isFinite(dtMs) ? Math.max(0, dtMs) : 0;
+        if (this.speechBodyPaused()) {
+            this.speechBodyTarget = 0;
+            this.speechBodyGain = 0;
+            return;
+        }
+        if (this.hasForegroundForm()) {
+            this.speechBodyTarget = 0;
+            this.speechBodyGain = Math.max(0, this.speechBodyGain - dt / SPEECH_BODY_FADE.outMs);
+            return;
+        }
+        this.speechBodyTarget = 1;
+        this.speechBodyGain = Math.min(1, this.speechBodyGain + dt / SPEECH_BODY_FADE.inMs);
+    }
+    /** 说话身体叠加增量（已乘 speechBodyGain）；gain 为 0 时为空，Track 层与基础层共用这一份增量。 */
     private overlayOffsets(): Record<string, number> {
-        return this.speechOverlayOffsets();
+        if (this.speechBodyGain <= 0) return {};
+        const raw = this.speechOverlayOffsets();
+        const gain = this.speechBodyGain;
+        const out: Record<string, number> = {};
+        for (const [key, delta] of Object.entries(raw)) out[key] = delta * gain;
+        return out;
     }
     /** 在目标层叠上说话增量后写入；caseRuntime 的轨道用同一份偏移单独叠加。 */
     private writeTargets(norms: Map<string, number>): void {
@@ -844,8 +886,11 @@ export class BodyRuntime {
         // 头线带是“不得传送”的软包络：预算突然收紧（动作退出、低态恢复等）时，
         // 先至少容纳当前实际头线位置，再由形/动态层把状态平滑带回预算内；
         // 否则动力层会把带外状态在同一帧硬夹回带边，产生可见瞬跳。
-        const heldX = budget ? Math.max(budget.max.x, Math.abs(this.readActualNorm("HeadLine.x"))) : 0;
-        const heldY = budget ? Math.max(budget.max.y, Math.abs(this.readActualNorm("HeadLine.y"))) : 0;
+        // 说话叠加不参与“已到位”判定：否则退出说话后预算带按含偏移的显示值放宽，
+        // 动态层会被永久卡在带外，头线回不到预算内。
+        const shown = budget ? this.displayedNorms() : null;
+        const heldX = budget ? Math.max(budget.max.x, Math.abs(shown!.get("HeadLine.x") ?? 0)) : 0;
+        const heldY = budget ? Math.max(budget.max.y, Math.abs(shown!.get("HeadLine.y") ?? 0)) : 0;
         this.runtime.setDynamicsHeadBand(budget
             ? {
                 x: { min: -heldX, max: heldX },
@@ -862,13 +907,16 @@ export class BodyRuntime {
         this.writeTargets(norms);
     }
     private captureTransitionSnapshot(): TransitionSnapshot {
+        // 换神起点取“扣掉说话叠加后的显示值”，避免把说话偏移烘进换神轨迹/形捕获。
+        const shown = this.displayedNorms();
+        const at = (key: string) => shown.get(key) ?? this.managedByKey.get(key)?.restNorm ?? 0;
         return {
-            head: { x: this.readActualNorm("HeadLine.x"), y: this.readActualNorm("HeadLine.y") },
-            eye: { x: this.readActualNorm("EyeLine.x"), y: this.readActualNorm("EyeLine.y") },
-            capture: { x: this.readActualNorm("CaptureLine.x"), y: this.readActualNorm("CaptureLine.y") },
+            head: { x: at("HeadLine.x"), y: at("HeadLine.y") },
+            eye: { x: at("EyeLine.x"), y: at("EyeLine.y") },
+            capture: { x: at("CaptureLine.x"), y: at("CaptureLine.y") },
             eyelids: {
-                left: this.readActualNorm("LeftEyeLine.y"),
-                right: this.readActualNorm("RightEyeLine.y"),
+                left: at("LeftEyeLine.y"),
+                right: at("RightEyeLine.y"),
             },
         };
     }
@@ -2189,6 +2237,8 @@ export class BodyRuntime {
             dt = Number.isFinite(dtMs) ? Math.max(0, dtMs) : 0;
             this.lastClockMs = null;
         }
+        // 增益推进放在所有分支/提前 return 之前：过渡、无形、三相位、前景形期间也要按帧结算淡出/淡入。
+        this.syncSpeechChannels(dt);
         this.caseRuntime.advance(dt);
         const overlay = this.activeSpeechOverlay();
         if (overlay) tickSpeechOverlay(overlay, dt);
@@ -2259,6 +2309,7 @@ export class BodyRuntime {
                 : null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
+            speechBodyGain: this.speechBodyGain,
             ...(this.activeSpeechOverlay()
                 ? { speechOverlay: { templateId: this.activeSpeechOverlay()!.compiled.templateId, energy: this.activeSpeechOverlay()!.energy } }
                 : {}),
@@ -2311,6 +2362,8 @@ export class BodyRuntime {
                 : null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
+            speechBodyGain: this.speechBodyGain,
+            speechBodyTarget: this.speechBodyTarget,
             ...(this.activeSpeechOverlay()
                 ? { speechOverlay: { templateId: this.activeSpeechOverlay()!.compiled.templateId, energy: this.activeSpeechOverlay()!.energy } }
                 : {}),

@@ -242,6 +242,8 @@ export interface BodySnapshot {
     speechSource?: "tts" | "preview" | "none";
     /** TTS 说话叠加层诊断：与前景形、独显、低态可同时存在。 */
     speechOverlay?: { templateId: string; energy: number };
+    /** 说话身体叠加增益 0..1（仅 11 条身体提线；嘴型由 speechSource/mouthOwner 决定，不受此增益影响）。 */
+    speechBodyGain?: number;
     /** 正在前往的目标神（包括无形过渡中）。 */
     switchTo?: string;
     /** 情绪神换神过渡（三阶段）中的诊断信息。 */

@@ -85,6 +85,12 @@ export function tickSpeechOverlay(overlay: SpeechOverlay, dtMs: number): number 
     return overlay.energy;
 }
 
+/**
+ * 说话身体叠加（头/视线/眼睑等 11 条提线）的淡入淡出时长：进入空闲说话 220ms 淡入，
+ * 前景形启动 120ms 淡出；硬暂停（静态核对/低态/独显/换神过渡/无形）立即归零。嘴型不受此增益影响。
+ */
+export const SPEECH_BODY_FADE = { inMs: 220, outMs: 120 } as const;
+
 /** 当前帧的说话叠加增量（归一化）；不含 MouthLine，由调用方负责叠加与限幅。 */
 export function speechOverlayNorms(overlay: SpeechOverlay): Map<string, number> {
     const out = new Map<string, number>();
