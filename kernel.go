@@ -33,6 +33,7 @@ type KernelConfig struct {
 	BaseURL     string `json:"base_url"`
 	Model       string `json:"model"`
 	SmallModel  string `json:"small_model,omitempty"`
+	BodyModel   string `json:"body_model,omitempty"`
 	VisionModel string `json:"vision_model,omitempty"`
 	EntityName  string `json:"entity_name"`
 }
@@ -225,6 +226,9 @@ func readKernelConfig(agentDir string) KernelConfig {
 	}
 	if v := strings.TrimSpace(os.Getenv("BAB_SMALL_MODEL")); v != "" {
 		c.SmallModel = v
+	}
+	if v := strings.TrimSpace(os.Getenv("BAB_BODY_MODEL")); v != "" {
+		c.BodyModel = v
 	}
 	if strings.TrimSpace(c.BaseURL) == "" {
 		c.BaseURL = "https://api.openai.com/v1"
