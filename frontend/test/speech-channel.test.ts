@@ -207,6 +207,108 @@ describe("说话 × 前景动作（speechBodyGain）", () => {
         expect(gainOf(body)).toBe(1);
     });
 
+    it("独显中显式取消清理独显与队列：cancelForm/cancelLibraryForeground 后 soloLayer 清空且可重新进入独显", () => {
+        const { body } = speakingBody();
+        expect(body.setSoloLayer("posture")).toBe(true);
+        expect(body.snapshot().soloLayer).toBe("posture");
+        // 独显中换神/动作被拒绝并记 solo，不进入队列。
+        expect(body.requestEmotionSpirit("love", { priority: 0 })).toBe(false);
+        expect(body.snapshot().pendingQueue).toEqual([]);
+        expect(body.cancelForm()).toBe(false);
+        expect(body.snapshot().soloLayer).toBeUndefined();
+        expect(body.setSoloLayer("posture")).toBe(true);
+        expect(body.snapshot().soloLayer).toBe("posture");
+        expect(body.requestEmotionSpirit("love", { priority: 0 })).toBe(false);
+        expect(body.cancelLibraryForeground()).toBe(false);
+        expect(body.snapshot().soloLayer).toBeUndefined();
+        // 取消后不再残留 solo 状态：可重新进入独显，也能再正常退出回到普通通道。
+        expect(body.setSoloLayer("posture")).toBe(true);
+        expect(body.setSoloLayer(null)).toBe(true);
+        expect(body.snapshot().soloLayer).toBeUndefined();
+        expect(body.requestEmotionSpirit("love", { priority: 0 })).toBe(true);
+        expect(body.snapshot().pendingQueue).toEqual([]);
+    });
+
+    it("独显中 setLowerSpirit/setStackSpirit 保留独显；setEmotionSpirit 是强入口：退出独显、落座并恢复说话", () => {
+        const { body, rt } = speakingBody();
+        body.setSpeechAudio(fakeAnalyser(0.4), true);
+        advance(body, rt, 224);
+        expect(gainOf(body)).toBe(1);
+        expect(body.setSoloLayer("posture")).toBe(true);
+        expect(gainOf(body)).toBe(0);
+
+        expect(body.setStackSpirit("joy_stack_pose_W_N_expr_pleasing", { priority: 0 })).toBe(true);
+        expect(body.snapshot().soloLayer).toBe("posture");
+        expect(gainOf(body)).toBe(0);
+        const lower = body.catalog.lowerSpirits!.find((l) =>
+            l.emotionId === "disgust" && l.technicalDimension === "expression")!;
+        expect(body.setLowerSpirit(lower.id, { priority: 0 })).toBe(true);
+        expect(body.snapshot().soloLayer).toBe("posture");
+        expect(gainOf(body)).toBe(0);
+
+        // setEmotionSpirit：直接强入口，退出独显并落座到新神，随后说话增益按淡入规则恢复。
+        expect(body.setEmotionSpirit("love", { priority: 0 })).toBe(true);
+        expect(body.snapshot().soloLayer).toBeUndefined();
+        expect(body.snapshot().emotionSpirit).toBe("love");
+        expect(body.snapshot().pendingQueue).toEqual([]);
+        advance(body, rt, 16);
+        expect(body.snapshot().form).not.toBeNull();
+        expect(["enter", "stay"]).toContain(body.snapshot().formPhase);
+        advance(body, rt, 224);
+        expect(gainOf(body)).toBe(1);
+    });
+
+    it("前景动作中不可进独显；取消动作后再进独显：说话被压为 suppressed、退出后恢复叠加与预算", () => {
+        const { body, rt } = speakingBody();
+        expect(body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        advance(body, rt, 100);
+        expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
+        advance(body, rt, 200);
+        expect(body.snapshot().libraryForm).not.toBeNull();
+        // 前景动作不可进独显（保持现有门禁）。
+        expect(body.setSoloLayer("posture")).toBe(false);
+        expect(body.snapshot().soloLayer).toBeUndefined();
+        expect(body.cancelLibraryForeground()).toBe(true);
+        let guard = 0;
+        while (body.snapshot().libraryForm !== null && guard < 400) {
+            advance(body, rt, 16);
+            guard += 1;
+        }
+        expect(body.snapshot().libraryForm).toBeNull();
+
+        expect(body.setSoloLayer("posture")).toBe(true);
+        expect(body.snapshot().soloLayer).toBe("posture");
+        expect(body.mouthOwner()).toBe("suppressed");
+        expect(gainOf(body)).toBe(0);
+        body.tick(16);
+        expect(gainOf(body)).toBe(0);
+
+        expect(body.setSoloLayer(null)).toBe(true);
+        expect(body.snapshot().soloLayer).toBeUndefined();
+        expect(gainOf(body)).toBe(0);
+        advance(body, rt, 224);
+        expect(gainOf(body)).toBe(1);
+        expect(body.debugState().headBudget).not.toBeNull();
+        expect(body.mouthOwner()).toBe("tts");
+    });
+
+    it("独显中显式取消清掉 soloSavedForm：取消后不再恢复旧形", () => {
+        const { body, rt } = speakingBody();
+        advance(body, rt, 16);
+        const formBefore = body.snapshot().form;
+        expect(formBefore).not.toBeNull();
+        expect(body.setSoloLayer("posture")).toBe(true);
+        expect(body.snapshot().form).toBeNull();
+        // 独显中 activeForm 保存在 soloSavedForm：取消清空独显/保存形，无 activeForm 返回 false。
+        expect(body.cancelForm()).toBe(false);
+        expect(body.snapshot().soloLayer).toBeUndefined();
+        expect(body.setSoloLayer(null)).toBe(true);
+        advance(body, rt, 16);
+        // 旧形没有被恢复（soloSavedForm 已清）。
+        expect(body.snapshot().form).toBeNull();
+        expect(body.snapshot().soloLayer).toBeUndefined();
+    });
+
     it("换神过渡期间暂停说话身体叠加", () => {
         const { body, rt } = speakingBody();
         body.setSpeechAudio(fakeAnalyser(0.4), true);

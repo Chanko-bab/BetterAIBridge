@@ -199,6 +199,8 @@ export class BodyRuntime {
     private traitBias: number;
     private currentScale = 0;
     private headBudget: HeadBudget | null = null;
+    /** 头线带外沿（扣说话后的显示绝对值与预算带取 max）；无带时为 null。 */
+    private heldHead: { x: number; y: number } | null = null;
     private lockKeys = new Set<string>();
     private lastClockMs: number | null = null;
     private paused = false;
@@ -900,7 +902,7 @@ export class BodyRuntime {
         if (this.soloLayer === layer) return true;
         if (layer !== null) {
             if (this.spiritTransition || this.formless || this.libraryForeground) return false;
-            // 进入独显：挂起的自动/队列意图不执行也不丢，退出独显后由 pumpIntents 继续。
+            // 进入独显：检查态，清空 intentQueue（含挂起的自动/手动基底与动作意图），退出独显不自动执行旧队列。
             this.clearQueue("solo");
             this.pauseAutoSpirit();
             if (this.activeForm) {
@@ -919,12 +921,22 @@ export class BodyRuntime {
             if (this.soloSavedForm) {
                 this.activeForm = this.soloSavedForm;
                 this.soloSavedForm = null;
-                this.activeForm.capture ??= this.displayedNorms();
-                this.beginFormMotion(this.activeForm);
+                // 退出独显：清 caseRuntime 后以当前显示基线重新捕获，不沿用进入独显前的过期 capture。
+                this.caseRuntime.clear();
+                this.activeForm.capture = this.displayedNorms();
+                if (this.activeForm.form.asset) this.beginFormMotion(this.activeForm);
             }
         }
         this.apply();
         return true;
+    }
+    /** 显式取消时清理独显/保存形（不新增 cancelActiveMotion）；恢复 dynamics/drivers 由后续帧重新落座。 */
+    private clearSoloState(): void {
+        if (this.soloLayer === null && this.soloSavedForm === null) return;
+        this.soloLayer = null;
+        this.soloSavedForm = null;
+        this.runtime.setDynamicsEnabled(true);
+        this.runtime.setDriversEnabled(true);
     }
     private applySolo(): void {
         const layer = this.soloLayer;
@@ -957,11 +969,14 @@ export class BodyRuntime {
         // 自动头线幅度只看行为 p，对所有自动来源（动态形/姿态/表情/换神）同源生效；
         // 显式动作/说话形是“形”，不受情绪 p 预算与头线带截断；只保留物理量程限幅。
         // 参数直调走 direct 层，不经过这里，因此仍可使用 100% 物理量程。
-        const visualOverride = this.visualEmotionId !== null;
+        // spec §8.3：visualSpirit 覆盖期显式动作/说话形仍不受 p 预算与头带约束（headBudget=null、
+        // motionHeadGain=1、无头带）；换神过渡/无形由过渡接管，预算同样为空。覆盖清除/过渡落定后恢复自动预算。
         const budget = this.inspectHold || this.lowState
             || this.soloLayer !== null
-            || (this.libraryForeground && !visualOverride)
-            || (explicitForm && !visualOverride)
+            || this.libraryForeground
+            || explicitForm
+            || this.spiritTransition !== null
+            || this.formless
             ? null
             : computeHeadBudget(this.behavior, this.visualEmotionValue());
         this.headBudget = budget;
@@ -975,6 +990,7 @@ export class BodyRuntime {
         const shown = budget ? this.displayedNorms() : null;
         const heldX = budget ? Math.max(budget.max.x, Math.abs(shown!.get("HeadLine.x") ?? 0)) : 0;
         const heldY = budget ? Math.max(budget.max.y, Math.abs(shown!.get("HeadLine.y") ?? 0)) : 0;
+        this.heldHead = budget ? { x: heldX, y: heldY } : null;
         this.runtime.setDynamicsHeadBand(budget
             ? {
                 x: { min: -heldX, max: heldX },
@@ -2328,7 +2344,10 @@ export class BodyRuntime {
     cancelLibraryForeground(): boolean {
         // 显式取消：立即丢弃所有待执行意图（不执行积压），当前前景形走优雅退出。
         this.clearQueue("cancel-library");
-        if (!this.libraryForeground) return false;
+        if (!this.libraryForeground) {
+            this.clearSoloState();
+            return false;
+        }
         return this.cancelForm();
     }
     libraryActionList(options: { ignorePolicy?: boolean } = {}): LibraryActionInfo[] {
@@ -2497,6 +2516,8 @@ export class BodyRuntime {
     cancelForm(): boolean {
         // 显式取消：立即清空 intentQueue；三相位/library 形走既有 forcedExit 由 tick 收尾，不执行积压。
         this.clearQueue("cancel-form");
+        // 独显中 activeForm 保存在 soloSavedForm：取消清 solo/soloSavedForm，无 activeForm 仍返回 false。
+        this.clearSoloState();
         if (!this.activeForm) return false;
         if (isThreePhaseForm(this.activeForm.form)) {
             if (!this.activeForm.forcedExit) {
@@ -2826,6 +2847,9 @@ export class BodyRuntime {
             pendingSwitch: this.pendingSwitch ? { ...this.pendingSwitch } : null,
             scale: this.currentScale,
             headBudget: this.headBudget,
+            heldHead: this.heldHead ? { ...this.heldHead } : null,
+            headBand: this.runtime.debugDynamics()?.headBand ?? null,
+            motionHeadGain: this.runtime.debugDynamics()?.motionHeadGain ?? 1,
             transition: this.spiritTransition
                 ? {
                     targetEmotionId: this.spiritTransition.target.targetEmotionId,
