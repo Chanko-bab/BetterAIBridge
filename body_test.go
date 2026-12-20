@@ -2,18 +2,36 @@ package main
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 )
 
-func TestBodyContextDefaultLines(t *testing.T) {
+func TestBodyContextKeepsTwoFixedLines(t *testing.T) {
 	b := NewBodyContext()
-	got := b.PromptBlock()
-	want := "[身体][我]：刚刚我在安静待着。\n[身体][我]：现在我在安静待着。"
-	if got != want {
-		t.Fatalf("默认两行 = %q，期望 %q", got, want)
+	at := time.Date(2026, 12, 20, 10, 0, 0, 0, time.Local)
+	b.Apply(BodyEvent{ID: "1", Scene: "房间", Label: "站得挺直", At: at})
+	b.Apply(BodyEvent{ID: "2", Scene: "窗边", Label: "歪头", At: at.Add(3 * time.Second)})
+	b.Apply(BodyEvent{ID: "3", Scene: "房间", Label: "轻点头", At: at.Add(6 * time.Second)})
+	want := "[10:00][窗边][身体][我]：歪头\n[10:00][房间][身体][我]：轻点头"
+	if got := b.PromptBlock(); got != want {
+		t.Fatalf("got %q want %q", got, want)
+	}
+	recent := b.Recent()
+	if len(recent) != 2 || recent[0].Scene != "窗边" || recent[1].Label != "轻点头" {
+		t.Fatalf("recent = %+v", recent)
+	}
+}
+
+func TestBodyContextEmptyBeforeFirstEvent(t *testing.T) {
+	if got := NewBodyContext().PromptBlock(); got != "" {
+		t.Fatalf("got %q", got)
+	}
+	older, newer := NewBodyContext().Slots()
+	if older != "" || newer != "" {
+		t.Fatalf("empty slots = %q / %q", older, newer)
 	}
 }
 
@@ -23,21 +41,27 @@ func TestBodyContextSlotsShift(t *testing.T) {
 	if !b.Apply(BodyEvent{ID: "spirit:confident", Label: "站得挺直", At: at}) {
 		t.Fatal("第一次事件应生效")
 	}
-	got := b.PromptBlock()
-	want := "[身体][我]：刚刚我在安静待着。\n[身体][我]：现在我在站得挺直。"
-	if got != want {
-		t.Fatalf("第一次事件后 = %q，期望 %q", got, want)
+	older, newer := b.Slots()
+	if older != "" || newer != "站得挺直" {
+		t.Fatalf("一槽 = %q / %q", older, newer)
+	}
+	if got := b.PromptBlock(); got != "[10:00][房间][身体][我]：站得挺直" {
+		t.Fatalf("第一次事件后 = %q", got)
 	}
 	if !b.Apply(BodyEvent{ID: "form:look_away", Label: "把头转向一边", At: at.Add(5 * time.Second)}) {
 		t.Fatal("第二次事件应生效")
 	}
-	got = b.PromptBlock()
-	want = "[身体][我]：刚刚我在站得挺直。\n[身体][我]：现在我在把头转向一边。"
+	older, newer = b.Slots()
+	if older != "站得挺直" || newer != "把头转向一边" {
+		t.Fatalf("两槽 = %q / %q", older, newer)
+	}
+	got := b.PromptBlock()
+	want := "[10:00][房间][身体][我]：站得挺直\n[10:00][房间][身体][我]：把头转向一边"
 	if got != want {
 		t.Fatalf("第二次事件后 = %q，期望 %q", got, want)
 	}
 	if lines := strings.Split(got, "\n"); len(lines) != 2 {
-		t.Fatalf("必须始终只有两行，实际 %d 行：%q", len(lines), got)
+		t.Fatalf("必须只有两行，实际 %d 行：%q", len(lines), got)
 	}
 }
 
@@ -47,14 +71,12 @@ func TestBodyContextDebounce(t *testing.T) {
 	if !b.Apply(BodyEvent{ID: "form:look_away", Label: "把头转向一边", At: at}) {
 		t.Fatal("第一次事件应生效")
 	}
-	// 同 id 2 秒内合并。
 	if b.Apply(BodyEvent{ID: "form:look_away", Label: "换个说法", At: at.Add(1500 * time.Millisecond)}) {
 		t.Fatal("同 id 2 秒内应合并")
 	}
 	if strings.Contains(b.PromptBlock(), "换个说法") {
-		t.Fatal("被合并的事件不应改写两行")
+		t.Fatal("被合并的事件不应改写行为行")
 	}
-	// 不同 id、同 label 2 秒内也合并。
 	if b.Apply(BodyEvent{ID: "form:look_away_2", Label: "把头转向一边", At: at.Add(1600 * time.Millisecond)}) {
 		t.Fatal("同行为 2 秒内应合并")
 	}
@@ -63,26 +85,45 @@ func TestBodyContextDebounce(t *testing.T) {
 	}
 }
 
+func TestBodyContextDefaultsTimeAndScene(t *testing.T) {
+	b := NewBodyContext()
+	if !b.Apply(BodyEvent{ID: "form:wind", Label: "歪头"}) {
+		t.Fatal("应接受默认时间与场景")
+	}
+	recent := b.Recent()
+	if len(recent) != 1 || recent[0].Scene != "房间" || recent[0].At.IsZero() {
+		t.Fatalf("默认值不对：%+v", recent)
+	}
+	if !regexp.MustCompile(`^\[\d{2}:\d{2}\]\[房间\]\[身体\]\[我\]：歪头$`).MatchString(b.PromptBlock()) {
+		t.Fatalf("格式不对：%q", b.PromptBlock())
+	}
+}
+
 func TestBodyContextTruncatesLabelNotStructure(t *testing.T) {
 	b := NewBodyContext()
 	long := strings.Repeat("长", 100)
 	b.Apply(BodyEvent{ID: "form:long", Label: long, At: time.Now()})
-	for _, line := range strings.Split(b.PromptBlock(), "\n") {
-		if !strings.HasPrefix(line, "[身体][我]：") {
-			t.Fatalf("结构前缀丢失：%q", line)
-		}
-		if !strings.HasSuffix(line, "。") {
-			t.Fatalf("句号丢失：%q", line)
-		}
-		if utf8.RuneCountInString(line) > 40 {
-			t.Fatalf("单行超过 40 字：%d 字 %q", utf8.RuneCountInString(line), line)
-		}
+	lines := strings.Split(b.PromptBlock(), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("应只有一行，实际 %q", lines)
+	}
+	line := lines[0]
+	if !strings.Contains(line, "[身体][我]：") {
+		t.Fatalf("结构标签丢失：%q", line)
+	}
+	idx := strings.Index(line, "：")
+	label := []rune(line[idx+len("："):])
+	if len(label) > bodyLabelMaxRunes || len(label) == 0 {
+		t.Fatalf("label 截断不对：%d 字 %q", len(label), line)
+	}
+	if utf8.RuneCountInString(line) > 43 {
+		t.Fatalf("单行超过固定长度：%d 字 %q", utf8.RuneCountInString(line), line)
 	}
 }
 
 func TestBodyPromptLayerOrderAndBudget(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.Local)
-	body := "[身体][我]：刚刚我在安静待着。\n[身体][我]：现在我在站得挺直。"
+	body := "[10:00][房间][身体][我]：站得挺直\n[10:02][房间][身体][我]：歪头"
 	p := BuildPromptWithObjectAndBody(Agent{Name: "库容"}, "", "", "", "", "对方在线。", "", nil, "", "", "", time.Time{}, nil, "", "", body, now)
 	pos := map[string]int{}
 	for i, l := range p.Layers {
@@ -104,15 +145,14 @@ func TestBodyPromptLayerOrderAndBudget(t *testing.T) {
 		t.Fatalf("body 层应在 time 与 presence 之间：time=%d body=%d presence=%d", timeIdx, bodyIdx, presenceIdx)
 	}
 	if !strings.Contains(p.System, body) {
-		t.Fatalf("提示词缺少 body 两行：%q", p.System)
+		t.Fatalf("提示词缺少 body 行为行：%q", p.System)
 	}
-	if !strings.Contains(p.Layers[bodyIdx].Body, "刚刚我在") {
+	if !strings.Contains(p.Layers[bodyIdx].Body, "[身体][我]：站得挺直") {
 		t.Fatalf("body 层内容不对：%q", p.Layers[bodyIdx].Body)
 	}
 	if p.Chars != utf8.RuneCountInString(p.System) {
 		t.Fatalf("Chars 不对：%d != %d", p.Chars, utf8.RuneCountInString(p.System))
 	}
-	// body 层有硬预算，超长内容不能无限膨胀。
 	huge := strings.Repeat("长", 500)
 	p2 := BuildPromptWithObjectAndBody(Agent{Name: "库容"}, "", "", "", "", "", "", nil, "", "", "", time.Time{}, nil, "", "", huge, now)
 	for _, l := range p2.Layers {

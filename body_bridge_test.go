@@ -13,7 +13,7 @@ import (
 func sampleBodyReport() BodyReport {
 	return BodyReport{
 		Snapshot: BodySnapshot{
-			Spirit:      "neutral",
+			Spirit:   "neutral",
 			Profile:  "anime",
 			Takeover: "none",
 			Face:     "",
@@ -69,7 +69,7 @@ func TestBodyReportStoresStateAndAppliesEvent(t *testing.T) {
 		t.Fatalf("快照未保存：%+v", snapshot)
 	}
 	slots := state["slots"].(map[string]string)
-	if slots["now"] != "摆出自信的姿态" || slots["just"] != "安静待着" {
+	if slots["now"] != "摆出自信的姿态" || slots["just"] != "" {
 		t.Fatalf("两槽不对：%+v", slots)
 	}
 }

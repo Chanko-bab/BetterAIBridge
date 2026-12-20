@@ -8,39 +8,41 @@ import (
 
 const (
 	bodyDefaultLabel   = "安静待着"
+	bodyDefaultScene   = "房间"
 	bodyLabelMaxRunes  = 24
 	bodyDebounceWindow = 2 * time.Second
 )
 
 // BodyEvent is an execution fact reported by the renderer's BodyRuntime.
 // Label is the short, already-humanized phrase (神/形/表情/动作), never a raw
-// parameter dump.
+// parameter dump. Scene is the place the event happened in.
 type BodyEvent struct {
 	ID    string    `json:"id,omitempty"`
 	Label string    `json:"label"`
+	Scene string    `json:"scene,omitempty"`
 	At    time.Time `json:"at,omitempty"`
 }
 
-// BodyLine is one resident body slot.
+// BodyLine is one resident body behavior line.
 type BodyLine struct {
-	Label string    `json:"label"`
 	At    time.Time `json:"at,omitempty"`
+	Scene string    `json:"scene,omitempty"`
+	Label string    `json:"label"`
 }
 
-// BodyContext keeps the only two visible body facts: 刚刚 and 现在.
+// BodyContext keeps the only two visible body behavior lines, oldest first.
 // It is deliberately memory-only: no file, no model, no memory pipeline.
 type BodyContext struct {
 	mu     sync.Mutex
-	just   BodyLine
-	now    BodyLine
+	lines  []BodyLine
+	ids    []string
 	lastID string
 	lastAt time.Time
 }
 
-// NewBodyContext returns the restart state: both slots are the quiet default.
+// NewBodyContext returns an empty context. No default behavior line exists.
 func NewBodyContext() *BodyContext {
-	line := BodyLine{Label: bodyDefaultLabel}
-	return &BodyContext{just: line, now: line}
+	return &BodyContext{}
 }
 
 func bodyTrimLabel(label string) string {
@@ -53,6 +55,14 @@ func bodyTrimLabel(label string) string {
 		label = string(r[:bodyLabelMaxRunes-1]) + "…"
 	}
 	return label
+}
+
+func bodyScene(scene string) string {
+	scene = strings.TrimSpace(scene)
+	if scene == "" {
+		return bodyDefaultScene
+	}
+	return scene
 }
 
 // Apply applies one execution event. It returns false when the event was
@@ -68,31 +78,62 @@ func (b *BodyContext) Apply(ev BodyEvent) bool {
 	if !b.lastAt.IsZero() && at.Before(b.lastAt) {
 		at = b.lastAt
 	}
-	if !b.lastAt.IsZero() && at.Sub(b.lastAt) < bodyDebounceWindow {
-		if (ev.ID != "" && ev.ID == b.lastID) || label == b.now.Label {
+	for i := range b.lines {
+		delta := at.Sub(b.lines[i].At)
+		if delta < 0 || delta >= bodyDebounceWindow {
+			continue
+		}
+		sameID := ev.ID != "" && i < len(b.ids) && b.ids[i] == ev.ID
+		if sameID || label == b.lines[i].Label {
 			return false
 		}
 	}
-	b.just = b.now
-	b.now = BodyLine{Label: label, At: at}
+	b.lines = append(b.lines, BodyLine{At: at, Scene: bodyScene(ev.Scene), Label: label})
+	b.ids = append(b.ids, ev.ID)
+	if len(b.lines) > 2 {
+		b.lines = b.lines[len(b.lines)-2:]
+		b.ids = b.ids[len(b.ids)-2:]
+	}
 	b.lastID = ev.ID
 	b.lastAt = at
 	return true
 }
 
-// Slots returns the two labels currently visible.
-func (b *BodyContext) Slots() (just, now string) {
+// Recent returns a copy of the resident behavior lines, oldest first.
+func (b *BodyContext) Recent() []BodyLine {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.just.Label, b.now.Label
+	out := make([]BodyLine, len(b.lines))
+	copy(out, b.lines)
+	return out
 }
 
-// PromptBlock renders the fixed two-line body context. Field names 刚刚/现在
-// come from these templates and cannot be overridden by the caller.
+// Slots returns the older and newer labels; missing slots are empty strings.
+func (b *BodyContext) Slots() (older, newer string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch len(b.lines) {
+	case 0:
+		return "", ""
+	case 1:
+		return "", b.lines[0].Label
+	default:
+		return b.lines[0].Label, b.lines[1].Label
+	}
+}
+
+// PromptBlock renders the fixed behavior-line format, oldest to newest.
 func (b *BodyContext) PromptBlock() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return "[身体][我]：刚刚我在" + b.just.Label + "。\n[身体][我]：现在我在" + b.now.Label + "。"
+	var out strings.Builder
+	for i, l := range b.lines {
+		if i > 0 {
+			out.WriteByte('\n')
+		}
+		out.WriteString("[" + l.At.Format("15:04") + "][" + l.Scene + "][身体][我]：" + l.Label)
+	}
+	return out.String()
 }
 
 // BodyEvent applies an execution event to the kernel's body context.
