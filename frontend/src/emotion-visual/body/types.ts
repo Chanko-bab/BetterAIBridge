@@ -238,6 +238,8 @@ export interface BodySnapshot {
     libraryForm?: { templateId: string; kind: "action" | "speech"; label: string } | null;
     /** 真实语音/模拟说话是否开启说话叠加层。 */
     speechActive?: boolean;
+    /** 当前说话源：tts 优先于 preview；none 表示两槽皆空。 */
+    speechSource?: "tts" | "preview" | "none";
     /** TTS 说话叠加层诊断：与前景形、独显、低态可同时存在。 */
     speechOverlay?: { templateId: string; energy: number };
     /** 正在前往的目标神（包括无形过渡中）。 */

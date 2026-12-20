@@ -25,6 +25,21 @@ export const SPEECH_OVERLAY = {
     releaseMs: 160,
 } as const;
 
+/** 调试预览嘴型包络（无声模拟）：320ms 周期，开合 0.11..0.56。 */
+export const SPEECH_PREVIEW = { periodMs: 320, minOpen: 0.11, maxOpen: 0.56 } as const;
+
+function clamp01(value: number): number {
+    return Math.max(0, Math.min(1, value));
+}
+
+/** 只读 overlay.elapsedMs 的纯函数预览嘴型开合；不依赖 analyser 或能量。 */
+export function previewMouthLevel(overlay: SpeechOverlay): number {
+    const period = SPEECH_PREVIEW.periodMs;
+    const phase = (((overlay.elapsedMs % period) + period) % period) / period;
+    const wave = 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
+    return clamp01(SPEECH_PREVIEW.minOpen + (SPEECH_PREVIEW.maxOpen - SPEECH_PREVIEW.minOpen) * wave);
+}
+
 export function createSpeechOverlay(
     compiled: CompiledLibraryForm,
     analyser: AnalyserNode | null = null,

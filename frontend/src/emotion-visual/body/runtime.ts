@@ -54,7 +54,13 @@ import { caseExpressionAsset, syncExpressionCandidates } from "./expression-plan
 import { syncDynamicsLocks } from "./lock-sync";
 import { fillCatalogMaps, fillEmotionMaps } from "./catalog-maps";
 import { computeHeadBudget, headAmplitudeFactor, isHeadLineKey, type HeadBudget } from "./head-budget";
-import { createSpeechOverlay, speechOverlayNorms, tickSpeechOverlay, type SpeechOverlay } from "./speech-layer";
+import {
+    createSpeechOverlay,
+    previewMouthLevel as previewMouthAt,
+    speechOverlayNorms,
+    tickSpeechOverlay,
+    type SpeechOverlay,
+} from "./speech-layer";
 import {
     classifySpiritDistance,
     computeSpiritTransitionFrame,
@@ -210,8 +216,9 @@ export class BodyRuntime {
     private libraryPending: LibraryPendingSwitch | null = null;
     /** 真实开始的前景形（仅“形”）；由 BodyBridge 取走生成 [身体] 日志。取消/自然结束/顶替不记录。 */
     private shapeStarts: ShapeStart[] = [];
-    private speechWanted = false;
-    private speechOverlay: SpeechOverlay | null = null;
+    /** 真实 TTS 与调试预览各占一个槽，互不覆盖；显示优先级 TTS > 预览。 */
+    private ttsOverlay: SpeechOverlay | null = null;
+    private previewOverlay: SpeechOverlay | null = null;
     private readonly calmActionRange: [number, number];
     private readonly calmActionIds: string[];
     private calmIdleMs = 0;
@@ -690,14 +697,25 @@ export class BodyRuntime {
     }
     /** 当前帧说话叠加（归一化增量）；只保留本模型可写的提线，不含 MouthLine。 */
     private speechOverlayOffsets(): Record<string, number> {
-        if (!this.speechOverlay) return {};
+        const overlay = this.activeSpeechOverlay();
+        if (!overlay) return {};
         const out: Record<string, number> = {};
-        for (const [key, delta] of speechOverlayNorms(this.speechOverlay)) {
+        for (const [key, delta] of speechOverlayNorms(overlay)) {
             if (!this.managedByKey.has(key)) continue;
             if (this.isDofAvailable && !this.isDofAvailable(key)) continue;
             out[key] = delta;
         }
         return out;
+    }
+    private activeSpeechOverlay(): SpeechOverlay | null {
+        return this.ttsOverlay ?? this.previewOverlay;
+    }
+    private speechSource(): "tts" | "preview" | "none" {
+        return this.ttsOverlay ? "tts" : this.previewOverlay ? "preview" : "none";
+    }
+    /** 调试预览嘴型当前开合（0..1）；无预览槽时为 null。 */
+    previewMouthLevel(): number | null {
+        return this.previewOverlay ? previewMouthAt(this.previewOverlay) : null;
     }
     /** 说话叠加增量；Track 层与基础层共用这一份增量。 */
     private overlayOffsets(): Record<string, number> {
@@ -1836,30 +1854,26 @@ export class BodyRuntime {
     /** 真实 TTS 音频驱动说话叠加层；不占用前景形，动作/换神/独显/无形/低态都可共存。 */
     setSpeechAudio(analyser: AnalyserNode | null, active: boolean): boolean {
         if (!active) {
-            this.speechOverlay = null;
-            this.speechWanted = false;
+            this.ttsOverlay = null;
             this.apply();
             return true;
         }
         const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
         if (!compiled) return false;
-        this.speechOverlay = createSpeechOverlay(compiled, analyser);
-        this.speechWanted = true;
+        this.ttsOverlay = createSpeechOverlay(compiled, analyser);
         this.apply();
         return true;
     }
     /** 调试模拟说话：不带 analyser 的固定包络叠加，同样不占前景。 */
     setSpeechActive(active: boolean): boolean {
         if (!active) {
-            this.speechOverlay = null;
-            this.speechWanted = false;
+            this.previewOverlay = null;
             this.apply();
             return true;
         }
         const compiled = compileLibraryForm("speech", "speech", this.profile, this.librarySpiritId());
         if (!compiled) return false;
-        this.speechOverlay = createSpeechOverlay(compiled, null);
-        this.speechWanted = true;
+        this.previewOverlay = createSpeechOverlay(compiled, null);
         this.apply();
         return true;
     }
@@ -2176,7 +2190,8 @@ export class BodyRuntime {
             this.lastClockMs = null;
         }
         this.caseRuntime.advance(dt);
-        if (this.speechOverlay) tickSpeechOverlay(this.speechOverlay, dt);
+        const overlay = this.activeSpeechOverlay();
+        if (overlay) tickSpeechOverlay(overlay, dt);
         if (this.spiritTransition) {
             const trans = this.spiritTransition;
             trans.elapsedMs += dt;
@@ -2242,9 +2257,10 @@ export class BodyRuntime {
                     label: this.libraryForeground.label,
                 }
                 : null,
-            speechActive: this.speechWanted,
-            ...(this.speechOverlay
-                ? { speechOverlay: { templateId: this.speechOverlay.compiled.templateId, energy: this.speechOverlay.energy } }
+            speechActive: this.activeSpeechOverlay() !== null,
+            speechSource: this.speechSource(),
+            ...(this.activeSpeechOverlay()
+                ? { speechOverlay: { templateId: this.activeSpeechOverlay()!.compiled.templateId, energy: this.activeSpeechOverlay()!.energy } }
                 : {}),
             ...(this.pendingSwitch
                 ? { switchTo: this.pendingSwitch.targetSpiritId }
@@ -2293,9 +2309,10 @@ export class BodyRuntime {
                     label: this.libraryForeground.label,
                 }
                 : null,
-            speechActive: this.speechWanted,
-            ...(this.speechOverlay
-                ? { speechOverlay: { templateId: this.speechOverlay.compiled.templateId, energy: this.speechOverlay.energy } }
+            speechActive: this.activeSpeechOverlay() !== null,
+            speechSource: this.speechSource(),
+            ...(this.activeSpeechOverlay()
+                ? { speechOverlay: { templateId: this.activeSpeechOverlay()!.compiled.templateId, energy: this.activeSpeechOverlay()!.energy } }
                 : {}),
             switchTo: this.pendingSwitch?.targetSpiritId ?? this.spiritTransition?.target.targetSpiritId ?? null,
             scale: this.currentScale,
