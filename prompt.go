@@ -11,18 +11,17 @@ import (
 // then the rules. The layered form is also what docs/prompt-layers.md and the
 // /prompt endpoint show, so a change here is visible without reading code.
 const (
-	promptBudgetRunes        = 6800
-	personaBudgetRunes       = 3000
-	memoryBudgetRunes        = 1500
-	hubBudgetRunes           = 2000
-	moodBudgetRunes          = 400
-	presenceBudgetRunes      = 200
-	driveBudgetRunes         = 80
-	hintsBudgetRunes         = 120
-	actionsPromptBudgetRunes = 420
-	bodyPromptBudgetRunes    = 200
-	summaryBudgetRunes       = 900
-	mineBudgetRunes          = 600
+	promptBudgetRunes     = 6800
+	personaBudgetRunes    = 3000
+	memoryBudgetRunes     = 1500
+	hubBudgetRunes        = 2000
+	moodBudgetRunes       = 400
+	presenceBudgetRunes   = 200
+	driveBudgetRunes      = 80
+	hintsBudgetRunes      = 120
+	bodyPromptBudgetRunes = 200
+	summaryBudgetRunes    = 900
+	mineBudgetRunes       = 600
 )
 
 // Every program-written sentence in the prompt is a template. Values that the
@@ -113,30 +112,22 @@ func BuildPromptWithMemoryLayers(a Agent, persona, memory, mood, recall, presenc
 	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
-// BuildPromptWithActions 在记忆三层之上加「身体」段：立绘能做的动作与表情。
-// 没有立绘时 actions 为空，这一层会被整段丢掉。
+// BuildPromptWithActions 保留旧签名；旧动作词表参数不再注入提示词。
 func BuildPromptWithActions(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, actions string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, "", "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", "", "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
-// BuildPromptWithObject 在 BuildPromptWithActions 之上加「我对这个对象」一层：
+// BuildPromptWithObject 在记忆三层之上加「我对这个对象」一层：
 // 只对当前回复对象注入一次，≤300 字；object 为空时整层丢弃。
 func BuildPromptWithObject(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, actions, object string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, object, "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", object, "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
-// BuildPromptWithObjectAndBody adds the resident body layer: exactly the two
-// deterministic lines 刚刚/现在. It sits after time and before presence.
+// BuildPromptWithObjectAndBody adds the resident body layer before presence.
+// The legacy actions argument is ignored: body behavior arrives only as
+// executor events, never as a static action vocabulary.
 func BuildPromptWithObjectAndBody(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, actions, object, body string, now time.Time) Prompt {
-	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, actions, object, body, live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
-}
-
-func actionsBlock(body string) string {
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return ""
-	}
-	return "# 身体\n" + trimRunes(body, actionsPromptBudgetRunes)
+	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", object, body, live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
 func bodyBlock(body string) string {
@@ -194,7 +185,6 @@ func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string,
 		newLayer("presence", "对方现在的状态", presence),
 		newLayer("drive", "现在想干什么", driveBlock(drive)),
 		newLayer("hints", "刚刚", hintBody),
-		newLayer("actions", "身体", actionsBlock(actions)),
 		newLayer("mood", "此刻", moodBlock(mood)),
 		newLayer("hub", "信息统筹", hubBlock(hub)),
 		newLayer("summary", "信息统筹日志摘要", summaryBlock(summary)),
