@@ -20,6 +20,12 @@ function speakingBody() {
     return { body, rt };
 }
 
+function allAt(v: number) {
+    const values = createDebugEmotionValues();
+    for (const key of Object.keys(values) as (keyof typeof values)[]) values[key] = v;
+    return values;
+}
+
 describe("前景形队列与显式抢占", () => {
     beforeEach(() => {
         vi.spyOn(console, "debug").mockImplementation(() => {});
@@ -124,5 +130,82 @@ describe("前景形队列与显式抢占", () => {
         let guard2 = 0;
         while (body.snapshot().libraryForm && guard2++ < 1000) body.tick(16);
         expect(body.snapshot().libraryForm).toBeNull();
+    });
+});
+
+describe("基底优先级、待执行队列与 superseded", () => {
+    beforeEach(() => {
+        vi.spyOn(console, "debug").mockImplementation(() => {});
+    });
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("动作 p0 不再拉低基底：基底 priority=2 时 priority=2 的换神请求可入队并在 A 后执行", () => {
+        const { body } = speakingBody();
+        // 把当前基底设为 2（用 set* 直接写 basePriority）
+        expect(body.setEmotionSpirit("love", { priority: 2 })).toBe(true);
+        expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
+        expect(body.requestEmotionSpirit("calm", { priority: 2 })).toBe(true); // 旧 min(2,0)=0 → 拒绝；新基底仍 2 → 入队
+        expect(body.snapshot().libraryForm).toMatchObject({ templateId: "small_nod" });
+        expect(body.debugState().pendingQueue).toEqual([expect.objectContaining({ kind: "emotion", id: "calm", priority: 2 })]);
+        expect(body.debugState().basePriority).toBe(2);
+        let guard = 0;
+        while (body.snapshot().libraryForm?.templateId === "small_nod" && guard++ < 500) body.tick(16);
+        expect(body.snapshot().libraryForm).toBeNull();
+        // 动作结束后换神进入无形/过渡并最终落定 calm
+        for (let i = 0; i < 60; i += 1) body.tick(50);
+        expect(body.snapshot().emotionSpirit).toBe("calm");
+        expect(body.debugState().pendingQueue).toEqual([]);
+    });
+
+    it("动作中自动 joy(p2) 与手动 calm(p0) 都入队不覆盖；出队先 calm，joy 因基底门禁以 superseded 丢弃，最终 calm", () => {
+        const { body } = speakingBody();
+        expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
+        expect(body.requestEmotionSpirit("joy", { priority: 2, source: "auto" })).toBe(true);
+        expect(body.requestEmotionSpirit("calm", { priority: 0 })).toBe(true);
+        expect(body.debugState().pendingQueue).toEqual([
+            expect.objectContaining({ kind: "emotion", id: "joy", priority: 2, source: "auto" }),
+            expect.objectContaining({ kind: "emotion", id: "calm", priority: 0, source: "manual" }),
+        ]);
+        let guard = 0;
+        while (body.snapshot().libraryForm?.templateId === "small_nod" && guard++ < 500) body.tick(16);
+        expect(body.snapshot().libraryForm).toBeNull();
+        for (let i = 0; i < 60; i += 1) body.tick(50);
+        expect(body.snapshot().emotionSpirit).toBe("calm");
+        expect(body.debugState().lastReject).toMatchObject({ code: "superseded" });
+        expect(body.debugState().pendingQueue).toEqual([]);
+    });
+
+    it("动作中自动选神/低态共用队列，不被后写覆盖；pendingSwitch 只由无形期请求写入", () => {
+        const rt = fakeRuntime();
+        const body = new BodyRuntime(rt, { profile: "anime", formlessMs: 50, dynamicForms: true, rng: () => 0.5 });
+        const values = createDebugEmotionValues();
+        values.joy = 8000;
+        body.setEmotions(values);
+        body.setAutoSpirit(false);
+        expect(body.setEmotionSpirit("joy", { priority: 2 })).toBe(true); // 基底 p2，当前逻辑神 joy
+        body.setAutoSpirit(true);
+        expect(body.snapshot().emotionSpirit).toBe("joy");
+        expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
+        // 自动选神 calm(p2,auto) 在动作中入队：不打断当前形，也不被后续手动覆盖
+        body.setEmotions(allAt(6000)); // 5000-7000 → 自然选神 calm
+        expect(body.debugState().pendingQueue).toEqual([
+            expect.objectContaining({ kind: "emotion", id: "calm", priority: 2, source: "auto" }),
+        ]);
+        expect(body.requestEmotionSpirit("calm", { priority: 0 })).toBe(true); // 手动 calm(p0) 与自动同目标也入队
+        expect(body.snapshot().libraryForm).toMatchObject({ templateId: "small_nod" });
+        expect(body.debugState().pendingQueue).toEqual([
+            expect.objectContaining({ kind: "emotion", id: "calm", priority: 2, source: "auto" }),
+            expect.objectContaining({ kind: "emotion", id: "calm", priority: 0, source: "manual" }),
+        ]);
+        let guard = 0;
+        while (body.snapshot().libraryForm?.templateId === "small_nod" && guard++ < 500) body.tick(16);
+        for (let i = 0; i < 80; i += 1) body.tick(50);
+        expect(body.snapshot().emotionSpirit).toBe("calm");
+        expect(body.debugState().basePriority).toBe(0);
+        expect(body.debugState().lastReject).toMatchObject({ code: "superseded" });
+        expect(body.snapshot().lowState).toBeFalsy();
+        expect(body.debugState().pendingQueue).toEqual([]);
     });
 });
