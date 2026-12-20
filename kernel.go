@@ -108,6 +108,7 @@ type Kernel struct {
 	bodyEmitter     func(BodyCommand)
 	bodyLastCommand *BodyCommand
 	bodyLastReject  string
+	bodyDirector    *BodyDirector
 	hub             *Hub
 	mem             *MemStore
 	memLayers       *MemLayers
@@ -202,6 +203,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 	}
 	_ = k.memLayers.MigrateOldRules(agentDir, agent, time.Now())
 	k.memPipe = NewMemoryPipeline(agentDir, agent, k.hub, k.memLayers)
+	k.bodyDirector = NewBodyDirector(k)
 	k.loadHistory()
 	return k, nil
 }
@@ -515,12 +517,20 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.lastUserEvent = userEventID
 	k.mu.Unlock()
 	k.emotion.NoteMessage(text, true)
+	if k.bodyDirector != nil {
+		go k.bodyDirector.HandleUserText(text)
+	}
 	k.proactiveOnUser(now)
 	// 小脑裁判（阴影模式）：判断这句话对她的影响。后台跑，不阻塞本回合。
 	k.noteBrainRound(text)
 	// The prompt is rebuilt every turn so the clock and the emotion line are
 	// current; persona/relation stay stable and only change on disk.
 	mood := k.emotion.PromptBlock()
+	for _, cue := range k.emotion.TakeBodyCues() {
+		if k.bodyDirector != nil {
+			k.bodyDirector.HandleEmotionCue(cue)
+		}
+	}
 	k.drainNotices()
 	hints := k.takeHints()
 	metAt := k.metAtTime()
@@ -702,6 +712,9 @@ func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 	ok, err := k.hub.EmitRef(&e)
 	if err != nil || !ok {
 		return "", false, false
+	}
+	if k.bodyDirector != nil && e.Function != FuncBody {
+		go k.bodyDirector.HandleHubEvent(e)
 	}
 	// memory=skip 是调用方明确说「这条别进记忆」；P7 B1 起模组事件按实例的记忆权限决定。
 	if e.Memory == MemorySkip || !MemoryWorthy(e) {
