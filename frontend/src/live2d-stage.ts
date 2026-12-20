@@ -156,24 +156,65 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     });
 
     // ---- 帧管线：单一整帧回调，探测期整帧让出（顺序见 frame.ts）----
-    // 必须挂在引擎的 beforeModelUpdate：引擎已跑完运动、表情、焦点与物理，即将 coreModel.update。
-    // 若改到 internal.update 之后再写，下一帧物理会在 core.update 前覆盖参数；例如大肥鱼
-    // physics3 直接输出 ParamAngleX/Y/Z，头线的写入会被弹回，表现成几何/参数手动可动、神/形不动。
-    // 小幽灵的残留探测帧短路由 probe.end() 负责，不靠 alter update 时序。
+    // 两层写入，覆盖两种相反的 physics3 拓扑：
+    //   1) 引擎 update 前推进各层一次并写参：physics 把这些参数当「输入」的模型（小幽灵：
+    //      ParamAngleX -> ParamAngleX1）在本帧 physics.evaluate 读到新值，派生输出跟随；
+    //   2) beforeModelUpdate 再原样落一次本帧写值：physics 把标准参数当「最终输出」的模型
+    //      （大肥鱼：ParamAngleX 由 AngleX 物理输出）不会被物理结果顶回去。
+    // 层只在 1) 推进一次，2) 不推进、不重复缓动/弹簧；探测期两层都让给 probe。
+    let frameWrites: Array<[number, number]> = [];
+    let frameActive = true;
     const frame = createFrame({
+        onBeforeUpdate: (callback) => {
+            const rawUpdate = internal.update.bind(internal);
+            (internal as unknown as { update(dt: number, now: number): void }).update = (dt, now) => {
+                // 只有真实推进的帧（dt>0、非探测）才走两层；probe 的 0 秒复位帧必须保持纯设置。
+                frameActive = !probe.on() && dt > 0;
+                if (frameActive) callback();
+                try {
+                    rawUpdate(dt, now);
+                } finally {
+                    frameActive = true;
+                }
+            };
+        },
         onUpdate: (callback) => {
             internal.on("beforeModelUpdate", callback);
         },
-        probing: () => probe.on(),
-        tickExpression: () => expression.tick(),
-        tickVoice: mouth ? () => {
-            voice.tick();
-            const value = resolveMouthWrite(tether.body.mouthOwner(), voicePending, tether.body.previewMouthLevel());
-            if (value !== null) mouth.set(value);
-        } : null,
-        clearMask: () => paramMask.clear(),
-        tickTether: () => tether.tick(),
-        placeModel: () => space.placeModel(),
+        probing: () => probe.on() || !frameActive,
+        advance: () => {
+            paramMask.clear();
+            tether.tick();
+            expression.tick();
+            if (mouth) {
+                voice.tick();
+                const value = resolveMouthWrite(tether.body.mouthOwner(), voicePending, tether.body.previewMouthLevel());
+                if (value !== null) {
+                    mouth.set(value);
+                    for (const id of mouth.ids) {
+                        const idx = exprParamIndex(id);
+                        if (idx >= 0) paramMask.add(idx);
+                    }
+                }
+            }
+            space.placeModel();
+            frameWrites = [];
+            for (const idx of paramMask) {
+                if (idx >= 0) frameWrites.push([idx, exprReadParam(idx)]);
+            }
+            paramMask.clear();
+        },
+        reapply: () => {
+            const core = internal.coreModel as unknown as { setParameterValueByIndex(i: number, v: number): void };
+            for (const [idx, value] of frameWrites) {
+                try {
+                    core.setParameterValueByIndex(idx, value);
+                } catch {
+                    // 单参数回写失败不能影响整帧
+                }
+            }
+            paramMask.clear();
+        },
     });
 
     const capabilities = () => {
@@ -399,6 +440,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         dispose() {
             if (shell.isDisposed()) return;
+            probe.end();
             frame.stop();
             shell.dispose();
             voice.setAnalyser(null, false);
