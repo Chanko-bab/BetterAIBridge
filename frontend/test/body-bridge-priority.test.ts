@@ -244,3 +244,76 @@ describe("Go bridge 透传优先级来源与调试抢占", () => {
         ]);
     });
 });
+
+function beginEmotionTransition(body: BodyRuntime): void {
+    expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
+    expect(body.requestEmotionSpirit("calm", { priority: 0, source: "manual" })).toBe(true);
+    expect(body.debugState().transition).toMatchObject({ targetEmotionId: "calm" });
+}
+
+describe("桥接过渡中动作与说话不再被过渡门禁拦截", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("手动动作在过渡中经桥接入队并返回 ok，不提前启动", () => {
+        const { stage, body } = fakeStage();
+        beginEmotionTransition(body);
+        const r = applyBodyCommand(stage, { kind: "action", id: "yawn", priority: 0 });
+        expect(r).toEqual({ ok: true });
+        expect(body.debugState().transition).toMatchObject({ targetEmotionId: "calm" });
+        expect(body.snapshot().libraryForm ?? null).toBeNull();
+        expect(body.snapshot().pendingQueue).toEqual([
+            expect.objectContaining({ kind: "action", id: "yawn", priority: 0, source: "manual" }),
+        ]);
+        expect(body.debugState().lastReject).toBeNull();
+    });
+
+    it("debug allowPreempt 动作在过渡中抢占并启动：替换在途过渡、保留队列", () => {
+        const spy = vi.spyOn(console, "debug").mockImplementation(() => undefined);
+        const { stage, body } = fakeStage();
+        beginEmotionTransition(body);
+        expect(applyBodyCommand(stage, { kind: "action", id: "yawn", priority: 0 })).toEqual({ ok: true });
+        const preempted = applyBodyCommand(stage, {
+            kind: "action",
+            id: "laugh_big",
+            priority: 0,
+            source: "debug",
+            allowPreempt: true,
+        });
+        expect(preempted.ok).toBe(true);
+        expect(preempted.event?.id).toBe("action:laugh_big");
+        expect(body.snapshot().libraryForm).toMatchObject({ templateId: "laugh_big", kind: "action" });
+        expect(body.debugState().transition).toBeNull();
+        expect(body.snapshot().formless).toBe(false);
+        expect(body.snapshot().pendingQueue).toEqual([
+            expect.objectContaining({ kind: "action", id: "yawn", priority: 0, source: "manual" }),
+        ]);
+        const preemptLog = spy.mock.calls.find(([label]) => label === "[body] preempt");
+        expect(preemptLog?.[1]).toMatchObject({ by: "debug", id: "laugh_big", replaced: "calm", queued: 1 });
+    });
+
+    it("过渡中说话、表情与下位神指令经桥接按各自语义生效，不被 body_busy_transition 拦截", () => {
+        const spy = vi.spyOn(console, "debug").mockImplementation(() => undefined);
+        const { stage, body } = fakeStage();
+        beginEmotionTransition(body);
+        expect(applyBodyCommand(stage, { kind: "speech", id: "on", priority: 0 })).toEqual({ ok: true });
+        expect(body.snapshot().speechSource).toBe("preview");
+        expect(body.snapshot().mouthOwner).toBe("preview");
+        const faceId = body.catalog.faces[0].id;
+        expect(applyBodyCommand(stage, { kind: "face", id: faceId, priority: 0 })).toEqual({ ok: true });
+        expect(body.snapshot().face).toBe(faceId);
+        // 说话/脸不破坏过渡本身。
+        expect(body.debugState().transition).toMatchObject({ targetEmotionId: "calm" });
+        expect(body.debugState().lastReject).toBeNull();
+
+        const lower = body.catalog.lowerSpirits?.find((l) => l.technicalDimension === "posture");
+        expect(lower).toBeTruthy();
+        expect(applyBodyCommand(stage, { kind: "lower", id: lower!.id, priority: 0 })).toEqual({ ok: true });
+        expect(body.snapshot().lowerSpirits).toContain(lower!.id);
+        const codes = spy.mock.calls
+            .filter(([label]) => label === "[body] reject")
+            .map((call) => (call[1] as Record<string, unknown>).code);
+        expect(codes).not.toContain("body_busy_transition");
+    });
+});

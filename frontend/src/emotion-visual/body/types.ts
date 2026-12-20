@@ -280,6 +280,8 @@ export interface BodySnapshot {
     speechActive?: boolean;
     /** 当前说话源：tts 优先于 preview；none 表示两槽皆空。 */
     speechSource?: "tts" | "preview" | "none";
+    /** 两个说话槽各自的独立开关状态（F6）：TTS 优先占用嘴型/叠加，但不会掩盖预览槽的开关。 */
+    speechSlots?: { tts: boolean; preview: boolean };
     /** 嘴型所有权：说话通道 / 身体动作 / 独显或静态核对下的强制闭合。 */
     mouthOwner?: MouthOwner;
     /** TTS 说话叠加层诊断：与前景形、独显、低态可同时存在。 */
@@ -297,7 +299,7 @@ export interface BodySnapshot {
         eyeNear: boolean;
         pTrigger: number;
     } | null;
-    lastReject?: { code: string; reason: string; priority?: number; source?: BodyRequestSource } | null;
+    lastReject?: { code: string; reason: string; priority?: number; source?: BodyRequestSource; id?: string } | null;
     /** 待执行队列只读快照（不改动队列）。 */
     pendingQueue?: PendingQueueItem[];
     /** 同神内慢漂移的状态（不换神）。 */

@@ -192,7 +192,7 @@ export class BodyRuntime {
     private formlessElapsedMs = 0;
     private pendingSwitch: PendingSwitch | null = null;
     private spiritTransition: SpiritTransitionState | null = null;
-    private lastReject: { code: string; reason: string } | null = null;
+    private lastReject: { code: string; reason: string; priority?: number; source?: BodyRequestSource; id?: string } | null = null;
     private readonly formlessMs: number;
     private profile: ProfileName;
     private emotionIntensity: number;
@@ -217,6 +217,8 @@ export class BodyRuntime {
     private lowerDrawSpirit: string | null = null;
     private lowerDrawMemory: LowerDrawMemory = {};
     private lowState = false;
+    /** 低态中启动的整条动作链尚未结束：即使中间换过动作，链尾仍需恢复低态（F4）。 */
+    private lowReturnPending = false;
     private policyBaseline: VisualSpiritSelection | null = null;
     private manualOverride = false;
     private soloLayer: BodyDimension | null = null;
@@ -882,16 +884,34 @@ export class BodyRuntime {
     }
     private enterLowState(): void {
         if (this.lowState) return;
+        this.dropQueuedForLowState();
         this.clearActiveMotion();
         this.resetAutoActionScheduler();
         this.resetEmotionState();
         this.lowState = true;
+        this.lowReturnPending = false;
         this.spiritId = this.spirits.has("neutral") ? "neutral" : this.catalog.spirits[0].id;
         // 低态不是高优先级占用：自动选神仍以 priority 2 接管回正常神。
         this.spiritPriority = 2;
         this.activeCases = [];
         this.caseRuntime.clear();
         this.apply();
+    }
+    /**
+     * 低态接管时，队列中尚未执行的意图不会再有执行机会（F3）：逐项按 superseded 记录并清空，
+     * 让调用方与调试面板可观测，避免已返回 true 的请求被 clearQueue("clear-motion") 静默丢弃。
+     */
+    private dropQueuedForLowState(): void {
+        if (this.intentQueue.length === 0) return;
+        const dropped = this.intentQueue.splice(0);
+        for (const item of dropped) {
+            const itemId = "id" in item ? item.id : undefined;
+            this.recordReject("superseded", "低态接管：待执行请求被取代并丢弃", {
+                priority: item.priority,
+                source: item.source,
+                ...(itemId !== undefined ? { id: itemId } : {}),
+            });
+        }
     }
     private leaveLowState(): void {
         this.lowState = false;
@@ -1182,8 +1202,6 @@ export class BodyRuntime {
         if (restoreDrivers) this.runtime.setDriversEnabled(trans.driverWasEnabled);
     }
     private beginSpiritTransition(target: PendingSwitch, priority: number): boolean {
-        this.inspectHold = false;
-        this.lowState = false;
         if (!target.targetEmotionId) return false;
         const emotion = this.emotions.get(target.targetEmotionId);
         if (!emotion) return false;
@@ -1196,6 +1214,14 @@ export class BodyRuntime {
         if (!selection) return false;
         const staticGaze = this.transitionStaticGaze(selection);
         if (!staticGaze) return false;
+        // F1：静态核对只在请求通过全部校验、即将真正开始换神过渡时才释放。
+        if (this.inspectHold) {
+            this.inspectHold = false;
+            this.mountDefaultDynamicForm(this.spiritPriority);
+            this.apply();
+        }
+        this.lowState = false;
+        this.lowReturnPending = false;
         const start = this.captureTransitionSnapshot();
         const startNorms = this.displayedNorms();
         const pTrigger = headAmplitudeFactor(this.emotionValueOf(emotion.id));
@@ -1506,7 +1532,10 @@ export class BodyRuntime {
             // 时由它接手（直接进入目标过渡/低态），不再先回逻辑神再二次过渡。
             this.pumpIntents();
             if (this.hasForegroundForm() || this.isSpiritBusy() || this.lowState) return;
-            if (library.wasLowState) {
+            // F4：低态中启动的动作链可能连续执行多个动作；只要期间没有执行基底意图/新的低态接管，
+            // 链尾统一恢复低态（不再只看最后一个动作自己的 wasLowState）。
+            if (library.wasLowState || this.lowReturnPending) {
+                this.lowReturnPending = false;
                 this.enterLowState();
                 return;
             }
@@ -1564,6 +1593,11 @@ export class BodyRuntime {
         // 先出队执行（换神→beginFormless、动作→新前景形、低态→enterLowState），不再按原形端点落座。
         this.pumpIntents();
         if (this.hasForegroundForm() || this.isSpiritBusy() || this.lowState) return;
+        if (this.lowReturnPending) {
+            this.lowReturnPending = false;
+            this.enterLowState();
+            return;
+        }
         if (active.baseEmotion) {
             const emotion = this.emotions.get(active.baseEmotion.emotionId);
             const drawn = emotion ? this.drawLowerForEntry(emotion, active.baseEmotion.lowerIds) : null;
@@ -1630,6 +1664,7 @@ export class BodyRuntime {
     ): void {
         this.inspectHold = false;
         this.lowState = false;
+        this.lowReturnPending = false;
         this.formless = true;
         this.formlessElapsedMs = 0;
         const pending: PendingSwitch = { ...target, priority };
@@ -1687,6 +1722,7 @@ export class BodyRuntime {
     private clearActiveMotion(preserveSolo = false): void {
         this.inspectHold = false;
         this.lowState = false;
+        this.lowReturnPending = false;
         this.libraryForeground = null;
         this.clearQueue("clear-motion");
         this.visualEmotionId = null;
@@ -1907,11 +1943,6 @@ export class BodyRuntime {
             this.clearReject();
             return true;
         }
-        if (this.inspectHold) {
-            this.inspectHold = false;
-            this.mountDefaultDynamicForm(this.spiritPriority);
-            this.apply();
-        }
         const priority = req.priority;
         // 在途规则（先于基底门禁）：手动立即重定向（最后一次手动生效）；自动仅当 priority <= 在途目标 priority 才可重定向，
         // 否则拒绝 transition_in_progress。在途优先级取更强者（Math.min）。
@@ -2016,11 +2047,6 @@ export class BodyRuntime {
             this.requestLegacyFormExit();
             this.clearReject();
             return true;
-        }
-        if (this.inspectHold) {
-            this.inspectHold = false;
-            this.mountDefaultDynamicForm(this.spiritPriority);
-            this.apply();
         }
         const spirit = this.spirits.get(idOrAlias);
         if (!spirit) return false;
@@ -2188,7 +2214,12 @@ export class BodyRuntime {
         fromQueue = false,
     ): boolean {
         const req = this.normalizeRequest(options);
-        // 先编译：策略不允许/模板不存在直接拒绝，不进入队列（也不因独显而改报 solo）。
+        // F7：独显是所有动作请求的第一道门禁，先于策略/模板校验；独显中一律报 solo。
+        if (this.soloLayer) {
+            this.recordReject("solo", "独显中不能启动动作形", { priority: req.priority, source: req.source });
+            return false;
+        }
+        // 先编译：策略不允许/模板不存在直接拒绝，不进入队列。
         const compiled = compileLibraryForm("action", templateId, this.profile, this.librarySpiritId(), {
             ignorePolicy: options.ignorePolicy === true,
         });
@@ -2261,7 +2292,7 @@ export class BodyRuntime {
     }
     /** 说话编译归属键：档位或当前形库神变化时需重编译。 */
     private speechOverlayKey(): string {
-        return `speech|${this.profile}|${this.librarySpiritId() ?? ""}`;
+        return `speech|${this.profile}|${this.speechSpiritId() ?? ""}`;
     }
     /**
      * 按当前档位/情绪神编译说话形并生成指定槽的新叠加层；保留旧槽的 elapsedMs 与 energy，
@@ -2269,7 +2300,7 @@ export class BodyRuntime {
      */
     private compileSpeechOverlay(analyser: AnalyserNode | null, slot: "tts" | "preview"): SpeechOverlay | null {
         const key = this.speechOverlayKey();
-        const compiled = this.compileSpeechFn("speech", "speech", this.profile, this.librarySpiritId());
+        const compiled = this.compileSpeechFn("speech", "speech", this.profile, this.speechSpiritId());
         this.speechCompileKey = key;
         if (!compiled) {
             this.recordReject("speech_compile", "当前档位或情绪神无法编译说话形，保留旧说话叠加");
@@ -2294,7 +2325,7 @@ export class BodyRuntime {
         }
         const key = this.speechOverlayKey();
         if (key === this.speechCompileKey) return;
-        const compiled = this.compileSpeechFn("speech", "speech", this.profile, this.librarySpiritId());
+        const compiled = this.compileSpeechFn("speech", "speech", this.profile, this.speechSpiritId());
         this.speechCompileKey = key;
         if (!compiled) {
             this.recordReject("speech_compile", "当前档位或情绪神无法编译说话形，保留旧说话叠加");
@@ -2368,15 +2399,26 @@ export class BodyRuntime {
     lastShapeStart(): ShapeStart | null {
         return this.shapeStarts.length > 0 ? this.shapeStarts[this.shapeStarts.length - 1] : null;
     }
+    /**
+     * 动作可用性/策略编译归属神：始终取逻辑神（F5），不被动作自身的 visualSpirit 覆盖带偏；
+     * 否则覆盖期间会把仅视觉神允许的动作误入队，覆盖结束后再编译失败。
+     */
     private librarySpiritId(): string | null {
         if (this.lowState || this.libraryForeground?.wasLowState) return null;
-        if (this.visualEmotionId) return this.visualEmotionId;
         if (this.emotionId) return this.emotionId;
         return this.spirits.has(this.spiritId) ? this.spiritId : null;
     }
+    /** 说话叠加编译归属神：视觉覆盖神优先（如带 visualSpirit 的动作），其余回退逻辑神（F5）。 */
+    private speechSpiritId(): string | null {
+        if (this.lowState || this.libraryForeground?.wasLowState) return null;
+        if (this.visualEmotionId) return this.visualEmotionId;
+        return this.librarySpiritId();
+    }
     private startLibraryForeground(compiled: CompiledLibraryForm, priority: number): boolean {
         this.inspectHold = false;
-        const wasLowState = this.libraryForeground?.wasLowState ?? this.lowState;
+        // F4：低态中的动作链：只要链还没结束且期间没有执行基底意图，后续动作都延续“结束后回低态”。
+        const wasLowState = this.libraryForeground?.wasLowState === true || this.lowState || this.lowReturnPending;
+        if (wasLowState) this.lowReturnPending = true;
         if (this.lowState) this.lowState = false;
         this.assetLayer.stopFormMotion();
         this.assetLayer.stopManualMotion();
@@ -2778,6 +2820,7 @@ export class BodyRuntime {
                 : null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
+            speechSlots: { tts: this.ttsOverlay !== null, preview: this.previewOverlay !== null },
             mouthOwner: this.mouthOwner(),
             speechBodyGain: this.speechBodyGain,
             ...(this.activeSpeechOverlay()
@@ -2836,6 +2879,7 @@ export class BodyRuntime {
                 : null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
+            speechSlots: { tts: this.ttsOverlay !== null, preview: this.previewOverlay !== null },
             speechCompileKey: this.speechCompileKey,
             mouthOwner: this.mouthOwner(),
             speechBodyGain: this.speechBodyGain,
@@ -2895,7 +2939,7 @@ export class BodyRuntime {
             exclusive: [...this.lockKeys],
         };
     }
-    recordReject(code: string, reason: string, extra?: { priority?: number; source?: BodyRequestSource }): void {
+    recordReject(code: string, reason: string, extra?: { priority?: number; source?: BodyRequestSource; id?: string }): void {
         this.lastReject = { code, reason, ...(extra ?? {}) };
         console.debug("[body] reject", { code, reason, ...(extra ?? {}) });
     }

@@ -9,6 +9,7 @@ import type {
     ActiveSpirit,
     BodyDebugRestore,
     BodyDimension,
+    BodySnapshot,
     EmotionSpiritSpec,
     FormPhase,
     LowerSpiritSpec,
@@ -35,6 +36,43 @@ import {
     type PoseDirection,
 } from "../body/visual-layer";
 import { EMOTION_LABELS, esc } from "../../panel/core";
+
+export interface SpeechPreviewButtonState {
+    /** 预览槽自身是否开启（与 TTS 槽、speechSource 无关）。 */
+    previewing: boolean;
+    /** 点击按钮后应写入 setSpeechActive 的目标状态：只切换预览槽。 */
+    nextActive: boolean;
+    label: string;
+    note: string;
+}
+
+/**
+ * F6：说话预览按钮只依据独立预览槽状态；TTS 占用嘴型/叠加时（speechSource === "tts"）
+ * 不得把按钮误显示成“关闭”，点击也只开关预览槽、不触碰 TTS 槽。
+ */
+export function speechPreviewButtonState(
+    snap: Pick<BodySnapshot, "speechSlots" | "speechSource">,
+): SpeechPreviewButtonState {
+    const previewing = snap.speechSlots?.preview === true;
+    const ttsActive = snap.speechSlots?.tts === true || snap.speechSource === "tts";
+    return {
+        previewing,
+        nextActive: !previewing,
+        label: previewing ? "停止预览说话（无声）" : "预览说话（无声，模拟嘴型与叠加）",
+        note: previewing
+            ? (ttsActive ? "仅预览槽；真实 TTS 仍由 setSpeechAudio 控制（TTS 活跃中，嘴型/叠加优先走 TTS）" : "仅预览槽；真实 TTS 仍由 setSpeechAudio 控制")
+            : (ttsActive ? "TTS 活跃中；可单独开启/停止预览槽（无声）" : ""),
+    };
+}
+
+/**
+ * F8：旧风格库按钮是调试强入口，与 bridge 的风格神分支一致——始终直接强切（setFace(null) + setSpirit），
+ * 不因“直接强切”复选框未勾选而退化为可入队/可被抢占的 requestSpirit。
+ */
+export function applyDebugLegacySpirit(body: BodyRuntime, spiritId: string): boolean {
+    body.setFace(null);
+    return body.setSpirit(spiritId, { priority: 0 });
+}
 
 export interface BodyDebugDeps {
     getStage: () => Live2DStageHandle | null;
@@ -118,7 +156,7 @@ function dimLabel(dimension: BodyDimension): string {
 export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
     const el = document.createElement("div");
     el.className = "bd-panel";
-    el.innerHTML = `<div class="bd-hint" data-bd-hint>情绪神 = 基座 + 默认姿态 + 默认表情 + 默认动态形；姿态是 H（头线位置）× G（视线世界位置）的组合。调试姿态为静态核对：暂停动态形与自动选神，直接按所选 H/G 满幅显示，不经过情绪 p。自动运行时头线才按情绪 p（≤5000 为 0，7000/7500/8500/10000 = 30%/40%/60%/80%）缩放，眼/捕/身不乘 p；显式动作形不受 p 限制；说话为独立叠加层，不占前景。请求式换神/形在忙时入队，仅 debug 来源可抢占当前前景（不清空已排队意图）；直接 set* 为强入口，会立即取消当前形并清空队列</div>
+    el.innerHTML = `<div class="bd-hint" data-bd-hint>情绪神 = 基座 + 默认姿态 + 默认表情 + 默认动态形；姿态是 H（头线位置）× G（视线世界位置）的组合。调试姿态为静态核对：暂停动态形与自动选神，直接按所选 H/G 满幅显示，不经过情绪 p；静态核对只在请求真正立即执行时释放（被拒/入队/同神 no-op 不释放）。自动运行时头线才按情绪 p（≤5000 为 0，7000/7500/8500/10000 = 30%/40%/60%/80%）缩放，眼/捕/身不乘 p；显式动作形不受 p 限制；说话为独立叠加层，不占前景。请求式换神/形在忙时入队，仅 debug 来源可抢占当前前景（不清空已排队意图）；直接 set* 为强入口，会立即取消当前形并清空队列；旧风格库按钮始终按直接强切落座（不受“直切”复选框影响）</div>
         <div class="bd-block">
             <div class="bd-title">档位（皮套自动） <span class="bd-sub" data-bd-profile-now></span></div>
             <div class="bd-faces" data-bd-profiles></div>
@@ -140,7 +178,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         </div>
         <div class="bd-block">
             <div class="bd-title">形库前景（动作）与说话叠加 <span class="bd-sub" data-bd-library-now></span></div>
-            <div class="bd-sub">按部位分组，调试入口全部可点（不受当前神的动作倾向限制）；说话为独立叠加层，可由真实语音（TTS，受 setSpeechAudio 控制）或下方按钮触发（仅预览槽），不占前景、不打断动作</div>
+            <div class="bd-sub">按部位分组，调试入口全部可点（不受当前神的动作倾向限制）；说话为独立叠加层，可由真实语音（TTS，受 setSpeechAudio 控制）或下方按钮触发（仅预览槽），两槽独立：TTS 活跃时仍可单独开关预览槽（嘴型/叠加优先走 TTS），不占前景、不打断动作；动作可用性按逻辑神判定，说话编译按视觉覆盖神</div>
             <details class="bd-stack-details">
                 <summary>形库动作 <span class="bd-sub" data-bd-library-count></span></summary>
                 <div class="bd-lower-list bd-stack-list" data-bd-library-actions></div>
@@ -160,7 +198,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             <div class="bd-sub" data-bd-transition-now></div>
             <div class="bd-sub" data-bd-queue-now></div>
             <div class="bd-sub" data-bd-reject-now></div>
-            <label class="bd-check"><input type="checkbox" data-bd-direct> 直切（调试对照，不经过无形）</label>
+            <label class="bd-check"><input type="checkbox" data-bd-direct> 直切（调试对照，不经过无形；仅作用于情绪神，旧风格库按钮始终直接强切）</label>
             <div class="bd-spirit-list" data-bd-spirits></div>
         </div>
         <div class="bd-block">
@@ -309,10 +347,10 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
         queueNow.textContent = queue.length > 0
             ? `待执行队列：${queue.length} 条（${queue.map((q) => `${q.kind}${q.id ? `:${q.id}` : ""}#${q.priority}`).join(" / ")}）`
             : "待执行队列：0 条";
-        const previewingSpeech = snap.speechSource === "preview";
-        speechButton.classList.toggle("is-active", previewingSpeech);
-        speechButton.textContent = previewingSpeech ? "停止预览说话（无声）" : "预览说话（无声，模拟嘴型与叠加）";
-        speechNote.textContent = previewingSpeech ? "仅预览槽；真实 TTS 仍由 setSpeechAudio 控制" : "";
+        const speechUi = speechPreviewButtonState(snap);
+        speechButton.classList.toggle("is-active", speechUi.previewing);
+        speechButton.textContent = speechUi.label;
+        speechNote.textContent = speechUi.note;
         const profileLabel = PROFILE_LABELS.find(([id]) => id === snap.profile)?.[1] ?? snap.profile;
         profileNow.textContent = `当前：${profileLabel}`;
         if (lastProfiles !== snap.profile) {
@@ -489,7 +527,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             return `<button type="button" class="bd-btn ${active ? "is-active" : ""}" data-bd-spirit="${esc(g.id)}" title="${esc(g.id)}">${esc(g.label)}</button>`;
         }).join("");
         const legacyBlock = `<div class="bd-lower-row">
-            <div class="bd-lower-title">旧风格库（兼容） <span class="bd-sub">有效风格：${esc(activeStyleLabel)}</span></div>
+            <div class="bd-lower-title">旧风格库 <span class="bd-sub">调试风格神=直接强切（清前景/清队列并落座目标风格） · 有效风格：${esc(activeStyleLabel)}</span></div>
             <div class="bd-lower-list">${legacyButtons}</div>
         </div>`;
         const stackSpirits = catalog.stackSpirits ?? [];
@@ -669,12 +707,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
             }
         } else if (target.dataset.bdSpirit) {
             const spiritId = target.dataset.bdSpirit;
-            if (!directBox.checked) {
-                body.requestSpirit(spiritId, DEBUG_BASE_OPTIONS);
-            } else {
-                body.setFace(null);
-                body.setSpirit(spiritId, { priority: 0 });
-            }
+            applyDebugLegacySpirit(body, spiritId);
         } else if (target.dataset.bdForm) {
             const formId = target.dataset.bdForm;
             const snap = body.snapshot();
@@ -706,7 +739,7 @@ export function createBodyDebug(deps: BodyDebugDeps): BodyDebugHandle {
                 body.recordReject("library_action_rejected", "当前无法播放动作（可能被更高优先级或无形占用）");
             }
         } else if (target.hasAttribute("data-bd-speech")) {
-            body.setSpeechActive(body.snapshot().speechSource !== "preview");
+            body.setSpeechActive(speechPreviewButtonState(body.snapshot()).nextActive);
         } else if (target.hasAttribute("data-bd-library-cancel")) {
             body.cancelLibraryForeground();
         } else if (target.hasAttribute("data-bd-face")) {

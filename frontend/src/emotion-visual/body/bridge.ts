@@ -220,10 +220,6 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
             ...(start && start.kind === shapeKind && start.id === shapeId ? {event: shapeEvent(start)} : {}),
         };
     };
-    if (body.isTransitioning() && kind !== "spirit") {
-        return reject("body_busy_transition", "换神过渡中，暂不接受其他身体命令");
-    }
-
     switch (kind) {
         case "spirit": {
             const emotion = resolveEmotionSpirit(stage, id);
