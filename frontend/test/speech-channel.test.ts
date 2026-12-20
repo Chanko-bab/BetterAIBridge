@@ -457,4 +457,41 @@ describe("说话重编译（profile / 视觉神切换）", () => {
         expect(body.debugState().speechCompileKey).toBe("speech|anime|joy");
         expect(calls).toHaveLength(4);
     });
+
+    it("说话中进入/结束带 visualSpirit 覆盖的动作：key 随视觉神变化并归位，预览嘴型连续", () => {
+        const { body } = speakingBody();
+        expect(body.setProfile("realistic")).toBe(true);
+        expect(body.setEmotionSpirit("calm", { priority: 0 })).toBe(true);
+        body.tick(3000);
+        expect(body.debugState().transition).toBeNull();
+        expect(body.snapshot().emotionSpirit).toBe("calm");
+        expect(body.snapshot().visualEmotionSpirit).toBe("calm");
+
+        expect(body.setSpeechActive(true)).toBe(true);
+        body.tick(16);
+        const before = body.previewMouthLevel();
+        expect(before).not.toBeNull();
+        expect(body.debugState().speechCompileKey).toBe("speech|realistic|calm");
+
+        // realistic 的 laugh_big 模板带 visualSpirit: "joy"：覆盖期说话按视觉神 joy 重新编译。
+        const duration = body.libraryActionList({ ignorePolicy: true }).find((a) => a.id === "laugh_big")!.durationMs;
+        expect(body.enterLibraryAction("laugh_big", { priority: 0, ignorePolicy: true })).toBe(true);
+        expect(body.snapshot().emotionSpirit).toBe("calm");
+        expect(body.snapshot().visualEmotionSpirit).toBe("joy");
+        expect(body.debugState().speechCompileKey).toBe("speech|realistic|joy");
+        // 重编译保留 elapsedMs：覆盖开始瞬间预览嘴型不跳变。
+        expect(body.previewMouthLevel()).toBeCloseTo(before!, 8);
+        expect(body.snapshot()).toMatchObject({ speechActive: true, speechSource: "preview", speechOverlay: { templateId: "speech" } });
+        body.tick(16);
+        expect(body.previewMouthLevel()).not.toBeCloseTo(before!, 6);
+
+        // 动作结束、覆盖清除：说话重编译归位到逻辑神 calm。
+        body.tick(duration + 1);
+        body.tick(10_000);
+        expect(body.snapshot().libraryForm).toBeNull();
+        expect(body.snapshot().visualEmotionSpirit).toBe("calm");
+        expect(body.debugState().speechCompileKey).toBe("speech|realistic|calm");
+        expect(body.snapshot()).toMatchObject({ speechActive: true, speechSource: "preview", speechOverlay: { templateId: "speech" } });
+        expect(body.previewMouthLevel()).not.toBeNull();
+    });
 });
