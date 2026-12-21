@@ -89,12 +89,10 @@ func reflectCandidate(events []HubEvent) (seq int64, at time.Time, ok bool) {
 }
 
 // reflectDue decides whether this tick should produce an inner line. It is a
-// pure function so the rules (online, two minutes of silence, one per reply,
-// five minute cooldown) can be tested without a model.
-func reflectDue(events []HubEvent, presence Presence, st reflectState, now time.Time) (int64, bool) {
-	if presence.State != PresenceOnline {
-		return 0, false
-	}
+// pure function so the rules (two minutes of silence, one per reply, five
+// minute cooldown) can be tested without a model. Presence is not an input:
+// busy/away is a soft hint and must not suppress the agent's own reflection.
+func reflectDue(events []HubEvent, st reflectState, now time.Time) (int64, bool) {
 	seq, at, ok := reflectCandidate(events)
 	if !ok {
 		return 0, false
@@ -285,7 +283,7 @@ func (k *Kernel) reflectOnce() bool {
 	now := time.Now()
 	events := k.hub.RecentSince(200, now.Add(-24*time.Hour))
 	state := loadReflect(k.agentDir)
-	seq, ok := reflectDue(events, loadPresence(k.agentDir), state, now)
+	seq, ok := reflectDue(events, state, now)
 	if !ok {
 		return false
 	}

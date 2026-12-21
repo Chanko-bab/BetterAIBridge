@@ -1,7 +1,7 @@
 /** 选择器：智能体卡片网格、右键菜单、卸载与导入入口。 */
 import {AppService} from "../../bindings/betteraibridge";
 import type {AgentView, ArchiveInfo, ImportReport, ImportResult} from "../panel/types";
-import {esc, toast} from "../panel/core";
+import {toast} from "../panel/core";
 import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "../panel/chrome";
 import {showArchiveBatchSetup, showArchiveExport, showArchiveImport, showArchiveProgress, showArchiveSetup} from "./archive";
 
@@ -108,65 +108,145 @@ export function renderSelector() {
         }
     });
 
+    // 卡片按 slug 复用同一个 DOM 节点：每 1.4 秒只拉数据、按字段就地更新。
+    // 旧实现对 grid.innerHTML 整体清空重建，鼠标下的卡片会被销毁再新建，
+    // :hover / 过渡随之反复中断，看起来就是卡片“自己不停弹起”。
+    type CardRef = {
+        agent: AgentView;
+        el: HTMLDivElement;
+        open: HTMLButtonElement;
+        name: string | null;
+        avatarData: string | undefined;
+        avatarName: string | null;
+        badges: string | null;
+    };
+    const cards = new Map<string, CardRef>();
+    let addCard: HTMLDivElement | null = null;
+
+    const getAddCard = (): HTMLDivElement => {
+        if (addCard) return addCard;
+        const add = document.createElement("div");
+        add.className = "agent-card add-card";
+        add.innerHTML = `<div class="add-plus">+</div><div class="add-label">新建智能体</div>`;
+        add.addEventListener("click", openCreate);
+        addCard = add;
+        return add;
+    };
+
+    const createCard = (a: AgentView): CardRef => {
+        const el = document.createElement("div");
+        el.className = "agent-card";
+        el.innerHTML = `
+            ${avatarMarkup(a, "agent-avatar")}
+            <div class="agent-name"></div>
+            <div class="agent-badges"></div>
+            <button class="agent-open"></button>
+        `;
+        const open = el.querySelector<HTMLButtonElement>(".agent-open")!;
+        // 监听器只建一次，读 ref.agent 的最新值，所以刷新不会丢点击/右键。
+        const ref: CardRef = {
+            agent: a, el, open,
+            name: null, avatarData: a.avatarData, avatarName: a.name || "", badges: null,
+        };
+        open.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            if (ref.agent.needsSetup) {
+                const current = ref.agent;
+                const done = await showArchiveSetup(current, {setupFields: current.setupFields, mandatory: current.mandatory} as ImportReport);
+                if (!done && current.mandatory) return;
+                await refresh();
+            }
+            open.disabled = true;
+            try {
+                const result = await AppService.LaunchAgent(ref.agent.slug);
+                if (result === "focused") {
+                    toast(`「${ref.agent.name}」已经在运行，已叫到前面`);
+                    await refresh();
+                } else {
+                    toast(`正在打开「${ref.agent.name}」…`);
+                }
+            } catch (err) {
+                toast(String(err));
+            } finally {
+                open.disabled = false;
+            }
+        });
+        el.addEventListener("contextmenu", (ev) => {
+            ev.preventDefault();
+            showAgentMenu(ref.agent, ev.clientX, ev.clientY, refresh);
+        });
+        return ref;
+    };
+
+    const paintCard = (ref: CardRef, a: AgentView): void => {
+        ref.agent = a;
+        const name = a.name || "";
+        if (ref.name !== name) {
+            ref.name = name;
+            ref.el.title = `打开 ${name}`;
+            ref.el.querySelector(".agent-name")!.textContent = name;
+            ref.open.setAttribute("aria-label", `打开 ${name}`);
+        }
+        // 头像由 avatarData 或名字首字决定；两者都没变就不动 DOM。
+        if (ref.avatarData !== a.avatarData || ref.avatarName !== name) {
+            ref.avatarData = a.avatarData;
+            ref.avatarName = name;
+            const old = ref.el.querySelector(".agent-avatar");
+            if (old) old.outerHTML = avatarMarkup(a, "agent-avatar");
+        }
+        const badges = [
+            a.needsSetup ? `<span class="badge setup">待补全</span>` : "",
+            a.running ? `<span class="badge running">正在运行</span>` : "",
+            a.isNew ? `<span class="badge new">NEW</span>` : "",
+        ].join("");
+        if (ref.badges !== badges) {
+            ref.badges = badges;
+            ref.el.querySelector(".agent-badges")!.innerHTML = badges;
+        }
+    };
+
+    const syncCards = (agents: AgentView[]): void => {
+        // 用过的排前面（按最近使用），没用过的按创建顺序往后；
+        // 空列表不写任何占位文案，「新建智能体」那张卡自己会说明。
+        const stamp = (a: AgentView) => (a.lastUsed ? Date.parse(a.lastUsed) || 0 : 0);
+        agents.sort((x, y) => stamp(y) - stamp(x) || Number(x.isNew) - Number(y.isNew));
+
+        const wanted: HTMLElement[] = [];
+        const alive = new Set<string>();
+        for (const a of agents) {
+            alive.add(a.slug);
+            let ref = cards.get(a.slug);
+            if (!ref) {
+                ref = createCard(a);
+                cards.set(a.slug, ref);
+            }
+            paintCard(ref, a);
+            wanted.push(ref.el);
+        }
+        // 已删除（或导入时被替换）的智能体：只摘掉对应卡片。
+        for (const [slug, ref] of cards) {
+            if (!alive.has(slug)) {
+                ref.el.remove();
+                cards.delete(slug);
+            }
+        }
+        wanted.push(getAddCard());
+
+        // 只移动位置不对的节点；数据没变时这里一次 DOM 写都不做，悬停节点原样保留。
+        for (let i = 0; i < wanted.length; i++) {
+            const node = wanted[i];
+            const at = grid.children[i] || null;
+            if (at !== node) grid.insertBefore(node, at);
+        }
+    };
+
     let refreshing = false;
     const refresh = async () => {
         if (refreshing) return;
         refreshing = true;
         try {
             const agents = await AppService.ListAgents() as unknown as AgentView[];
-            grid.innerHTML = "";
-            // 用过的排前面（按最近使用），没用过的按创建顺序往后；
-            // 空列表不写任何占位文案，「新建智能体」那张卡自己会说明。
-            const stamp = (a: AgentView) => (a.lastUsed ? Date.parse(a.lastUsed) || 0 : 0);
-            agents.sort((x, y) => stamp(y) - stamp(x) || Number(x.isNew) - Number(y.isNew));
-            for (const a of agents) {
-                const card = document.createElement("div");
-                card.className = "agent-card";
-                card.title = `打开 ${a.name}`;
-                const badges = [
-                    a.needsSetup ? `<span class="badge setup">待补全</span>` : "",
-                    a.running ? `<span class="badge running">正在运行</span>` : "",
-                    a.isNew ? `<span class="badge new">NEW</span>` : "",
-                ].join("");
-                card.innerHTML = `
-                    ${avatarMarkup(a, "agent-avatar")}
-                    <div class="agent-name">${esc(a.name)}</div>
-                    <div class="agent-badges">${badges}</div>
-                    <button class="agent-open" aria-label="打开 ${esc(a.name)}"></button>
-                `;
-                const open = card.querySelector<HTMLButtonElement>(".agent-open")!;
-                open.addEventListener("click", async (ev) => {
-                    ev.stopPropagation();
-                    if (a.needsSetup) {
-                        const done = await showArchiveSetup(a, {setupFields: a.setupFields, mandatory: a.mandatory} as ImportReport);
-                        if (!done && a.mandatory) return;
-                        await refresh();
-                    }
-                    open.disabled = true;
-                    try {
-                        const result = await AppService.LaunchAgent(a.slug);
-                        if (result === "focused") {
-                            toast(`「${a.name}」已经在运行，已叫到前面`);
-                            await refresh();
-                        } else {
-                            toast(`正在打开「${a.name}」…`);
-                        }
-                    } catch (err) {
-                        open.disabled = false;
-                        toast(String(err));
-                    }
-                });
-                card.addEventListener("contextmenu", (ev) => {
-                    ev.preventDefault();
-                    showAgentMenu(a, ev.clientX, ev.clientY, refresh);
-                });
-                grid.appendChild(card);
-            }
-            const add = document.createElement("div");
-            add.className = "agent-card add-card";
-            add.innerHTML = `<div class="add-plus">+</div><div class="add-label">新建智能体</div>`;
-            add.addEventListener("click", openCreate);
-            grid.appendChild(add);
+            syncCards(agents);
         } catch (err) {
             toast(`读取智能体失败：${String(err)}`);
         } finally {
@@ -247,4 +327,3 @@ function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promis
         document.addEventListener("contextmenu", close, {once: true});
     }, 0);
 }
-

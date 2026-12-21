@@ -17,33 +17,53 @@ func TestReflectDue(t *testing.T) {
 	now := time.Now()
 	reply := chatEvent(7, now.Add(-3*time.Minute), ActorAgent)
 	earlierUser := chatEvent(6, now.Add(-4*time.Minute), ActorUser)
-	online := Presence{State: PresenceOnline}
 
 	cases := []struct {
 		name    string
 		events  []HubEvent
-		pres    Presence
 		state   reflectState
 		want    bool
 		comment string
 	}{
-		{"空时间线", nil, online, reflectState{}, false, "没说过话"},
-		{"刚说完一分钟", []HubEvent{earlierUser, chatEvent(7, now.Add(-time.Minute), ActorAgent)}, online, reflectState{}, false, "不满两分钟"},
-		{"沉默三分钟", []HubEvent{earlierUser, reply}, online, reflectState{}, true, "正常触发"},
-		{"对方又说话了", []HubEvent{reply, chatEvent(8, now.Add(-time.Minute), ActorUser)}, online, reflectState{}, false, "不是沉默"},
-		{"忙碌", []HubEvent{earlierUser, reply}, Presence{State: PresenceBusy}, reflectState{}, false, "只在在线时反思"},
-		{"这条已经想过", []HubEvent{earlierUser, reply}, online, reflectState{LastReplySeq: 7}, false, "一条回复只反思一次"},
-		{"冷却期内", []HubEvent{earlierUser, reply}, online, reflectState{LastAt: now.Add(-2 * time.Minute).Unix()}, false, "十分钟冷却"},
-		{"冷却已过", []HubEvent{earlierUser, reply}, online, reflectState{LastAt: now.Add(-11 * time.Minute).Unix()}, true, "可以再说一句"},
+		{"空时间线", nil, reflectState{}, false, "没说过话"},
+		{"刚说完一分钟", []HubEvent{earlierUser, chatEvent(7, now.Add(-time.Minute), ActorAgent)}, reflectState{}, false, "不满两分钟"},
+		{"沉默三分钟", []HubEvent{earlierUser, reply}, reflectState{}, true, "正常触发"},
+		{"对方又说话了", []HubEvent{reply, chatEvent(8, now.Add(-time.Minute), ActorUser)}, reflectState{}, false, "不是沉默"},
+		{"这条已经想过", []HubEvent{earlierUser, reply}, reflectState{LastReplySeq: 7}, false, "一条回复只反思一次"},
+		{"冷却期内", []HubEvent{earlierUser, reply}, reflectState{LastAt: now.Add(-2 * time.Minute).Unix()}, false, "十分钟冷却"},
+		{"冷却已过", []HubEvent{earlierUser, reply}, reflectState{LastAt: now.Add(-11 * time.Minute).Unix()}, true, "可以再说一句"},
 	}
 	for _, c := range cases {
-		seq, ok := reflectDue(c.events, c.pres, c.state, now)
+		seq, ok := reflectDue(c.events, c.state, now)
 		if ok != c.want {
 			t.Errorf("%s: due=%v want %v（%s）", c.name, ok, c.want, c.comment)
 		}
 		if ok && seq != 7 {
 			t.Errorf("%s: seq=%d want 7", c.name, seq)
 		}
+	}
+}
+
+// 状态已不是 reflectDue 的输入。用生产可达的 reflectOnce 证明：Busy 时沉默
+// 三分钟仍会通过判定并推进 LastReplySeq（无 Key 分支只记进度、不调模型）；
+// 若旧的「非在线不反思」还在，LastReplySeq 会保持 0。
+func TestReflectOnceNotGatedByBusyPresence(t *testing.T) {
+	k := newTestKernel(t, "阿辰")
+	now := time.Now()
+	if ok, _ := k.record(HubEvent{
+		At:       now.Add(-3 * time.Minute).Format("2006-01-02 15:04"),
+		Function: FuncChat, Actor: ActorAgent, Text: "……", Source: "chat", Memory: MemorySkip,
+	}); !ok {
+		t.Fatal("写入聊天事件失败")
+	}
+	if err := savePresence(k.agentDir, PresenceBusy, "panel", now); err != nil {
+		t.Fatal(err)
+	}
+	if k.reflectOnce() {
+		t.Fatal("无 Key 时不应真正产出反思")
+	}
+	if st := loadReflect(k.agentDir); st.LastReplySeq == 0 {
+		t.Fatal("Busy 状态不应再拦住 reflectDue（LastReplySeq 未推进）")
 	}
 }
 

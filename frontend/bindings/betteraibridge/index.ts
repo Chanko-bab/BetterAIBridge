@@ -18,6 +18,7 @@ export {
     ArchiveMemoryStat,
     ArchiveProfilePatch,
     ArchiveProgress,
+    BabStartupStatus,
     BridgeBlock,
     BridgeIssue,
     ChatMessage,

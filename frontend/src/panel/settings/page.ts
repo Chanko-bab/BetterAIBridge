@@ -1,4 +1,4 @@
-// 设置页组装：页头动作 + 八个区，只负责拼装与接线，业务都在各 section 模块里。
+// 设置页组装：页头动作 + 九个区，只负责拼装与接线，业务都在各 section 模块里。
 import {AppService} from "../../../bindings/betteraibridge";
 import {errText, esc, toast} from "../core";
 import type {PanelCtx} from "../shell";
@@ -11,6 +11,7 @@ import {bindEmotion, emotionSection} from "./emotion";
 import {bindVoice, voiceSection} from "./voice";
 import {bindMemory, memorySection} from "./memory";
 import {bindBridge, bridgeSection} from "./bridge";
+import {bindAutostart, autostartSection} from "./autostart";
 import {showSettingsDetail} from "./detail";
 
 const runtimeSection = (ctx: PanelCtx): string => {
@@ -85,6 +86,7 @@ export const renderSettingsPage = (ctx: PanelCtx): void => {
     ctx.body.innerHTML = [
         profileSection(ctx),
         sceneSection(settings),
+        autostartSection(settings),
         modelSection(),
         emotionSection(settings),
         voiceSection(),
@@ -95,6 +97,7 @@ export const renderSettingsPage = (ctx: PanelCtx): void => {
 
     bindProfile(ctx, reload);
     bindScene(settings);
+    bindAutostart(settings);
     bindModel();
     bindEmotion(settings);
     bindVoice();

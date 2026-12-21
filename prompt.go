@@ -16,7 +16,6 @@ const (
 	memoryBudgetRunes     = 1500
 	hubBudgetRunes        = 2000
 	moodBudgetRunes       = 400
-	presenceBudgetRunes   = 200
 	driveBudgetRunes      = 80
 	hintsBudgetRunes      = 120
 	bodyPromptBudgetRunes = 200
@@ -75,10 +74,11 @@ func BuildPromptWithRecall(a Agent, persona, memory, mood, recall string, now ti
 	return BuildPromptWithState(a, persona, memory, mood, recall, "", nil, now)
 }
 
-// BuildPromptWithState is BuildPromptWithRecall plus the two launcher-owned
-// facts: the user's presence and the "how long has it been" lines. Both are
-// plain strings prepared by the caller (kernel) from files on disk, so this
-// function stays pure and testable.
+// BuildPromptWithState is BuildPromptWithRecall plus the "how long has it been"
+// time-extra lines, which are prepared by the caller (kernel) from files on
+// disk so this function stays pure and testable. The presence parameter is kept
+// only for caller compatibility: the resident "# 对方现在的状态" layer was
+// removed because state is a soft hint, not a per-turn behavioural rule.
 func BuildPromptWithState(a Agent, persona, memory, mood, recall, presence string, timeExtra []string, now time.Time) Prompt {
 	return BuildPromptWithDrive(a, persona, memory, mood, recall, presence, "", timeExtra, now)
 }
@@ -123,9 +123,10 @@ func BuildPromptWithObject(a Agent, persona, memory, mood, recall, presence, dri
 	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", object, "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
-// BuildPromptWithObjectAndBody adds the resident body layer before presence.
-// The legacy actions argument is ignored: body behavior arrives only as
-// executor events, never as a static action vocabulary.
+// BuildPromptWithObjectAndBody adds the resident body layer. The legacy actions
+// argument is ignored: body behavior arrives only as executor events, never as
+// a static action vocabulary. The presence argument is also ignored; there is
+// no resident status layer.
 func BuildPromptWithObjectAndBody(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, actions, object, body string, now time.Time) Prompt {
 	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", object, body, live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
@@ -163,7 +164,7 @@ func mineBlock(body string) string {
 	return "# 我的记忆\n（我翻到的旧事，按日期或重要度放着。）\n" + body
 }
 
-func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, actions, object, body, hub, summary, mine, firstMeet string, timeExtra []string, now time.Time) Prompt {
+func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string, hints []string, actions, object, body, hub, summary, mine, firstMeet string, timeExtra []string, now time.Time) Prompt {
 	persona = strings.TrimSpace(persona)
 	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
 	hub = tailLines(strings.TrimSpace(hub), hubBudgetRunes)
@@ -171,7 +172,6 @@ func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string,
 	mine = tailRunes(strings.TrimSpace(mine), mineBudgetRunes)
 	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)
 	recall = tailRunes(strings.TrimSpace(recall), recallBudgetRunes)
-	presence = trimRunes(strings.TrimSpace(presence), presenceBudgetRunes)
 	drive = trimRunes(strings.TrimSpace(drive), driveBudgetRunes)
 	hintBody := hintsBlock(hints)
 
@@ -182,7 +182,6 @@ func buildPrompt(a Agent, persona, memory, mood, recall, presence, drive string,
 		newLayer("firstmeet", "初见", firstMeet),
 		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
 		newLayer("body", "身体", bodyBlock(body)),
-		newLayer("presence", "对方现在的状态", presence),
 		newLayer("drive", "现在想干什么", driveBlock(drive)),
 		newLayer("hints", "刚刚", hintBody),
 		newLayer("mood", "此刻", moodBlock(mood)),

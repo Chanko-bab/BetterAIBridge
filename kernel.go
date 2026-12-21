@@ -495,7 +495,6 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	// The gap since the last conversation is a hub event now (see
 	// NotePanelOpen); the clock layer only carries the wall clock.
 	var timeExtra []string
-	presence := presenceBlock(loadPresence(k.agentDir))
 	lastSeen := lastSeenAt(k.agentDir)
 	touchSeen(k.agentDir, now)
 	// Recall reads the memory as it was before this turn, so the current
@@ -581,12 +580,12 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	bodyContext := k.body.PromptBlock()
 	// 关系网只注入当前回复对象这一层；没有卡就是空串，整层丢弃。
 	objectLayer := (&Store{Root: k.dataRoot}).RelationLayer(k.slug, "user:owner", agent.UserNickname)
-	prompt := BuildPromptWithObjectAndBody(agent, persona, "", mood, recall, presence, "", hints, live, summary, mine, metAt, timeExtra, "", objectLayer, bodyContext, now)
+	prompt := BuildPromptWithObjectAndBody(agent, persona, "", mood, recall, "", "", hints, live, summary, mine, metAt, timeExtra, "", objectLayer, bodyContext, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
 	emoIn, subIn := k.emotion.DriveInputs(now)
-	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, loadPresence(k.agentDir), lastSeen); hint != "" {
-		prompt = BuildPromptWithObjectAndBody(agent, persona, "", mood, recall, presence, hint, hints, live, summary, mine, metAt, timeExtra, "", objectLayer, bodyContext, now)
+	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, lastSeen); hint != "" {
+		prompt = BuildPromptWithObjectAndBody(agent, persona, "", mood, recall, "", hint, hints, live, summary, mine, metAt, timeExtra, "", objectLayer, bodyContext, now)
 		k.record(HubEvent{
 			At: now.Format("2006-01-02 15:04"), Function: FuncEmotion, Actor: ActorAgent, Intent: IntentHint,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -730,20 +729,15 @@ func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 	return e.ID, true, true
 }
 
-// NotePresence writes a hint-only status event. It is the only producer of
-// [BAB][状态] lines: the panel owns the switch, the agent merely sees that the
-// user came online, got busy or left. Repeating the same state inside a minute
-// is merged into the previous line instead of appending noise.
+// NotePresence writes the objective status fact to the information hub. It is
+// the only producer of [BAB][状态] lines: the panel owns the switch and this
+// event only records what the user's state was changed to. It carries no
+// behavioural instruction; state is a soft prompt, never a scheduling gate.
+// Repeating the same state inside a minute is merged into the previous line
+// instead of appending noise.
 func (k *Kernel) NotePresence(state string) {
-	text := ""
-	switch state {
-	case PresenceOnline:
-		text = "上线了"
-	case PresenceBusy:
-		text = "忙起来了"
-	case PresenceAway:
-		text = "离开了"
-	default:
+	text := presenceFactText(state)
+	if text == "" {
 		return
 	}
 	now := time.Now()
@@ -1182,7 +1176,7 @@ func (k *Kernel) DrivesState() DriveSnapshot {
 	if k.emotion != nil {
 		emo, sub = k.emotion.DriveInputs(now)
 	}
-	return k.drives.Snapshot(now, emo, sub, loadPresence(k.agentDir), lastSeenAt(k.agentDir))
+	return k.drives.Snapshot(now, emo, sub, lastSeenAt(k.agentDir))
 }
 
 func (k *Kernel) handleEmotion(w http.ResponseWriter, r *http.Request) {
@@ -1253,9 +1247,8 @@ func (k *Kernel) PromptPreview() Prompt {
 		mood = k.emotion.PromptPreview()
 	}
 	now := time.Now()
-	presence := presenceBlock(loadPresence(k.agentDir))
 	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent, now)
-	return BuildPromptWithMemoryLayers(agent, persona, "", mood, "", presence, "", nil, live, k.memLayers.SummaryBlock(now), "", k.metAtTime(), nil, now)
+	return BuildPromptWithMemoryLayers(agent, persona, "", mood, "", "", "", nil, live, k.memLayers.SummaryBlock(now), "", k.metAtTime(), nil, now)
 }
 
 func (k *Kernel) handlePrompt(w http.ResponseWriter, r *http.Request) {

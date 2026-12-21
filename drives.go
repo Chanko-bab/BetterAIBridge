@@ -147,9 +147,10 @@ func (d *Drives) Satisfy(id string, now time.Time) {
 	d.saveLocked(now)
 }
 
-// Snapshot derives the four bars. emo is the 12 emotions normalized to 0..1,
-// sub the six substrates, p the launcher's presence.
-func (d *Drives) Snapshot(now time.Time, emo, sub map[string]float64, p Presence, lastSeen time.Time) DriveSnapshot {
+// Snapshot derives the four bars. emo is the 12 emotions normalized to 0..1
+// and sub the six substrates. Presence is deliberately not an input: state is
+// a soft hint and must never mute or lower the drives.
+func (d *Drives) Snapshot(now time.Time, emo, sub map[string]float64, lastSeen time.Time) DriveSnapshot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -175,7 +176,7 @@ func (d *Drives) Snapshot(now time.Time, emo, sub map[string]float64, p Presence
 		if cooled {
 			u = 0
 		}
-		u = clampFloat(u*gateFactor(p, emo["fear"]), 0, 1)
+		u = clampFloat(u*gateFactor(emo["fear"]), 0, 1)
 		v := DriveValue{ID: spec.ID, Name: spec.Name, Value: math.Round(x*1000) / 10, Urgency: math.Round(u*1000) / 1000, Cooled: cooled, Text: spec.Text}
 		values = append(values, v)
 		if v.Urgency > best.Urgency {
@@ -197,8 +198,8 @@ func (d *Drives) Snapshot(now time.Time, emo, sub map[string]float64, p Presence
 // TakeHint returns the line that may enter the prompt now, plus the drive id it
 // came from. It is the only writer of the ten-minute repeat clock: Snapshot
 // stays a pure read so the detail panel never consumes a hint.
-func (d *Drives) TakeHint(now time.Time, emo, sub map[string]float64, p Presence, lastSeen time.Time) (string, string) {
-	snap := d.Snapshot(now, emo, sub, p, lastSeen)
+func (d *Drives) TakeHint(now time.Time, emo, sub map[string]float64, lastSeen time.Time) (string, string) {
+	snap := d.Snapshot(now, emo, sub, lastSeen)
 	if snap.Hint == "" {
 		return "", ""
 	}
@@ -212,13 +213,11 @@ func (d *Drives) TakeHint(now time.Time, emo, sub map[string]float64, p Presence
 	return snap.Hint, snap.CurrentID
 }
 
-// gateFactor is the "don't bother them now" multiplier: busy or away silences
-// everything, and fear above the gate silences all of it.
-func gateFactor(p Presence, fear float64) float64 {
+// gateFactor is the fear multiplier: fear above the gate silences all drives.
+// Presence is not consulted here; the user's busy/away state is a soft hint,
+// not a reason for code to suppress what the agent wants to do.
+func gateFactor(fear float64) float64 {
 	if fear >= driveFearGate {
-		return 0
-	}
-	if p.State == PresenceBusy || p.State == PresenceAway {
 		return 0
 	}
 	return 1

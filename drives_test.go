@@ -46,13 +46,13 @@ func TestDriveReachFromLoveAndTime(t *testing.T) {
 	emo["love"] = 1
 
 	// 刚说过话：只有 love 的 0.6，略高于阈值。
-	snap := d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now)
+	snap := d.Snapshot(now, emo, zeroSubstrates(), now)
 	if got := driveByID(snap, "reach").Value; got < 55 || got > 65 {
 		t.Fatalf("reach value = %v, want about 60", got)
 	}
 
 	// 六小时没说话：时间分项拉满，reach 到 1。
-	snap = d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now.Add(-6*time.Hour))
+	snap = d.Snapshot(now, emo, zeroSubstrates(), now.Add(-6*time.Hour))
 	if got := driveByID(snap, "reach").Value; got < 99 {
 		t.Fatalf("reach value after 6h = %v, want 100", got)
 	}
@@ -64,13 +64,13 @@ func TestDriveRecognizeBlend(t *testing.T) {
 
 	emo := zeroEmotions()
 	emo["shame"] = 1
-	if got := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now), "recognize").Urgency; got != 1 {
+	if got := driveByID(d.Snapshot(now, emo, zeroSubstrates(), now), "recognize").Urgency; got != 1 {
 		t.Fatalf("shame=1 时 recognize urgency = %v, want 1", got)
 	}
 
 	emo = zeroEmotions()
 	emo["pride"] = 1
-	if got := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now), "recognize").Urgency; got != 0 {
+	if got := driveByID(d.Snapshot(now, emo, zeroSubstrates(), now), "recognize").Urgency; got != 0 {
 		t.Fatalf("pride=1 时 recognize urgency = %v, want 0", got)
 	}
 }
@@ -78,7 +78,7 @@ func TestDriveRecognizeBlend(t *testing.T) {
 func TestDriveHasNoRestOrBattery(t *testing.T) {
 	now := time.Now()
 	d := newTestDrives(t, now)
-	snap := d.Snapshot(now, zeroEmotions(), zeroSubstrates(), Presence{State: PresenceOnline}, now)
+	snap := d.Snapshot(now, zeroEmotions(), zeroSubstrates(), now)
 	if len(snap.Values) != 4 {
 		t.Fatalf("drives = %d, want 4", len(snap.Values))
 	}
@@ -95,32 +95,33 @@ func TestDriveCooldownSilences(t *testing.T) {
 	emo := zeroEmotions()
 	emo["joy"] = 1
 
-	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now), "share"); v.Urgency == 0 {
+	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), now), "share"); v.Urgency == 0 {
 		t.Fatal("joy=1 时 share 应该起念")
 	}
 	d.Satisfy("share", now)
-	v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now), "share")
+	v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), now), "share")
 	if v.Urgency != 0 || !v.Cooled {
 		t.Fatalf("冷却中 share 应为 0 且 cooled，got %+v", v)
 	}
 	later := now.Add(31 * time.Minute)
-	v = driveByID(d.Snapshot(later, emo, zeroSubstrates(), Presence{State: PresenceOnline}, later), "share")
+	v = driveByID(d.Snapshot(later, emo, zeroSubstrates(), later), "share")
 	if v.Urgency == 0 {
 		t.Fatal("冷却结束后 share 应恢复")
 	}
 }
 
-func TestDriveGateBusyAndFear(t *testing.T) {
+// 状态不再参与驱动：Busy/Away 不会把驱动清零；只有既有的 fear 高门槛会。
+func TestDriveGateIsFearOnly(t *testing.T) {
 	now := time.Now()
 	d := newTestDrives(t, now)
 	emo := zeroEmotions()
 	emo["love"] = 1
 
-	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceBusy}, now), "reach"); v.Urgency != 0 {
-		t.Fatalf("忙碌时 reach 应静音，got %v", v.Urgency)
+	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), now), "reach"); v.Urgency == 0 {
+		t.Fatalf("无 fear 时 reach 不应被静音，got %v", v.Urgency)
 	}
 	emo["fear"] = 0.9
-	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), Presence{State: PresenceOnline}, now), "reach"); v.Urgency != 0 {
+	if v := driveByID(d.Snapshot(now, emo, zeroSubstrates(), now), "reach"); v.Urgency != 0 {
 		t.Fatalf("fear 高时全部静音，reach got %v", v.Urgency)
 	}
 }
@@ -181,16 +182,15 @@ func TestDriveHintFiresOncePerWindow(t *testing.T) {
 	d := newTestDrives(t, now)
 	emo := zeroEmotions()
 	emo["love"] = 1
-	p := Presence{State: PresenceOnline}
 
-	hint, id := d.TakeHint(now, emo, zeroSubstrates(), p, now.Add(-6*time.Hour))
+	hint, id := d.TakeHint(now, emo, zeroSubstrates(), now.Add(-6*time.Hour))
 	if hint == "" || id != "reach" {
 		t.Fatalf("六小时没说话应该起念，got %q %q", hint, id)
 	}
-	if again, _ := d.TakeHint(now, emo, zeroSubstrates(), p, now.Add(-6*time.Hour)); again != "" {
+	if again, _ := d.TakeHint(now, emo, zeroSubstrates(), now.Add(-6*time.Hour)); again != "" {
 		t.Fatalf("十分钟内不应重复起念，got %q", again)
 	}
-	if later, _ := d.TakeHint(now.Add(11*time.Minute), emo, zeroSubstrates(), p, now.Add(-6*time.Hour)); later == "" {
+	if later, _ := d.TakeHint(now.Add(11*time.Minute), emo, zeroSubstrates(), now.Add(-6*time.Hour)); later == "" {
 		t.Fatal("过了十分钟应能再次起念")
 	}
 }
@@ -200,15 +200,14 @@ func TestSnapshotDoesNotConsumeHint(t *testing.T) {
 	d := newTestDrives(t, now)
 	emo := zeroEmotions()
 	emo["love"] = 1
-	p := Presence{State: PresenceOnline}
 
 	// 详情面板反复读快照，不能把提示吃掉。
 	for i := 0; i < 3; i++ {
-		if s := d.Snapshot(now, emo, zeroSubstrates(), p, now.Add(-6*time.Hour)); s.Hint == "" {
+		if s := d.Snapshot(now, emo, zeroSubstrates(), now.Add(-6*time.Hour)); s.Hint == "" {
 			t.Fatal("快照应该仍然带 hint")
 		}
 	}
-	if hint, _ := d.TakeHint(now, emo, zeroSubstrates(), p, now.Add(-6*time.Hour)); hint == "" {
+	if hint, _ := d.TakeHint(now, emo, zeroSubstrates(), now.Add(-6*time.Hour)); hint == "" {
 		t.Fatal("快照读取后 TakeHint 仍应能取到提示")
 	}
 }

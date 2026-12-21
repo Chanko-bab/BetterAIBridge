@@ -10,8 +10,9 @@ import (
 )
 
 // Presence is the launcher's view of the user: online, busy or away. It is
-// written by the panel (buttons, window show/hide, quit) and only read by the
-// prompt builder — the model must not be able to change it.
+// written by the panel (buttons, window show/hide, quit). Presence is a soft
+// prompt only: it never gates prompts, drive urgency, proactive speech or
+// reflection. The model must not be able to change it.
 const (
 	PresenceOnline = "online"
 	PresenceBusy   = "busy"
@@ -67,16 +68,19 @@ func savePresence(agentDir, state, source string, now time.Time) error {
 	return writeFileAtomic(path, append(data, '\n'), 0o644)
 }
 
-// presenceBlock is the "# 对方现在的状态" layer. Each state carries one short
-// behavioural hint, because the model reads tone from instructions, not data.
-func presenceBlock(p Presence) string {
-	switch p.State {
+// presenceFactText is the objective fact sentence written to the information
+// hub when the user's state changes. It describes what happened and must not
+// carry behavioural instructions such as "don't speak first" or "only reply
+// when called". The resident per-turn presence layer has been removed: state
+// is a soft signal, never a hard gate.
+func presenceFactText(state string) string {
+	switch state {
 	case PresenceOnline:
-		return "# 对方现在的状态\n现在是在线。可以正常聊，也可以主动开口。"
+		return "将自己的状态改为了在线"
 	case PresenceBusy:
-		return "# 对方现在的状态\n对方正忙。少说两句，别主动开口。"
+		return "将自己的状态改为了忙碌"
 	case PresenceAway:
-		return "# 对方现在的状态\n对方不在。只在被叫到时回一句。"
+		return "将自己的状态改为了离线"
 	}
 	return ""
 }

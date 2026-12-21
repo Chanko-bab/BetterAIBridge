@@ -46,6 +46,8 @@ type AppService struct {
 	closeDetail func() error
 	openPacks   func() error
 	openNanny   func() error
+	// openSystemSettings opens the BAB-wide settings window (not an agent's).
+	openSystemSettings func() error
 	// emitNanny pushes warn/bad facts to the open panel; nil in windows that
 	// have no panel (the selector) or before the app is wired.
 	emitNanny  func([]NannyFact)
@@ -71,6 +73,9 @@ type AppService struct {
 	// onPresenceChanged keeps the tray tooltip and the status radio in sync
 	// when the panel buttons flip presence.
 	onPresenceChanged func(state string)
+	// spawnAgent starts a detached agent process. Tests replace it so the
+	// auto-start pass can be checked without opening real windows.
+	spawnAgent func(slug string) error
 }
 
 // OpenCreateWindow opens the standalone "new agent" window. The selector
@@ -120,6 +125,15 @@ func (s *AppService) OpenNannyWindow() error {
 	return s.openNanny()
 }
 
+// OpenSystemSettingsWindow opens the BAB-wide settings page as a sibling of
+// the selector. It belongs to the launcher, not to any one agent.
+func (s *AppService) OpenSystemSettingsWindow() error {
+	if s.openSystemSettings == nil {
+		return fmt.Errorf("当前窗口不能打开 BAB 设置")
+	}
+	return s.openSystemSettings()
+}
+
 func (s *AppService) CloseDetailWindow() error {
 	if s.closeDetail == nil {
 		return nil
@@ -165,7 +179,9 @@ func launchSelectorProcess(root string) {
 	if err != nil {
 		return
 	}
-	cmd := exec.Command(exe, "--selector")
+	// 控制面板退出后叫回选择器不算「重新打开 BAB」：不要把用户刚从托盘
+	// 退出的自启智能体又拉起来。
+	cmd := exec.Command(exe, "--selector", "--no-agent-autostart")
 	cmd.Env = append(os.Environ(), "BAB_DATA_ROOT="+root)
 	// 这里绝不能带 HideWindow：它把 STARTUPINFO.wShowWindow 设成 SW_HIDE，
 	// Wails 的选择器窗口会以 Visible=False 建出来，进程攥着单实例互斥量却不显示，
@@ -177,6 +193,13 @@ func launchSelectorProcess(root string) {
 }
 
 func (s *AppService) LaunchAgent(slug string) (string, error) {
+	return s.launchAgent(slug, true)
+}
+
+// launchAgent is the single launch path shared by a manual card click
+// (notify=true: the selector steps aside) and the startup pass (notify=false:
+// the selector stays visible while agents come up).
+func (s *AppService) launchAgent(slug string, notify bool) (string, error) {
 	slug = strings.TrimSpace(slug)
 	if slug == "" {
 		return "", fmt.Errorf("slug 为空")
@@ -188,11 +211,22 @@ func (s *AppService) LaunchAgent(slug string) (string, error) {
 		if err := s.store.RequestShow(slug); err != nil {
 			return "", err
 		}
-		s.afterLaunch()
+		if notify {
+			s.afterLaunch()
+		}
 		return "focused", nil
 	}
 	if err := s.store.Touch(slug); err != nil {
 		return "", err
+	}
+	if s.spawnAgent != nil {
+		if err := s.spawnAgent(slug); err != nil {
+			return "", err
+		}
+		if notify {
+			s.afterLaunch()
+		}
+		return "started", nil
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -205,7 +239,9 @@ func (s *AppService) LaunchAgent(slug string) (string, error) {
 		return "", fmt.Errorf("启动智能体进程失败: %w", err)
 	}
 	_ = cmd.Process.Release()
-	s.afterLaunch()
+	if notify {
+		s.afterLaunch()
+	}
 	return "started", nil
 }
 
@@ -234,6 +270,16 @@ func (s *AppService) CreateAgent(name, personality, relation, age, height, weigh
 
 func (s *AppService) SetAvatar(slug, dataURL string) (AgentView, error) {
 	a, err := s.store.SetAvatar(strings.TrimSpace(slug), dataURL)
+	if err != nil {
+		return AgentView{}, err
+	}
+	return s.agentView(a), nil
+}
+
+// SetAgentAutoStart flips one agent's settings "自启" switch and returns the
+// fresh view so the caller can echo the persisted value.
+func (s *AppService) SetAgentAutoStart(slug string, enabled bool) (AgentView, error) {
+	a, err := s.store.SetAutoStart(strings.TrimSpace(slug), enabled)
 	if err != nil {
 		return AgentView{}, err
 	}
@@ -731,6 +777,11 @@ func (s *AppService) Uninstall() error {
 	}
 	if !info.Installed || info.Uninstaller == "" {
 		return fmt.Errorf("这是解压版，没有安装器可卸载；可以直接删除程序目录")
+	}
+	// The uninstaller removes the program directory; also drop this install's
+	// per-user login entry so Windows does not try to launch a missing exe.
+	if exe, err := os.Executable(); err == nil {
+		removeBabStartupForInstalled(exe, babStartupRegistry)
 	}
 	if err := exec.Command(info.Uninstaller).Start(); err != nil {
 		return fmt.Errorf("启动卸载器失败: %w", err)

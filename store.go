@@ -40,6 +40,9 @@ type Agent struct {
 	IsNew        bool   `json:"isNew"`
 	LastUsed     string `json:"lastUsed,omitempty"`
 	Created      string `json:"created,omitempty"`
+	// AutoStart is the per-agent "自启" switch: open this agent when BAB starts.
+	// Missing in an old agent.json means false (omitempty keeps it out until set).
+	AutoStart bool `json:"autoStart,omitempty"`
 
 	// Scene 不落 agent.json：它在 entity/state/scene.json 里，由 LoadScene 读进
 	// 这个字段，只为了提示词能直接拿到。json:"-" 保证不会被写回索引。
@@ -579,6 +582,34 @@ func (s *Store) Touch(slug string) error {
 		}
 	}
 	return fmt.Errorf("找不到智能体 %q", slug)
+}
+
+// SetAutoStart flips the per-agent "自启" switch. It writes only the index and
+// leaves LastUsed/order alone: turning a switch on is not "using" the agent.
+func (s *Store) SetAutoStart(slug string, on bool) (Agent, error) {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		return Agent{}, errors.New("slug 为空")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	agents, err := s.load()
+	if err != nil {
+		return Agent{}, err
+	}
+	for i := range agents {
+		if agents[i].Slug != slug {
+			continue
+		}
+		agents[i].AutoStart = on
+		// save() sorts its slice in place; keep the edited value before that.
+		updated := agents[i]
+		if err := s.save(agents); err != nil {
+			return Agent{}, err
+		}
+		return updated, nil
+	}
+	return Agent{}, fmt.Errorf("找不到智能体 %q", slug)
 }
 
 func (s *Store) EnsureDemo() error {

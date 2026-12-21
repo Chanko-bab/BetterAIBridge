@@ -15,10 +15,10 @@ import (
 // Proactive speech: nobody is talking, and something inside her is still
 // moving — an emotion crossed a band, an unfinished thought, a drive. She may
 // open her mouth once. This is not a notification system and there is no daily
-// quota: the brakes are the eight-minute global gap, per-source cooldowns, the
-// presence gate, a few deterministic silences (typing, recording, unfocused),
-// a probability of swallowing the line, and the "two to four unanswered lines
-// and she stops" rule.
+// quota: the brakes are the eight-minute global gap, per-source cooldowns, a
+// few deterministic silences (typing, recording, unfocused), a probability of
+// swallowing the line, and the "two to four unanswered lines and she stops"
+// rule. The user's presence is a soft hint and is never a gate here.
 const (
 	proactiveTick      = 30 * time.Second
 	proactiveTimeout   = 60 * time.Second
@@ -39,8 +39,8 @@ const (
 type ProactiveConfig struct {
 	Enabled        bool    `json:"enabled"`
 	DryRun         bool    `json:"dry_run"`
-	MinOnline      float64 `json:"min_online"`
-	MinAway        float64 `json:"min_away"`
+	MinOnline      float64 `json:"min_online"` // base urge threshold, same for every state
+	MinAway        float64 `json:"min_away"`   // legacy, kept for config compatibility; no longer used as a state threshold
 	GapSec         int     `json:"gap_sec"`
 	IdleSec        int     `json:"idle_sec"`
 	MaxConsecutive int     `json:"max_consecutive"` // 0 = random 2..4
@@ -130,7 +130,6 @@ func saveProactiveState(agentDir string, st proactiveState) {
 type proactiveSignals struct {
 	Now         time.Time
 	Trigger     string // turn / presence / idle
-	Presence    Presence
 	Urge        float64
 	Source      string
 	HasKey      bool
@@ -155,13 +154,7 @@ func decideProactive(cfg ProactiveConfig, st proactiveState, s proactiveSignals)
 	if !s.HasKey {
 		return false, "no-key"
 	}
-	if s.Presence.State == PresenceBusy {
-		return false, "busy"
-	}
 	threshold := cfg.MinOnline
-	if s.Presence.State == PresenceAway {
-		threshold = cfg.MinAway
-	}
 	urge := s.Urge
 	if st.PendingUrge > urge {
 		urge = st.PendingUrge
@@ -261,11 +254,13 @@ func (k *Kernel) tryProactive(trigger string) {
 	now := time.Now()
 	cfg := loadProactiveConfig(k.agentDir)
 	st := loadProactiveState(k.agentDir)
+	// Only used for AwayNoticeTS (the nanny away fact) after a line is spoken;
+	// it is never an input to decideProactive or the drives.
 	presence := loadPresence(k.agentDir)
 	lastSeen := lastSeenAt(k.agentDir)
 
 	emo, sub := k.emotion.DriveInputs(now)
-	snap := k.drives.Snapshot(now, emo, sub, presence, lastSeen)
+	snap := k.drives.Snapshot(now, emo, sub, lastSeen)
 	driveUrge := 0.0
 	driveSource := ""
 	for _, v := range snap.Values {
@@ -282,7 +277,7 @@ func (k *Kernel) tryProactive(trigger string) {
 	act := k.activitySnapshot()
 
 	sig := proactiveSignals{
-		Now: now, Trigger: trigger, Presence: presence, Urge: urge, Source: source,
+		Now: now, Trigger: trigger, Urge: urge, Source: source,
 		HasKey: hasKey, Hide: 1 + math.Max(0, emo["fear"]-0.35)*0.9,
 		Interrupted: now.Sub(time.Unix(st.LastInterruptTS, 0)) < proactiveInterrupt && st.LastInterruptTS > 0,
 		Typing:      act["typing"],
@@ -311,7 +306,7 @@ func (k *Kernel) tryProactive(trigger string) {
 	if len([]rune(text)) > 60 {
 		text = string([]rune(text)[:60])
 	}
-	if p := k.drives.Snapshot(now, emo, sub, presence, lastSeen); p.CurrentID != "" {
+	if p := k.drives.Snapshot(now, emo, sub, lastSeen); p.CurrentID != "" {
 		k.drives.Satisfy(p.CurrentID, now)
 	}
 	st = loadProactiveState(k.agentDir)

@@ -9,6 +9,7 @@ import {renderSelector} from "./selector/cards";
 import {renderCreate} from "./selector/create";
 import {renderDetail} from "./selector/detail";
 import {archiveSize} from "./selector/archive";
+import {addSystemSettingsEntry, renderSystemSettings} from "./selector/system-settings";
 
 const app = document.getElementById("app")!;
 
@@ -23,8 +24,11 @@ async function boot() {
         await renderDownloads();
     } else if (mode === "nanny") {
         await renderNanny();
+    } else if (mode === "system-settings") {
+        await renderSystemSettings();
     } else {
         renderSelector();
+        addSystemSettingsEntry();
     }
 }
 
@@ -186,4 +190,3 @@ async function renderAgent() {
 }
 
 void boot();
-

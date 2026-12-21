@@ -1,6 +1,11 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +20,7 @@ func activeProactiveConfig() ProactiveConfig {
 
 func proactiveSignalsAt(now time.Time) proactiveSignals {
 	return proactiveSignals{
-		Now: now, Trigger: "turn", Presence: Presence{State: PresenceOnline},
+		Now: now, Trigger: "turn",
 		Urge: 0.9, Source: "reach", HasKey: true, Hide: 1, Focused: true, Rand: 0.99,
 	}
 }
@@ -27,6 +32,8 @@ func TestProactiveDefaultsAreOff(t *testing.T) {
 	}
 }
 
+// 状态已不是 proactiveSignals 的输入：decideProactive 不能按 Busy/Away 拒绝
+// 或降阈值；这里只保留真正非状态的硬停（关闭、干跑、无 Key、输入中）。
 func TestDecideProactiveHonoursHardStops(t *testing.T) {
 	now := time.Now()
 	cfg := activeProactiveConfig()
@@ -38,11 +45,6 @@ func TestDecideProactiveHonoursHardStops(t *testing.T) {
 	dry.DryRun = true
 	if ok, why := decideProactive(dry, proactiveState{}, proactiveSignalsAt(now)); ok || why != "dry-run" {
 		t.Fatalf("干跑时应拒绝，得到 %v %s", ok, why)
-	}
-	busy := proactiveSignalsAt(now)
-	busy.Presence = Presence{State: PresenceBusy}
-	if ok, why := decideProactive(cfg, proactiveState{}, busy); ok || why != "busy" {
-		t.Fatalf("忙碌时应拒绝，得到 %v %s", ok, why)
 	}
 	nokey := proactiveSignalsAt(now)
 	nokey.HasKey = false
@@ -63,13 +65,7 @@ func TestDecideProactiveThresholdsAndCooldowns(t *testing.T) {
 	low := proactiveSignalsAt(now)
 	low.Urge = 0.5
 	if ok, why := decideProactive(cfg, proactiveState{}, low); ok || why != "urge-low" {
-		t.Fatalf("低于在线门槛应拒绝，得到 %v %s", ok, why)
-	}
-	away := proactiveSignalsAt(now)
-	away.Presence = Presence{State: PresenceAway}
-	away.Urge = 0.6
-	if ok, why := decideProactive(cfg, proactiveState{}, away); ok || why != "urge-low" {
-		t.Fatalf("离开时 0.6 应低于 0.75，得到 %v %s", ok, why)
+		t.Fatalf("低于普通冲动门槛应拒绝，得到 %v %s", ok, why)
 	}
 	gap := proactiveState{LastTS: now.Add(-2 * time.Minute).Unix()}
 	if ok, why := decideProactive(cfg, gap, proactiveSignalsAt(now)); ok || why != "gap" {
@@ -124,6 +120,49 @@ func TestDecideProactiveProbability(t *testing.T) {
 	if ok, _ := decideProactive(cfg, st, speak); !ok {
 		t.Fatal("高随机数且其它条件满足时应开口")
 	}
+}
+
+// Busy 不再拦主动发言：同样的高冲动在 Busy 下仍会生成并排队（旧代码会先
+// 返回 "busy"）。概率门是随机的，所以多次重置非状态状态直到命中；旧门控下
+// 无论多少次都不会生成。
+func TestTryProactiveNotGatedByBusyPresence(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"我有点想你了。"}}]}`)
+	}))
+	defer srv.Close()
+
+	k := newTestKernel(t, "阿辰")
+	k.mu.Lock()
+	k.config.APIKey = "test"
+	k.config.BaseURL = srv.URL
+	k.mu.Unlock()
+
+	confDir := filepath.Join(k.agentDir, "entity", "config")
+	if err := os.MkdirAll(confDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	conf := `{"enabled":true,"dry_run":false,"min_online":0.1,"gap_sec":1,"idle_sec":1}`
+	if err := os.WriteFile(filepath.Join(confDir, "proactive.json"), []byte(conf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 高 love + 无用户发言 = reach 冲动足够；只改非状态输入。
+	k.emotion.mu.Lock()
+	k.emotion.state.Values["love"] = emotionUnitMax
+	k.emotion.state.UpdatedAt = float64(time.Now().Unix())
+	k.emotion.mu.Unlock()
+	if err := savePresence(k.agentDir, PresenceBusy, "panel", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	for attempt := 0; attempt < 40; attempt++ {
+		saveProactiveState(k.agentDir, proactiveState{})
+		k.tryProactive("idle")
+		if msgs := k.TakeProactive(); len(msgs) > 0 {
+			return
+		}
+	}
+	t.Fatal("Busy 状态仍拦住了主动发言：40 次尝试均未生成")
 }
 
 func TestProactiveUrgePrecedence(t *testing.T) {

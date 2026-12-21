@@ -32,16 +32,20 @@ func main() {
 		dataRoot = flag.String("data", "", "data root (default: %LOCALAPPDATA%\\BetterAIBridgeNext)")
 		agent    = flag.String("agent", "", "run the control panel for one agent slug")
 		selector = flag.Bool("selector", true, "open the agent selector")
-		demo     = flag.Bool("demo", false, "seed three demo agents if the index is empty")
-		migrate  = flag.String("migrate-emotion", "", "migrate one agent dir's old act1000 emotion state")
-		printPrm = flag.String("print-prompt", "", "print the assembled system prompt for one agent slug and exit")
-		migMem   = flag.String("migrate-memory", "", "merge an old memory tree into one agent slug (needs --from)")
-		fromDir  = flag.String("from", "", "old entity directory that contains memory/ (used by --migrate-memory)")
-		applyMem = flag.Bool("apply", false, "write during --migrate-memory; without it the run is a dry run")
-		migBrain = flag.String("migrate-brain", "", "copy the six old flybrain modulators into one agent slug (needs --from)")
-		digest   = flag.String("digest-memory", "", "run one small-brain digest for one agent slug and exit")
-		hubStats = flag.String("hub-stats", "", "print the hub event counts for one agent slug and exit")
-		hubDays  = flag.Int("days", 7, "how many days --hub-stats looks back")
+		// Set when the selector is called back by an exiting panel: returning to
+		// the picker is not a fresh "open BAB", so do not re-launch agents the
+		// user just quit from the tray.
+		noAgentAutoStart = flag.Bool("no-agent-autostart", false, "do not launch agents with the 自启 switch when the selector starts")
+		demo             = flag.Bool("demo", false, "seed three demo agents if the index is empty")
+		migrate          = flag.String("migrate-emotion", "", "migrate one agent dir's old act1000 emotion state")
+		printPrm         = flag.String("print-prompt", "", "print the assembled system prompt for one agent slug and exit")
+		migMem           = flag.String("migrate-memory", "", "merge an old memory tree into one agent slug (needs --from)")
+		fromDir          = flag.String("from", "", "old entity directory that contains memory/ (used by --migrate-memory)")
+		applyMem         = flag.Bool("apply", false, "write during --migrate-memory; without it the run is a dry run")
+		migBrain         = flag.String("migrate-brain", "", "copy the six old flybrain modulators into one agent slug (needs --from)")
+		digest           = flag.String("digest-memory", "", "run one small-brain digest for one agent slug and exit")
+		hubStats         = flag.String("hub-stats", "", "print the hub event counts for one agent slug and exit")
+		hubDays          = flag.Int("days", 7, "how many days --hub-stats looks back")
 		// A selector spawned by an exiting control panel gets the panel's PID:
 		// WebView2 will not create a second controller on a user-data folder that
 		// a live process still holds, so wait for the parent to exit first.
@@ -169,7 +173,8 @@ func main() {
 		focusExistingSelector(st.Root)
 		return
 	}
-	if err := runSelector(st); err != nil {
+	autoAgents := !agentAutoStartSuppressed(*dataRoot, *demo, *noAgentAutoStart, *waitPID)
+	if err := runSelector(st, autoAgents); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -227,7 +232,7 @@ func debugLog(st *Store, format string, args ...any) {
 	fmt.Fprintf(f, "%s %s\n", time.Now().Format("15:04:05.000"), fmt.Sprintf(format, args...))
 }
 
-func runSelector(st *Store) error {
+func runSelector(st *Store, autoAgents bool) error {
 	debugLog(st, "selector: start pid=%d version=%s", os.Getpid(), appVersion)
 	writeSelectorPID(st.Root)
 	defer removeSelectorPID(st.Root)
@@ -241,6 +246,9 @@ func runSelector(st *Store) error {
 	// 注意不能用 Hide()：WebView2 在隐藏窗上会停止绘制，之后 ShowWindow
 	// 只回来一个空框（透明矩形）；最小化则保留合成表面，恢复时能正常重绘。
 	var selectorWin *application.WebviewWindow
+	// Set when the user closes the picker: a startup pass that has not fired
+	// yet must not open agents after the launcher is already gone.
+	var selectorClosed atomic.Bool
 	svc.onLaunched = func() {
 		time.AfterFunc(500*time.Millisecond, func() {
 			debugLog(st, "selector: agent picked, minimising picker")
@@ -356,6 +364,30 @@ func runSelector(st *Store) error {
 		return nil
 	}
 
+	var systemSettingsWin *application.WebviewWindow
+	svc.openSystemSettings = func() error {
+		if systemSettingsWin != nil {
+			systemSettingsWin.Show().Focus()
+			return nil
+		}
+		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Title:            "BAB 设置",
+			Width:            560,
+			Height:           400,
+			Frameless:        true,
+			DisableResize:    true,
+			BackgroundType:   application.BackgroundTypeTransparent,
+			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+			URL:              "/?mode=system-settings",
+		})
+		systemSettingsWin = w
+		w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+			debugLog(st, "system settings window: closing hook")
+			systemSettingsWin = nil
+		})
+		return nil
+	}
+
 	selectorWin = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "BetterAIBridge",
 		Width:            720,
@@ -370,6 +402,7 @@ func runSelector(st *Store) error {
 		// Closing the selector is the user's "I'm done" action, even though
 		// sibling windows disable the global last-window auto quit.
 		debugLog(st, "selector window: closing hook")
+		selectorClosed.Store(true)
 		app.Quit()
 	})
 	// 显式 Show 一次：如果父进程用 SW_HIDE 之类的启动信息拉起我们，
@@ -384,6 +417,29 @@ func runSelector(st *Store) error {
 		time.AfterFunc(120*time.Millisecond, func() {
 			selectorWin.Show().Focus()
 		})
+	}
+	if autoAgents {
+		// Let the picker paint first, then bring up agents whose settings
+		// "自启" switch is on. This reuses the normal launch path but never
+		// triggers the afterLaunch hook, so the selector stays visible.
+		go func() {
+			time.Sleep(700 * time.Millisecond)
+			if selectorClosed.Load() {
+				return
+			}
+			outcomes, err := svc.autoStartAgents()
+			if err != nil {
+				debugLog(st, "autostart: read agents: %v", err)
+				return
+			}
+			for _, outcome := range outcomes {
+				if outcome.Err != nil {
+					debugLog(st, "autostart: %s failed: %v", outcome.Slug, outcome.Err)
+					continue
+				}
+				debugLog(st, "autostart: %s %s", outcome.Slug, outcome.Result)
+			}
+		}()
 	}
 
 	debugLog(st, "selector: app.Run")

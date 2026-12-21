@@ -15,6 +15,7 @@ export type AgentView = {
     isNew: boolean;
     lastUsed?: string;
     running: boolean;
+    autoStart?: boolean;
     dataRoot?: string;
     needsSetup?: boolean;
     setupFields?: string[];

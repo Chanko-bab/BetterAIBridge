@@ -135,26 +135,26 @@ func TestBuildPromptFirstMeetWithoutRelation(t *testing.T) {
 	}
 }
 
-// 对方现在的状态 and the gap lines are launcher facts, not model output: they
-// must sit right after the clock and never invent a state when absent.
-func TestBuildPromptStateLayers(t *testing.T) {
+// The resident "# 对方现在的状态" layer was removed: state is a soft hint, not
+// a per-turn behavioural rule. Legacy presence text passed by old callers must
+// not leak into the system prompt; the launcher-owned time extras still do.
+func TestBuildPromptHasNoResidentPresenceLayer(t *testing.T) {
 	now := time.Date(2026, 11, 28, 0, 12, 0, 0, time.Local)
-	presence := presenceBlock(Presence{State: PresenceBusy})
+	legacyPresence := "# 对方现在的状态\n对方正忙。少说两句，别主动开口。"
 	extra := []string{"距离上一次说话已经 5 小时。", "距离上一次关闭启动器已经 2 小时，这是重新打开后的第一句话。"}
-	p := BuildPromptWithState(sampleAgent(), "# 我是谁\n我是小兰。", "", "", "", presence, extra, now)
+	p := BuildPromptWithState(sampleAgent(), "# 我是谁\n我是小兰。", "", "", "", legacyPresence, extra, now)
 
-	ids := p.LayerIDs()
-	timeIdx := -1
-	for i, id := range ids {
-		if id == "time" {
-			timeIdx = i
-			break
+	for _, id := range p.LayerIDs() {
+		if id == "presence" {
+			t.Fatalf("常驻 presence 层不应再出现: %v", p.LayerIDs())
 		}
 	}
-	if timeIdx < 0 || timeIdx+1 >= len(ids) || ids[timeIdx+1] != "presence" {
-		t.Fatalf("presence layer should follow time: %v", ids)
+	for _, needle := range []string{"# 对方现在的状态", "对方正忙", "别主动开口", "只在被叫到时", "可以正常聊", legacyPresence} {
+		if strings.Contains(p.System, needle) {
+			t.Fatalf("状态行为规范泄漏进 system（%q）:\n%s", needle, p.System)
+		}
 	}
-	for _, needle := range []string{"# 对方现在的状态", "对方正忙", "距离上一次说话已经 5 小时。", "这是重新打开后的第一句话"} {
+	for _, needle := range []string{"距离上一次说话已经 5 小时。", "这是重新打开后的第一句话"} {
 		if !strings.Contains(p.System, needle) {
 			t.Fatalf("system missing %q:\n%s", needle, p.System)
 		}
@@ -168,6 +168,25 @@ func TestBuildPromptStateLayers(t *testing.T) {
 	}
 	if strings.Contains(plain.System, "距离上一次") {
 		t.Fatalf("没有间隔时不该有时间补充句:\n%s", plain.System)
+	}
+}
+
+// 预览与真实 Chat 走同一个 builder；Busy 落盘后预览也不得再出现常驻状态层。
+func TestPromptPreviewOmitsPresence(t *testing.T) {
+	k := newTestKernel(t, "阿辰")
+	if err := savePresence(k.agentDir, PresenceBusy, "panel", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	p := k.PromptPreview()
+	for _, id := range p.LayerIDs() {
+		if id == "presence" {
+			t.Fatalf("PromptPreview 不应再含 presence 层: %v", p.LayerIDs())
+		}
+	}
+	for _, bad := range []string{"# 对方现在的状态", "对方正忙", "别主动开口", "只在被叫到时"} {
+		if strings.Contains(p.System, bad) {
+			t.Fatalf("PromptPreview 泄漏旧状态行为规范 %q:\n%s", bad, p.System)
+		}
 	}
 }
 
@@ -274,17 +293,13 @@ func TestPromptDriveLayer(t *testing.T) {
 	if !strings.Contains(p.System, "# 现在想干什么\n有点想找你说说话。") {
 		t.Fatalf("缺少驱动层：\n%s", p.System)
 	}
-	order := p.LayerIDs()
-	idx := func(id string) int {
-		for i, v := range order {
-			if v == id {
-				return i
-			}
+	for _, id := range p.LayerIDs() {
+		if id == "presence" {
+			t.Fatalf("状态常驻层已删除，不应再出现: %v", p.LayerIDs())
 		}
-		return -1
 	}
-	if idx("drive") != idx("presence")+1 {
-		t.Fatalf("驱动层应紧跟状态层：%v", order)
+	if strings.Contains(p.System, "对方在线") || strings.Contains(p.System, "# 对方现在的状态") {
+		t.Fatalf("旧状态文本泄漏进 system：\n%s", p.System)
 	}
 
 	empty := BuildPromptWithDrive(a, "我是小兰。", "", "", "", "对方在线。", "", nil, now)

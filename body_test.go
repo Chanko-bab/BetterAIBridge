@@ -184,12 +184,14 @@ func TestBodyPromptLayerOrderAndBudget(t *testing.T) {
 	if !ok {
 		t.Fatalf("缺少 body 层：%+v", p.Layers)
 	}
-	presenceIdx, ok := pos["presence"]
-	if !ok {
-		t.Fatalf("缺少 presence 层：%+v", p.Layers)
+	if _, ok := pos["presence"]; ok {
+		t.Fatalf("状态常驻层已删除，不应再出现：%+v", p.Layers)
 	}
-	if !(timeIdx < bodyIdx && bodyIdx < presenceIdx) {
-		t.Fatalf("body 层应在 time 与 presence 之间：time=%d body=%d presence=%d", timeIdx, bodyIdx, presenceIdx)
+	if timeIdx >= bodyIdx {
+		t.Fatalf("body 层应在 time 之后：time=%d body=%d", timeIdx, bodyIdx)
+	}
+	if strings.Contains(p.System, "对方在线") || strings.Contains(p.System, "# 对方现在的状态") {
+		t.Fatalf("旧状态文本泄漏进提示词：\n%s", p.System)
 	}
 	if !strings.Contains(p.System, body) {
 		t.Fatalf("提示词缺少 body 行为行：%q", p.System)

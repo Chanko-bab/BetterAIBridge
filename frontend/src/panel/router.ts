@@ -5,6 +5,7 @@ import {renderChatPage, disposeChatPage} from "./chat";
 import {renderModsPage} from "./mods";
 import {renderModulePage} from "./module/page";
 import {renderSettingsPage} from "./settings";
+import {disposeScenePop} from "./settings/scene";
 import {renderAppearancePage} from "./appearance";
 import {renderLogsPage, stopLogsPoll} from "./logs";
 import {renderRelationsPage} from "./relations";
@@ -51,11 +52,12 @@ export const fixedPageOf = (target: NavTarget): PageKey | null =>
     isModuleTarget(target) ? null : target;
 
 // 每个固定页自己负责"离开时"要收的摊子：聊天停轮询、日志停轮询、
-// 立绘卸舞台。集中登记，切页时只跑上一个固定页的 leave。
+// 立绘卸舞台、设置收掉挂到 <html> 下的场景气泡。集中登记，切页时只跑上一个固定页的 leave。
 export const PAGE_LEAVE: Partial<Record<PageKey, () => void>> = {
     chat: disposeChatPage,
     live2d: parkLive2D,
     logs: stopLogsPoll,
+    settings: disposeScenePop,
 };
 
 export function mountAgentPanel(input: AgentMountInput): void {

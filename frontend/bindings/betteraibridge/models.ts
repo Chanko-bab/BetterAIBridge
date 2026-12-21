@@ -121,6 +121,12 @@ export class AgentView {
     "isNew": boolean;
     "lastUsed"?: string;
     "created"?: string;
+
+    /**
+     * AutoStart is the per-agent "自启" switch: open this agent when BAB starts.
+     * Missing in an old agent.json means false (omitempty keeps it out until set).
+     */
+    "autoStart"?: boolean;
     "running": boolean;
     "dataRoot"?: string;
     "avatarData"?: string;
@@ -155,10 +161,10 @@ export class AgentView {
      * Creates a new AgentView instance from a string or object.
      */
     static createFrom($$source: any = {}): AgentView {
-        const $$createField26_0 = $$createType0;
+        const $$createField27_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("setupFields" in $$parsedSource) {
-            $$parsedSource["setupFields"] = $$createField26_0($$parsedSource["setupFields"]);
+            $$parsedSource["setupFields"] = $$createField27_0($$parsedSource["setupFields"]);
         }
         return new AgentView($$parsedSource as Partial<AgentView>);
     }
@@ -497,6 +503,60 @@ export class ArchiveProgress {
     static createFrom($$source: any = {}): ArchiveProgress {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ArchiveProgress($$parsedSource as Partial<ArchiveProgress>);
+    }
+}
+
+/**
+ * BabStartupStatus answers "will BAB open when this user logs in?". It is read
+ * from the real system entry every time; BAB keeps no shadow copy in its data
+ * root, so the switch can never drift from what Windows will actually run.
+ */
+export class BabStartupStatus {
+    "supported": boolean;
+    "enabled": boolean;
+
+    /**
+     * Stale means an entry exists under our value name but launches something
+     * other than this executable (old path, extra args). Enabling rewrites it;
+     * reporting it as enabled would be a lie.
+     */
+    "stale"?: boolean;
+
+    /**
+     * Run entry as currently stored
+     */
+    "command"?: string;
+
+    /**
+     * quoted command for this exe
+     */
+    "expected"?: string;
+
+    /**
+     * this exe, unquoted, for display
+     */
+    "executable"?: string;
+    "valueName"?: string;
+    "detail"?: string;
+
+    /** Creates a new BabStartupStatus instance. */
+    constructor($$source: Partial<BabStartupStatus> = {}) {
+        if (!("supported" in $$source)) {
+            this["supported"] = false;
+        }
+        if (!("enabled" in $$source)) {
+            this["enabled"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new BabStartupStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): BabStartupStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new BabStartupStatus($$parsedSource as Partial<BabStartupStatus>);
     }
 }
 
@@ -4061,6 +4121,9 @@ export class emotionDebug {
     "style": string;
     "seedNote": string;
     "updatedAt": string;
+    "meters": emotionMeter[];
+    "leaveLocked"?: boolean;
+    "brainEval"?: { [_ in string]?: any };
 
     /** Creates a new emotionDebug instance. */
     constructor($$source: Partial<emotionDebug> = {}) {
@@ -4079,6 +4142,9 @@ export class emotionDebug {
         if (!("updatedAt" in $$source)) {
             this["updatedAt"] = "";
         }
+        if (!("meters" in $$source)) {
+            this["meters"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -4089,12 +4155,20 @@ export class emotionDebug {
     static createFrom($$source: any = {}): emotionDebug {
         const $$createField0_0 = $$createType71;
         const $$createField1_0 = $$createType73;
+        const $$createField5_0 = $$createType75;
+        const $$createField7_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("params" in $$parsedSource) {
             $$parsedSource["params"] = $$createField0_0($$parsedSource["params"]);
         }
         if ("samples" in $$parsedSource) {
             $$parsedSource["samples"] = $$createField1_0($$parsedSource["samples"]);
+        }
+        if ("meters" in $$parsedSource) {
+            $$parsedSource["meters"] = $$createField5_0($$parsedSource["meters"]);
+        }
+        if ("brainEval" in $$parsedSource) {
+            $$parsedSource["brainEval"] = $$createField7_0($$parsedSource["brainEval"]);
         }
         return new emotionDebug($$parsedSource as Partial<emotionDebug>);
     }
@@ -4113,6 +4187,13 @@ export class emotionDebugParams {
     "reasonDownSlope": number;
     "ruleCount": number;
     "stimuliCount": number;
+    "loadHalfLifeMinutes": number;
+    "loadMax": number;
+    "activationHalfLifeMinutes": number;
+    "activationBase": number;
+    "activationReleaseFraction": number;
+    "activationReleasePerVisible": number;
+    "activationReleasePerLoad": number;
 
     /** Creates a new emotionDebugParams instance. */
     constructor($$source: Partial<emotionDebugParams> = {}) {
@@ -4152,6 +4233,27 @@ export class emotionDebugParams {
         if (!("stimuliCount" in $$source)) {
             this["stimuliCount"] = 0;
         }
+        if (!("loadHalfLifeMinutes" in $$source)) {
+            this["loadHalfLifeMinutes"] = 0;
+        }
+        if (!("loadMax" in $$source)) {
+            this["loadMax"] = 0;
+        }
+        if (!("activationHalfLifeMinutes" in $$source)) {
+            this["activationHalfLifeMinutes"] = 0;
+        }
+        if (!("activationBase" in $$source)) {
+            this["activationBase"] = 0;
+        }
+        if (!("activationReleaseFraction" in $$source)) {
+            this["activationReleaseFraction"] = 0;
+        }
+        if (!("activationReleasePerVisible" in $$source)) {
+            this["activationReleasePerVisible"] = 0;
+        }
+        if (!("activationReleasePerLoad" in $$source)) {
+            this["activationReleasePerLoad"] = 0;
+        }
 
         Object.assign(this, $$source);
     }
@@ -4161,7 +4263,7 @@ export class emotionDebugParams {
      */
     static createFrom($$source: any = {}): emotionDebugParams {
         const $$createField0_0 = $$createType7;
-        const $$createField1_0 = $$createType74;
+        const $$createField1_0 = $$createType76;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("halfLife" in $$parsedSource) {
             $$parsedSource["halfLife"] = $$createField0_0($$parsedSource["halfLife"]);
@@ -4170,6 +4272,51 @@ export class emotionDebugParams {
             $$parsedSource["bands"] = $$createField1_0($$parsedSource["bands"]);
         }
         return new emotionDebugParams($$parsedSource as Partial<emotionDebugParams>);
+    }
+}
+
+export class emotionMeter {
+    "key": string;
+    "name": string;
+    "base": number;
+    "value": number;
+    "display": number;
+    "load": number;
+    "activation": number;
+
+    /** Creates a new emotionMeter instance. */
+    constructor($$source: Partial<emotionMeter> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("base" in $$source)) {
+            this["base"] = 0;
+        }
+        if (!("value" in $$source)) {
+            this["value"] = 0;
+        }
+        if (!("display" in $$source)) {
+            this["display"] = 0;
+        }
+        if (!("load" in $$source)) {
+            this["load"] = 0;
+        }
+        if (!("activation" in $$source)) {
+            this["activation"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new emotionMeter instance from a string or object.
+     */
+    static createFrom($$source: any = {}): emotionMeter {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new emotionMeter($$parsedSource as Partial<emotionMeter>);
     }
 }
 
@@ -4281,4 +4428,6 @@ const $$createType70 = $Create.Array($$createType69);
 const $$createType71 = emotionDebugParams.createFrom;
 const $$createType72 = emotionSample.createFrom;
 const $$createType73 = $Create.Array($$createType72);
-const $$createType74 = $Create.Array($Create.Any);
+const $$createType74 = emotionMeter.createFrom;
+const $$createType75 = $Create.Array($$createType74);
+const $$createType76 = $Create.Array($Create.Any);

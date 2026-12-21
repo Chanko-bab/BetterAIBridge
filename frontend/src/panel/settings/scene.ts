@@ -6,6 +6,43 @@ import {esc, toast} from "../core";
 import type {SettingsCtx} from "./context";
 
 const BAB = "BAB";
+const POP_GAP = 6;
+const POP_MARGIN = 8;
+
+export type ScenePopPlacement = {left: number; top: number; placement: "below" | "above"};
+
+// 计算场景气泡的位置：默认贴在触发按钮下方，下方放不下时翻到上方；横纵都夹在视口内。
+// 纯函数，便于单测。气泡挂在 <html> 下（position: fixed），这里的坐标就是视口坐标，
+// 不经过 #app 的 zoom 或被 transform 的祖先，避免 getBoundingClientRect 的值再被缩放一次。
+export const placeScenePop = (
+    trigger: {left: number; top: number; bottom: number},
+    pop: {width: number; height: number},
+    viewport: {width: number; height: number},
+): ScenePopPlacement => {
+    const maxLeft = Math.max(POP_MARGIN, viewport.width - POP_MARGIN - pop.width);
+    const left = Math.min(Math.max(trigger.left, POP_MARGIN), maxLeft);
+    const minTop = POP_MARGIN;
+    const maxTop = Math.max(minTop, viewport.height - POP_MARGIN - pop.height);
+    let top = trigger.bottom + POP_GAP;
+    let placement: "below" | "above" = "below";
+    if (top > maxTop) {
+        const above = trigger.top - POP_GAP - pop.height;
+        if (above >= minTop) {
+            top = above;
+            placement = "above";
+        } else {
+            // 上下都放不下：宁可盖住按钮一点，也要整体留在窗口内。
+            const aboveSpace = trigger.top - POP_MARGIN;
+            const belowSpace = viewport.height - POP_MARGIN - trigger.bottom;
+            if (aboveSpace > belowSpace) {
+                top = above;
+                placement = "above";
+            }
+        }
+    }
+    top = Math.min(Math.max(top, minTop), maxTop);
+    return {left, top, placement};
+};
 
 const fmtDay = (iso: string): string => {
     if (!iso) return "—";
@@ -32,6 +69,15 @@ const span = (fromISO: string, toISO: string): string => {
 
 const stateCache: {value: SceneState | null} = {value: null};
 
+// 当前这一轮绑定挂到 <html> 下的气泡收尾函数。离开设置页 / 重绘时必须调用，
+// 否则挂在外面的节点和 rAF 会留到下一页。
+let activePopCleanup: (() => void) | null = null;
+
+export const disposeScenePop = (): void => {
+    activePopCleanup?.();
+    activePopCleanup = null;
+};
+
 export const sceneSection = (_ctx: SettingsCtx): string => `
     <div class="card" id="scene-card">
         <h2 class="card-title">场景</h2>
@@ -56,7 +102,6 @@ export const sceneSection = (_ctx: SettingsCtx): string => `
             <button class="btn" id="scene-change">更改场景</button>
         </div>
         <div id="scene-history-list" style="display:none"></div>
-        <div id="scene-pop" class="scene-pop" style="display:none"></div>
     </div>`;
 
 const paintFacts = (st: SceneState): void => {
@@ -79,6 +124,8 @@ const mergeSegments = (st: SceneState): {name: string; startedAt: string}[] => {
 };
 
 export const bindScene = (ctx: SettingsCtx): void => {
+    // 保存后整页重绘会再次进这里：先收掉上一轮挂在 <html> 下的气泡。
+    disposeScenePop();
     const card = document.getElementById("scene-card");
     if (!card) return;
 
@@ -91,9 +138,26 @@ export const bindScene = (ctx: SettingsCtx): void => {
     };
     void load();
 
-    const pop = document.getElementById("scene-pop")!;
     const nowBtn = document.getElementById("scene-now")!;
+
+    // 气泡挂到 <html> 下、position: fixed：既不被 #app 的 zoom 二次缩放，
+    // 也不被 body 的 page-in 位移 / .panel-main 的 overflow 影响。
+    const pop = document.createElement("div");
+    pop.id = "scene-pop";
+    pop.className = "scene-pop";
+    pop.setAttribute("role", "tooltip");
+    document.documentElement.appendChild(pop);
+
+    let open = false;
+    let raf = 0;
+
+    const viewport = () => ({
+        width: document.documentElement.clientWidth || window.innerWidth,
+        height: document.documentElement.clientHeight || window.innerHeight,
+    });
+
     const showPop = () => {
+        if (!nowBtn.isConnected) return;
         const st = stateCache.value;
         if (!st) return;
         const list = mergeSegments(st);
@@ -102,14 +166,53 @@ export const bindScene = (ctx: SettingsCtx): void => {
             const dur = span(seg.startedAt, next ? next.startedAt : "");
             return `<div class="scene-pop-row"><b>${esc(seg.name)}</b><span>${esc(dur)}</span></div>`;
         }).join("");
-        const rect = nowBtn.getBoundingClientRect();
-        pop.style.left = `${rect.left}px`;
-        pop.style.top = `${rect.bottom + 6}px`;
+        open = true;
         pop.style.display = "block";
+        // 先同步摆一次，避免首帧闪在旧位置；之后逐帧跟随，滚动 / 缩放 / 页头动画都不脱节。
+        place();
+        if (open && !raf) raf = window.requestAnimationFrame(follow);
     };
-    const hidePop = () => { pop.style.display = "none"; };
+
+    const place = (): void => {
+        if (!open) return;
+        const vp = viewport();
+        const rect = nowBtn.getBoundingClientRect();
+        if (rect.bottom <= 0 || rect.top >= vp.height || rect.right <= 0 || rect.left >= vp.width) {
+            // 按钮被滚出窗口时，气泡也不留在窗口里。
+            hidePop();
+            return;
+        }
+        const pos = placeScenePop(rect, pop.getBoundingClientRect(), vp);
+        pop.style.left = `${pos.left}px`;
+        pop.style.top = `${pos.top}px`;
+        pop.dataset.placement = pos.placement;
+    };
+
+    const follow = (): void => {
+        raf = 0;
+        if (!open) return;
+        place();
+        if (open) raf = window.requestAnimationFrame(follow);
+    };
+
+    const hidePop = () => {
+        open = false;
+        if (raf) {
+            window.cancelAnimationFrame(raf);
+            raf = 0;
+        }
+        pop.style.display = "none";
+    };
+
     nowBtn.addEventListener("mouseenter", showPop);
     nowBtn.addEventListener("mouseleave", hidePop);
+
+    activePopCleanup = () => {
+        hidePop();
+        nowBtn.removeEventListener("mouseenter", showPop);
+        nowBtn.removeEventListener("mouseleave", hidePop);
+        pop.remove();
+    };
 
     document.getElementById("scene-change")!.addEventListener("click", () => {
         const edit = document.getElementById("scene-edit")!;
