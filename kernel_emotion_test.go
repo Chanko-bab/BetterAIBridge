@@ -55,7 +55,7 @@ func TestKernelWritesHubAndEmotionState(t *testing.T) {
 	if _, ok := state["values"].(map[string]float64); !ok {
 		t.Fatalf("values missing: %#v", state)
 	}
-	if !strings.Contains(k.hub.PromptHistory(10), "[BAB][对话][用户]：你好") {
+	if !strings.Contains(k.hub.PromptHistory(10), "][本地][对话][用户]：你好") {
 		t.Fatalf("hub line: %q", k.hub.PromptHistory(10))
 	}
 }

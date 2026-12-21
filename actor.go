@@ -21,13 +21,15 @@ func slotLabel(a Agent, actor string) string {
 	switch actor {
 	case ActorAgent:
 		return "我"
+	case ActorResult:
+		return "结果"
 	case ActorUser:
 		name := strings.TrimSpace(a.UserNickname)
 		// A nickname that reads like a pronoun, or that collides with the
 		// agent's own name, would make 「我」 ambiguous in the log; fall back to
 		// the role word instead of inventing a distinction.
 		switch name {
-		case "", "我", "对方", "你", "您", "他", "她", "TA":
+		case "", "我", "结果", "对方", "你", "您", "他", "她", "TA":
 			return ActorUser
 		}
 		if name == strings.TrimSpace(a.Name) {

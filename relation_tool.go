@@ -1,11 +1,8 @@
 package main
 
 import (
-	"context"
-	"fmt"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // 内置查询工具：模型在回复里写一个标记，启动器查本机记忆 / 功能目录，
@@ -212,51 +209,112 @@ func relationFactsBrief(facts []RelationFact, max int) string {
 	return strings.Join(parts, "、")
 }
 
-// queryToolHop 处理一次查询标记：查、记一行审计、把结果回灌做第二次回复。
-// 第二次调用失败或为空时退回去掉标记的正文，保证有回复。
-func (k *Kernel) queryToolHop(ctx context.Context, cfg KernelConfig, system string, history []ChatMessage, reply string, now time.Time) string {
-	req, cleaned, ok := ExtractQuery(reply)
-	if !ok {
-		return reply
+// QueryModules lists the modules enabled and visible to this agent.
+func (s *Store) QueryModules(slug string) (string, bool) {
+	mods, err := s.ListModules()
+	if err != nil {
+		return "", false
 	}
-	st := &Store{Root: k.dataRoot}
-	result, found := "", false
-	switch req.Kind {
-	case "object":
-		result, found = st.QueryRelation(k.slug, req.Target)
-		if !found {
-			result = relationMissLine
+	names := make([]string, 0, len(mods))
+	for _, m := range mods {
+		if !m.Enabled || !moduleVisibleTo(m, slug) {
+			continue
 		}
-	case "function":
-		result, found = st.QueryFunctions(k.slug, req.Scope)
-		if !found {
-			result = functionMissLine
+		label := strings.TrimSpace(m.Name)
+		if label == "" {
+			label = m.ID
 		}
-	default:
-		return reply
+		if strings.TrimSpace(m.ID) != "" && m.ID != label {
+			names = append(names, label+"（"+m.ID+"）")
+		} else {
+			names = append(names, label)
+		}
 	}
-	k.record(HubEvent{
-		At: now.Format("2006-01-02 15:04"), Function: FuncTool, Actor: ActorAgent, Intent: IntentHint,
-		AskKind: req.Kind, AskScope: req.Scope, AskTarget: req.Target,
-		Text: "查了 " + strings.TrimSpace(req.Scope+" "+req.Target), Knowledge: KnowledgeInteroception,
-		Importance: 1, Memory: MemorySkip, Source: "query-tool",
-	})
-	if strings.TrimSpace(cleaned) == "" {
-		cleaned = "……"
+	if len(names) == 0 {
+		return "还没有可用的模组。", true
 	}
-	retry := append([]ChatMessage(nil), history...)
-	retry = append(retry,
-		ChatMessage{Role: "assistant", Content: cleaned},
-		ChatMessage{Role: "user", Content: fmt.Sprintf("（查询结果）%s\n（这是我自己的记忆与功能目录，不是外部资料；据此自然回答，不要提工具、查询或“根据记录”。）", result)},
-	)
-	out, err := callChatCompletion(ctx, cfg, system, retry)
-	if err != nil || strings.TrimSpace(out) == "" {
-		return cleaned
-	}
-	return out
+	return "可用模组：" + strings.Join(names, "、"), true
 }
 
-// relationToolHop 保留旧名字给测试与旧调用点，行为即 queryToolHop。
-func (k *Kernel) relationToolHop(ctx context.Context, cfg KernelConfig, system string, history []ChatMessage, reply string, now time.Time) string {
-	return k.queryToolHop(ctx, cfg, system, history, reply, now)
+// QueryAllFunctions lists local builtins plus every enabled module function
+// visible to this agent. Modules with no visible function are omitted.
+func (s *Store) QueryAllFunctions(slug string) (string, bool) {
+	parts := make([]string, 0, 8)
+	local := make([]string, 0, len(builtinFunctions))
+	for _, f := range builtinFunctions {
+		local = append(local, f.DisplayName)
+	}
+	parts = append(parts, "本地："+strings.Join(local, "、"))
+	mods, err := s.ListModules()
+	if err == nil {
+		for _, m := range mods {
+			if !m.Enabled || !moduleVisibleTo(m, slug) {
+				continue
+			}
+			names := make([]string, 0, len(m.Functions))
+			for _, f := range m.Functions {
+				name := strings.TrimSpace(f.Name)
+				if name == "" {
+					name = strings.TrimSpace(f.Key)
+				}
+				if name != "" {
+					names = append(names, name)
+				}
+			}
+			if len(names) > 0 {
+				parts = append(parts, "「"+m.Name+"」："+strings.Join(names, "、"))
+			}
+		}
+	}
+	return "可用功能：" + strings.Join(parts, "；"), true
+}
+
+// QueryObjects lists all relation cards by display name (first step of the
+// two-step object query: list, then detail).
+func (s *Store) QueryObjects(slug string) (string, bool) {
+	cards, err := s.RelationCards(slug)
+	if err != nil || len(cards) == 0 {
+		return "还没有记录任何对象。", true
+	}
+	names := make([]string, 0, len(cards))
+	for _, c := range cards {
+		name := strings.TrimSpace(c.Display)
+		if name == "" {
+			name = c.ID
+		}
+		if name != "" {
+			names = append(names, "「"+name+"」")
+		}
+	}
+	return "我认识的对象：" + strings.Join(names, "、"), true
+}
+
+// RelationTargetIdentity resolves an object query target to a stable card ID
+// when exactly one card matches. Multiple same-name cards are left pending
+// (recorded, not resolved): pending=true and canonical falls back to the raw
+// target.
+func (s *Store) RelationTargetIdentity(slug, target string) (canonical string, pending bool) {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return "", false
+	}
+	cards, err := s.RelationCards(slug)
+	if err != nil {
+		return target, false
+	}
+	matches := make([]RelationCard, 0, 2)
+	for _, c := range cards {
+		if strings.EqualFold(strings.TrimSpace(c.Display), target) || strings.EqualFold(strings.TrimSpace(c.ID), target) {
+			matches = append(matches, c)
+		}
+	}
+	if len(matches) > 1 {
+		return target, true
+	}
+	if len(matches) == 1 {
+		if id := strings.TrimSpace(matches[0].ID); id != "" {
+			return id, false
+		}
+	}
+	return target, false
 }

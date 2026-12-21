@@ -110,6 +110,7 @@ type Kernel struct {
 	bodyLastReject  string
 	bodyDirector    *BodyDirector
 	hub             *Hub
+	info            *InfoStore
 	mem             *MemStore
 	memLayers       *MemLayers
 	memPipe         *memoryPipeline
@@ -180,6 +181,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 	if err != nil {
 		return nil, fmt.Errorf("情绪引擎: %w", err)
 	}
+	hub := NewHub(agentDir)
 	k := &Kernel{
 		dataRoot:    st.Root,
 		agentDir:    agentDir,
@@ -193,7 +195,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		scene:       agent.Scene,
 		emotion:     emotion,
 		body:        NewBodyContext(),
-		hub:         NewHub(agentDir),
+		hub:         hub,
 		mem:         NewMemStore(agentDir),
 		memLayers:   NewMemLayers(agentDir),
 		small:       NewSmallBrain(agentDir),
@@ -203,6 +205,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 	}
 	_ = k.memLayers.MigrateOldRules(agentDir, agent, time.Now())
 	k.memPipe = NewMemoryPipeline(agentDir, agent, k.hub, k.memLayers)
+	k.info = NewInfoStore(agentDir, hub)
 	k.bodyDirector = NewBodyDirector(k)
 	k.loadHistory()
 	return k, nil
@@ -537,7 +540,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.drainNotices()
 	hints := k.takeHints()
 	metAt := k.metAtTime()
-	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent, now)
+	live := k.liveContext(agent, now)
 	summary := k.memLayers.SummaryBlock(now)
 	var mine string
 	if plan.Kind == "direct" {
@@ -581,7 +584,9 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		k.maybeDigest()
 		return ChatReply{Text: line, Mode: "local", MessageID: id, Segments: segments}, nil
 	}
-	bodyContext := k.body.PromptBlock()
+	// 身体事件现在和别的功能一样进入信息统筹活动集合（默认最多 2 条）。
+	// BodyContext 只保留给状态快照/调试，不再单独注入第二份身体层。
+	bodyContext := ""
 	// 关系网只注入当前回复对象这一层；没有卡就是空串，整层丢弃。
 	objectLayer := (&Store{Root: k.dataRoot}).RelationLayer(k.slug, "user:owner", agent.UserNickname)
 	prompt := BuildPromptWithObjectAndBody(agent, persona, "", mood, recall, "", "", hints, live, summary, mine, metAt, timeExtra, "", objectLayer, bodyContext, now)
@@ -622,9 +627,15 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		}
 		return ChatReply{}, err
 	}
-	// 内置查询：模型写了〔查询：对象 X〕或〔查询：功能 启动器|模组:Y〕就查一次、
-	// 回灌一次；只跳一次。旧标记〔关系网：X〕仍兼容为对象查询。
-	reply = k.queryToolHop(ctx, cfg, prompt.System, history, reply, now)
+	// 功能层回复：模型只回内容，系统按语义（旧查询标记或 [查询]… / [查询]停用）
+	// 识别功能调用并写成信息统筹事件；不再有 queryToolHop 式隐式第二跳。
+	reply, handled := k.handleFunctionalReply(reply, now)
+	if handled && strings.TrimSpace(reply) == "" {
+		if k.memPipe != nil {
+			go k.memPipe.Tick(time.Now())
+		}
+		return ChatReply{Mode: "query"}, nil
+	}
 	// Saying something out loud is what satisfies "表达", not merely feeling it.
 	if strings.TrimSpace(reply) != "" {
 		k.drives.Satisfy("share", now)
@@ -665,10 +676,7 @@ func (k *Kernel) classifyRecall(ctx context.Context, text string, plan RecallPla
 	if model == "" {
 		model = cfg.Model
 	}
-	recent := ""
-	if k.memLayers != nil {
-		recent, _ = k.memLayers.LiveWindow(k.hub.Recent(12), k.agent, time.Now())
-	}
+	recent := k.liveContext(k.agent, time.Now())
 	input := "最近的对话：\n" + recent + "\n\n这一句：" + text
 	cctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
@@ -712,9 +720,15 @@ func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 	if k.hub == nil || k.mem == nil {
 		return "", false, false
 	}
+	if e.Format < InfoFormatV2 {
+		e.Format = InfoFormatV2
+	}
 	ok, err := k.hub.EmitRef(&e)
 	if err != nil || !ok {
 		return "", false, false
+	}
+	if k.info != nil {
+		k.info.Admit(e)
 	}
 	if k.bodyDirector != nil && e.Function != FuncBody {
 		go k.bodyDirector.HandleHubEvent(e)
@@ -916,13 +930,13 @@ func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
 	refs := k.lastUserEvent
 	k.mu.Unlock()
 	reply := HubEvent{
-		At: now.Format("2006-01-02 15:04"), Function: function, Actor: ActorAgent,
-		Text: body, Knowledge: knowledge, Importance: 2, Memory: MemoryWrite, Source: "chat",
+		Function: function,
+		Text:     body, Knowledge: knowledge, Importance: 2, Memory: MemoryWrite, Source: "chat",
 	}
 	if refs != "" {
 		reply.References = []string{refs}
 	}
-	k.record(reply)
+	k.recordAgentOutbound(reply, now)
 	// 每轮结束顺手看一眼压缩管线：跨天或够量就压，不等十分钟的定时器。
 	if k.memPipe != nil {
 		go k.memPipe.Tick(time.Now())
@@ -938,6 +952,26 @@ func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
 	}
 	k.mu.Unlock()
 	k.persistMessage(m)
+}
+
+// recordAgentOutbound is the single recording seam for an agent functional
+// reply once the caller has routed it. It owns the fields the model must never
+// supply — actor 我, event time, Format 2 — and sends the event through the
+// same admission as every other information-hub event. Capability-specific
+// fields (function, memory, references, query round) stay with the caller.
+// Query results are capability results, not agent replies, and use recordRef.
+func (k *Kernel) recordAgentOutbound(e HubEvent, now time.Time) (string, bool) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	e.Actor = ActorAgent
+	e.At = now.Format("2006-01-02 15:04")
+	e.Format = InfoFormatV2
+	if strings.TrimSpace(e.Text) == "" {
+		return "", false
+	}
+	id, ok, _ := k.recordRef(e)
+	return id, ok
 }
 
 // recallMemoryLine turns a recall reply into one compact memory line: drop the
@@ -1251,8 +1285,24 @@ func (k *Kernel) PromptPreview() Prompt {
 		mood = k.emotion.PromptPreview()
 	}
 	now := time.Now()
-	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent, now)
+	live := k.liveContext(agent, now)
 	return BuildPromptWithMemoryLayers(agent, persona, "", mood, "", "", "", nil, live, k.memLayers.SummaryBlock(now), "", k.metAtTime(), nil, now)
+}
+
+// liveContext chooses the information-hub view for this turn. Once any
+// Format-2 event exists, only InfoStore's active set is read (per-function
+// rules, no legacy whitelist/round/character caps). Before that, old rows keep
+// their legacy LiveWindow so existing agents do not lose context on upgrade.
+func (k *Kernel) liveContext(agent Agent, now time.Time) string {
+	if k.info != nil && k.info.Managed() {
+		live, _ := k.info.ContextText(agent)
+		return live
+	}
+	if k.memLayers == nil || k.hub == nil {
+		return ""
+	}
+	live, _ := k.memLayers.LiveWindow(k.hub.Recent(400), agent, now)
+	return live
 }
 
 func (k *Kernel) handlePrompt(w http.ResponseWriter, r *http.Request) {
@@ -1508,11 +1558,9 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "模型没给回复"})
 		return
 	}
-	id, hubOK, _ := k.recordRef(HubEvent{
-		At:         time.Now().Format("2006-01-02 15:04"),
+	id, hubOK := k.recordAgentOutbound(HubEvent{
 		Project:    project,
 		Function:   function,
-		Actor:      ActorAgent,
 		Text:       reply,
 		Intent:     "reply",
 		References: refs,
@@ -1520,7 +1568,7 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 		Importance: 1,
 		Visibility: VisibilityAgent,
 		Source:     "pbab:" + strings.TrimSpace(body.Source),
-	})
+	}, time.Now())
 	if !hubOK {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "写信息统筹失败"})
 		return

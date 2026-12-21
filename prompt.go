@@ -14,7 +14,6 @@ const (
 	promptBudgetRunes     = 6800
 	personaBudgetRunes    = 3000
 	memoryBudgetRunes     = 1500
-	hubBudgetRunes        = 2000
 	moodBudgetRunes       = 400
 	driveBudgetRunes      = 80
 	hintsBudgetRunes      = 120
@@ -167,7 +166,8 @@ func mineBlock(body string) string {
 func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string, hints []string, actions, object, body, hub, summary, mine, firstMeet string, timeExtra []string, now time.Time) Prompt {
 	persona = strings.TrimSpace(persona)
 	memory = tailRunes(strings.TrimSpace(memory), memoryBudgetRunes)
-	hub = tailLines(strings.TrimSpace(hub), hubBudgetRunes)
+	// 信息统筹层不再做隐藏的字数/轮数截断：可见条数由每个功能的上下文开关和
+	// 上限决定（InfoStore）；提示词层只原样装配 active 行。
 	summary = tailRunes(strings.TrimSpace(summary), summaryBudgetRunes)
 	mine = tailRunes(strings.TrimSpace(mine), mineBudgetRunes)
 	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)

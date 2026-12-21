@@ -77,7 +77,7 @@ var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "现场", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncDebug, DisplayName: "仪表", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncPresence, DisplayName: "状态", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
-	{Project: ProjectBAB, ID: FuncTool, DisplayName: "查询", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncTool, DisplayName: "查询", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemorySkip},
 }
 
 // BuiltinFunctions returns a copy of the launcher's own function catalog.
@@ -156,6 +156,25 @@ type HubEvent struct {
 	// means hubCooldownWindow; it is not persisted.
 	Cool   time.Duration `json:"-"`
 	Source string        `json:"source,omitempty"`
+	// Format 2 marks the four-slot information-hub line with a single
+	// [YYYY-MM-DD HH:MM] timestamp and the 本地/模组-ID module slot. Rows
+	// without it are legacy five-slot rows and keep rendering the old way.
+	Format int `json:"format,omitempty"`
+	// ContextState / GrayReason / GraySeq are the information-hub lifecycle
+	// managed by InfoStore. Raw Hub rows stay append-only; the state is
+	// materialised on active copies and in the gray log.
+	ContextState string `json:"contextState,omitempty"`
+	GrayReason   string `json:"grayReason,omitempty"`
+	GraySeq      int64  `json:"graySeq,omitempty"`
+	// QueryKind / QueryTarget / QueryPending identify a query round so the
+	// same object at the same position can supersede its earlier result.
+	QueryKind    string `json:"queryKind,omitempty"`
+	QueryTarget  string `json:"queryTarget,omitempty"`
+	QueryPending bool   `json:"queryPending,omitempty"`
+	// GrayOnAdmit asks the information store to record a transient agent
+	// reply (e.g. [查询]停用) directly as gray: it is logged but never kept in
+	// the active context. Not persisted to the raw Hub row.
+	GrayOnAdmit string `json:"-"`
 }
 
 // Line renders one event the way the timeline shows it:
@@ -171,6 +190,15 @@ func (e HubEvent) Line() string {
 
 // LineWith is Line with the agent's names available for the object slot.
 func (e HubEvent) LineWith(a Agent) string {
+	if e.Format >= 2 {
+		stamp := eventStamp(e.At)
+		module := infoModuleName(e.Project)
+		text := e.Text
+		if e.AskKind != "" {
+			text = askLine(e)
+		}
+		return formatEventLineV2(stamp, module, displayFunction(e.Function), slotLabel(a, e.Actor), text)
+	}
 	date, clock := splitEventStamp(e.At)
 	project := e.Project
 	if project == "" {
@@ -181,6 +209,19 @@ func (e HubEvent) LineWith(a Agent) string {
 		text = askLine(e)
 	}
 	return formatEventLine(date, clock, project, displayFunction(e.Function), slotLabel(a, e.Actor), text)
+}
+
+// eventStamp is the single time slot of the new line: [YYYY-MM-DD HH:MM],
+// minute precision, local time. It is derived from the stored At value.
+func eventStamp(at string) string {
+	date, clock := splitEventStamp(at)
+	return date + " " + clock
+}
+
+// formatEventLineV2 renders the four-slot canonical line:
+// [时间][模组][功能][对象]：正文.
+func formatEventLineV2(stamp, module, function, object, text string) string {
+	return fmt.Sprintf("[%s][%s][%s][%s]：%s", stamp, module, function, object, text)
 }
 
 // splitEventStamp splits the stored "YYYY-MM-DD HH:MM" stamp into the date
@@ -437,6 +478,9 @@ func MemoryWorthy(e HubEvent) bool {
 
 // FormatEvent is the human/LLM-readable line from the design document.
 func FormatEvent(e HubEvent) string {
+	if e.Format >= 2 {
+		return e.LineWith(Agent{})
+	}
 	date, clock := splitEventStamp(e.At)
 	project := fallback(e.Project, ProjectBAB)
 	function := displayFunction(fallback(e.Function, FuncChat))

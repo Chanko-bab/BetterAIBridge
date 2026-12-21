@@ -370,11 +370,11 @@ func (k *Kernel) appendProactive(text string) {
 		return
 	}
 	m := ChatMessage{Role: "assistant", Content: text, Segments: segments, At: now.Format(time.RFC3339)}
-	k.record(HubEvent{
-		At: now.Format("2006-01-02 15:04"), Function: FuncChat, Actor: ActorAgent,
-		Text: text, Knowledge: KnowledgeInteroception, Importance: 2,
+	k.recordAgentOutbound(HubEvent{
+		Function: FuncChat,
+		Text:     text, Knowledge: KnowledgeInteroception, Importance: 2,
 		Memory: MemoryWrite, Source: "proactive", Cooldown: "proactive",
-	})
+	}, now)
 	k.mu.Lock()
 	k.history = append(k.history, m)
 	if len(k.history) > 40 {

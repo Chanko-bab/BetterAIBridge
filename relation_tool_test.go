@@ -49,17 +49,13 @@ func TestQueryRelationFindsAndMisses(t *testing.T) {
 	}
 }
 
-// 模型先写工具标记，启动器查完回灌一次；第二次回复才是最终正文。
-func TestKernelRelationToolHopCallsTwice(t *testing.T) {
+// 查询是正常的 [查询][我] → [查询][结果] 事件对：只调用一次模型，不再隐式第二跳。
+func TestKernelQueryRecordsEventPairWithoutSecondCall(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		w.Header().Set("Content-Type", "application/json")
-		if calls == 1 {
-			_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"〔关系网：库容〕我查查。"}}]}`)
-			return
-		}
-		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"记得，你爱喝咖啡。"}}]}`)
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"〔关系网：库容〕我查查。"}}]}`)
 	}))
 	defer server.Close()
 
@@ -93,19 +89,50 @@ func TestKernelRelationToolHopCallsTwice(t *testing.T) {
 		t.Fatalf("chat: %d %#v", code, out)
 	}
 	reply, _ := out["reply"].(map[string]any)
-	if reply["text"] != "记得，你爱喝咖啡。" {
-		t.Fatalf("second reply not used: %#v", reply)
+	if reply["text"] != "我查查。" {
+		t.Fatalf("query marker should be stripped, keeping surrounding chat: %#v", reply)
 	}
-	if calls != 2 {
-		t.Fatalf("expected 2 model calls, got %d", calls)
+	if calls != 1 {
+		t.Fatalf("query must not trigger a hidden second model call, got %d", calls)
 	}
-	found := false
-	for _, e := range k.hub.Recent(10) {
-		if e.Function == FuncTool && e.AskKind == "object" && strings.Contains(e.AskTarget, "库容") {
-			found = true
+	var req, res *HubEvent
+	for i, e := range k.hub.Recent(20) {
+		if e.Function != FuncTool {
+			continue
+		}
+		cp := k.hub.Recent(20)[i]
+		if e.Actor == ActorAgent {
+			req = &cp
+		}
+		if e.Actor == ActorResult {
+			res = &cp
 		}
 	}
-	if !found {
-		t.Fatalf("tool audit line missing: %#v", k.hub.Recent(10))
+	if req == nil || req.Text != "对象 库容" {
+		t.Fatalf("missing [查询][我] request event: %+v", req)
+	}
+	if res == nil || !strings.Contains(res.Text, "库容") || !strings.Contains(res.Text, "爱喝：咖啡") {
+		t.Fatalf("missing [查询][结果] result event: %+v", res)
+	}
+	if !strings.HasSuffix(strings.TrimSpace(res.Text), QueryDismissHint) {
+		t.Fatalf("result event must end with the dismiss hint: %q", res.Text)
+	}
+	if len(res.References) != 1 || res.References[0] != req.ID {
+		t.Fatalf("result should reference its request: %+v", res.References)
+	}
+	if !strings.Contains(req.LineWith(k.agent), "][本地][查询][我]：对象 库容") {
+		t.Fatalf("request line wrong: %s", req.LineWith(k.agent))
+	}
+	if !strings.Contains(res.LineWith(k.agent), "][本地][查询][结果]：") {
+		t.Fatalf("result line wrong: %s", res.LineWith(k.agent))
+	}
+	active := k.info.ActiveEntries()
+	for _, e := range active {
+		if e.ID != req.ID && e.ID != res.ID {
+			continue
+		}
+		if e.ContextState != ContextActive || e.Format != InfoFormatV2 {
+			t.Fatalf("query event should be active v2: %+v", e)
+		}
 	}
 }

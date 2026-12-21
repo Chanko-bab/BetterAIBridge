@@ -622,6 +622,42 @@ func (s *AppService) HubEvents(limit int) []map[string]any {
 	return out
 }
 
+// InfoContextSettings lists the builtin functions' 信息统筹上下文 include/max
+// settings. Module functions are configured on their module pages, not here.
+func (s *AppService) InfoContextSettings() []InfoContextSetting {
+	if s.kernel == nil || s.kernel.info == nil {
+		return nil
+	}
+	return s.kernel.info.Settings()
+}
+
+// SetInfoContext updates one builtin function's 是否进入上下文 / 最多几条.
+func (s *AppService) SetInfoContext(function string, include bool, max int) error {
+	if s.kernel == nil || s.kernel.info == nil {
+		return fmt.Errorf("内核还没启动")
+	}
+	return s.kernel.info.SetLocalRule(function, include, max)
+}
+
+// InfoGrayLog returns the gray entries (with rendered lines) in gray order.
+// Every entry is already classified as 写入记忆 / 不写记忆 and by 模组 → 功能.
+func (s *AppService) InfoGrayLog() []InfoGrayEntry {
+	if s.kernel == nil || s.kernel.info == nil || s.store == nil {
+		return nil
+	}
+	who, _ := s.store.Get(s.slug)
+	return s.kernel.info.GrayEntries(who)
+}
+
+// InfoGrayTree groups the gray log as 写入记忆/不写记忆 → 模组 → 功能.
+func (s *AppService) InfoGrayTree() InfoLogTree {
+	if s.kernel == nil || s.kernel.info == nil || s.store == nil {
+		return InfoLogTree{}
+	}
+	who, _ := s.store.Get(s.slug)
+	return s.kernel.info.GrayTree(who)
+}
+
 // SendChat is the one method the chat page needs from the Go kernel.
 func (s *AppService) SendChat(text string) (ChatReply, error) {
 	if s.kernel == nil {

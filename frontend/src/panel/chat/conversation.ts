@@ -49,6 +49,8 @@ export const createConversation = (
     // 一段一段地说：每段先把文字放出来、开播，声音播完再发下一段。
     // 合成失败一次就整轮改文字输出，不再逐段弹错。
     const speak = async (reply: ChatReply, speakOpts?: { ack?: boolean }) => {
+        // 纯功能调用回合（查询/停用）只写信息统筹事件，没有聊天正文，不显示空气泡。
+        if (!reply.text && !(reply.segments && reply.segments.length)) return;
         const segments = reply.segments && reply.segments.length ? reply.segments : [reply.text];
         const ackOn = speakOpts?.ack !== false && !!reply.messageId;
         if (!reply.messageId && !speakOpts?.ack && !(reply.segments && reply.segments.length)) {

@@ -1,9 +1,10 @@
 package main
 
-// The program knows exactly three role words and one built-in project. They
-// are constants on purpose: "主人" and "owner" were the old spelling and must
-// not grow back inside strings. Anything module-specific (QQ, group chat,
-// Bilibili) is supplied by the module at runtime and is never registered here.
+// The program knows exactly three person-role words plus the reserved result
+// object, and one built-in project. They are constants on purpose: "主人" and
+// "owner" were the old spelling and must not grow back inside strings. Anything
+// module-specific (QQ, group chat, Bilibili) is supplied by the module at
+// runtime and is never registered here.
 //
 // Function names are routing keys: they are the switch keys in defaultIntent,
 // classifyMemory and the log filters, and they are what the user reads in the
@@ -13,6 +14,10 @@ const (
 	ActorUser  = "用户"
 	ActorAgent = "智能体"
 	ActorGuest = "第三方"
+	// ActorResult is the reserved object label of a capability result (a
+	// 查询结果). It is not a person: 我 is the agent, 结果 is what came back
+	// to the agent at a query position.
+	ActorResult = "结果"
 
 	ProjectBAB = "BAB"
 
@@ -44,8 +49,8 @@ const (
 	// function: the event tells the timeline that the user showed up or left,
 	// it never becomes memory and never enters the prompt.
 	FuncPresence = "状态"
-	// FuncTool is the launcher-side query channel (relations, functions). The
-	// result is fed back to the model inside the turn; the event only says what
-	// was looked up.
+	// FuncTool is the launcher-side query channel (relations, functions). Both
+	// the request ([我]) and its result ([结果]) are ordinary information-hub
+	// events at this position; they share the query context limit.
 	FuncTool = "查询"
 )
