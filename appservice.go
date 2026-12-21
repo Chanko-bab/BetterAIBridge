@@ -422,13 +422,14 @@ func (s *AppService) NoteInterrupted() {
 }
 
 // ExportMineMarkdown 把 [我的记忆] 导出成 Markdown，落在存档目录里。
+// 文件名用当前智能体名：<名>的记忆-<时间>.md；正文标题同样带名（见 Kernel.MineMarkdown）。
 func (s *AppService) ExportMineMarkdown() (string, error) {
 	if s.kernel == nil {
 		return "", fmt.Errorf("内核还没启动")
 	}
 	body := s.kernel.MineMarkdown()
 	dir := s.store.archiveDir()
-	name := fmt.Sprintf("我的记忆-%s.md", time.Now().Format("20060102-1504"))
+	name := memoryExportFileName(s.kernel.name, time.Now())
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		return "", err

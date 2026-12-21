@@ -410,10 +410,10 @@ func (s *Store) CreateWithProfile(a Agent, persona, apiKey, baseURL, model strin
 		EntityName: name,
 	}
 	if cfg.BaseURL == "" {
-		cfg.BaseURL = "https://api.deepseek.com/v1"
+		cfg.BaseURL = defaultDeepSeekBaseURL
 	}
 	if cfg.Model == "" {
-		cfg.Model = "deepseek-chat"
+		cfg.Model = defaultDeepSeekModel
 	}
 	raw, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {

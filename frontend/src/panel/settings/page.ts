@@ -90,7 +90,7 @@ export const renderSettingsPage = (ctx: PanelCtx): void => {
         modelSection(),
         emotionSection(settings),
         voiceSection(),
-        memorySection(),
+        memorySection(ctx.name),
         bridgeSection(),
         runtimeSection(ctx),
     ].join("");

@@ -1404,10 +1404,10 @@ func (s *Store) importArchiveV1(path string, opts ArchiveImportOptions, progress
 		EntityName: name,
 	}
 	if cfg.BaseURL == "" {
-		cfg.BaseURL = "https://api.deepseek.com/v1"
+		cfg.BaseURL = defaultDeepSeekBaseURL
 	}
 	if cfg.Model == "" {
-		cfg.Model = "deepseek-chat"
+		cfg.Model = defaultDeepSeekModel
 	}
 	rawCfg, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {

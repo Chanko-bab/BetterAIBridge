@@ -232,6 +232,8 @@ func readKernelConfig(agentDir string) KernelConfig {
 	if v := strings.TrimSpace(os.Getenv("BAB_BODY_MODEL")); v != "" {
 		c.BodyModel = v
 	}
+	// 这里是通用 OpenAI/第三方读配置路径：地址与模型成对回落 OpenAI 默认值。
+	// DeepSeek 新建默认见 defaults.go；不改写已保存配置，也不做旧配置迁移。
 	if strings.TrimSpace(c.BaseURL) == "" {
 		c.BaseURL = "https://api.openai.com/v1"
 	}
@@ -406,6 +408,8 @@ func (k *Kernel) ConfigView() LLMConfigView {
 func (k *Kernel) SaveConfig(apiKey, baseURL, model string) (LLMConfigView, error) {
 	baseURL = strings.TrimSpace(baseURL)
 	model = strings.TrimSpace(model)
+	// 空 Base URL 走 OpenAI 路径，因此空模型也回落到 OpenAI 的 gpt-4o-mini。
+	// 这是通用 OpenAI/第三方路径的默认，不随 DeepSeek 新建默认改动。
 	if baseURL == "" {
 		baseURL = "https://api.openai.com/v1"
 	}
@@ -843,9 +847,9 @@ func (k *Kernel) SplitMineMemory(limit int) (int, error) {
 // MineMarkdown 是 [我的记忆] 的导出文本。
 func (k *Kernel) MineMarkdown() string {
 	if k.memLayers == nil {
-		return "# 我的记忆\n\n（还没有可导出的内容。）\n"
+		return memoryExportTitle(k.name) + "\n\n（还没有可导出的内容。）\n"
 	}
-	return k.memLayers.MineMarkdown(time.Now())
+	return k.memLayers.MineMarkdown(time.Now(), k.name)
 }
 
 // FoldMemoryNow 立刻压一次，再折一次旧摘要。

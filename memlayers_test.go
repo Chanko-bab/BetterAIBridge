@@ -229,8 +229,8 @@ func TestMineUsageAndMarkdown(t *testing.T) {
 	if !strings.Contains(note, "我想起了") || !strings.Contains(note, "过年") {
 		t.Fatalf("unexpected recall note: %s", note)
 	}
-	md := m.MineMarkdown(now)
-	if !strings.Contains(md, "# 我的记忆") || !strings.Contains(md, "共 2 条") || !strings.Contains(md, "想养一只猫") {
+	md := m.MineMarkdown(now, "枫")
+	if !strings.Contains(md, "# 枫的记忆") || !strings.Contains(md, "共 2 条") || !strings.Contains(md, "想养一只猫") {
 		t.Fatalf("unexpected markdown: %s", md)
 	}
 	// 取用过的条目会被扣分，再搜同一句时仍能命中但排在后面；这里只验证不崩。

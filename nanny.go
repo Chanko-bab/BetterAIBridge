@@ -47,11 +47,11 @@ func nannyConfig(req CreateDraft) (KernelConfig, error) {
 	}
 	base := strings.TrimSpace(req.BaseURL)
 	if base == "" {
-		base = "https://api.deepseek.com/v1"
+		base = defaultDeepSeekBaseURL
 	}
 	model := strings.TrimSpace(req.Model)
 	if model == "" {
-		model = "deepseek-chat"
+		model = defaultDeepSeekModel
 	}
 	return KernelConfig{APIKey: key, BaseURL: base, Model: model}, nil
 }

@@ -511,11 +511,54 @@ func mineReadableText(text string) string {
 
 var mineSpeakerPrefix = regexp.MustCompile(`\d{1,2}:\d{2}\s*[^：:；，。]{1,12}\s*[：:]\s*`)
 
+// memoryExportOwner 是“XX的记忆”里的 XX：取当前智能体名，空白时沿用旧称“我”。
+func memoryExportOwner(name string) string {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		return "我"
+	}
+	return name
+}
+
+// memoryExportStem 把智能体名规整成安全的文件名前缀：Windows 非法字符剔除，
+// 空白或只剩非法字符时回落到“我”，并限制长度避免整条路径过长。
+func memoryExportStem(name string) string {
+	var b strings.Builder
+	for _, r := range memoryExportOwner(name) {
+		switch r {
+		case '\\', '/', ':', '*', '?', '"', '<', '>', '|':
+			continue
+		}
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	stem := strings.TrimRight(strings.TrimSpace(b.String()), ". ")
+	if rs := []rune(stem); len(rs) > 40 {
+		stem = strings.TrimRight(string(rs[:40]), ". ")
+	}
+	if stem == "" {
+		return "我"
+	}
+	return stem
+}
+
+// memoryExportTitle 是导出 Markdown 的首行标题（# XX的记忆）。
+func memoryExportTitle(name string) string {
+	return "# " + memoryExportOwner(name) + "的记忆"
+}
+
+// memoryExportFileName 是导出 Markdown 的文件名（XX的记忆-时间.md）。
+func memoryExportFileName(name string, now time.Time) string {
+	return fmt.Sprintf("%s的记忆-%s.md", memoryExportStem(name), now.Format("20060102-1504"))
+}
+
 // MineMarkdown 把 [我的记忆] 导出成可读的 Markdown。
-func (m *MemLayers) MineMarkdown(now time.Time) string {
+func (m *MemLayers) MineMarkdown(now time.Time, owner string) string {
 	all, err := m.MineAll()
 	var b strings.Builder
-	b.WriteString("# 我的记忆\n\n")
+	b.WriteString(memoryExportTitle(owner) + "\n\n")
 	if err != nil || len(all) == 0 {
 		b.WriteString("（还没有可导出的内容。）\n")
 		return b.String()

@@ -17,19 +17,24 @@ function identityHint(race: string): string {
     return "例：狼族战士、家用机器人、见习魔女";
 }
 
-const app = document.getElementById("app")!;
+/**
+ * 新建向导的初始草稿。默认接 DeepSeek 最新 Flash（官方模型 ID 是
+ * `deepseek-flash`，不是 `deepseek-chat`）；旧配置不受影响。
+ */
+export const createDefaultDraft = () => ({
+    apiKey: "", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-flash",
+    userNickname: "", name: "", gender: "女", race: "正常人类", identity: "", selfName: "我", relation: "搭档",
+    userTitle: "", age: "", height: "", weight: "", likes: "", supplement: "",
+    personality: "",
+    style: "温柔共情", customStyle: "", voice: "zh-CN-XiaoxiaoNeural",
+    customProfile: "",
+    // 场景（BAB = 设备本身）。只写入 scene.json，不改人格。
+    scene: "BAB",
+});
 
 export function renderCreate() {
-    const draft = {
-        apiKey: "", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
-        userNickname: "", name: "", gender: "女", race: "正常人类", identity: "", selfName: "我", relation: "搭档",
-        userTitle: "", age: "", height: "", weight: "", likes: "", supplement: "",
-        personality: "",
-        style: "温柔共情", customStyle: "", voice: "zh-CN-XiaoxiaoNeural",
-        customProfile: "",
-        // 场景（BAB = 设备本身）。只写入 scene.json，不改人格。
-        scene: "BAB",
-    };
+    const app = document.getElementById("app")!;
+    const draft = createDefaultDraft();
     let step = 0;
     let persona = "";
     let styleProfile: CustomStyleProfile | null = null;

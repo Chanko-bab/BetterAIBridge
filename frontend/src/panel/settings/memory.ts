@@ -15,7 +15,10 @@ type MemoryStatsView = {
     };
 };
 
-export const memorySection = (): string => `
+/** “XX的记忆”里的 XX；空名沿用旧称“我”，与后端导出回退一致。 */
+const exportOwner = (agentName: string): string => agentName.trim() || "我";
+
+export const memorySection = (agentName = ""): string => `
     <div class="card">
         <h2 class="card-title">记忆与归档</h2>
         <div class="mem-stats" id="mem-stats">
@@ -24,7 +27,7 @@ export const memorySection = (): string => `
         <pre class="digest-preview" id="mem-digest">还没有摘要。</pre>
         <div class="form-actions">
             <button class="btn" id="mem-digest-now">立即整理一次</button>
-            <button class="btn ghost" id="mem-export">导出我的记忆</button>
+            <button class="btn ghost" id="mem-export">导出${esc(exportOwner(agentName))}的记忆</button>
             <button class="btn ghost" id="mem-open">打开记忆目录</button>
             <button class="btn ghost" id="mem-refresh">刷新</button>
             <span class="muted" id="mem-status"></span>
