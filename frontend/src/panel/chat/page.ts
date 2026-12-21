@@ -87,7 +87,8 @@ export const renderChatPage = (ctx: PanelCtx): void => {
     });
     const nannyOpen = document.getElementById("nanny-open") as HTMLButtonElement;
     const nannyLog = document.getElementById("nanny-log")!;
-    mountNanny(stage, nannyLog, nannyOpen);
+    // 折叠状态按“智能体 + 页面”存；页面销毁（abort）时由 mountNanny 注销 nanny:facts 监听。
+    mountNanny(stage, nannyLog, nannyOpen, {slug: ctx.slug || agent?.slug || "", page: "chat", signal: abort.signal});
     bindPresence(Array.from(document.querySelectorAll<HTMLButtonElement>(".presence-btn")));
 
     const log = document.getElementById("chat-log")!;

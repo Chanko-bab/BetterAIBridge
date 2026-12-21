@@ -6,10 +6,58 @@ import {Events} from "@wailsio/runtime";
 import {esc, toast} from "../core";
 import type {NannyFact} from "../types";
 
-export const mountNanny = (stage: HTMLElement, logEl: HTMLElement, openBtn: HTMLButtonElement): void => {
+export type NannyMountOptions = {
+    /** 当前智能体标识；折叠状态按“智能体 + 页面”存，避免不同智能体互相串用。 */
+    slug: string;
+    /** 页面标识；保姆栏在聊天页，默认 chat。 */
+    page?: string;
+    /** 页面销毁信号；abort 时注销 nanny:facts 监听与 DOM 监听。 */
+    signal?: AbortSignal;
+};
+
+const NANNY_DEFAULT_PAGE = "chat";
+const NANNY_COLLAPSED_PREFIX = "bab.ui.nannyCollapsed";
+
+/** 保姆栏折叠状态键：按“智能体 + 页面”分开保存；空 slug 用 default，不与具体智能体混用。 */
+export const nannyCollapsedKey = (slug: string, page: string = NANNY_DEFAULT_PAGE): string => {
+    const owner = (slug || "").trim() || "default";
+    const where = (page || "").trim() || NANNY_DEFAULT_PAGE;
+    return `${NANNY_COLLAPSED_PREFIX}.${encodeURIComponent(owner)}.${encodeURIComponent(where)}`;
+};
+
+/** 读取折叠状态；没存过或 localStorage 不可用时默认展开（false）。 */
+export const readNannyCollapsed = (slug: string, page: string = NANNY_DEFAULT_PAGE): boolean => {
+    try {
+        return localStorage.getItem(nannyCollapsedKey(slug, page)) === "1";
+    } catch {
+        return false;
+    }
+};
+
+/** 保存折叠状态：只存界面状态（展开时不写/清键），不存后端事实列表。 */
+export const saveNannyCollapsed = (slug: string, collapsed: boolean, page: string = NANNY_DEFAULT_PAGE): void => {
+    try {
+        const key = nannyCollapsedKey(slug, page);
+        if (collapsed) localStorage.setItem(key, "1");
+        else localStorage.removeItem(key);
+    } catch {
+        // 存不下只影响下次恢复，不挡当前交互。
+    }
+};
+
+export const mountNanny = (
+    stage: HTMLElement,
+    logEl: HTMLElement,
+    openBtn: HTMLButtonElement,
+    options: NannyMountOptions,
+): (() => void) => {
+    const {slug, page = NANNY_DEFAULT_PAGE, signal} = options;
     let facts: NannyFact[] = [];
+    let collapsed = readNannyCollapsed(slug, page);
+    let disposed = false;
 
     const paint = () => {
+        if (disposed) return;
         if (facts.length === 0) {
             logEl.innerHTML = "";
             return;
@@ -27,32 +75,61 @@ export const mountNanny = (stage: HTMLElement, logEl: HTMLElement, openBtn: HTML
     const load = async () => {
         try {
             const list = await AppService.NannyFacts() as unknown as NannyFact[];
+            if (disposed) return;
             facts = Array.isArray(list) ? list : [];
             paint();
         } catch { /* 内核还没起来时静默，等推送 */ }
     };
     void load();
 
-    Events.On("nanny:facts", (ev: { data?: unknown }) => {
+    let offFacts: (() => void) | null = Events.On("nanny:facts", (ev: { data?: unknown }) => {
+        if (disposed) return;
         const list = ev?.data as NannyFact[];
         facts = Array.isArray(list) ? list : [];
         paint();
     });
 
-    const toggle = () => {
-        const collapsed = stage.classList.toggle("nanny-collapsed");
+    // 切页重建后先按上次状态恢复（默认展开），再显示；状态只在点击收起/展开时写。
+    const applyCollapsed = (next: boolean) => {
+        collapsed = next;
+        stage.classList.toggle("nanny-collapsed", collapsed);
         openBtn.textContent = collapsed ? "保" : "收起";
         openBtn.title = collapsed ? "展开保姆栏" : "收起保姆栏";
         openBtn.classList.toggle("active", !collapsed);
     };
+    applyCollapsed(collapsed);
+
+    const toggle = () => {
+        applyCollapsed(!collapsed);
+        saveNannyCollapsed(slug, collapsed, page);
+    };
     openBtn.addEventListener("click", toggle);
 
-    document.getElementById("nanny-clear")!.addEventListener("click", async () => {
+    const clearBtn = document.getElementById("nanny-clear") as HTMLButtonElement | null;
+    const clearFacts = async () => {
         try {
             await AppService.DismissNannyFacts();
         } catch { /* 清不掉也别弹错，下一轮状态变了还会再来 */ }
+        if (disposed) return;
+        // 只清后端事实与列表内容；折叠状态是纯 UI 状态，不随清空改变。
         facts = [];
         paint();
         toast("保姆栏已清空");
-    });
+    };
+    clearBtn?.addEventListener("click", clearFacts);
+
+    const dispose = (): void => {
+        if (disposed) return;
+        disposed = true;
+        offFacts?.();
+        offFacts = null;
+        openBtn.removeEventListener("click", toggle);
+        clearBtn?.removeEventListener("click", clearFacts);
+        signal?.removeEventListener("abort", dispose);
+    };
+    if (signal) {
+        if (signal.aborted) dispose();
+        else signal.addEventListener("abort", dispose, {once: true});
+    }
+    return dispose;
 };

@@ -20,6 +20,9 @@ export const SPEECH_OVERLAY = {
     defaultEnergy: 0.45,
     baseAmplitude: 0.35,
     energyAmplitude: 0.65,
+    // 说话身体线统一幅度系数：只乘一次（0.90~0.95，默认 0.92 = -8%）。
+    // 不加 ±0.5 硬上限；嘴型线不在此层，不跟着缩。
+    amplitudeScale: 0.92,
     baseSpeed: 0.65,
     energySpeed: 0.7,
     attackMs: 45,
@@ -111,7 +114,9 @@ export function speechOverlayNorms(overlay: SpeechOverlay): Map<string, number> 
     if (!path) return out;
     const duration = Math.max(1, form.stay?.durationMs ?? form.durationMs ?? 1);
     const atMs = ((overlay.elapsedMs % duration) + duration) % duration;
-    const amplitude = SPEECH_OVERLAY.baseAmplitude + SPEECH_OVERLAY.energyAmplitude * overlay.energy;
+    // 保留原公式结构与随能量变化，只在整条幅度上乘一次统一系数。
+    const amplitude = (SPEECH_OVERLAY.baseAmplitude + SPEECH_OVERLAY.energyAmplitude * overlay.energy)
+        * SPEECH_OVERLAY.amplitudeScale;
     for (const [key, curve] of Object.entries(path)) {
         if (key === "MouthLine" || key.startsWith("MouthLine.")) continue;
         const value = sampleCurve(curve, atMs) * amplitude;
