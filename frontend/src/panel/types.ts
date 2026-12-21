@@ -9,6 +9,7 @@ export type AgentView = {
     gender?: string;
     race?: string;
     identity?: string;
+    speechFeature?: string;
     age?: string;
     height?: string;
     weight?: string;

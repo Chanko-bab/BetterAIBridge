@@ -2532,3 +2532,433 @@ body[data-theme="dark"] .folder-new input { background: rgba(255,255,255,.06); }
 /* 待补全提示条（聊天页顶部） */
 .chat-setup-hint { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 10px; padding: 8px 12px; border: 1px solid rgba(190, 70, 70, .35); border-radius: 10px; background: rgba(190, 70, 70, .08); font-size: 13px; color: #b23a3a; }
 body[data-theme="dark"] .chat-setup-hint { color: #f08a8a; border-color: rgba(240, 138, 138, .35); background: rgba(190, 70, 70, .16); }
+
+/* ==== 2026-12-21 创建页纸面流程：同一张纵向纸、细线档案、页脚上一页/下一页 ==== */
+/* 窗口 620×900（小屏按工作区收窄），纸面占满除标题栏外的全部高度；所有页共用同一张纸。 */
+.create-shell.paper-shell {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+}
+.paper-shell > .winbar { flex: 0 0 44px; }
+.paper-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    justify-content: center;
+    align-items: stretch;
+    padding: 12px 22px 14px;
+    background: linear-gradient(180deg, rgba(15, 22, 34, .10), rgba(15, 22, 34, .28));
+}
+.paper {
+    position: relative;
+    width: min(576px, 100%);
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #fffefb;
+    color: #20262e;
+    border: 1px solid rgba(47, 59, 74, .26);
+    border-radius: 3px;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .85) inset, 0 18px 38px rgba(12, 18, 28, .30);
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+    line-height: 1.6;
+    user-select: none;
+}
+.paper-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 28px 50px 8px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(110, 104, 92, .40) transparent;
+    scrollbar-gutter: stable;
+}
+.paper-scroll::-webkit-scrollbar { width: 8px; }
+.paper-scroll::-webkit-scrollbar-thumb { background: rgba(110, 104, 92, .40); border-radius: 999px; }
+.paper-scroll::-webkit-scrollbar-track { background: transparent; }
+.paper-scroll.archive-scroll { display: flex; flex-direction: column; padding-bottom: 6px; }
+.paper-foot {
+    flex: 0 0 auto;
+    min-height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 6px 50px 14px;
+}
+.paper-alert {
+    flex: 0 0 auto;
+    margin: 0 50px 4px;
+    padding: 8px 11px;
+    max-height: 150px;
+    overflow-y: auto;
+    color: #8a2f25;
+    background: #fbf1ee;
+    border: 1px solid #d9a79c;
+    border-left: 3px solid #b5493a;
+    border-radius: 2px;
+    font-size: 12.5px;
+    line-height: 1.65;
+}
+.paper-alert p { margin: 0; }
+.paper-alert details { margin-top: 5px; }
+.paper-alert summary { cursor: pointer; color: #9c3a2e; }
+.paper-alert pre {
+    margin: 5px 0 0;
+    max-height: 110px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 11.5px;
+    user-select: text;
+}
+
+/* 纸上的字 */
+.paper-head { text-align: center; margin: 0 0 14px; }
+.paper-step {
+    margin-bottom: 7px;
+    color: #8b8579;
+    font-size: 10.5px;
+    letter-spacing: .22em;
+    padding-left: .22em;
+}
+.paper-title {
+    margin: 0;
+    color: #1b222b;
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.35;
+    letter-spacing: .32em;
+    padding-left: .32em;
+}
+.paper-sub {
+    margin: 7px 0 0;
+    color: #746f66;
+    font-size: 12px;
+    line-height: 1.65;
+    letter-spacing: .02em;
+}
+.paper-head::after {
+    content: "";
+    display: block;
+    height: 1px;
+    margin-top: 12px;
+    background: #2f3b4a;
+    opacity: .82;
+}
+.paper-head.archive-head { margin-bottom: 16px; }
+.paper-head.archive-head .paper-title { font-size: 28px; letter-spacing: .42em; padding-left: .42em; }
+.paper-head.archive-head::after { height: 1.5px; opacity: 1; margin-top: 11px; }
+
+/* 表单：单行横线、多行方框，保持纸面观感 */
+.form-sec { margin-top: 14px; }
+.paper-head + .form-sec { margin-top: 0; }
+.paper-avatar-row + .form-sec { margin-top: 4px; }
+.form-sec-title {
+    margin: 0 0 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid #e2ded5;
+    color: #7c766b;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .24em;
+}
+.paper-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 24px;
+    row-gap: 10px;
+}
+.paper-field { display: block; min-width: 0; margin: 0; }
+.paper-field.full { grid-column: 1 / -1; }
+.paper-label {
+    display: block;
+    margin-bottom: 1px;
+    color: #55524b;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    line-height: 1.5;
+}
+.paper-label em {
+    margin-left: 6px;
+    color: #948e82;
+    font-size: 10.5px;
+    font-style: normal;
+    font-weight: 400;
+    letter-spacing: 0;
+}
+.paper-input {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 5px 2px;
+    border: 0;
+    border-bottom: 1px solid #b8b2a6;
+    border-radius: 0;
+    background: transparent;
+    color: #1b222b;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.5;
+    outline: none;
+    box-shadow: none;
+}
+.paper-input:hover { border-bottom-color: #7f7a70; }
+.paper-input:focus { border-bottom-color: #2f3b4a; box-shadow: 0 1px 0 #2f3b4a; }
+.paper-input::placeholder { color: #aaa498; opacity: 1; }
+select.paper-input { appearance: auto; cursor: pointer; padding-right: 2px; }
+textarea.paper-input {
+    min-height: 52px;
+    padding: 7px 9px;
+    border: 1px solid #c6c0b4;
+    border-radius: 2px;
+    background: #fffdf8;
+    line-height: 1.65;
+    resize: vertical;
+}
+textarea.paper-input:hover { border-color: #918b80; }
+textarea.paper-input:focus { border-color: #2f3b4a; box-shadow: 0 0 0 1px rgba(47, 59, 74, .16); }
+.paper-hint { margin: 8px 0 0; color: #7e786d; font-size: 11.5px; line-height: 1.7; }
+.paper-note { margin: 14px 0 0; color: #9a9488; font-size: 11px; line-height: 1.65; }
+
+/* 按钮：纸上的墨色按钮；页脚左轻右重，档案页两边都是轻文字 */
+.paper-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 18px;
+    border: 1px solid #2f3b4a;
+    border-radius: 2px;
+    background: #2f3b4a;
+    color: #fffefb;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    line-height: 1.4;
+    cursor: pointer;
+}
+.paper-btn:hover { background: #1e2935; border-color: #1e2935; }
+.paper-btn:focus-visible { outline: 2px solid #2f3b4a; outline-offset: 2px; }
+.paper-btn[disabled] { opacity: .5; cursor: default; }
+.paper-btn.light {
+    padding: 5px 12px;
+    border-color: #9c968b;
+    background: transparent;
+    color: #2f3b4a;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+}
+.paper-btn.light:hover { background: rgba(47, 59, 74, .07); border-color: #2f3b4a; }
+.avatar-pick { cursor: pointer; }
+.paper-link {
+    appearance: none;
+    border: 0;
+    border-radius: 2px;
+    padding: 4px 2px;
+    background: transparent;
+    color: #5e5a52;
+    font-family: inherit;
+    font-size: 13px;
+    letter-spacing: .06em;
+    line-height: 1.5;
+    cursor: pointer;
+}
+.paper-link:hover { color: #1b222b; text-decoration: underline; text-underline-offset: 3px; }
+.paper-link:focus-visible { outline: 1px solid #2f3b4a; outline-offset: 3px; }
+.paper-link.next { color: #1b222b; font-size: 13.5px; font-weight: 700; letter-spacing: .08em; }
+.paper-link.small { padding: 2px 0; color: #7e786d; font-size: 11.5px; letter-spacing: .02em; }
+.paper-link[disabled] { opacity: .42; cursor: default; text-decoration: none; }
+.paper[data-page="3"] .paper-foot { padding-top: 8px; }
+.paper[data-page="3"] .paper-link { color: #2c333c; font-size: 14px; letter-spacing: .14em; }
+.paper[data-page="3"] .paper-link.next { font-weight: 600; }
+
+/* 头像与选择 */
+.paper-avatar-row { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+.paper-avatar {
+    flex: 0 0 76px;
+    width: 76px;
+    height: 76px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border: 1px solid #8f969f;
+    border-radius: 2px;
+    background: #f7f5ef;
+    color: #a39c8f;
+    font-size: 22px;
+    font-weight: 700;
+}
+.paper-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.paper-avatar-side { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.paper-avatar-side .paper-hint { margin: 0; }
+
+/* 连接验证 */
+.paper-conn-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 9px; }
+.paper-conn-state { color: #7e786d; font-size: 11.5px; line-height: 1.6; }
+.paper-conn-state.ok { color: #3c6a4a; }
+
+/* 称呼建议 */
+.paper-suggest { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.paper-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.paper-chip {
+    padding: 3px 9px;
+    border: 1px solid #b8b2a6;
+    border-radius: 2px;
+    background: #fffdf8;
+    color: #3a3a36;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.5;
+    cursor: pointer;
+}
+.paper-chip:hover { border-color: #2f3b4a; background: #f3efe5; }
+
+/* 自定义性格的情绪底色（沿用既有 sp-* 内容，换成纸面框） */
+.paper .style-profile {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid #c9cfd8;
+    border-radius: 2px;
+    background: #fbfaf5;
+}
+.paper .style-profile .sp-head { gap: 8px; }
+.paper .style-profile .sp-head b { color: #2c333c; font-size: 12.5px; letter-spacing: .04em; }
+.paper .style-profile .sp-head span { color: #7e786d; font-size: 11px; min-width: 120px; }
+.paper .style-profile .mini-btn {
+    padding: 2px 8px;
+    border: 1px solid #9c968b;
+    border-radius: 2px;
+    background: #fffdf8;
+    color: #3a3a36;
+    font-size: 11px;
+}
+.paper .style-profile .sp-summary { margin: 7px 0 2px; color: #2c333c; font-size: 12.5px; }
+.paper .style-profile .sp-line { margin: 3px 0; color: #7e786d; font-size: 11.5px; }
+.paper .style-profile .sp-grid { grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 4px; margin: 8px 0 4px; }
+.paper .style-profile .sp-cell {
+    padding: 3px 6px;
+    border: 1px solid #ddd8ce;
+    border-radius: 2px;
+    background: #fffdf8;
+    color: #4b4a46;
+    font-size: 11px;
+}
+
+/* 第 2 页：详细资料 + 生成人格 */
+.paper-generate {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px dashed #d6d2c9;
+}
+.paper-generate .paper-hint { flex: 1 1 220px; margin: 0; }
+.paper-scene-skip { margin-top: 10px; }
+
+/* 智能体档案：按 个人档案.docx 的纸面版式（A4 纵向比例、细线、居中标题、两栏框） */
+.archive { flex: 1 0 auto; display: flex; flex-direction: column; }
+.archive-top {
+    display: grid;
+    grid-template-columns: 128px minmax(0, 1fr);
+    gap: 22px;
+    align-items: center;
+    margin-bottom: 4px;
+}
+.archive-photo {
+    width: 96px;
+    height: 96px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border: 1px solid #8f969f;
+    background: #f7f5ef;
+    color: #a39c8f;
+    font-size: 11px;
+    letter-spacing: .18em;
+    padding-left: .18em;
+}
+.archive-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.archive-fields { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.archive-field {
+    display: flex;
+    align-items: baseline;
+    gap: 2px;
+    min-height: 25px;
+    padding: 0 2px 3px;
+    border-bottom: 1px solid #9aa1a8;
+}
+.archive-field-k { flex: 0 0 auto; color: #2c333c; font-size: 13px; letter-spacing: .04em; }
+.archive-field-v {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: #171c22;
+    font-size: 14.5px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+}
+.archive-sec { flex: 1 0 auto; display: flex; flex-direction: column; }
+.archive-sec-title {
+    flex: 0 0 auto;
+    margin: 14px 0 0;
+    padding: 0 0 6px .55em;
+    border-bottom: 1px solid #c9cfd8;
+    color: #1b222b;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: .55em;
+    line-height: 1.5;
+    text-align: center;
+}
+.archive-grid {
+    flex: 1 0 auto;
+    min-height: 150px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    margin-top: 8px;
+    border: 1px solid #c9cfd8;
+}
+.archive-cell { min-width: 0; padding: 8px 13px 11px; }
+.archive-cell + .archive-cell { border-left: 1px solid #c9cfd8; }
+.archive-cell-label { margin-bottom: 5px; color: #8b8579; font-size: 10.5px; letter-spacing: .16em; }
+.archive-text {
+    color: #20262e;
+    font-size: 13px;
+    line-height: 1.9;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+/* 纸面永远保持白纸：即使外层是深色主题，也不让深色输入框/卡片规则钻进纸里 */
+body[data-theme="dark"] .paper .style-profile { background: #fbfaf5; }
+body[data-theme="dark"] .paper .style-profile .sp-cell { background: #fffdf8; border-color: #ddd8ce; color: #4b4a46; }
+body[data-theme="dark"] .paper .style-profile .sp-head b { color: #2c333c; }
+body[data-theme="dark"] .paper .style-profile .sp-head span,
+body[data-theme="dark"] .paper .style-profile .sp-line { color: #7e786d; }
+body[data-theme="dark"] .paper .style-profile .sp-summary { color: #2c333c; }
+
+/* 纸面里的焦点用“墨色下划线/边框”表达，不用全局的蓝色 focus 圈，免得像网页表单。 */
+.paper input:focus-visible,
+.paper textarea:focus-visible,
+.paper select:focus-visible { outline: none; }
+.paper .paper-chip:focus-visible,
+.paper .mini-btn:focus-visible { outline: 1px solid #2f3b4a; outline-offset: 2px; }

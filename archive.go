@@ -1148,6 +1148,9 @@ func (s *Store) importArchiveV2(path string, opts ArchiveImportOptions, progress
 	a.UserTitle = meta.UserTitle
 	a.Gender = meta.Gender
 	a.SelfName = meta.SelfName
+	// 说话特征随 v2 包的 agent.json 一起走；旧包没有这个键，读出来是空，
+	// 以后导入预填/再次生成时走旧的 种族·身份 回退。
+	a.SpeechFeature = meta.SpeechFeature
 	a.Age = meta.Age
 	a.Height = meta.Height
 	a.Weight = meta.Weight

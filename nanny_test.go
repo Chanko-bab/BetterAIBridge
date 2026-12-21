@@ -288,3 +288,198 @@ func TestAssemblePersonaNormalizesRelationHeading(t *testing.T) {
 		t.Fatalf("标题未归一：%s", out)
 	}
 }
+
+func TestPersonaFeatureUsesSpeechFeatureAndFallsBack(t *testing.T) {
+	cases := []struct {
+		name string
+		req  CreateDraft
+		want string
+	}{
+		{"填了说话特征就直接用它", CreateDraft{SpeechFeature: "语速慢，尾音上扬", Race: "亚兽人", Identity: "猫人"}, "语速慢，尾音上扬"},
+		{"首尾空白不算填", CreateDraft{SpeechFeature: "  \t ", Race: "亚兽人", Identity: "猫人"}, "亚兽人·猫人"},
+		{"空值回退旧算法：只有身份", CreateDraft{Identity: "咖啡店店员"}, "咖啡店店员"},
+		{"空值回退旧算法：只有种族", CreateDraft{Race: "狼族"}, "狼族"},
+		{"全空仍有默认", CreateDraft{}, "普通智能体"},
+	}
+	for _, tc := range cases {
+		if got := personaFeature(tc.req); got != tc.want {
+			t.Fatalf("%s：personaFeature = %q，想要 %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCompilePersonaSpeechFeatureDrivesVoiceStage(t *testing.T) {
+	var seen []string
+	srv := personaMockServer(t, &seen, "# 说话方式\n我语速慢，尾音上扬，句尾爱带一个「呀」。")
+	defer srv.Close()
+	svc := &AppService{}
+	feature := "语速慢，尾音上扬，爱用「呀」「嘛」收尾"
+	if _, err := svc.CompilePersona(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock", Style: "温柔共情",
+		Name: "Nova", Race: "亚兽人", Identity: "猫人·咖啡店店员",
+		SpeechFeature: feature, UserNickname: "阿辰",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("应两段调用，实际 %d", len(seen))
+	}
+	if !strings.Contains(seen[0], "特征为「"+feature+"」") {
+		t.Fatalf("第一段的特征应来自 [说话特征]：%s", seen[0])
+	}
+	if strings.Contains(seen[0], "亚兽人·猫人") {
+		t.Fatalf("填了说话特征就不该再把 种族·身份 当特征：%s", seen[0])
+	}
+}
+
+func TestCompilePersonaWithoutSpeechFeatureStillUsesLegacyFeature(t *testing.T) {
+	var seen []string
+	srv := personaMockServer(t, &seen, "# 说话方式\n我说话短，尾音软。")
+	defer srv.Close()
+	svc := &AppService{}
+	if _, err := svc.CompilePersona(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock", Style: "温柔共情",
+		Name: "Nova", Race: "亚兽人", Identity: "猫人·咖啡店店员", UserNickname: "阿辰",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || !strings.Contains(seen[0], "特征为「亚兽人·猫人·咖啡店店员」") {
+		t.Fatalf("没填说话特征应回退旧的 种族·身份：%#v", seen)
+	}
+}
+
+func TestSuggestTitlesWorksBeforeAgentNameIsFilled(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		seen = append(seen, string(body))
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}]}`, strconv.Quote("主人\n阿辰\n搭档\n笨蛋"))
+	}))
+	defer srv.Close()
+	svc := &AppService{}
+	// 身份确认页在智能体名字之前；没有名字也必须能想称呼。
+	got, err := svc.SuggestTitles(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock", UserNickname: "阿辰", Relation: "搭档",
+	})
+	if err != nil {
+		t.Fatalf("还没填智能体名字时也应能想称呼：%v", err)
+	}
+	if len(got) != 4 || got[0] != "主人" || got[3] != "笨蛋" {
+		t.Fatalf("称呼候选不对：%#v", got)
+	}
+	if len(seen) != 1 {
+		t.Fatalf("应调用一次，实际 %d", len(seen))
+	}
+	if strings.Contains(seen[0], "智能体名字") {
+		t.Fatalf("没填名字时不该送空的智能体名字行：%s", seen[0])
+	}
+	for _, need := range []string{"用户和智能体的关系：搭档", "用户昵称：阿辰"} {
+		if !strings.Contains(seen[0], need) {
+			t.Fatalf("称呼材料缺 %q：%s", need, seen[0])
+		}
+	}
+	// 填过名字后再点（回到身份确认页）：名字仍作为补充材料送给保姆。
+	seen = nil
+	if _, err := svc.SuggestTitles(CreateDraft{
+		APIKey: "k", BaseURL: srv.URL, Model: "mock", UserNickname: "阿辰", Relation: "搭档", Name: "小满",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || !strings.Contains(seen[0], "智能体名字：小满") {
+		t.Fatalf("有名字时应带上名字材料：%#v", seen)
+	}
+}
+
+func TestOldAgentAndDraftWithoutSpeechFeatureStayCompatible(t *testing.T) {
+	var a Agent
+	if err := json.Unmarshal([]byte(`{"slug":"old","name":"旧人","race":"亚兽人","identity":"猫人"}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.SpeechFeature != "" {
+		t.Fatalf("旧 agent.json 不该读出说话特征：%q", a.SpeechFeature)
+	}
+	var d CreateDraft
+	if err := json.Unmarshal([]byte(`{"name":"旧人","userNickname":"阿辰","style":"温柔共情","race":"亚兽人","identity":"猫人"}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.SpeechFeature != "" {
+		t.Fatalf("旧草稿不该读出说话特征：%q", d.SpeechFeature)
+	}
+	if got := personaFeature(d); got != "亚兽人·猫人" {
+		t.Fatalf("旧草稿应回退 种族·身份，得到 %q", got)
+	}
+}
+
+func TestSpeechFeaturePersistsAndRoundTripsThroughArchive(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &AppService{store: st, mode: "selector"}
+	feature := "语速慢，尾音上扬，爱用「呀」收尾"
+	persona := "# 我是谁\n我是 Nova。\n\n# 我的性格\n话少。\n"
+	view, err := svc.CreateAgentFromDraft(CreateDraft{
+		Name: "Nova", Gender: "女", SelfName: "我", Race: "正常人类", Identity: "店员",
+		SpeechFeature: feature, UserNickname: "阿辰", Style: "温柔共情",
+		APIKey: "test-key", BaseURL: "http://example.invalid/v1", Model: "mock",
+	}, persona)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1) agent.json
+	var onDisk Agent
+	if err := json.Unmarshal(mustRead(t, filepath.Join(st.AgentDir(view.Slug), "agent.json")), &onDisk); err != nil {
+		t.Fatal(err)
+	}
+	if onDisk.SpeechFeature != feature {
+		t.Fatalf("agent.json 的 speechFeature = %q", onDisk.SpeechFeature)
+	}
+	// 2) agents.json 索引
+	agents, err := st.Agents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, a := range agents {
+		if a.Slug == view.Slug {
+			found = true
+			if a.SpeechFeature != feature {
+				t.Fatalf("agents.json 的 speechFeature = %q", a.SpeechFeature)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("索引里找不到 %s", view.Slug)
+	}
+	// 3) 导出 → 导入 roundtrip；再次导出时也还在包里。
+	pack, _, err := st.ExportAgentArchive(view.Slug, ArchiveExportOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported, _, err := st.ImportArchiveFile(pack, ArchiveImportOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imported.SpeechFeature != feature {
+		t.Fatalf("导入后的 speechFeature = %q", imported.SpeechFeature)
+	}
+	var importedDisk Agent
+	if err := json.Unmarshal(mustRead(t, filepath.Join(st.AgentDir(imported.Slug), "agent.json")), &importedDisk); err != nil {
+		t.Fatal(err)
+	}
+	if importedDisk.SpeechFeature != feature {
+		t.Fatalf("导入落盘的 speechFeature = %q", importedDisk.SpeechFeature)
+	}
+	pack2, _, err := st.ExportAgentArchive(imported.Slug, ArchiveExportOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, _, err := st.ImportArchiveFile(pack2, ArchiveImportOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.SpeechFeature != feature {
+		t.Fatalf("二次导入后的 speechFeature = %q", again.SpeechFeature)
+	}
+}

@@ -108,6 +108,7 @@ export class AgentView {
     "race"?: string;
     "identity"?: string;
     "selfName"?: string;
+    "speechFeature"?: string;
     "userTitle"?: string;
     "age"?: string;
     "height"?: string;
@@ -757,6 +758,7 @@ export class CreateDraft {
     "race": string;
     "identity": string;
     "selfName": string;
+    "speechFeature": string;
     "userTitle": string;
     "relation": string;
     "personality": string;
@@ -803,6 +805,9 @@ export class CreateDraft {
         }
         if (!("selfName" in $$source)) {
             this["selfName"] = "";
+        }
+        if (!("speechFeature" in $$source)) {
+            this["speechFeature"] = "";
         }
         if (!("userTitle" in $$source)) {
             this["userTitle"] = "";

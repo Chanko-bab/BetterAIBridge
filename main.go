@@ -232,6 +232,39 @@ func debugLog(st *Store, format string, args ...any) {
 	fmt.Fprintf(f, "%s %s\n", time.Now().Format("15:04:05.000"), fmt.Sprintf(format, args...))
 }
 
+// 创建窗口是纵向“纸面”的固定窗：默认 620×900，内部是一张同尺寸的纵向纸。
+// 屏幕工作区放不下时只按屏幕让出边距（仍不可缩放），避免整窗跑到屏幕外。
+const (
+	createWindowWidth     = 620
+	createWindowHeight    = 900
+	createWindowMinWidth  = 480
+	createWindowMinHeight = 560
+	createWindowMargin    = 24
+)
+
+// createWindowSize 把创建窗口限制在主屏工作区内。workWidth/workHeight 为 0
+// 表示拿不到屏幕信息，此时用默认尺寸。纯函数，便于测试。
+func createWindowSize(workWidth, workHeight int) (int, int) {
+	w, h := createWindowWidth, createWindowHeight
+	if workWidth > 0 {
+		if maxW := workWidth - createWindowMargin; w > maxW {
+			w = maxW
+		}
+	}
+	if workHeight > 0 {
+		if maxH := workHeight - createWindowMargin; h > maxH {
+			h = maxH
+		}
+	}
+	if w < createWindowMinWidth {
+		w = createWindowMinWidth
+	}
+	if h < createWindowMinHeight {
+		h = createWindowMinHeight
+	}
+	return w, h
+}
+
 func runSelector(st *Store, autoAgents bool) error {
 	debugLog(st, "selector: start pid=%d version=%s", os.Getpid(), appVersion)
 	writeSelectorPID(st.Root)
@@ -265,10 +298,16 @@ func runSelector(st *Store, autoAgents bool) error {
 			createWin.Show().Focus()
 			return nil
 		}
+		workW, workH := 0, 0
+		if scr := app.Screen.GetPrimary(); scr != nil {
+			workW, workH = scr.WorkArea.Width, scr.WorkArea.Height
+		}
+		winW, winH := createWindowSize(workW, workH)
+		debugLog(st, "openCreate: window %dx%d (work area %dx%d)", winW, winH, workW, workH)
 		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Title:            "新建智能体",
-			Width:            720,
-			Height:           660,
+			Width:            winW,
+			Height:           winH,
 			Frameless:        true,
 			DisableResize:    true,
 			BackgroundType:   application.BackgroundTypeTransparent,

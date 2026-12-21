@@ -18,28 +18,31 @@ import (
 // Agent is the persistent identity record. Everything that belongs to an agent
 // lives under <data-root>/agents/<slug>/; this file only keeps the index.
 type Agent struct {
-	Slug         string `json:"slug"`
-	Name         string `json:"name"`
-	Avatar       string `json:"avatar,omitempty"`
-	Personality  string `json:"personality,omitempty"`
-	Relation     string `json:"relation,omitempty"`
-	Gender       string `json:"gender,omitempty"`
-	Race         string `json:"race,omitempty"`
-	Identity     string `json:"identity,omitempty"`
-	SelfName     string `json:"selfName,omitempty"`
-	UserTitle    string `json:"userTitle,omitempty"`
-	Age          string `json:"age,omitempty"`
-	Height       string `json:"height,omitempty"`
-	Weight       string `json:"weight,omitempty"`
-	Likes        string `json:"likes,omitempty"`
-	Supplement   string `json:"supplement,omitempty"`
-	UserNickname string `json:"userNickname,omitempty"`
-	Style        string `json:"style,omitempty"`
-	CustomStyle  string `json:"customStyle,omitempty"`
-	Voice        string `json:"voice,omitempty"`
-	IsNew        bool   `json:"isNew"`
-	LastUsed     string `json:"lastUsed,omitempty"`
-	Created      string `json:"created,omitempty"`
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Avatar      string `json:"avatar,omitempty"`
+	Personality string `json:"personality,omitempty"`
+	Relation    string `json:"relation,omitempty"`
+	Gender      string `json:"gender,omitempty"`
+	Race        string `json:"race,omitempty"`
+	Identity    string `json:"identity,omitempty"`
+	SelfName    string `json:"selfName,omitempty"`
+	// SpeechFeature 是创建时填写的「说话特征」。旧 agent.json 没有这个键，
+	// 读出为空，不影响旧数据；“说话特征”为空时生成走旧的 种族·身份 回退。
+	SpeechFeature string `json:"speechFeature,omitempty"`
+	UserTitle     string `json:"userTitle,omitempty"`
+	Age           string `json:"age,omitempty"`
+	Height        string `json:"height,omitempty"`
+	Weight        string `json:"weight,omitempty"`
+	Likes         string `json:"likes,omitempty"`
+	Supplement    string `json:"supplement,omitempty"`
+	UserNickname  string `json:"userNickname,omitempty"`
+	Style         string `json:"style,omitempty"`
+	CustomStyle   string `json:"customStyle,omitempty"`
+	Voice         string `json:"voice,omitempty"`
+	IsNew         bool   `json:"isNew"`
+	LastUsed      string `json:"lastUsed,omitempty"`
+	Created       string `json:"created,omitempty"`
 	// AutoStart is the per-agent "自启" switch: open this agent when BAB starts.
 	// Missing in an old agent.json means false (omitempty keeps it out until set).
 	AutoStart bool `json:"autoStart,omitempty"`

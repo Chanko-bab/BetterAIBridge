@@ -24,17 +24,20 @@ type CreateDraft struct {
 	Race         string `json:"race"`
 	Identity     string `json:"identity"`
 	SelfName     string `json:"selfName"`
-	UserTitle    string `json:"userTitle"`
-	Relation     string `json:"relation"`
-	Personality  string `json:"personality"`
-	Age          string `json:"age"`
-	Height       string `json:"height"`
-	Weight       string `json:"weight"`
-	Likes        string `json:"likes"`
-	Supplement   string `json:"supplement"`
-	Style        string `json:"style"`
-	CustomStyle  string `json:"customStyle"`
-	Voice        string `json:"voice"`
+	// SpeechFeature 是创建页新增的「说话特征」：作为保姆生成说话方式时的
+	// 「特征」输入。为空时回退旧的 种族·身份，旧草稿/旧存档照常可用。
+	SpeechFeature string `json:"speechFeature"`
+	UserTitle     string `json:"userTitle"`
+	Relation      string `json:"relation"`
+	Personality   string `json:"personality"`
+	Age           string `json:"age"`
+	Height        string `json:"height"`
+	Weight        string `json:"weight"`
+	Likes         string `json:"likes"`
+	Supplement    string `json:"supplement"`
+	Style         string `json:"style"`
+	CustomStyle   string `json:"customStyle"`
+	Voice         string `json:"voice"`
 	// CustomProfile 是向导里保姆生成好的情绪底子（JSON 字符串）。为空表示
 	// 不是自定义性格，或者这轮没生成。
 	CustomProfile string `json:"customProfile,omitempty"`
@@ -219,9 +222,14 @@ func (s *AppService) logPersonaErr(pe *personaError, cfg KernelConfig, chars int
 	})
 }
 
-// personaFeature is the step-1 hook: race plus identity, nothing about
-// personality, relation, gender or age.
+// personaFeature is the step-1 hook. A filled-in [说话特征] is handed to the
+// nanny as-is; an empty one falls back to the old race·identity feature so
+// old drafts and old archives keep behaving exactly as before. Nothing about
+// personality, relation, gender or age goes into this stage.
 func personaFeature(req CreateDraft) string {
+	if feature := strings.TrimSpace(req.SpeechFeature); feature != "" {
+		return feature
+	}
 	race := strings.TrimSpace(req.Race)
 	identity := strings.TrimSpace(req.Identity)
 	switch {
@@ -426,11 +434,13 @@ func (s *AppService) SuggestTitles(req CreateDraft) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(req.Name) == "" {
-		return nil, fmt.Errorf("先填名字")
-	}
 	system := "你是 BAB 的保姆程序。根据智能体和用户的关系、性格，给出 4 个简短、自然、适合日常称呼用户的称呼。只输出每行一个称呼，不要编号，不要解释，不要引号。"
-	prompt := "智能体名字：" + strings.TrimSpace(req.Name) + "\n"
+	// 称呼建议在“身份确认”页就能点，那时智能体名字可能还没填；名字只是
+	// 可选的补充材料，不再作为前置条件。
+	prompt := ""
+	if v := strings.TrimSpace(req.Name); v != "" {
+		prompt += "智能体名字：" + v + "\n"
+	}
 	if v := strings.TrimSpace(req.Relation); v != "" {
 		prompt += "用户和智能体的关系：" + v + "\n"
 	}
@@ -488,23 +498,24 @@ func (s *AppService) CreateAgentFromDraft(req CreateDraft, persona string) (Agen
 		}
 	}
 	a := Agent{
-		Name:         strings.TrimSpace(req.Name),
-		Gender:       strings.TrimSpace(req.Gender),
-		Race:         strings.TrimSpace(req.Race),
-		Identity:     strings.TrimSpace(req.Identity),
-		SelfName:     strings.TrimSpace(req.SelfName),
-		UserTitle:    strings.TrimSpace(req.UserTitle),
-		Relation:     strings.TrimSpace(req.Relation),
-		Personality:  personality,
-		Age:          strings.TrimSpace(req.Age),
-		Height:       strings.TrimSpace(req.Height),
-		Weight:       strings.TrimSpace(req.Weight),
-		Likes:        strings.TrimSpace(req.Likes),
-		Supplement:   strings.TrimSpace(req.Supplement),
-		UserNickname: strings.TrimSpace(req.UserNickname),
-		Style:        strings.TrimSpace(req.Style),
-		CustomStyle:  strings.TrimSpace(req.CustomStyle),
-		Voice:        strings.TrimSpace(req.Voice),
+		Name:          strings.TrimSpace(req.Name),
+		Gender:        strings.TrimSpace(req.Gender),
+		Race:          strings.TrimSpace(req.Race),
+		Identity:      strings.TrimSpace(req.Identity),
+		SelfName:      strings.TrimSpace(req.SelfName),
+		SpeechFeature: strings.TrimSpace(req.SpeechFeature),
+		UserTitle:     strings.TrimSpace(req.UserTitle),
+		Relation:      strings.TrimSpace(req.Relation),
+		Personality:   personality,
+		Age:           strings.TrimSpace(req.Age),
+		Height:        strings.TrimSpace(req.Height),
+		Weight:        strings.TrimSpace(req.Weight),
+		Likes:         strings.TrimSpace(req.Likes),
+		Supplement:    strings.TrimSpace(req.Supplement),
+		UserNickname:  strings.TrimSpace(req.UserNickname),
+		Style:         strings.TrimSpace(req.Style),
+		CustomStyle:   strings.TrimSpace(req.CustomStyle),
+		Voice:         strings.TrimSpace(req.Voice),
 	}
 	created, err := s.store.CreateWithProfile(a, persona, req.APIKey, req.BaseURL, req.Model)
 	if err != nil {
