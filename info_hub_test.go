@@ -1107,3 +1107,32 @@ func TestInfoBucketUsesMemoryWorthyGate(t *testing.T) {
 		}
 	}
 }
+
+func TestInterimLocalGrayEntriesReadAsBAB(t *testing.T) {
+	dir := t.TempDir()
+	leaf := filepath.Join(dir, "entity", "info", "logs", "写入记忆", "本地", "对话", "2026-12-22.jsonl")
+	if err := os.MkdirAll(filepath.Dir(leaf), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := InfoGrayEntry{
+		Event: HubEvent{ID: "legacy-local", Seq: 1, Format: InfoFormatV2, At: "2026-12-22 09:00",
+			Project: ProjectBAB, Function: FuncChat, Actor: ActorUser, Text: "旧的本地区分"},
+		Bucket: BucketWrite, Module: "本地", Function: FuncChat, Object: "用户",
+		GraySeq: 1, GrayReason: GrayReasonOverflow, GrayAt: "2026-12-22T09:05:00+08:00",
+	}
+	b, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(leaf, append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	store := NewInfoStore(dir, nil)
+	entries := store.GrayEntries(Agent{})
+	if len(entries) != 1 || entries[0].Module != ProjectBAB {
+		t.Fatalf("interim local gray module = %+v", entries)
+	}
+	if tree := store.GrayTree(Agent{}); len(tree.Buckets[0].Modules) != 1 || tree.Buckets[0].Modules[0].Module != ProjectBAB {
+		t.Fatalf("interim local gray tree = %+v", tree)
+	}
+}

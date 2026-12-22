@@ -736,6 +736,11 @@ func (s *InfoStore) GrayEntries(a Agent) []InfoGrayEntry {
 	out := make([]InfoGrayEntry, len(s.gray))
 	for i, e := range s.gray {
 		e.Line = e.Event.LineWith(a)
+		// Interim builds wrote 本地 into saved gray entries. Read them back
+		// under the default BAB slot instead of showing two module groups.
+		if e.Module == "" || e.Module == legacyLocalModuleName {
+			e.Module = infoModuleName(e.Event.Project)
+		}
 		out[i] = e
 	}
 	return out
