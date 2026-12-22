@@ -15,6 +15,7 @@ const (
 	toolNameQuery  = "query"
 	toolNameBody   = "body"
 	toolNameRecall = "recall"
+	toolNameChat   = "chat"
 )
 
 // agentToolOutcome counts which function windows a model turn used. It decides
@@ -23,12 +24,20 @@ type agentToolOutcome struct {
 	QueryCalls  int
 	BodyCalls   int
 	RecallCalls int
+	WindowCalls int
+	ChatCalls   int
 }
 
-func (o agentToolOutcome) executed() int { return o.QueryCalls + o.BodyCalls + o.RecallCalls }
+func (o agentToolOutcome) executed() int {
+	return o.QueryCalls + o.BodyCalls + o.RecallCalls + o.WindowCalls + o.ChatCalls
+}
 
 func (o agentToolOutcome) replyMode() string {
 	switch {
+	case o.WindowCalls > 0:
+		return "tool/window"
+	case o.ChatCalls > 0:
+		return "tool/chat"
 	case o.QueryCalls > 0:
 		return "tool/query"
 	case o.BodyCalls > 0:
@@ -92,7 +101,7 @@ func bodyToolDefinition(actions []BodyActionInfo) map[string]any {
 		"type": "function",
 		"function": map[string]any{
 			"name":        toolNameBody,
-			"description": hint + "只能在主动机模式使用；系统会校验并让化身执行，同时把这条目标动作记入 [身体] 窗口。做动作不等于回话：仍要在对话里回复对方。",
+			"description": hint + "只能在主动机模式使用；系统会校验并让化身执行，同时把这条目标动作记入 [身体] 窗口。",
 			"parameters": map[string]any{
 				"type":       "object",
 				"properties": map[string]any{"action": actionProp},
@@ -123,12 +132,37 @@ func recallToolDefinition() map[string]any {
 	}
 }
 
+func chatToolDefinition() map[string]any {
+	return map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name": toolNameChat,
+			"description": "在本地 [对话] 窗口说一句话。用于你正在别的窗口（身体或模块会话窗口）时，主动回到 [对话] 里对用户说话；" +
+				"如果你当前本来就在 [对话] 窗口，直接用正文回复即可，不要调用本工具来重复说话。" +
+				"调用只把话发到 [对话] 窗口，不会顶替你在当前窗口的正文回复；当前窗口也可以不回。",
+			"parameters": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"text": map[string]any{
+						"type":        "string",
+						"description": "要发到 [对话] 窗口里的正文。",
+					},
+				},
+				"required": []string{"text"},
+			},
+		},
+	}
+}
+
 // agentToolDefs is the OpenAI-compatible tools list for one main-chat call.
 // query is always available; body is offered only in active mode.
 func (k *Kernel) agentToolDefs() []map[string]any {
-	tools := []map[string]any{queryToolDefinition(), recallToolDefinition()}
+	tools := []map[string]any{queryToolDefinition(), recallToolDefinition(), chatToolDefinition()}
 	if k.BodyMode() == BodyModeActive {
 		tools = append(tools, bodyToolDefinition(k.ActiveBodyActions()))
+	}
+	for _, target := range k.moduleWindowTargets() {
+		tools = append(tools, moduleWindowToolDefinition(target))
 	}
 	return tools
 }
@@ -260,7 +294,25 @@ func (k *Kernel) runAgentToolCalls(calls []chatFunctionCall, now time.Time) (age
 				continue
 			}
 			out.RecallCalls++
+		case toolNameChat:
+			if err := k.runChatTool(call, now); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			out.ChatCalls++
 		default:
+			if strings.HasPrefix(strings.TrimSpace(call.Name), "window_") {
+				if err := k.runWindowTool(call, now); err != nil {
+					if firstErr == nil {
+						firstErr = err
+					}
+					continue
+				}
+				out.WindowCalls++
+				continue
+			}
 			if firstErr == nil {
 				firstErr = fmt.Errorf("未知工具：%s", strings.TrimSpace(call.Name))
 			}

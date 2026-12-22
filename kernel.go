@@ -78,6 +78,7 @@ type ChatMessage struct {
 
 type Kernel struct {
 	dataRoot string
+	store    *Store
 	agentDir string
 	slug     string
 	name     string
@@ -189,6 +190,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 	hub := NewHub(agentDir)
 	k := &Kernel{
 		dataRoot:     st.Root,
+		store:        st,
 		agentDir:     agentDir,
 		slug:         slug,
 		name:         name,
@@ -466,9 +468,34 @@ func (k *Kernel) ReloadConfig() (LLMConfigView, error) {
 	return k.ConfigView(), nil
 }
 
+// chatWindowTarget selects the [功能] window a turn belongs to. Local chat is
+// just the builtin 对话 window; module conversations are their own windows.
+// PersistLocal keeps local Chat history out of module windows; DirectReply
+// records the answer immediately in that window instead of using the local
+// segmented-chat acknowledgement flow.
+type chatWindowTarget struct {
+	Project      string
+	Function     string
+	Source       string
+	PersistLocal bool
+	DirectReply  bool
+}
+
 // Chat serializes one turn at a time. The kernel is intentionally small in
 // L4: history is in memory; durable memory/session storage comes later.
 func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
+	return k.chatInWindow(ctx, chatWindowTarget{Function: FuncChat, Source: "chat", PersistLocal: true}, text)
+}
+
+// ChatInWindow runs a user message received in a non-local [功能] window (for
+// example one accessible module conversation). Its input and reply are recorded
+// under that window, not under local [对话], while the model still sees the one
+// unified information-hub context.
+func (k *Kernel) ChatInWindow(ctx context.Context, project, window, source, text string) (ChatReply, error) {
+	return k.chatInWindow(ctx, chatWindowTarget{Project: project, Function: window, Source: source, DirectReply: true}, text)
+}
+
+func (k *Kernel) chatInWindow(ctx context.Context, target chatWindowTarget, text string) (ChatReply, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return ChatReply{}, errors.New("消息为空")
@@ -494,7 +521,9 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	now := time.Now()
 	userMessage := ChatMessage{Role: "user", Content: text, At: now.Format(time.RFC3339)}
 	k.mu.Lock()
-	k.history = append(k.history, userMessage)
+	if target.PersistLocal {
+		k.history = append(k.history, userMessage)
+	}
 	cfg := k.config
 	agent := k.agent
 	persona := k.system
@@ -514,8 +543,8 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	// One gate for both hub and memory: a chat turn is always memory material,
 	// the text is copied verbatim. The id is kept so the reply can cite it.
 	userEventID, _, _ := k.recordRef(HubEvent{
-		At: now.Format("2006-01-02 15:04"), Function: FuncChat, Actor: ActorUser,
-		Text: text, Knowledge: KnowledgeTold, Importance: 2, Memory: MemoryWrite, Source: "chat",
+		At: now.Format("2006-01-02 15:04"), Project: target.Project, Function: target.Function, Actor: ActorUser,
+		Text: text, Knowledge: KnowledgeTold, Importance: 2, Memory: MemoryWrite, Source: target.Source,
 	})
 	k.mu.Lock()
 	k.lastUserEvent = userEventID
@@ -564,11 +593,34 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	sceneCondition, sceneConditionSeq := k.peekSceneCondition()
 	k.applySceneConditionToPrompt(&prompt, sceneCondition)
 	k.applyBodyConditionToPrompt(&prompt)
-	replyFunc := FuncChat
-	k.persistMessage(userMessage)
+	replyFunc := target.Function
+	if target.DirectReply {
+		prompt.System += "\n\n# 当前会话窗口\n" +
+			fmt.Sprintf("你正在「%s」的「%s」这个会话窗口里收到消息。", target.Project, target.Function) +
+			"你的正文回复会记到当前这个 [功能] 窗口；调用其它窗口的工具则把话发到那个窗口。\n" +
+			"当前窗口有消息不要求你一定在这里说话；你也可以只在别的窗口发言。\n"
+	} else {
+		prompt.System += "\n\n# 当前会话窗口\n" +
+			"你正在本地 [对话] 窗口里收到消息。正文回复会记到 [对话] 窗口；不要在 [对话] 里再调用 chat 工具重复说话；" +
+			"要主动去别的窗口，可以调用那个窗口的工具。当前窗口也可以不回。\n"
+	}
+	if target.PersistLocal {
+		k.persistMessage(userMessage)
+	}
 
 	if strings.TrimSpace(cfg.APIKey) == "" {
 		reply := fmt.Sprintf("我是%s。Go 内核已经接上了，但还没配 API Key；刚才这句我先记在本机：%s", k.name, text)
+		if target.DirectReply {
+			id, ok := k.recordAgentOutbound(HubEvent{
+				Project: target.Project, Function: target.Function, Text: reply,
+				Intent: IntentReply, Knowledge: KnowledgeObserved, Importance: 1,
+				Memory: MemorySkip, Source: target.Source, References: []string{userEventID},
+			}, now)
+			if !ok {
+				return ChatReply{}, errors.New("写信息统筹失败")
+			}
+			return ChatReply{Text: reply, Mode: "local", MessageID: id}, nil
+		}
 		segments := splitReply(reply)
 		id := k.startReply(segments, replyFunc, label, now)
 		k.maybeDigest()
@@ -595,25 +647,10 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	}
 	toolOutcome, toolErr := k.runAgentToolCalls(result.ToolCalls, now)
 	reply := strings.TrimSpace(result.Content)
-	// An active-machine body call is only a side effect: it must not swallow the
-	// chat reply for this user message. If the model returned only the body tool
-	// call, ask once more for plain speech, with no tools offered.
-	if reply == "" && toolOutcome.BodyCalls > 0 {
-		follow, ferr := callChatCompletion(ctx, cfg, prompt.System, []ChatMessage{{
-			Role: "user", At: now.Format(time.RFC3339),
-			Content: "（身体动作已经提交。现在只用说话回复对方，不要再调用工具；身体动作不能代替回话。）",
-		}})
-		if ferr != nil {
-			return ChatReply{}, fmt.Errorf("身体动作已提交，但回话失败：%w", ferr)
-		}
-		reply = strings.TrimSpace(follow)
-	}
 	if reply == "" {
-		if toolOutcome.BodyCalls > 0 {
-			return ChatReply{}, errors.New("身体动作已提交，但模型没有回话")
-		}
 		if toolOutcome.executed() > 0 {
-			// 纯查询/回忆工具回合：只写功能窗口事件，没有聊天气泡。
+			// 纯工具回合：只写功能窗口事件，没有聊天气泡，也不强行二次召唤模型。
+			// 当前窗口没有回复不是故障：智能体有权只把话发到别的 [功能]。
 			return ChatReply{Mode: toolOutcome.replyMode()}, nil
 		}
 		if toolErr != nil {
@@ -623,7 +660,7 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	}
 	// 模型同时给了正文与工具调用时，正文按 [对话] 处理（即使本轮本计划是回想）。
 	if len(result.ToolCalls) > 0 {
-		replyFunc = FuncChat
+		replyFunc = target.Function
 	}
 	// 这里只处理 [对话] 窗口：模型正文里的任何字面（包括旧查询标记或
 	// [查询]… 文字）都只是聊天正文，不据此切换功能窗口。查询等窗口走
@@ -639,14 +676,29 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		}
 	}
 	segments := splitReply(reply)
+	if target.DirectReply {
+		// A module conversation window has no local chat acknowledgement loop:
+		// record the agent's spoken answer immediately under that window.
+		id, ok := k.recordAgentOutbound(HubEvent{
+			Project: target.Project, Function: target.Function, Text: reply,
+			Intent: IntentReply, Knowledge: KnowledgeObserved, Importance: 1,
+			Memory: MemorySkip, Source: target.Source, References: []string{userEventID},
+		}, now)
+		if !ok {
+			return ChatReply{}, errors.New("写信息统筹失败")
+		}
+		return ChatReply{Text: reply, Mode: "llm", MessageID: id}, nil
+	}
 	id := k.startReply(segments, replyFunc, label, now)
 	k.maybeDigest()
 	// 关系网观察器在后台攒批；不阻塞回复，失败只降级不打扰用户。
-	go func(text, reply string) {
-		observeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		k.observeRelationTurn(observeCtx, cfg, text, reply, time.Now())
-	}(text, reply)
+	if !target.DirectReply {
+		go func(text, reply string) {
+			observeCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			k.observeRelationTurn(observeCtx, cfg, text, reply, time.Now())
+		}(text, reply)
+	}
 	return ChatReply{Text: reply, Mode: "llm", MessageID: id, Segments: segments}, nil
 }
 
@@ -1399,19 +1451,24 @@ func (k *Kernel) handleChat(w http.ResponseWriter, r *http.Request) {
 
 // moduleEventBody 是启动器转发进来的模组事件（P3）。
 type moduleEventBody struct {
-	Project    string   `json:"project"`
-	Function   string   `json:"function"`
-	Actor      string   `json:"actor"`
-	Text       string   `json:"text"`
-	Intent     string   `json:"intent,omitempty"`
-	References []string `json:"references,omitempty"`
-	Visibility string   `json:"visibility,omitempty"`
-	Importance int      `json:"importance,omitempty"`
-	Summary    string   `json:"summary,omitempty"`
-	Source     string   `json:"source,omitempty"`
+	Project      string   `json:"project"`
+	Function     string   `json:"function"`
+	FunctionKind string   `json:"functionKind,omitempty"`
+	Actor        string   `json:"actor"`
+	Text         string   `json:"text"`
+	Intent       string   `json:"intent,omitempty"`
+	References   []string `json:"references,omitempty"`
+	Visibility   string   `json:"visibility,omitempty"`
+	Importance   int      `json:"importance,omitempty"`
+	Summary      string   `json:"summary,omitempty"`
+	Source       string   `json:"source,omitempty"`
 	// P7 B1：网关按实例权限带进来；false 时只进 hub，不写记忆、不动情绪。
 	Memory  bool `json:"memory,omitempty"`
 	Emotion bool `json:"emotion,omitempty"`
+	// Object is the person in the conversation window ([对象]); it belongs to
+	// that [功能] window and must not be flattened into a generic role label.
+	Object string `json:"object,omitempty"`
+	Member string `json:"member,omitempty"`
 }
 
 // handleModuleEvent 写一条来自 PBAB 的事件。鉴权与准入在启动器网关做过了，
@@ -1460,6 +1517,11 @@ func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 	if function == "" {
 		function = "event"
 	}
+	object := strings.TrimSpace(body.Object)
+	actorLabel := actor
+	if object != "" && actor != ActorAgent && actor != ActorResult {
+		actorLabel = object
+	}
 	importance := body.Importance
 	if importance <= 0 {
 		importance = 1
@@ -1476,7 +1538,7 @@ func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 		At:         time.Now().Format("2006-01-02 15:04"),
 		Project:    project,
 		Function:   function,
-		Actor:      actor,
+		Actor:      actorLabel,
 		Text:       text,
 		Intent:     strings.TrimSpace(body.Intent),
 		References: body.References,
@@ -1528,38 +1590,38 @@ type moduleReplyEvent struct {
 
 // moduleReplyBody 是 /v1/modules/reply 的请求：一批事件 + 功能说明/提示词。
 type moduleReplyBody struct {
-	Project     string             `json:"project"`
-	Function    string             `json:"function"`
-	Instance    string             `json:"instance"`
-	Member      string             `json:"member,omitempty"` // P4-2：这一批的收件成员（共用/共处）
-	Description string             `json:"description,omitempty"`
-	Prompt      string             `json:"prompt,omitempty"`
-	Source      string             `json:"source,omitempty"`
-	Events      []moduleReplyEvent `json:"events"`
+	Project      string             `json:"project"`
+	Function     string             `json:"function"`
+	Window       string             `json:"window,omitempty"`
+	Capabilities []string           `json:"capabilities,omitempty"`
+	Instance     string             `json:"instance"`
+	Member       string             `json:"member,omitempty"` // P4-2：这一批的收件成员（共用/共处）
+	Description  string             `json:"description,omitempty"`
+	Prompt       string             `json:"prompt,omitempty"`
+	Source       string             `json:"source,omitempty"`
+	Events       []moduleReplyEvent `json:"events"`
 }
 
-// moduleReplySystem 把「这是哪个功能、它怎么用、这一批有什么」拼进系统提示。
+// moduleReplySystem 把「这是哪个会话窗口、它怎么用、这一批有什么」拼进系统提示。
 // 纯函数，方便单测；不改 k.system 本身。
-func moduleReplySystem(base, project, function, instance, description, prompt string, events []moduleReplyEvent) string {
+func moduleReplySystem(base, project, window, description, prompt string, events []moduleReplyEvent) string {
 	var b strings.Builder
 	b.WriteString(base)
 	b.WriteString("\n\n# 你在一个外部功能里回话\n")
-	fmt.Fprintf(&b, "你正在「%s」的「%s」里说话。\n", project, function)
+	fmt.Fprintf(&b, "你正在「%s」的「%s」这个会话窗口里说话。\n", project, window)
 	if description != "" {
 		b.WriteString("这个功能是：" + description + "\n")
 	}
 	if prompt != "" {
 		b.WriteString("功能给你定的说法：" + prompt + "\n")
 	}
-	if instance != "" {
-		b.WriteString("当前会话：" + instance + "\n")
-	}
 	b.WriteString("\n这一批新事件（按时间顺序）：\n")
 	for i, e := range events {
 		fmt.Fprintf(&b, "%d. [%s] %s\n", i+1, e.Actor, e.Text)
 	}
-	b.WriteString("\n要求：只回一句，把这一批当成一件事来答；不要复述事件编号或时间戳；" +
-		"不要解释你在做什么；不要输出角色名或方括号标签。\n")
+	b.WriteString("\n要求：在这个窗口说话时只回一句，把这一批当成一件事来答；不要复述事件编号或时间戳；" +
+		"不要解释你在做什么；不要输出角色名或方括号标签。" +
+		"这一批也可以不在这里回：可以调用别的窗口工具把话发过去，或者这次保持沉默。\n")
 	return b.String()
 }
 
@@ -1587,12 +1649,40 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 	if function == "" {
 		function = "event"
 	}
+	window := strings.TrimSpace(body.Window)
+	if window == "" {
+		window = strings.TrimSpace(body.Instance)
+	}
+	if window == "" {
+		window = function
+	}
+	if len(body.Capabilities) > 0 {
+		allowed := false
+		for _, c := range body.Capabilities {
+			if c == CapReplyable {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "这个功能不可回复"})
+			return
+		}
+	}
 
 	k.mu.Lock()
 	cfg := k.config
+	agent := k.agent
 	system := k.system
 	k.mu.Unlock()
-	system = moduleReplySystem(system, project, function, body.Instance, body.Description, body.Prompt, body.Events)
+	system = moduleReplySystem(system, project, window, body.Description, body.Prompt, body.Events)
+	// The whole point of multiple windows is one aggregated information hub:
+	// a reply in any window must see the same unified context as every other.
+	if k.info != nil {
+		if contextText, n := k.info.ContextText(agent); n > 0 && strings.TrimSpace(contextText) != "" {
+			system += "\n\n# 信息统筹记录（全部功能窗口的统一上下文）\n" + contextText
+		}
+	}
 
 	// 模块回复只看 system（人格 + 本批事件与功能说明）和一个极简触发 user；
 	// 用户侧聊天历史（k.history / chat.jsonl）不是上下文，不送模型。
@@ -1600,23 +1690,28 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 	for _, e := range body.Events {
 		refs = append(refs, e.ID)
 	}
-	trigger := []ChatMessage{{Role: "user", Content: moduleReplyUserTrigger, At: time.Now().Format(time.RFC3339)}}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	reply, err := callChatCompletion(ctx, cfg, system, trigger)
+	result, err := callChatCompletionWithToolsAndTrigger(ctx, cfg, system, k.agentToolDefs(), moduleReplyUserTrigger)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	reply = strings.TrimSpace(strings.Trim(reply, "「」\"'"))
+	toolOutcome, toolErr := k.runAgentToolCalls(result.ToolCalls, time.Now())
+	reply := strings.TrimSpace(strings.Trim(result.Content, "「」\"'"))
 	if reply == "" {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "模型没给回复"})
+		if toolErr != nil && toolOutcome.executed() == 0 {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": toolErr.Error()})
+			return
+		}
+		// Current-window reply is optional: the agent may have spoken in another
+		// window through its tool, or chosen not to speak this time.
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": "", "id": "", "refs": len(refs), "skipped": true})
 		return
 	}
 	id, hubOK := k.recordAgentOutbound(HubEvent{
 		Project:    project,
-		Function:   function,
+		Function:   window,
 		Text:       reply,
 		Intent:     "reply",
 		References: refs,

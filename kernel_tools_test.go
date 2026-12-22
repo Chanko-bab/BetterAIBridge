@@ -719,13 +719,9 @@ func TestBodyToolOfferedOnlyInActiveMode(t *testing.T) {
 }
 
 // A body tool call in active mode goes through RunBodyAction and records the
-// agent's target action as [身体][我]. If the first response has no prose, the
-// kernel asks once more for plain speech so body actions cannot swallow a reply.
+// agent's target action as [身体][我]; no second model call, no text parsing.
 func TestBodyToolCallActiveExecutesAndRecords(t *testing.T) {
-	k, cap := newToolTestKernel(t,
-		chatToolResponse(nil, chatToolCall("body", `{"action":"轻点头"}`)),
-		chatTextResponse("好，我这就点头。"),
-	)
+	k, cap := newToolTestKernel(t, chatToolResponse(nil, chatToolCall("body", `{"action":"轻点头"}`)))
 	k.BodyReport(sampleBodyReport())
 	var mu sync.Mutex
 	var commands []BodyCommand
@@ -742,11 +738,11 @@ func TestBodyToolCallActiveExecutesAndRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reply.Mode != "llm" || reply.Text == "" || reply.MessageID == "" {
+	if reply.Mode != "tool/body" || reply.Text != "" || reply.MessageID != "" {
 		t.Fatalf("body tool reply = %+v", reply)
 	}
-	if cap.count() != 2 {
-		t.Fatalf("body-only first response must trigger one speech follow-up, got %d", cap.count())
+	if cap.count() != 1 {
+		t.Fatalf("body tool must not trigger a second model call, got %d", cap.count())
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -770,15 +766,10 @@ func TestBodyToolCallActiveExecutesAndRecords(t *testing.T) {
 	if !bodyEvent {
 		t.Fatalf("[身体][我] target action missing from active info: %#v", k.info.ActiveEntries())
 	}
-	finishReplyForTest(t, k, reply)
-	replied := false
 	for _, e := range k.info.ActiveEntries() {
-		if e.Function == FuncChat && e.Actor == ActorAgent && strings.Contains(e.Text, "好，我这就点头") {
-			replied = true
+		if e.Function == FuncChat && e.Actor == ActorAgent {
+			t.Fatalf("body tool call must not fabricate a [对话] reply: %+v", e)
 		}
-	}
-	if !replied {
-		t.Fatalf("body tool call swallowed the chat reply: %+v", k.info.ActiveEntries())
 	}
 }
 

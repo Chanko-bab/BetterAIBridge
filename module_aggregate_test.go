@@ -19,8 +19,8 @@ func TestModuleReplySystemBlock(t *testing.T) {
 		{ID: "e1", Actor: ActorUser, Text: "今晚有空吗？"},
 		{ID: "e2", Actor: ActorGuest, Text: "群里有 3 条未读"},
 	}
-	sys := moduleReplySystem("BASE", "演示 PBAB", "msg", "msg:g1", "往群里发消息", "用 msg 的 run 回", events)
-	for _, want := range []string{"BASE", "# 你在一个外部功能里回话", "演示 PBAB", "msg:g1",
+	sys := moduleReplySystem("BASE", "演示 PBAB", "演示群", "往群里发消息", "用 msg 的 run 回", events)
+	for _, want := range []string{"BASE", "# 你在一个外部功能里回话", "演示 PBAB", "演示群",
 		"往群里发消息", "用 msg 的 run 回", "1. [用户] 今晚有空吗？", "2. [第三方] 群里有 3 条未读", "只回一句"} {
 		if !strings.Contains(sys, want) {
 			t.Fatalf("系统提示缺 %q：\n%s", want, sys)
@@ -74,10 +74,10 @@ func TestAggregateTwoEventsOneReply(t *testing.T) {
 	port, _ := strconv.Atoi(u.Port())
 	st.ports.set("agg", port)
 
-	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e1", ActorUser, "今晚有空吗？", "", 1, "", "module")
-	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e2", ActorGuest, "群里还有一句", "", 1, "", "module")
-	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e3", ActorAgent, "我自己说的", "", 1, "", "module")
-	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e4", ActorGuest, "只是提示", "hint", 2, "", "module")
+	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e1", ActorUser, "今晚有空吗？", "", 1, "", "module", "演示群")
+	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e2", ActorGuest, "群里还有一句", "", 1, "", "module", "演示群")
+	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e3", ActorAgent, "我自己说的", "", 1, "", "module", "演示群")
+	st.enqueueModuleEvent("agg", "演示 PBAB", "msg", "msg:g1", "e4", ActorGuest, "只是提示", "hint", 2, "", "module", "演示群")
 
 	time.Sleep(600 * time.Millisecond)
 	mu.Lock()

@@ -42,6 +42,7 @@ type aggBatch struct {
 	key      aggKey
 	project  string
 	function string
+	window   string // [功能] = the accessible conversation instance
 	replyTo  string // P4-2：host=只留宿主场景；module=回传给模组（缺省）
 	events   []aggEvent
 	firstAt  time.Time // 批内第一条事件入窗的时间，算平均延迟用
@@ -60,27 +61,33 @@ func (s *Store) aggState() map[aggKey]*aggBatch {
 // enqueueModuleEvent 把一条已落 hub 的事件放进聚合窗口。
 // hubID 为空时不参与回复，只当记录。member 是收件成员，replyTo 是回执去向
 // （host 只留宿主场景、module 回传模组，缺省 module）。
-func (s *Store) enqueueModuleEvent(moduleID, moduleName, function, instance, hubID, actor, text, intent string, importance int, member, replyTo string) {
+func (s *Store) enqueueModuleEvent(moduleID, moduleName, function, instance, hubID, actor, text, intent string, importance int, member, replyTo, window string) {
 	if strings.TrimSpace(hubID) == "" || text == "" {
 		return
 	}
 	if actor == ActorAgent || intent == "hint" {
 		return // 只对用户/第三方说话回应；hint 只进上下文（见文件头）
 	}
+	if m, err := s.getModule(moduleID); err == nil && !moduleFunctionAllows(m, function, CapReplyable) {
+		return // 不可回复的功能窗口只进信息统筹上下文，不自动回话
+	}
 	s.metricBook().eligible(moduleID)
 	key := aggKey{Module: moduleID, Instance: instance, Member: strings.TrimSpace(member)}
-	window, maxBatch := s.aggregateSettings(moduleID, function)
+	aggWindow, maxBatch := s.aggregateSettings(moduleID, function)
 
 	aggMu.Lock()
 	b := s.aggState()[key]
 	if b == nil {
-		b = &aggBatch{key: key, project: moduleName, function: function, replyTo: replyTo, firstAt: time.Now()}
+		b = &aggBatch{key: key, project: moduleName, function: function, window: window, replyTo: replyTo, firstAt: time.Now()}
 		s.aggState()[key] = b
+	}
+	if strings.TrimSpace(b.window) == "" {
+		b.window = window
 	}
 	b.events = append(b.events, aggEvent{ID: hubID, Actor: actor, Text: text})
 	if b.timer == nil {
 		batch := b
-		b.timer = time.AfterFunc(time.Duration(window)*time.Millisecond, func() { s.flushAggregate(batch) })
+		b.timer = time.AfterFunc(time.Duration(aggWindow)*time.Millisecond, func() { s.flushAggregate(batch) })
 	}
 	urgent := importance >= urgentImportance
 	full := len(b.events) >= maxBatch
@@ -182,6 +189,10 @@ func (s *Store) replyToBatch(b *aggBatch, events []aggEvent) {
 	}
 	s.metricBook().reply(b.key.Module, refs, len(events), latency, nil)
 	s.logModuleEvent(b.key.Module, "OK", fmt.Sprintf("reply %s id=%s refs=%d", b.key.Instance, hubID, refs))
+	if strings.TrimSpace(reply) == "" {
+		s.logModuleEvent(b.key.Module, "OK", fmt.Sprintf("skip %s（这次没有在当前窗口回话）", b.key.Instance))
+		return
+	}
 
 	clean, action, params := parseCallToken(reply)
 	if action != "" {
@@ -231,20 +242,28 @@ func (s *Store) callModuleReply(b *aggBatch, events []aggEvent) (string, string,
 		return "", "", 0, err
 	}
 	desc, prompt := "", ""
+	var capabilities []string
 	for _, f := range m.Functions {
 		if f.Key == b.function {
 			desc, prompt = f.Description, f.AgentPrompt
+			capabilities = append(capabilities, f.Capabilities...)
 			break
 		}
 	}
+	window := strings.TrimSpace(b.window)
+	if window == "" {
+		window = b.key.Instance
+	}
 	body := map[string]any{
-		"project":     b.project,
-		"function":    b.function,
-		"instance":    b.key.Instance,
-		"description": desc,
-		"prompt":      prompt,
-		"source":      b.key.Module,
-		"events":      events,
+		"project":      b.project,
+		"function":     b.function,
+		"window":       window,
+		"capabilities": capabilities,
+		"instance":     b.key.Instance,
+		"description":  desc,
+		"prompt":       prompt,
+		"source":       b.key.Module,
+		"events":       events,
 	}
 	if b.key.Member != "" {
 		body["member"] = b.key.Member
@@ -272,7 +291,7 @@ func (s *Store) callModuleReply(b *aggBatch, events []aggEvent) (string, string,
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return "", "", 0, err
 	}
-	if !out.OK || strings.TrimSpace(out.Reply) == "" {
+	if !out.OK {
 		if out.Error == "" {
 			out.Error = "内核没给回复"
 		}

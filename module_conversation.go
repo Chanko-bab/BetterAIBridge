@@ -318,19 +318,44 @@ func (s *AppService) ConversationReply(instance, text string) (ChatReply, error)
 		moduleID = e.Module
 	}
 	s.store.convBook.mu.Unlock()
+	if moduleID == "" {
+		return ChatReply{}, fmt.Errorf("找不到这个会话所属的模组")
+	}
+	m, err := s.store.getModule(moduleID)
+	if err != nil {
+		return ChatReply{}, err
+	}
+	instances, err := s.store.loadFunctionInstances(moduleID)
+	if err != nil {
+		return ChatReply{}, err
+	}
+	var inst *FunctionInstance
+	for i := range instances {
+		if instances[i].ID == instance {
+			inst = &instances[i]
+			break
+		}
+	}
+	if inst == nil {
+		return ChatReply{}, fmt.Errorf("找不到这个会话窗口")
+	}
+	if !moduleFunctionAllows(m, inst.Kind, CapReplyable) {
+		return ChatReply{}, fmt.Errorf("这个功能窗口不可回复")
+	}
+	window := moduleWindowLabel(*inst)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 	defer cancel()
-	reply, err := s.kernel.Chat(ctx, strings.TrimSpace(text))
+	// Route the user's message and the agent's answer to this particular
+	// [功能] window; the model still reads the same unified information hub.
+	reply, err := s.kernel.ChatInWindow(ctx, m.Name, window, "pbab:"+moduleID, strings.TrimSpace(text))
 	if err != nil {
 		return reply, err
 	}
-	if moduleID != "" {
-		s.store.noteConversation(moduleID, instance, "user", strings.TrimSpace(text), "")
-		if got := strings.TrimSpace(reply.Text); got != "" {
-			s.store.noteConversation(moduleID, instance, "agent", got, "")
-		}
-		_ = s.store.flushConversation(moduleID)
+	s.store.noteConversation(moduleID, instance, "user", strings.TrimSpace(text), "")
+	if got := strings.TrimSpace(reply.Text); got != "" {
+		s.store.noteConversation(moduleID, instance, "agent", got, "")
 	}
+	_ = s.store.flushConversation(moduleID)
 	return reply, nil
 }

@@ -175,6 +175,7 @@ func (s *Store) deliverModuleEvent(m ModuleManifest, inst FunctionInstance, b Mo
 	if function == "" {
 		function = inst.Kind
 	}
+	window := moduleWindowLabel(inst)
 	s.appendModuleEventRecord(m, id, req, actor, plan.Recipients)
 
 	out := map[string]any{"ok": true, "id": id}
@@ -193,18 +194,21 @@ func (s *Store) deliverModuleEvent(m ModuleManifest, inst FunctionInstance, b Mo
 			continue
 		}
 		payload := kernelEventPayload{
-			Project:    m.Name,
-			Function:   function,
-			Actor:      actor,
-			Text:       strings.TrimSpace(req.Text),
-			Intent:     strings.TrimSpace(req.Intent),
-			References: append(append([]string{}, req.Refs...), req.Mentions...),
-			Visibility: visibility,
-			Importance: importance,
-			Summary:    req.Summary,
-			Source:     "pbab:" + m.ID,
-			Memory:     perm.Memory,
-			Emotion:    perm.Emotion,
+			Project:      m.Name,
+			Function:     window,
+			FunctionKind: function,
+			Actor:        actor,
+			Text:         strings.TrimSpace(req.Text),
+			Intent:       strings.TrimSpace(req.Intent),
+			References:   append(append([]string{}, req.Refs...), req.Mentions...),
+			Visibility:   visibility,
+			Importance:   importance,
+			Summary:      req.Summary,
+			Source:       "pbab:" + m.ID,
+			Memory:       perm.Memory,
+			Emotion:      perm.Emotion,
+			Object:       strings.TrimSpace(req.Object),
+			Member:       strings.TrimSpace(req.Member),
 		}
 		kout, err := s.postKernelEvent(payload)
 		if err != nil {

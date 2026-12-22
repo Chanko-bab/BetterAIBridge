@@ -422,6 +422,12 @@ func (s *InfoStore) ruleLocked(module, function string) ContextRule {
 	if r, ok := s.rules[infoKey(LocalModuleName, function)]; ok && module == LocalModuleName {
 		return r
 	}
+	// Every accessible module conversation is a [功能] window and every window
+	// belongs to the one aggregated information hub. Module windows therefore
+	// enter the unified context by default (a configured rule still wins).
+	if module != "" && module != LocalModuleName {
+		return ContextRule{Include: true, Max: 20}
+	}
 	return ContextRule{}
 }
 

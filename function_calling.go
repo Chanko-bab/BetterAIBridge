@@ -132,13 +132,20 @@ func buildChatMessages(system, trigger string) []map[string]string {
 //
 // The caller owns tool execution; no second model request is sent here.
 func callChatCompletionWithTools(ctx context.Context, cfg KernelConfig, system string, tools []map[string]any) (chatCompletionResult, error) {
+	return callChatCompletionWithToolsAndTrigger(ctx, cfg, system, tools, chatUserTrigger)
+}
+
+// callChatCompletionWithToolsAndTrigger is the same call with a caller-owned
+// minimal trigger text. A module window turn has its own trigger because the
+// batch has already been recorded into the information hub.
+func callChatCompletionWithToolsAndTrigger(ctx context.Context, cfg KernelConfig, system string, tools []map[string]any, trigger string) (chatCompletionResult, error) {
 	var zero chatCompletionResult
 	ctx, cancel := context.WithTimeout(ctx, chatModelTimeout)
 	defer cancel()
 
 	payload := map[string]any{
 		"model":    cfg.Model,
-		"messages": buildChatMessages(system, chatUserTrigger),
+		"messages": buildChatMessages(system, trigger),
 		"stream":   false,
 	}
 	if len(tools) > 0 {

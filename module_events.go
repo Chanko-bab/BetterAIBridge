@@ -34,23 +34,62 @@ type moduleEventRequest struct {
 
 // kernelEventPayload 是启动器 → 内核 /v1/modules/event 的请求体（字段已补齐）。
 type kernelEventPayload struct {
-	Project    string   `json:"project"`
-	Function   string   `json:"function"`
-	Actor      string   `json:"actor"`
-	Text       string   `json:"text"`
-	Intent     string   `json:"intent,omitempty"`
-	References []string `json:"references,omitempty"`
-	Visibility string   `json:"visibility,omitempty"`
-	Importance int      `json:"importance,omitempty"`
-	Summary    string   `json:"summary,omitempty"`
-	Source     string   `json:"source"`
+	Project      string   `json:"project"`
+	Function     string   `json:"function"`
+	FunctionKind string   `json:"functionKind,omitempty"`
+	Actor        string   `json:"actor"`
+	Text         string   `json:"text"`
+	Intent       string   `json:"intent,omitempty"`
+	References   []string `json:"references,omitempty"`
+	Visibility   string   `json:"visibility,omitempty"`
+	Importance   int      `json:"importance,omitempty"`
+	Summary      string   `json:"summary,omitempty"`
+	Source       string   `json:"source"`
 	// 权限（P7 B1）：由网关按 bindings.json 读出后随事件带给内核，内核不读启动器存储。
 	Memory  bool `json:"memory,omitempty"`
 	Emotion bool `json:"emotion,omitempty"`
 	// P4 位置/对象（内核暂未读，先带上，避免以后再加一条通道）。
 	Object   string   `json:"object,omitempty"`
+	Member   string   `json:"member,omitempty"`
 	Mentions []string `json:"mentions,omitempty"`
 	ReplyTo  string   `json:"replyTo,omitempty"`
+}
+
+// moduleWindowLabel is the [功能] slot for one module conversation instance.
+// A module's declared function is the conversation *kind* (e.g. 消息); the
+// accessible conversation itself (instance name, e.g. a group chat) is the
+// function window the agent reads and replies in. Objects (people in the
+// conversation) live under that function slot.
+func moduleWindowLabel(inst FunctionInstance) string {
+	if name := strings.TrimSpace(inst.Name); name != "" {
+		return name
+	}
+	if name := strings.TrimSpace(inst.Local); name != "" {
+		return name
+	}
+	if id := strings.TrimSpace(inst.ID); id != "" {
+		return id
+	}
+	return strings.TrimSpace(inst.Kind)
+}
+
+// moduleFunctionAllows reports whether a declared module function kind carries
+// the given capability. Missing declarations keep the old permissive default
+// for reply only; unknown modules are never replied to.
+func moduleFunctionAllows(m ModuleManifest, kind, capability string) bool {
+	kind = strings.TrimSpace(kind)
+	for _, f := range m.Functions {
+		if f.Key != kind {
+			continue
+		}
+		for _, c := range f.Capabilities {
+			if c == capability {
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
 
 // moduleEventGate 回答“这条事件能不能进 hub”，失败时给出能直接展示的原因。
@@ -267,7 +306,7 @@ func (s *Store) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 				memberForBatch = delivered[0]
 			}
 		}
-		s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance, memberForBatch, replyTo)
+		s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance, memberForBatch, replyTo, moduleWindowLabel(inst))
 	}
 	writeJSON(w, http.StatusOK, out)
 }

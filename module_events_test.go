@@ -99,7 +99,7 @@ func TestGatewayEventToKernel(t *testing.T) {
 		return rec.Code, out
 	}
 
-	code, out := post(map[string]any{"instance": "msg:g1", "actor": "user", "intent": "消息", "text": "群里问了一句"})
+	code, out := post(map[string]any{"instance": "msg:g1", "actor": "user", "object": "张三", "intent": "消息", "text": "群里问了一句"})
 	if code != http.StatusOK || out["ok"] != true {
 		t.Fatalf("应写入成功：%d %v", code, out)
 	}
@@ -113,7 +113,9 @@ func TestGatewayEventToKernel(t *testing.T) {
 	if err := json.Unmarshal([]byte(line), &e); err != nil {
 		t.Fatalf("hub 行不是 JSON：%s", line)
 	}
-	if e.Project != "演示 PBAB" || e.Function != "msg" || e.Actor != ActorUser || e.Source != "pbab:evt" || e.Visibility != VisibilityAgent {
+	// [功能] is the accessible conversation instance (演示群), and [对象] is the
+	// person inside it (张三) — not the declared action kind "msg" nor a role.
+	if e.Project != "演示 PBAB" || e.Function != "演示群" || e.Actor != "张三" || e.Source != "pbab:evt" || e.Visibility != VisibilityAgent {
 		t.Fatalf("hub 字段不对：%+v", e)
 	}
 

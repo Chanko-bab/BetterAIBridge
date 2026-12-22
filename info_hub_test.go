@@ -917,6 +917,11 @@ func TestGrayLogDirectoryTreeAcrossBucketsModulesFunctions(t *testing.T) {
 	if err := k.info.SetLocalRule(FuncTool, false, 0); err != nil {
 		t.Fatal(err)
 	}
+	// Module windows enter the unified context by default; this test exercises
+	// the gray tree, so explicitly opt these out.
+	if err := k.info.SetRule("qq-bot", "听见", ContextRule{Include: false, Max: 0}); err != nil {
+		t.Fatal(err)
+	}
 	idChat := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:00", Function: FuncChat, Actor: ActorUser, Text: "BAB写入", Memory: MemoryWrite, Visibility: VisibilityAgent})
 	idModWrite := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:01", Project: "qq-bot", Function: "听见", Actor: ActorUser, Text: "模组写入", Memory: MemoryWrite, Visibility: VisibilityAgent})
 	idQuery := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:02", Function: FuncTool, Actor: ActorAgent, Text: "我的功能有哪些？", Memory: MemorySkip, Visibility: VisibilityAgent, QueryKind: "function", QueryTarget: "functions:全部"})

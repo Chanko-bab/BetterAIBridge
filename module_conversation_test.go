@@ -97,6 +97,10 @@ func TestConversationReplyRecordsBothSides(t *testing.T) {
 	}
 	k := startTestKernel(t, st, a.Slug)
 	svc := &AppService{store: st, kernel: k}
+	writeFunctionModule(t, st.modulesRoot(), "pbab", "auto")
+	if _, err := st.RegisterFunction("pbab", "msg", "g1", "演示群"); err != nil {
+		t.Fatal(err)
+	}
 	st.noteConversation("pbab", "msg:g1", "user", "在吗", "")
 
 	reply, err := svc.ConversationReply("msg:g1", "在的")
@@ -121,5 +125,25 @@ func TestConversationReplyRecordsBothSides(t *testing.T) {
 	}
 	if !sawUser || !sawAgent {
 		t.Fatalf("会话里应有一来一回：user=%v agent=%v lines=%+v", sawUser, sawAgent, lines)
+	}
+	// The exchange belongs to the module conversation window ([功能]=演示群),
+	// never to the local [对话] window.
+	var windowUser, windowAgent bool
+	for _, e := range k.info.ActiveEntries() {
+		if e.Project != "演示 PBAB" || e.Function != "演示群" {
+			if e.Function == FuncChat && strings.TrimSpace(e.Text) != "" {
+				t.Fatalf("module window message leaked into local [对话]: %+v", e)
+			}
+			continue
+		}
+		if strings.Contains(e.Text, "在的") && e.Actor == ActorUser {
+			windowUser = true
+		}
+		if strings.TrimSpace(e.Text) == "好的" {
+			windowAgent = true
+		}
+	}
+	if !windowUser || !windowAgent {
+		t.Fatalf("module exchange should be recorded under [演示群]: user=%v agent=%v entries=%+v", windowUser, windowAgent, k.info.ActiveEntries())
 	}
 }
