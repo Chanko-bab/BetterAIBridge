@@ -121,9 +121,14 @@ func TestDirectEmotionEventCancelsRamp(t *testing.T) {
 }
 
 func TestBraEvalPromptCalibratesBandDistribution(t *testing.T) {
-	for _, want := range []string{"2–3 是常规档", "优先给 2 或 3", "1 只用于轻微", "4–5"} {
+	for _, want := range []string{"正数=升高，负数=降低", "1 轻微，2–3 常规，4–5 强烈", "下降项给 4–5 档", "由系统处理"} {
 		if !strings.Contains(braEvalSystem, want) {
 			t.Fatalf("braEvalSystem missing calibration text %q", want)
+		}
+	}
+	for _, banned := range []string{"绝对值和", "灵敏度", "额度", "不超过 8", "截掉"} {
+		if strings.Contains(braEvalSystem, banned) {
+			t.Fatalf("braEvalSystem should leave calculation to code; found %q", banned)
 		}
 	}
 }

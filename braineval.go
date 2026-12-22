@@ -16,9 +16,8 @@ import (
 
 // 小脑情绪裁判（BrainEval）：读完一段对话，判断它让「我」的情绪往哪走。
 //
-// 它不写情绪状态，只给建议；第一阶段跑阴影模式——算出来、记下来、写一条
-// 调试事件，但不改 state。这样能先看「模型判的和正则判的差多少」，再决定
-// 要不要真的接线。
+// 它只选方向和档位，数值换算、合计上限与生效由代码完成；默认接线写入情绪。
+// shadow 仍可显式打开，只做预览与记录，不改 state。
 const (
 	braEvalSchema          = 1
 	braEvalMaxBandTotal    = 8 // 一轮里所有情绪档位绝对值之和的上限
@@ -38,25 +37,19 @@ var braEvalBandUnits = map[int]float64{1: 100, 2: 500, 3: 900, 4: 1800, 5: 2700}
 // 理智档位换成「点」：±2/±4/±6/±8/±10，再乘人格的理智灵敏度。
 var braEvalReasonPoints = map[int]float64{1: 2, 2: 4, 3: 6, 4: 8, 5: 10}
 
-const braEvalSystem = `你是一个情绪判断器，只为同一个角色服务。你不扮演角色，不写对话。
-你收到的是：这个角色的人格节选、她现在的情绪读数、最近发生的事、以及这一轮对话（可能有一句，也可能有几轮）。
-请判断：这一轮对话让她哪些情绪往哪走、走多少，以及理智往哪走；按整轮合起来算，不要逐句叠加。
+const braEvalSystem = `你是情绪判断器。只判断这一轮对话让角色的情绪和理智往哪走；不扮演角色，不写对话，不计算数值。
 
-规则：
-- 只判断「被影响」的方向和强度，不重设绝对值；没波动就输出空的 changes。
-- 情绪只能用这 12 个键：快乐 joy、爱意 love、自豪 pride、愤怒 anger、焦虑 anxiety、恐惧 fear、悲伤 sadness、内疚 shame、厌恶 disgust、嫉妒 envy、惊讶 surprise、困惑 confusion。
-- 每个键给整数档 1–5（正数=升高，负数=降低）：1 只用于轻微、低强度的波动；2–3 是常规档，普通事件请优先给 2 或 3；4–5 强弱档只用于确实强烈、非常在意的情绪，不要为了表现而轻易给 4–5 档。
-- 同一轮里既有情绪升高、又有情绪下降时，下降项是冲突中被压下去的一方，不能只给 1–2 档，至少给 4 档（4 或 5 档）。轻的负档会被灵敏度和额度截掉，看起来就会像只升不降。
-- 一轮里所有情绪档位的绝对值加起来不超过 8，冲突回合优先保证下降项的 4–5 档，其余项让出额度；大多数日常回合用 1–3 档，只有真正在意的事才给 4–5 档。
-- 示例：普通聊天或小进展给 1~2 档；明确被夸、被冷落等给 2~3 档；强烈争吵或重大打击才给 4~5 档。
-- 理智 reason 给整数 −3…+3（负数=更乱、更正数=更稳）。
-- why 写一句不超过 20 字的理由，只给开发者看。
-- line 可选：只有她会有明显的自我感受时才写一句不超过 40 字的第一人称内心话；称呼对方用「对方」，不要出现「你/您/她/他/TA」，不要出现数字。
-- reflect：只有当本轮最后一次是「智能体说」、且已经 2 分钟没人回时才写 true，其余一律 false。
-- 只输出一个 JSON 对象，不要标题、不要解释、不要代码块之外的字。
+情绪只能从这 12 个键里选：
+快乐 joy、爱意 love、自豪 pride、愤怒 anger、焦虑 anxiety、恐惧 fear、悲伤 sadness、内疚 shame、厌恶 disgust、嫉妒 envy、惊讶 surprise、困惑 confusion。
+每个键只填一个整数档：正数=升高，负数=降低；1 轻微，2–3 常规，4–5 强烈。按整轮一起判断，不逐句叠加；没有波动就不写。
+同一轮有升有降时，下降项给 4–5 档。
 
-输出格式：
-{"changes":{"anger":2},"reason":-1,"why":"被直接否定","line":"他又这样说，我不太想接话。"}`
+理智只填一个整数档 reason：−3…+3，负数=更乱，正数=更稳。
+why：不超过 20 字的理由，只给开发者看。
+line：可选；有明显自我感受时写一句不超过 40 字的第一人称内心话。用「对方」，不要出现你/您/她/他/TA，不要数字。
+reflect：只有本轮最后一次是智能体说、且已经 2 分钟没人回时才写 true，否则 false。
+
+只输出一个 JSON 对象，不要标题和解释。换算与合计上限由系统处理。`
 
 type braEvalResult struct {
 	Changes map[string]int `json:"changes"`
@@ -120,7 +113,7 @@ func (b *BraEval) Enabled() bool {
 	return b.enabled || b.settings.Enabled
 }
 
-// Shadow 为 true 时评估只算不写；配置默认就是 true。
+// Shadow 为 true 时评估只算不写；现在默认 false（接线）。
 func (b *BraEval) Shadow() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -128,11 +121,11 @@ func (b *BraEval) Shadow() bool {
 }
 
 // Writing 表示这一轮的评估结果会真的写进情绪：
-// 配置里 enabled=true 且 shadow=false，两者缺一都只算不写。
+// 智能体进程由 EnableBrainEval(true) 打开（或配置 enabled=true），且 shadow=false。
 func (b *BraEval) Writing() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.settings.Enabled && !b.settings.Shadow
+	return (b.enabled || b.settings.Enabled) && !b.settings.Shadow
 }
 
 // DebugView is a read-only snapshot for the emotion debug card.
@@ -148,9 +141,9 @@ func (b *BraEval) DebugView() map[string]any {
 		last = cp
 	}
 	return map[string]any{
-		"enabled":        b.settings.Enabled,
+		"enabled":        b.enabled || b.settings.Enabled,
 		"shadow":         b.settings.Shadow,
-		"writing":        b.settings.Enabled && !b.settings.Shadow,
+		"writing":        (b.enabled || b.settings.Enabled) && !b.settings.Shadow,
 		"processEnabled": b.enabled,
 		"calls":          b.state.Calls,
 		"failures":       b.state.Failures,

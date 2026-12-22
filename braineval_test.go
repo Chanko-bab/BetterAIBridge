@@ -64,7 +64,7 @@ func TestParseBraEvalConflictDecreaseFloor(t *testing.T) {
 	if res.Changes["anxiety"] != -1 || res.Changes["sadness"] != -2 {
 		t.Fatalf("all-fall round must not trigger conflict floor: %v", res.Changes)
 	}
-	if !strings.Contains(braEvalSystem, "至少给 4 档") {
+	if !strings.Contains(braEvalSystem, "下降项给 4–5 档") {
 		t.Fatal("brain-eval prompt lost conflict rule")
 	}
 }
@@ -139,11 +139,42 @@ func TestApplyBandsNegativeDecreasesEmotion(t *testing.T) {
 	}
 }
 
+// 真实循环里：进程打开评估、shadow 关闭时，模型的选档会真正写进情绪；
+// 换算/过渡/上限都由代码完成，模型只给 changes。
+func TestEvaluateRoundWritesEmotionWhenWired(t *testing.T) {
+	k, _ := newToolTestKernel(t,
+		chatTextResponse(`{"changes":{"joy":2},"reason":1,"why":"被夸奖"}`),
+	)
+	k.EnableBrainEval(true)
+	if k.brainEval.Shadow() || !k.brainEval.Writing() {
+		t.Fatalf("brain eval should be wired by default: shadow=%v writing=%v", k.brainEval.Shadow(), k.brainEval.Writing())
+	}
+	before, _ := k.emotion.DisplaySnapshot()
+	k.record(HubEvent{
+		At: time.Now().Format("2006-01-02 15:04"), Function: FuncChat,
+		Actor: ActorUser, Text: "你做得很好",
+	})
+	k.evaluateRound("round", []string{"[阿辰]：你做得很好。", "[我]：谢谢。"})
+	deadline := time.Now().Add(3 * time.Second)
+	for k.brainEval.Calls() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if k.brainEval.Calls() == 0 {
+		t.Fatal("brain eval was not called")
+	}
+	k.emotion.clock = func() time.Time { return time.Now().Add(2 * time.Second) }
+	_ = k.emotion.StateView()
+	after, _ := k.emotion.DisplaySnapshot()
+	if after["joy"] <= before["joy"] {
+		t.Fatalf("brain eval choice did not write emotion: joy %.1f -> %.1f", before["joy"], after["joy"])
+	}
+}
+
 func TestBraEvalRecordWritesLedger(t *testing.T) {
 	dir := t.TempDir()
 	b := NewBraEval(dir)
-	if !b.Shadow() {
-		t.Fatal("braineval must start in shadow mode")
+	if b.Shadow() {
+		t.Fatal("braineval should be wired (shadow off) by default")
 	}
 	res := braEvalResult{Changes: map[string]int{"anger": 2}, Reason: -1, Why: "被否定", Line: "他又这样说。"}
 	b.Record(7, "user", "阿辰", "你真笨", res, []braEvalEffect{{Key: "anger", Band: 2, Before: 10, After: 11.5}}, 8.5)
@@ -158,7 +189,7 @@ func TestBraEvalRecordWritesLedger(t *testing.T) {
 	if err := json.Unmarshal(raw, &st); err != nil {
 		t.Fatal(err)
 	}
-	if st.LastSeq != 7 || !st.Shadow {
+	if st.LastSeq != 7 || st.Shadow {
 		t.Fatalf("state: %+v", st)
 	}
 	logRaw, err := os.ReadFile(filepath.Join(dir, "entity", "state", "braineval.jsonl"))

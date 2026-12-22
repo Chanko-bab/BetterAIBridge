@@ -2,16 +2,18 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
-// 配置默认关闭写入、默认阴影；文件不存在也要自动补一份。
+// 配置默认由进程开关接线、shadow=false；文件不存在也要自动补一份。
 func TestMindConfigDefaultsAndRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	cfg := loadMindConfig(dir)
-	if cfg.Enabled || !cfg.Shadow {
-		t.Fatalf("默认应为 enabled=false shadow=true，实得 %+v", cfg)
+	if cfg.Enabled || cfg.Shadow {
+		t.Fatalf("默认应为 enabled=false shadow=false，实得 %+v", cfg)
 	}
 	if _, err := os.Stat(mindConfigPath(dir)); err != nil {
 		t.Fatalf("默认配置应落盘: %v", err)
@@ -35,8 +37,32 @@ func TestMindConfigBadJSONFallsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := loadMindConfig(dir)
-	if cfg.Enabled != false || cfg.Shadow != true {
+	if cfg.Enabled != false || cfg.Shadow != false {
 		t.Fatalf("坏配置应退回默认，实得 %+v", cfg)
+	}
+}
+
+// 旧版默认（enabled=false shadow=true）迁移成接线；显式阴影配置保持只读。
+func TestMindConfigLegacyShadowMigratesToWriting(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(mindConfigPath(dir)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mindConfigPath(dir), []byte(`{"enabled":false,"shadow":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadMindConfig(dir); got.Shadow {
+		t.Fatalf("legacy shadow default should migrate: %+v", got)
+	}
+	raw, err := os.ReadFile(mindConfigPath(dir))
+	if err != nil || !strings.Contains(string(raw), `"shadow": false`) {
+		t.Fatalf("migrated config not saved: %s %v", raw, err)
+	}
+	if err := os.WriteFile(mindConfigPath(dir), []byte(`{"enabled":true,"shadow":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadMindConfig(dir); !got.Shadow {
+		t.Fatalf("explicit shadow config must stay: %+v", got)
 	}
 }
 
@@ -90,18 +116,22 @@ func TestApplyBandsRespectsRoundCap(t *testing.T) {
 	}
 }
 
-// 配置打开才算「会写」。
+// 进程开关打开 + shadow=false 才会写；旧配置 enabled=false 不再拦接线。
 func TestBrainEvalWritingNeedsConfig(t *testing.T) {
 	dir := t.TempDir()
 	b := NewBraEval(dir)
 	if b.Writing() {
-		t.Fatal("默认不该写")
+		t.Fatal("未打开进程开关时不该写")
 	}
-	b.SetSettings(mindConfig{Enabled: true, Shadow: true})
+	b.enabled = true
+	if !b.Writing() {
+		t.Fatal("进程开关打开 + shadow=false 应接线写入")
+	}
+	b.SetSettings(mindConfig{Shadow: true})
 	if b.Writing() {
 		t.Fatal("阴影模式不该写")
 	}
-	b.SetSettings(mindConfig{Enabled: true, Shadow: false})
+	b.SetSettings(mindConfig{Shadow: false})
 	if !b.Writing() {
 		t.Fatal("开写模式应允许写")
 	}
