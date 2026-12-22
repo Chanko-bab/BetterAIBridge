@@ -23,7 +23,7 @@ func sampleAgent() Agent {
 func TestBuildPromptLayerOrder(t *testing.T) {
 	now := time.Date(2026, 11, 19, 23, 5, 0, 0, time.Local)
 	p := BuildPrompt(sampleAgent(), "        # 我是谁\n\n我是小兰。", "11 月 18 日 聊了工作。", "我有点开心。", now)
-	want := []string{"system", "strict", "closing", "persona", "relation", "time", "mood", "memory"}
+	want := []string{"system", "strict", "closing", "persona", "relation", "memory"}
 	got := p.LayerIDs()
 	if len(got) != len(want) {
 		t.Fatalf("layers = %v", got)
@@ -38,8 +38,6 @@ func TestBuildPromptLayerOrder(t *testing.T) {
 		"我叫小兰。",
 		"对方是阿辰，我把对方当作搭档。",
 		"说出口的时候，我叫对方「您」。",
-		"2026 年 11 月 19 日，星期四，夜晚 11 点 05 分。",
-		"# 此刻\n我有点开心。",
 		"# 我记得的最近\n11 月 18 日 聊了工作。",
 		"每个功能就是一个窗口",
 		"[时间][模组][功能][对象]：正文",
@@ -57,6 +55,7 @@ func TestBuildPromptLayerOrder(t *testing.T) {
 		"# 能做与不能做", "不能做的：上网、查资料",
 		"# 说话规矩", "动作只放在全角〖〗里", "不超过 8 个字",
 		"# 所在场景", "# 身体\n", "# 对方现在的状态",
+		"# 现在\n2026 年 11 月 19 日", "# 此刻\n我有点开心。",
 		"# 信息统筹\n最近发生的事，按时间顺序：",
 	} {
 		if strings.Contains(p.System, bad) {
@@ -100,8 +99,8 @@ func TestBuildPromptSkipsEmptyLayers(t *testing.T) {
 	if strings.Contains(p.System, "# 我和对方") {
 		t.Fatalf("empty relation block leaked:\n%s", p.System)
 	}
-	if !strings.Contains(p.System, "上午 9 点 00 分") {
-		t.Fatalf("time block wrong:\n%s", p.System)
+	if strings.Contains(p.System, "# 现在\n") || strings.Contains(p.System, "上午 9 点 00 分") {
+		t.Fatalf("retired time block came back:\n%s", p.System)
 	}
 }
 
@@ -190,9 +189,9 @@ func TestBuildPromptHasNoResidentPresenceLayer(t *testing.T) {
 			t.Fatalf("状态行为规范泄漏进 system（%q）:\n%s", needle, p.System)
 		}
 	}
-	for _, needle := range []string{"距离上一次说话已经 5 小时。", "这是重新打开后的第一句话"} {
-		if !strings.Contains(p.System, needle) {
-			t.Fatalf("system missing %q:\n%s", needle, p.System)
+	for _, needle := range []string{"距离上一次说话已经 5 小时。", "这是重新打开后的第一句话", "# 现在\n"} {
+		if strings.Contains(p.System, needle) {
+			t.Fatalf("retired time layer %q came back:\n%s", needle, p.System)
 		}
 	}
 
@@ -314,10 +313,13 @@ func TestPromptMarkdownIsReadable(t *testing.T) {
 	now := time.Date(2026, 11, 19, 23, 5, 0, 0, time.Local)
 	p := BuildPrompt(sampleAgent(), "# 我是谁\n我是小兰。", "", "", now)
 	md := p.Markdown("小兰（xiaolan）")
-	for _, needle := range []string{"# 提示词预览：小兰（xiaolan）", "## 人格 ·", "## 现在 ·", "总字数："} {
+	for _, needle := range []string{"# 提示词预览：小兰（xiaolan）", "## 人格 ·", "## 我和对方 ·", "总字数："} {
 		if !strings.Contains(md, needle) {
 			t.Fatalf("markdown missing %q:\n%s", needle, md)
 		}
+	}
+	if strings.Contains(md, "## 现在 ·") || strings.Contains(md, "## 此刻 ·") {
+		t.Fatalf("retired dynamic layers came back:\n%s", md)
 	}
 }
 
@@ -456,9 +458,14 @@ func TestSelfNarrationBanAndActiveBodyHelper(t *testing.T) {
 		t.Fatalf("body condition must sit before closing and before block 2: body=%d closing=%d persona=%d (%v)", bodyIdx, closingIdx, personaIdx, active.LayerIDs())
 	}
 	// 旧条件与上下文不因 helper 丢失。
-	for _, id := range []string{"drive", "hints", "persona", "relation", "time", "mood"} {
+	for _, id := range []string{"drive", "persona", "relation"} {
 		if promptLayerIndex(active, id) < 0 {
 			t.Fatalf("helper dropped layer %q: %v", id, active.LayerIDs())
+		}
+	}
+	for _, id := range []string{"hints", "time", "mood"} {
+		if promptLayerIndex(active, id) >= 0 {
+			t.Fatalf("retired layer %q came back: %v", id, active.LayerIDs())
 		}
 	}
 	if active.Chars != runeLen(active.System) {

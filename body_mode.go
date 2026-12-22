@@ -392,6 +392,7 @@ func (k *Kernel) BodyConditionPrompt() string {
 		}
 	}
 	b.WriteString("需要做动作时，在 [身体] 窗口（调用 body 工具）提交一个目标动作；动作名只能从上面的列表里选。系统会校验后再让身体执行，提交会记入信息统筹；没有合适的动作就不做，不要勉强。你提交的是目标动作，不是内部形名或形 id。一次只提交一个动作。\n")
+	b.WriteString("做动作不等于回话：收到对方的话时仍要在 [对话] 里正常回复，body 工具不能代替你开口；不要连续只提交身体动作而不说话。\n")
 	return strings.TrimSpace(b.String())
 }
 

@@ -112,8 +112,8 @@ func TestFullySpokenReplyIsPersistedOnce(t *testing.T) {
 	}
 }
 
-// 「刚刚」提示只进下一轮一次：用过即清。
-func TestHintLayerInjectedOnce(t *testing.T) {
+// "刚刚" 提示层已退出提示词；被打断仍记事件，但不再注入。
+func TestHintLayerRetired(t *testing.T) {
 	var bodies []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -148,33 +148,30 @@ func TestHintLayerInjectedOnce(t *testing.T) {
 	if len(bodies) != 2 {
 		t.Fatalf("请求次数 = %d", len(bodies))
 	}
-	if !strings.Contains(bodies[0], "# 刚刚") || !strings.Contains(bodies[0], "上一句话还没说完") {
-		t.Fatalf("第一轮没有带上刚刚提示：%s", bodies[0])
-	}
-	if strings.Contains(bodies[1], "# 刚刚") {
-		t.Fatalf("第二轮不应重复刚刚提示：%s", bodies[1])
+	for i, body := range bodies {
+		if strings.Contains(body, "# 刚刚") {
+			t.Fatalf("第 %d 轮不应再出现刚刚提示：%s", i+1, body)
+		}
 	}
 }
 
-// 条件提示层的顺序：驱动之后、收束句之前（"刚刚"仍早于"此刻"）；
-// 没有提示时整层消失。收束句之后才是生成块与动态上下文。
-func TestHintsLayerSitsBetweenDriveAndMood(t *testing.T) {
+// 只保留 初见 与 念头（drive）；旧的 现在/此刻/刚刚 都不再进入提示词。
+func TestRetiredDynamicLayersAbsent(t *testing.T) {
 	now := time.Date(2026, 11, 29, 20, 0, 0, 0, time.Local)
 	a := Agent{Name: "小兰", UserNickname: "阿辰", Relation: "搭档"}
 	p := BuildPromptWithHints(a, "我是小兰。", "", "我有点开心。", "", "", "有点想找你说说话。",
 		[]string{"我上一句话还没说完，被打断了。"}, nil, now)
 	ids := p.LayerIDs()
-	want := []string{"system", "strict", "drive", "hints", "closing", "persona", "relation", "time", "mood"}
+	want := []string{"system", "strict", "drive", "closing", "persona", "relation"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("层顺序 = %v，期望 %v", ids, want)
 	}
-	if !strings.Contains(p.System, "# 刚刚") || !strings.Contains(p.System, "被打断") {
-		t.Fatalf("缺刚刚层：%s", p.System)
+	if !strings.Contains(p.System, "# 现在想干什么") {
+		t.Fatalf("念头层应保留：%s", p.System)
 	}
-	without := BuildPromptWithDrive(a, "我是小兰。", "", "", "", "", "", nil, now)
-	for _, id := range without.LayerIDs() {
-		if id == "hints" {
-			t.Fatal("没有提示时不该出现刚刚层")
+	for _, banned := range []string{"# 刚刚", "# 此刻", "# 现在\n", "被打断"} {
+		if strings.Contains(p.System, banned) {
+			t.Fatalf("旧动态层 %q 不应再出现：%s", banned, p.System)
 		}
 	}
 }

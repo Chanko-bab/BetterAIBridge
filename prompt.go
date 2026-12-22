@@ -170,7 +170,6 @@ func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string,
 	mood = trimRunes(strings.TrimSpace(mood), moodBudgetRunes)
 	recall = tailRunes(strings.TrimSpace(recall), recallBudgetRunes)
 	drive = trimRunes(strings.TrimSpace(drive), driveBudgetRunes)
-	hintBody := hintsBlock(hints)
 
 	// 提示块1：系统与功能说明 → 严格表达约束 → 条件提示 → 收束句。
 	// 调用方追加的条件（场景、主动机身体等）走 Prompt.AppendCondition /
@@ -180,7 +179,6 @@ func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string,
 		newLayer(promptLayerStrict, "表达约束", selfNarrationBanBlock()),
 		newLayer("firstmeet", "初见", firstMeet),
 		newLayer("drive", "现在想干什么", driveBlock(drive)),
-		newLayer("hints", "刚刚", hintBody),
 		newLayer(promptLayerClosing, "收束", closingSentenceBlock()),
 	}
 	// 提示块2：生成的人格与关系内容，原样保留，不重写。
@@ -192,9 +190,7 @@ func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string,
 	// 旧 "# 所在场景" 已退出，由 [场景] 条件提示替代；自动机不再有常驻身体提示，
 	// 主动机条件走 WithActiveBody；body 参数仅为旧调用方保留为隔离的记录块。
 	post = append(post,
-		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
 		newLayer("body", "近来的身体记录", bodyBlock(body)),
-		newLayer("mood", "此刻", moodBlock(mood)),
 		newLayer("hub", "信息统筹记录", hubBlock(hub)),
 		newLayer("summary", "最近摘要", summaryBlock(summary)),
 		newLayer("mine", "我的记忆", mineBlock(mine)),

@@ -119,7 +119,7 @@ func TestBuildPromptAddsRecallLayer(t *testing.T) {
 	ids := strings.Join(p.LayerIDs(), ",")
 	// 旧记忆/回忆块独立保留在上下文区（收束句与生成块之后），不再有旧的
 	// ability/rules 层；recall 必须仍在，且不回到系统与功能说明里。
-	if !strings.Contains(ids, "time,recall") {
+	if !strings.HasSuffix(ids, "relation,recall") {
 		t.Fatalf("recall 层位置不对：%s", ids)
 	}
 	if strings.Contains(ids, "ability") || strings.Contains(ids, "rules") {

@@ -595,10 +595,25 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	}
 	toolOutcome, toolErr := k.runAgentToolCalls(result.ToolCalls, now)
 	reply := strings.TrimSpace(result.Content)
+	// An active-machine body call is only a side effect: it must not swallow the
+	// chat reply for this user message. If the model returned only the body tool
+	// call, ask once more for plain speech, with no tools offered.
+	if reply == "" && toolOutcome.BodyCalls > 0 {
+		follow, ferr := callChatCompletion(ctx, cfg, prompt.System, []ChatMessage{{
+			Role: "user", At: now.Format(time.RFC3339),
+			Content: "（身体动作已经提交。现在只用说话回复对方，不要再调用工具；身体动作不能代替回话。）",
+		}})
+		if ferr != nil {
+			return ChatReply{}, fmt.Errorf("身体动作已提交，但回话失败：%w", ferr)
+		}
+		reply = strings.TrimSpace(follow)
+	}
 	if reply == "" {
+		if toolOutcome.BodyCalls > 0 {
+			return ChatReply{}, errors.New("身体动作已提交，但模型没有回话")
+		}
 		if toolOutcome.executed() > 0 {
-			// 纯工具回合：只写功能窗口事件（[查询] / [身体]），没有聊天气泡，
-			// 也不强行二次召唤模型。
+			// 纯查询/回忆工具回合：只写功能窗口事件，没有聊天气泡。
 			return ChatReply{Mode: toolOutcome.replyMode()}, nil
 		}
 		if toolErr != nil {

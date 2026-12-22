@@ -92,7 +92,7 @@ func bodyToolDefinition(actions []BodyActionInfo) map[string]any {
 		"type": "function",
 		"function": map[string]any{
 			"name":        toolNameBody,
-			"description": hint + "只能在主动机模式使用；系统会校验并让化身执行，同时把这条目标动作记入 [身体] 窗口。",
+			"description": hint + "只能在主动机模式使用；系统会校验并让化身执行，同时把这条目标动作记入 [身体] 窗口。做动作不等于回话：仍要在对话里回复对方。",
 			"parameters": map[string]any{
 				"type":       "object",
 				"properties": map[string]any{"action": actionProp},
