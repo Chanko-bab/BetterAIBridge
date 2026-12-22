@@ -10,6 +10,8 @@
  * 不再用 BroadcastChannel（真实 Wails 两 WebView2 间不可靠）。
  */
 export type MirrorView = {scale: number; offsetX: number; offsetY: number};
+/** 捕线造成的整身显示位移，按模型绘制高度归一化（不在 coreModel 参数里）。 */
+export type MirrorCapture = {x: number; y: number};
 
 /** 主运行时某一帧更新/物理/嘴型都算完后的全参数快照。 */
 export type MirrorFrame = {
@@ -19,6 +21,8 @@ export type MirrorFrame = {
     /** coreModel 参数下标 → 最终值（与主窗口同一模型，参数顺序一致）。 */
     params: number[];
     view: MirrorView;
+    /** 旧帧可缺；缺省按 0 偏移排布。 */
+    capture?: MirrorCapture;
 };
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -31,7 +35,12 @@ export function isMirrorFrame(value: unknown, slug?: string): value is MirrorFra
     if (slug !== undefined && frame.slug !== slug) return false;
     if (!Array.isArray(frame.params) || !frame.params.every(finite)) return false;
     const view = frame.view;
-    return !!view && typeof view === "object" && finite(view.scale) && finite(view.offsetX) && finite(view.offsetY);
+    if (!view || typeof view !== "object" || !finite(view.scale) || !finite(view.offsetX) || !finite(view.offsetY)) return false;
+    if (frame.capture !== undefined) {
+        const capture = frame.capture;
+        if (!capture || typeof capture !== "object" || !finite(capture.x) || !finite(capture.y)) return false;
+    }
+    return true;
 }
 
 /**

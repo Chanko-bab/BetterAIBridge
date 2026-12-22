@@ -54,6 +54,8 @@ export interface Space {
     setRefresh(fn: () => void): void;
     baseX(): number;
     baseY(): number;
+    /** 提线捕线造成的整身位移，按当前绘制高度归一化（供独立窗原样跟手）。 */
+    captureOffset(): {x: number; y: number};
     metrics(): {w: number; h: number; sx: number; sy: number; cw: number; ch: number; baseX: number; baseY: number};
 }
 
@@ -117,6 +119,15 @@ export function createSpace(deps: SpaceDeps): Space {
         tetherOffsetY = (0.5 - y) * 2;
     };
 
+    const captureOffset = (): {x: number; y: number} => {
+        const r = headRegion();
+        const drawnH = Math.max(1, model.height || 1);
+        return {
+            x: (tetherOffsetX * (r.w / 2)) / drawnH,
+            y: (tetherOffsetY * (r.h / 2)) / drawnH,
+        };
+    };
+
     const applySize = (width: number) => {
         // 画布宽 = 舞台宽；画布高 = 模型绘制高（Pixi model.height 已乘缩放），
         // 模型多高画布多高，页面竖向滚动。「大小」只作为模型缩放倍率，在 fit() 里应用
@@ -154,6 +165,7 @@ export function createSpace(deps: SpaceDeps): Space {
         },
         baseX: () => baseX,
         baseY: () => baseY,
+        captureOffset,
         metrics() {
             return {
                 w: model.width,

@@ -26,6 +26,8 @@ export function mirrorPlacement(input: {
     baseWidth: number;
     baseHeight: number;
     view: {scale: number; offsetX: number; offsetY: number};
+    /** 捕线造成的整身位移（按绘制高度归一化）；缺省 0。 */
+    capture?: {x: number; y: number};
 }): MirrorPlacement {
     const w = Math.max(1, Number(input.windowWidth) || 1);
     const h = Math.max(1, Number(input.windowHeight) || 1);
@@ -39,15 +41,20 @@ export function mirrorPlacement(input: {
     const offsetY = Number.isFinite(rawY) ? Math.max(-100, Math.min(100, rawY)) : 0;
     const fit = Math.max(w / bw, h / bh) * MIRROR_FIT_RATIO;
     const scale = Math.max(0.01, fit * viewScale);
+    const rawCapX = Number(input.capture?.x);
+    const rawCapY = Number(input.capture?.y);
+    const capX = Number.isFinite(rawCapX) ? Math.max(-1, Math.min(1, rawCapX)) : 0;
+    const capY = Number.isFinite(rawCapY) ? Math.max(-1, Math.min(1, rawCapY)) : 0;
+    const drawnH = bh * scale;
     // 顶边 = offsetY（与主舞台明确可调的上下位移同义）；底边放到 drawnH+offsetY，超过窗口的部分裁掉。
-    return {scale, x: w / 2 + offsetX, y: bh * scale + offsetY};
+    return {scale, x: w / 2 + offsetX + capX * drawnH, y: drawnH + offsetY + capY * drawnH};
 }
 
 export type MirrorModelHandle = {
     /** 模型参数总数（与主窗口同一模型时应一致；不一致的帧会被忽略）。 */
     readonly paramCount: number;
     /** 写入一帧最终参数并（若给了 view）重排；首帧成功后才把画布显现。 */
-    applyFrame(params: readonly number[], view?: ViewSettings): boolean;
+    applyFrame(params: readonly number[], view?: ViewSettings, capture?: {x: number; y: number}): boolean;
     dispose(): void;
 };
 
@@ -91,6 +98,9 @@ export async function mountMirrorModel(opts: {
         idleMotion: opts.initialView?.idleMotion ?? true,
     };
     let latest: number[] | null = null;
+    let capture = {x: 0, y: 0};
+    let lastW = 0;
+    let lastH = 0;
     let disposed = false;
     let shown = false;
 
@@ -102,16 +112,20 @@ export async function mountMirrorModel(opts: {
         if (disposed) return;
         // getBoundingClientRect 保留小数 CSS px（高 DPI/125% 时比 clientWidth 更准确，避免边缘露缝）。
         const rect = opts.host.getBoundingClientRect();
-        const w = Math.max(1, rect.width || opts.host.clientWidth);
-        const h = Math.max(1, rect.height || opts.host.clientHeight);
-        try {
-            app.renderer.resize(w, h);
-        } catch {
-            // 渲染器还没就绪时下一帧再算
+        const w = Math.max(1, Math.round((rect.width || opts.host.clientWidth) * 100) / 100);
+        const h = Math.max(1, Math.round((rect.height || opts.host.clientHeight) * 100) / 100);
+        if (w !== lastW || h !== lastH) {
+            lastW = w;
+            lastH = h;
+            try {
+                app.renderer.resize(w, h);
+            } catch {
+                // 渲染器还没就绪时下一帧再算
+            }
+            canvas.style.width = `${w}px`;
+            canvas.style.height = `${h}px`;
         }
-        canvas.style.width = `${w}px`;
-        canvas.style.height = `${h}px`;
-        const p = mirrorPlacement({windowWidth: w, windowHeight: h, baseWidth, baseHeight, view});
+        const p = mirrorPlacement({windowWidth: w, windowHeight: h, baseWidth, baseHeight, view, capture});
         model.scale.set(p.scale);
         model.position.set(p.x, p.y);
     };
@@ -136,9 +150,10 @@ export async function mountMirrorModel(opts: {
         get paramCount() {
             return paramCount;
         },
-        applyFrame(params, nextView) {
+        applyFrame(params, nextView, nextCapture) {
             if (disposed || !params || params.length === 0 || params.length !== paramCount) return false;
             latest = Array.from(params);
+            let changed = false;
             if (nextView) {
                 const next = {
                     scale: nextView.scale,
@@ -146,11 +161,21 @@ export async function mountMirrorModel(opts: {
                     offsetY: nextView.offsetY,
                     idleMotion: nextView.idleMotion !== false,
                 };
-                const changed = next.scale !== view.scale || next.offsetX !== view.offsetX
+                changed = next.scale !== view.scale || next.offsetX !== view.offsetX
                     || next.offsetY !== view.offsetY || next.idleMotion !== view.idleMotion;
                 view = next;
-                // 正常镜像帧的 view 不会变：不要每帧重设 renderer/模型 transform（大窗时很贵，也易抖动）。
-                if (changed) place();
+            }
+            if (nextCapture) {
+                const nx = Number.isFinite(Number(nextCapture.x)) ? Math.max(-1, Math.min(1, Number(nextCapture.x))) : 0;
+                const ny = Number.isFinite(Number(nextCapture.y)) ? Math.max(-1, Math.min(1, Number(nextCapture.y))) : 0;
+                if (nx !== capture.x || ny !== capture.y) {
+                    capture = {x: nx, y: ny};
+                    changed = true;
+                }
+            }
+            // 正常镜像帧的 view 不变；只有捕线整身位移每帧变，只重设模型 transform，不重复 resize。
+            if (changed) {
+                place();
             }
             if (!shown) {
                 shown = true;

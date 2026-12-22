@@ -92,6 +92,8 @@ export interface Live2DStageHandle {
     setDisplayFrameSink(sink: ((params: number[]) => void) | null): void;
     /** 当前显示设置（大小/左右/上下/微动）；镜像端据此排布，不参与模拟。 */
     currentView(): ViewSettings;
+    /** 捕线造成的整身显示位移，按绘制高度归一化；不是 coreModel 参数，须随帧额外镜像。 */
+    displayOffset(): {x: number; y: number};
     /**
      * 独立窗开着但主窗口被隐藏/最小化/被完全遮挡、rAF 停摆时的兜底推进：
      * 若真实帧已停超过阈值，就用同一个 internal.update 手动推进这一帧（唯一运行时不变，

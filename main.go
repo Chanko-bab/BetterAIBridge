@@ -317,11 +317,17 @@ func runSelector(st *Store, autoAgents bool) error {
 		winW, winH := createWindowSize(workW, workH)
 		debugLog(st, "openCreate: window %dx%d (work area %dx%d)", winW, winH, workW, workH)
 		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Title:            "新建智能体",
-			Width:            winW,
-			Height:           winH,
-			Frameless:        true,
-			DisableResize:    true,
+			Title:         "新建智能体",
+			Width:         winW,
+			Height:        winH,
+			Frameless:     true,
+			DisableResize: true,
+			AlwaysOnTop:   true,
+			// 无边框默认会在获得焦点时画 Win11 圆角/Aero 阴影边（“点一下就变灰”）；
+			// 独立窗要纯透明无边框，装饰全关。
+			Windows: application.WindowsWindow{
+				DisableFramelessWindowDecorations: true,
+			},
 			BackgroundType:   application.BackgroundTypeTransparent,
 			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 			URL:              "/?mode=create",
@@ -754,6 +760,37 @@ func runAgent(st *Store, slug string) error {
 			URL:              "/?mode=live2d-mirror&slug=" + url.QueryEscape(slug),
 		})
 		w.SetPosition(winState.X, winState.Y)
+		// 叠层窗口：只有 Alt+左键才允许激活/选中；其他点击不让窗口变灰。
+		// 同时周期性重申 topmost（普通置顶不接管 Win+D/其它 topmost 的遮挡）。
+		var overlayHWND uintptr
+		application.InvokeSync(func() {
+			overlayHWND = uintptr(w.NativeWindow())
+			installLive2DOverlayWindow(overlayHWND)
+		})
+		w.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
+			application.InvokeSync(func() {
+				if h := uintptr(w.NativeWindow()); h != 0 {
+					overlayHWND = h
+					installLive2DOverlayWindow(h)
+				}
+			})
+		})
+		topmostStop := make(chan struct{})
+		var topmostStopOnce sync.Once
+		go func() {
+			t := time.NewTicker(1200 * time.Millisecond)
+			defer t.Stop()
+			for {
+				select {
+				case <-topmostStop:
+					return
+				case <-t.C:
+					if h := overlayHWND; h != 0 {
+						keepLive2DWindowTopmost(h)
+					}
+				}
+			}
+		}()
 		live2dWinMu.Lock()
 		live2dWin = w
 		live2dWinMu.Unlock()
@@ -786,6 +823,8 @@ func runAgent(st *Store, slug string) error {
 		w.OnWindowEvent(events.Common.WindowDidMove, func(*application.WindowEvent) { scheduleSave() })
 		w.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) { scheduleSave() })
 		w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+			topmostStopOnce.Do(func() { close(topmostStop) })
+			uninstallLive2DOverlayWindow(overlayHWND)
 			if saveTimer != nil {
 				saveTimer.Stop()
 			}

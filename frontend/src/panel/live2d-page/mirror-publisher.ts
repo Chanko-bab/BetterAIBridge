@@ -11,7 +11,8 @@
 import type {MirrorFrame} from "../../live2d/mirror-protocol";
 import type {Live2DStageHandle} from "../../live2d-stage";
 
-export type MirrorPublisherSource = Pick<Live2DStageHandle, "setDisplayFrameSink" | "currentView">;
+export type MirrorPublisherSource = Pick<Live2DStageHandle, "setDisplayFrameSink" | "currentView"> &
+    Partial<Pick<Live2DStageHandle, "displayOffset">>;
 
 export type MirrorPublisher = {
     /** 开始从该舞台收帧并发布；重复 attach 同一舞台幂等。 */
@@ -62,12 +63,18 @@ export function createMirrorPublisher(opts: MirrorPublisherOptions): MirrorPubli
     const publish = (params: number[]) => {
         if (!source || !params || params.length === 0) return;
         const view = source.currentView();
+        const rawOffset = source.displayOffset?.() || {x: 0, y: 0};
+        const capture = {
+            x: Number.isFinite(rawOffset.x) ? rawOffset.x : 0,
+            y: Number.isFinite(rawOffset.y) ? rawOffset.y : 0,
+        };
         const frame: MirrorFrame = {
             type: "frame",
             slug: opts.slug,
             seq: ++seq,
             params,
             view: {scale: view.scale, offsetX: view.offsetX, offsetY: view.offsetY},
+            capture,
         };
         if (inFlight) {
             // 仅保留最新完整快照；上一份尚未发出的中间帧被覆盖计数。

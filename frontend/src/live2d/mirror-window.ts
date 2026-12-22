@@ -132,7 +132,7 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
     };
     const applyToModel = (frame: MirrorFrame): boolean => {
         if (!model || modelFailed) return false;
-        const ok = model.applyFrame(frame.params, {...frame.view, idleMotion: initialView.idleMotion});
+        const ok = model.applyFrame(frame.params, {...frame.view, idleMotion: initialView.idleMotion}, frame.capture);
         if (ok) markFirstFrame(frame);
         return ok;
     };

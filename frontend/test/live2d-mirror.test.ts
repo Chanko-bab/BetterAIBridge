@@ -83,6 +83,8 @@ describe("O-09 镜像协议与布局", () => {
         expect(isMirrorFrame(ok, "other")).toBe(false);
         expect(isMirrorFrame({...ok, params: [0.1, Number.NaN]})).toBe(false);
         expect(isMirrorFrame({...ok, view: {scale: 1, offsetX: 0}})).toBe(false);
+        expect(isMirrorFrame({...ok, capture: {x: 0.2, y: -0.1}})).toBe(true);
+        expect(isMirrorFrame({...ok, capture: {x: 0.2, y: Number.NaN}})).toBe(false);
         expect(isMirrorFrame({type: "mirror-hello", slug: "xiaofeng"})).toBe(false);
         expect(isMirrorFrame(null)).toBe(false);
     });
@@ -121,6 +123,11 @@ describe("O-09 镜像协议与布局", () => {
         expect(Number.isFinite(bad.scale)).toBe(true);
         expect(bad.x).toBe(0.5);
         expect(bad.y).toBe(101);
+        // 捕线：整身位置偏移不在 coreModel 参数里，单独按绘制高度归一化后随帧传来。
+        const captured = mirrorPlacement({windowWidth: 360, windowHeight: 520, baseWidth: 720, baseHeight: 1040,
+            view: {scale: 1, offsetX: 0, offsetY: 0}, capture: {x: 0.1, y: -0.05}});
+        expect(captured.x).toBeCloseTo(180 + 0.1 * 1040 * captured.scale, 6);
+        expect(captured.y).toBeCloseTo(520 - 0.05 * 1040 * captured.scale, 6);
     });
 
     it("参数快照读写：全参数按下标对应；数量不符整帧忽略；缺 byIndex 时回退 byId", () => {
@@ -170,6 +177,9 @@ describe("O-09 镜像协议与布局", () => {
             currentView() {
                 return {scale: 1.25, offsetX: 3, offsetY: -4, idleMotion: true};
             },
+            displayOffset() {
+                return {x: 0.2, y: -0.1};
+            },
         };
         const publisher = createMirrorPublisher({
             slug: "xiaofeng",
@@ -186,7 +196,7 @@ describe("O-09 镜像协议与布局", () => {
         expect(sent).toHaveLength(1);
         expect(JSON.parse(sent[0].payload)).toMatchObject({
             type: "frame", slug: "xiaofeng", seq: 1, params: [1, 2, 3],
-            view: {scale: 1.25, offsetX: 3, offsetY: -4},
+            view: {scale: 1.25, offsetX: 3, offsetY: -4}, capture: {x: 0.2, y: -0.1},
         });
         // 上一帧在途：不发第二路并发，先把 seq2 留作最新待发。
         sink!([9, 9]);
@@ -325,7 +335,10 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         expect(mirrorRender).toContain("resizeObserver?.disconnect()");
         expect(mirrorRender).toContain("getBoundingClientRect()");
         expect(mirrorRender).toContain("Math.max(w / bw, h / bh)");
-        expect(mirrorRender).toContain("if (changed) place()");
+        expect(mirrorRender).toContain("if (changed) {");
+        expect(mirrorRender).toContain("nextCapture");
+        expect(mirrorRender).toContain("capX * drawnH");
+        expect(mirrorWindow).toContain("frame.capture");
         // 主窗口侧：发布端只挂 stage 的最终帧 sink（参数帧），不创建任何新运行时。
         const publisher = readSrc("panel/live2d-page/mirror-publisher.ts");
         expect(publisher).toContain("setDisplayFrameSink");

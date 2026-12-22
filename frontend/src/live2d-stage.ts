@@ -332,6 +332,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         currentView() {
             return {...view};
         },
+        displayOffset() {
+            return space.captureOffset();
+        },
         pumpMirrorWhileStalled() {
             if (shell.isDisposed() || probe.on()) return;
             const now = performance.now();
