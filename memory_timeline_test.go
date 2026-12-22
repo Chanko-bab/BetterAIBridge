@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -181,6 +184,48 @@ func TestMemoryTimelinePromptDoesNotBlockDuringCompression(t *testing.T) {
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMemoryTimelineCapacityConfigAndCascade(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "entity", "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"layerCapacity": map[string]int{MemoryToday: 1, MemoryRecent: 1}})
+	if err := os.WriteFile(filepath.Join(dir, "entity", "config", "memory.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local)
+	m := newMemoryTimeline(dir, Agent{Name: "小兰"})
+	if m.capacity[MemoryToday] != 1 || m.capacity[MemoryRecent] != 1 || m.capacity[MemoryEarlier] != defaultMemoryLayerCapacity[MemoryEarlier] {
+		t.Fatalf("capacity config = %+v", m.capacity)
+	}
+	m.fresh = false
+	m.state.Layers[MemoryToday] = []MemoryTimelineItem{
+		memItem("t1", "2026-12-22 10:00", "今天一"),
+		memItem("t2", "2026-12-22 10:01", "今天二"),
+	}
+	m.state.Layers[MemoryRecent] = []MemoryTimelineItem{memItem("r1", "2026-12-21 10:00", "最近旧")}
+	var targets []string
+	m.compress = func(ctx context.Context, dir string, agent Agent, items []MemoryTimelineItem, target string, now time.Time) (string, error) {
+		targets = append(targets, target)
+		return "压:" + items[0].Text, nil
+	}
+	if _, err := m.Reconcile(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(targets, ",") != MemoryRecent+","+MemoryEarlier {
+		t.Fatalf("cascade targets = %v", targets)
+	}
+	if got := m.state.Layers[MemoryToday]; len(got) != 1 || !strings.Contains(got[0].Text, "今天二") {
+		t.Fatalf("today = %+v", got)
+	}
+	if got := m.state.Layers[MemoryRecent]; len(got) != 1 || !strings.Contains(got[0].Text, "压:今天一") {
+		t.Fatalf("recent = %+v", got)
+	}
+	if got := m.state.Layers[MemoryEarlier]; len(got) != 1 || !strings.Contains(got[0].Text, "压:最近旧") {
+		t.Fatalf("earlier = %+v", got)
 	}
 }
 
