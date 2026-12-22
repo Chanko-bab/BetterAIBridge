@@ -52,7 +52,6 @@ export const showSettingsDetail = async (ctx: PanelCtx, reload: () => void): Pro
     };
 
     const stats = (mem?.stats as Record<string, any>) || {};
-    const digest = typeof mem?.digest === "string" ? (mem.digest as string).trim() : "";
     const reason = Math.round(Number(emo?.reason ?? 0));
     const style = String(emo?.style || "");
     const started = Boolean(emo?.started);
@@ -128,11 +127,6 @@ export const showSettingsDetail = async (ctx: PanelCtx, reload: () => void): Pro
                 </section>
             </div>
 
-            <section class="detail-band self-band">
-                <div class="band-head"><h3>自我档案</h3></div>
-                <p class="self-text">${digest ? esc(digest.slice(0, 600)) : "还没有摘要。"}</p>
-            </section>
-
             <section class="detail-band mem-band">
                 <div class="band-head"><h3>记忆</h3></div>
                 <p class="mem-line">
@@ -141,7 +135,7 @@ export const showSettingsDetail = async (ctx: PanelCtx, reload: () => void): Pro
                     <span>${fmtBytes(Number(stats.bytes || 0))}</span>
                     <span>${esc(String(stats.oldestDay || "—"))} → ${esc(String(stats.newestDay || "—"))}</span>
                 </p>
-                <p class="detail-sub">${digest ? "记忆按时间层压缩；越早越短，更早的只能通过回忆查。" : "记忆按时间层压缩；写入记忆的事件满额后才会进这里。"}</p>
+                <p class="detail-sub">记忆按时间层压缩；越早越短，更早的只能通过回忆查。</p>
             </section>
 
             ${debugSection()}

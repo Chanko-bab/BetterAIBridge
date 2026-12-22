@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseBraEvalClampsAndDropsUnknown(t *testing.T) {
@@ -21,8 +22,8 @@ func TestParseBraEvalClampsAndDropsUnknown(t *testing.T) {
 	if res.Changes["anger"] != 5 {
 		t.Fatalf("anger should clamp to 5, got %d", res.Changes["anger"])
 	}
-	if res.Changes["joy"] != -2 {
-		t.Fatalf("joy should stay -2, got %d", res.Changes["joy"])
+	if res.Changes["joy"] != -4 {
+		t.Fatalf("conflicting fall should be lifted to -4, got %d", res.Changes["joy"])
 	}
 	if _, ok := res.Changes["nope"]; ok {
 		t.Fatal("unknown key must be dropped")
@@ -36,6 +37,35 @@ func TestParseBraEvalClampsAndDropsUnknown(t *testing.T) {
 	// line 里有第二人称，整句丢弃。
 	if res.Line != "" {
 		t.Fatalf("line with 你 must be dropped, got %q", res.Line)
+	}
+}
+
+// 同一轮既有上升又有下降时，下降项（冲突中被压的一方）至少 4 档；4/5 保留；
+// 全是下降或全是上升时不触发冲突提升。
+func TestParseBraEvalConflictDecreaseFloor(t *testing.T) {
+	res, err := ParseBraEval(`{"changes":{"anxiety":-1,"joy":1,"love":1},"reason":0}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Changes["anxiety"] != -4 || res.Changes["joy"] != 1 || res.Changes["love"] != 1 {
+		t.Fatalf("conflict changes = %v", res.Changes)
+	}
+	res, err = ParseBraEval(`{"changes":{"anxiety":-5,"joy":1}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Changes["anxiety"] != -5 {
+		t.Fatalf("strong fall must stay -5: %v", res.Changes)
+	}
+	res, err = ParseBraEval(`{"changes":{"anxiety":-1,"sadness":-2}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Changes["anxiety"] != -1 || res.Changes["sadness"] != -2 {
+		t.Fatalf("all-fall round must not trigger conflict floor: %v", res.Changes)
+	}
+	if !strings.Contains(braEvalSystem, "至少给 4 档") {
+		t.Fatal("brain-eval prompt lost conflict rule")
 	}
 }
 
@@ -88,6 +118,24 @@ func TestPreviewBandsIgnoresHabitAndKeepsState(t *testing.T) {
 	again, _ := e.PreviewBands(map[string]int{"anger": 3}, 0)
 	if again[0].After != effects[0].After || again[0].Before != effects[0].Before {
 		t.Fatalf("habit leaked into preview: %+v vs %+v", effects[0], again[0])
+	}
+}
+
+func TestApplyBandsNegativeDecreasesEmotion(t *testing.T) {
+	e, err := NewEmotionEngine(t.TempDir(), "傲娇")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := e.state.Values["anxiety"]
+	effects, _ := e.ApplyBands(map[string]int{"anxiety": -4}, 0)
+	if len(effects) != 1 || effects[0].Band != -4 || effects[0].After >= effects[0].Before {
+		t.Fatalf("negative band effect = %+v", effects)
+	}
+	// ApplyBands uses a 1.5s linear transition; wait past it and confirm the target.
+	e.clock = func() time.Time { return time.Now().Add(2 * time.Second) }
+	_ = e.StateView()
+	if e.state.Values["anxiety"] >= before {
+		t.Fatalf("negative band did not lower anxiety: %v -> %v", before, e.state.Values["anxiety"])
 	}
 }
 

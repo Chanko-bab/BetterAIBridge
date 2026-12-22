@@ -46,7 +46,8 @@ const braEvalSystem = `你是一个情绪判断器，只为同一个角色服务
 - 只判断「被影响」的方向和强度，不重设绝对值；没波动就输出空的 changes。
 - 情绪只能用这 12 个键：快乐 joy、爱意 love、自豪 pride、愤怒 anger、焦虑 anxiety、恐惧 fear、悲伤 sadness、内疚 shame、厌恶 disgust、嫉妒 envy、惊讶 surprise、困惑 confusion。
 - 每个键给整数档 1–5（正数=升高，负数=降低）：1 只用于轻微、低强度的波动；2–3 是常规档，普通事件请优先给 2 或 3；4–5 强弱档只用于确实强烈、非常在意的情绪，不要为了表现而轻易给 4–5 档。
-- 一轮里所有情绪档位的绝对值加起来不超过 8；大多数日常回合用 1–3 档，只有真正在意的事才给 4–5 档。
+- 同一轮里既有情绪升高、又有情绪下降时，下降项是冲突中被压下去的一方，不能只给 1–2 档，至少给 4 档（4 或 5 档）。轻的负档会被灵敏度和额度截掉，看起来就会像只升不降。
+- 一轮里所有情绪档位的绝对值加起来不超过 8，冲突回合优先保证下降项的 4–5 档，其余项让出额度；大多数日常回合用 1–3 档，只有真正在意的事才给 4–5 档。
 - 示例：普通聊天或小进展给 1~2 档；明确被夸、被冷落等给 2~3 档；强烈争吵或重大打击才给 4~5 档。
 - 理智 reason 给整数 −3…+3（负数=更乱、更正数=更稳）。
 - why 写一句不超过 20 字的理由，只给开发者看。
@@ -234,6 +235,7 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 		return out, fmt.Errorf("判断结果不是 JSON: %w", err)
 	}
 	total := 0
+	hasRise, hasFall := false, false
 	for _, key := range emotionKeys {
 		band, ok := parsed.Changes[key]
 		if !ok {
@@ -248,6 +250,11 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 		if band == 0 {
 			continue
 		}
+		if band > 0 {
+			hasRise = true
+		} else {
+			hasFall = true
+		}
 		if total+absInt(band) > braEvalMaxBandTotal {
 			// 超出总量时只保留前面能放下的部分，不按比例缩放，
 			// 免得把「很强」改写成「中等」。
@@ -255,6 +262,30 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 		}
 		total += absInt(band)
 		out.Changes[key] = band
+	}
+	// Conflicting feelings: when something rises while another feeling is
+	// pushed down in the same round, a light negative band is often dropped by
+	// the sensitivity/threshold in ApplyBands. Make the falling side explicit:
+	// 4 is the floor, 5 stays 5. This may exceed the normal band-total cap so
+	// the conflict decrease is not silently discarded.
+	if hasRise && hasFall {
+		for _, key := range emotionKeys {
+			band, ok := parsed.Changes[key]
+			if !ok || band >= 0 {
+				continue
+			}
+			if band < -5 {
+				band = -5
+			}
+			mag := -band
+			if mag < 4 {
+				mag = 4
+			}
+			if mag > 5 {
+				mag = 5
+			}
+			out.Changes[key] = -mag
+		}
 	}
 	out.Reason = clampInt(parsed.Reason, -braEvalMaxReasonBand, braEvalMaxReasonBand)
 	out.Why = trimRunes(strings.TrimSpace(parsed.Why), 20)
