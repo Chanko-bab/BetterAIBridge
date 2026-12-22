@@ -122,8 +122,13 @@ func TestBuildPromptAddsRecallLayer(t *testing.T) {
 	a := sampleAgent()
 	p := BuildPromptWithRecall(a, "我是小兰。", "", "", "［11-18 20:43］你说的那句话", fixedNow())
 	ids := strings.Join(p.LayerIDs(), ",")
-	if !strings.Contains(ids, "memory,recall,ability") && !strings.Contains(ids, "recall,ability") {
+	// 旧记忆/回忆块独立保留在上下文区（收束句与生成块之后），不再有旧的
+	// ability/rules 层；recall 必须仍在，且不回到系统与功能说明里。
+	if !strings.Contains(ids, "time,recall") {
 		t.Fatalf("recall 层位置不对：%s", ids)
+	}
+	if strings.Contains(ids, "ability") || strings.Contains(ids, "rules") {
+		t.Fatalf("旧 ability/rules 层不应再出现：%s", ids)
 	}
 	if !strings.Contains(p.System, "# 我想起来了") || !strings.Contains(p.System, "我想起来了……") {
 		t.Fatalf("缺回忆层文案：%s", p.System)

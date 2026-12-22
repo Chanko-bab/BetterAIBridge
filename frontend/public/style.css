@@ -2954,3 +2954,14 @@ body.live2d-mirror-body #app { background: transparent; }
 .l2d-mirror:hover .l2d-mirror-close,
 .l2d-mirror-close:focus-visible { opacity: .9; }
 .l2d-mirror-close:hover { background: rgba(184, 58, 68, .88); opacity: 1; }
+
+/* ── 机体（自动机 / 主动机）：挂在「档位」下面；复用 .l2d-profile-btn 的胶囊与 is-active 高亮 ── */
+.l2d-body-mode-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.l2d-body-mode-current { color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
+.l2d-body-mode-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.l2d-body-mode-btn { padding: 6px 4px; }
+.l2d-body-mode-btn[disabled] { opacity: .55; cursor: default; }
+.l2d-body-mode-row[aria-busy="true"] .l2d-body-mode-btn { cursor: progress; }
+.l2d-body-mode-note { margin: 6px 0 0; }
+.l2d-body-mode-error { color: #b23b3b; }
+body[data-theme="dark"] .l2d-body-mode-error { color: #f2a7a7; }

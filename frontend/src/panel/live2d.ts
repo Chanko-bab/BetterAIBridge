@@ -23,6 +23,7 @@ import {openCalibModal} from "./live2d-page/calib";
 import {openWiringModal} from "./live2d-page/wiring";
 import {mountTetherControls} from "./live2d-page/mount/tether";
 import {mountProfileSwitch} from "./live2d-page/mount/profile";
+import {mountBodyModeSwitch} from "./live2d-page/mount/body-mode";
 import {mountViewControls} from "./live2d-page/mount/view";
 import {mountLive2DWindowControls} from "./live2d-page/mount/mirror-window";
 import {createWiringOverlay, WIRING_TEXT} from "./live2d-page/wiring-overlay";
@@ -505,6 +506,8 @@ export function createLive2DPage(ctx: PanelCtx) {
         const isCurrent = (t: number) => t === live2dPageToken;
         // 三档常驻开关与提线四动作（手动接线 / 自动接线 / 查看标定 / 全部归正）。
         mountProfileSwitch({side, target, getStage: () => live2dStage});
+        // 两机切换（自动机 / 主动机）：挂在三档下面；进页/重绘/重开先读 BodyMode 恢复高亮。
+        mountBodyModeSwitch({side});
         mountTetherControls({
             side,
             getStage: () => live2dStage,

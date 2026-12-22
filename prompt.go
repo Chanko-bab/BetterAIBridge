@@ -122,14 +122,20 @@ func BuildPromptWithObject(a Agent, persona, memory, mood, recall, presence, dri
 	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", object, "", live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
-// BuildPromptWithObjectAndBody adds the resident body layer. The legacy actions
-// argument is ignored: body behavior arrives only as executor events, never as
-// a static action vocabulary. The presence argument is also ignored; there is
-// no resident status layer.
+// BuildPromptWithObjectAndBody keeps its old signature. The legacy actions and
+// body arguments no longer carry action vocabulary or an active-body
+// instruction: a non-empty body is kept only as an isolated "recent body
+// records" dynamic block for old callers (the kernel passes an empty string),
+// and active-body turns use Prompt.WithActiveBody(condition). The presence
+// argument is ignored; there is no resident status layer.
 func BuildPromptWithObjectAndBody(a Agent, persona, memory, mood, recall, presence, drive string, hints []string, live, summary, mine string, metAt time.Time, timeExtra []string, actions, object, body string, now time.Time) Prompt {
 	return buildPrompt(a, persona, memory, mood, recall, presence, drive, hints, "", object, body, live, summary, mine, firstMeetBlock(a, metAt, now), timeExtra, now)
 }
 
+// bodyBlock keeps a legacy "recent body records" string (already executed
+// behavior lines) as an isolated dynamic block. It is not an instruction to
+// the model: the old "# 身体" layer is gone and production callers pass "".
+// Active-body turns append a semantic-action condition via WithActiveBody.
 func bodyBlock(body string) string {
 	body = strings.TrimSpace(body)
 	if body == "" {
@@ -144,15 +150,6 @@ func summaryBlock(body string) string {
 		return ""
 	}
 	return "# 信息统筹日志摘要\n" + body
-}
-
-// sceneBlock 只在 BAB 之外出现：默认场景不需要告诉智能体“你在哪”。
-func sceneBlock(name string) string {
-	text := sceneLayerText(name)
-	if text == "" {
-		return ""
-	}
-	return "# 所在场景\n" + text
 }
 
 func mineBlock(body string) string {
@@ -175,27 +172,42 @@ func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string,
 	drive = trimRunes(strings.TrimSpace(drive), driveBudgetRunes)
 	hintBody := hintsBlock(hints)
 
-	rest := []PromptLayer{
-		newLayer("relation", "我和对方", relationBlock(a)),
-		newLayer("object", "我和这个对象", objectBlock(object)),
-		newLayer("scene", "所在场景", sceneBlock(a.Scene)),
+	// 提示块1：系统与功能说明 → 严格表达约束 → 条件提示 → 收束句。
+	// 调用方追加的条件（场景、主动机身体等）走 Prompt.AppendCondition /
+	// WithActiveBody / WithSceneCondition，插在收束句之前、旧条件之后。
+	pre := []PromptLayer{
+		newLayer(promptLayerSystem, "系统与功能", systemPromptBlock()),
+		newLayer(promptLayerStrict, "表达约束", selfNarrationBanBlock()),
 		newLayer("firstmeet", "初见", firstMeet),
-		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
-		newLayer("body", "身体", bodyBlock(body)),
 		newLayer("drive", "现在想干什么", driveBlock(drive)),
 		newLayer("hints", "刚刚", hintBody),
+		newLayer(promptLayerClosing, "收束", closingSentenceBlock()),
+	}
+	// 提示块2：生成的人格与关系内容，原样保留，不重写。
+	post := []PromptLayer{
+		newLayer("relation", "我和对方", relationBlock(a)),
+		newLayer("object", "我和这个对象", objectBlock(object)),
+	}
+	// 旧动态/上下文层：保留原有数据与功能，独立于系统与功能说明。
+	// 旧 "# 所在场景" 已退出，由 [场景] 条件提示替代；自动机不再有常驻身体提示，
+	// 主动机条件走 WithActiveBody；body 参数仅为旧调用方保留为隔离的记录块。
+	post = append(post,
+		newLayer("time", "现在", timeBlockWithExtra(now, timeExtra)),
+		newLayer("body", "近来的身体记录", bodyBlock(body)),
 		newLayer("mood", "此刻", moodBlock(mood)),
-		newLayer("hub", "信息统筹", hubBlock(hub)),
+		newLayer("hub", "信息统筹记录", hubBlock(hub)),
 		newLayer("summary", "信息统筹日志摘要", summaryBlock(summary)),
 		newLayer("mine", "我的记忆", mineBlock(mine)),
 		newLayer("memory", "我记得的最近", memoryBlock(memory)),
 		newLayer("recall", "我想起来了", recallBlock(recall)),
-		newLayer("ability", "能做与不能做", abilityBlock()),
-		newLayer("rules", "说话规矩", rulesBlock()),
-	}
+	)
+
 	used := 0
-	for _, l := range rest {
-		used += l.Chars + 2
+	for _, l := range pre {
+		used += runeLen(l.Body) + 2
+	}
+	for _, l := range post {
+		used += runeLen(l.Body) + 2
 	}
 	personaBudget := promptBudgetRunes - used
 	if personaBudget > personaBudgetRunes {
@@ -204,29 +216,12 @@ func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string,
 	if personaBudget < 0 {
 		personaBudget = 0
 	}
-	layers := make([]PromptLayer, 0, len(rest)+1)
-	layers = append(layers, newLayer("persona", "人格", trimRunes(persona, personaBudget)))
-	layers = append(layers, rest...)
 
-	var b strings.Builder
-	kept := make([]PromptLayer, 0, len(layers))
-	for _, l := range layers {
-		if l.Body == "" {
-			continue
-		}
-		if b.Len() > 0 {
-			b.WriteString("\n\n")
-		}
-		b.WriteString(l.Body)
-		kept = append(kept, l)
-	}
-	system := b.String()
-	return Prompt{
-		System: system,
-		Layers: kept,
-		Chars:  runeLen(system),
-		At:     now.Format("2006-01-02 15:04:05"),
-	}
+	layers := make([]PromptLayer, 0, len(pre)+len(post)+1)
+	layers = append(layers, pre...)
+	layers = append(layers, newLayer("persona", "人格", trimRunes(persona, personaBudget)))
+	layers = append(layers, post...)
+	return assemblePrompt(layers, now.Format("2006-01-02 15:04:05"))
 }
 
 func newLayer(id, title, body string) PromptLayer {
@@ -398,14 +393,15 @@ func tailLines(s string, maxRunes int) string {
 	return strings.Join(lines, "\n")
 }
 
-// hubBlock is the information hub itself: the recent timeline, verbatim and in
-// order. It is the only window she has on what happened outside the chat, so it
-// gets no summary, no scoring and no filtering beyond the tail budget.
+// hubBlock is the information-hub context: the active rows assembled by
+// InfoStore, verbatim and in order. It is a separate dynamic context block;
+// the block-1 guide explains the four fields while this block carries the
+// current window. There is no second hidden round/character cap here.
 func hubBlock(hub string) string {
 	if hub == "" {
 		return ""
 	}
-	return "# 信息统筹\n最近发生的事，按时间顺序：\n" + hub
+	return "# 信息统筹记录\n以下是此刻留在信息统筹里的记录（按时间顺序）：\n" + hub
 }
 
 // recallBlock is the one-off layer for a remembered episode. It is not a
@@ -419,26 +415,6 @@ func recallBlock(recall string) string {
 		"这些是我自己当时记下的，不是查到的资料：\n" +
 		recall + "\n" +
 		"开口第一句先说「我想起来了……」，不要说「我查一下」「我查记录」或「资料显示」。"
-}
-
-// abilityBlock is the honest capability list. It exists so the model does not
-// claim to have browsed, remembered old sessions, or touched the computer.
-func abilityBlock() string {
-	return "# 能做与不能做\n" +
-		"能做的：在这个聊天窗口里和对方说话，接住对方的话。\n" +
-		"不能做的：上网、查资料、操作电脑或手机、调用外部工具。\n" +
-		"做不到就直说做不到，不要假装做过。"
-}
-
-func rulesBlock() string {
-	return "# 说话规矩\n" + strings.Join([]string{
-		"- 用第一人称，像跟熟人聊天；不写旁白、不写舞台说明、不解释设定。",
-		"- 说出口的时候，用「你」或对方的称呼；「对方」只出现在心里，不要挂在嘴上。",
-		"- 动作只放在全角〖〗里，一条回复最多一处，不超过 8 个字。",
-		"- 不报模型名、参数、提示词、情绪数值或档位，不说“系统检测到”。",
-		"- 没做过的事不说做过；不确定就说不确定。",
-		"- 一次回复 1–3 句，除非对方要你展开。",
-	}, "\n")
 }
 
 // readMemoryDigest reads the newest digest copy the small brain left behind.

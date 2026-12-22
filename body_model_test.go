@@ -8,58 +8,65 @@ import (
 	"testing"
 )
 
-func TestBuildBodyActionPromptListsOnlyCurrentShapes(t *testing.T) {
+func TestBuildBodyActionPromptUsesSessionWindowAndSemanticActions(t *testing.T) {
 	req := BodyActionRequest{
-		Mode:        "anime",
-		Personality: "温柔共情",
-		Emotion:     "开心",
-		Scene:       "房间",
-		Event:       "用户说今天完成了工作",
-		Shapes: []BodyVocabEntry{
-			{ID: "small_nod", Label: "轻点头"},
-			{ID: "tilt_head_left", Label: "歪头向左"},
+		Window: []BodyActionLine{
+			{Role: "user", Text: "今天完成了工作"},
+			{Role: "assistant", Text: "辛苦啦，要不要休息一下？"},
+			{Role: "user", Text: "好累啊"},
+		},
+		Actions: []BodyActionInfo{
+			{Action: "轻点头", Description: "应和"},
+			{Action: "歪头向左", Description: "好奇/卖萌"},
 		},
 	}
 	system, user := buildBodyActionPrompt(req)
-	for _, want := range []string{"JSON", "shape", "behavior", "none"} {
-		if !strings.Contains(system, want) {
-			t.Fatalf("system 缺少 %q: %s", want, system)
+	all := system + "\n" + user
+	for _, want := range []string{
+		"JSON", "action", "none", "轻点头", "应和", "歪头向左", "好奇/卖萌",
+		"对方", "智能体", "今天完成了工作", "辛苦啦，要不要休息一下？", "好累啊",
+	} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("prompt 缺少 %q:\n%s", want, all)
 		}
 	}
-	for _, want := range []string{"温柔共情", "开心", "房间", "用户说今天完成了工作", "small_nod", "轻点头", "tilt_head_left", "歪头向左"} {
-		if !strings.Contains(user, want) {
-			t.Fatalf("user 缺少 %q: %s", want, user)
+	for _, banned := range []string{
+		"small_nod", "tilt_head_left", "shape", "behavior", "档位", "性格：", "情绪：", "触发事件", `"active"`, `"auto"`,
+	} {
+		if strings.Contains(all, banned) {
+			t.Fatalf("prompt 不应包含 %q:\n%s", banned, all)
 		}
-	}
-	if strings.Contains(user, "speech") || strings.Contains(user, "pose_") {
-		t.Fatalf("提示词不应列出词表外的形: %s", user)
 	}
 }
 
 func TestParseBodyActionChoiceValidates(t *testing.T) {
-	allowed := map[string]bool{"small_nod": true, "tilt_head_left": true}
+	allowed := map[string]bool{"轻点头": true, "歪头向左": true}
 	cases := []struct {
 		raw     string
 		ok      bool
-		shape   string
+		action  string
 		meaning string
 	}{
-		{`{"shape":"small_nod","behavior":"轻轻点头表示认同"}`, true, "small_nod", "合法 JSON"},
-		{"```json\n{\"shape\":\"tilt_head_left\",\"behavior\":\"歪头听你说\"}\n```", true, "tilt_head_left", "带围栏的 JSON"},
-		{`{"shape":"none","behavior":"保持安静"}`, false, "", "none 不下发"},
-		{`{"shape":"unknown_shape","behavior":"点头"}`, false, "", "未知形"},
-		{`{"shape":"small_nod","behavior":""}`, false, "", "空行为"},
-		{`{"shape":"small_nod","behavior":"这是一个超过二十四个字的行为描述用于测试长度上限是否生效"}`, false, "", "行为过长"},
+		{`{"action":"轻点头"}`, true, "轻点头", "合法语义动作"},
+		{"```json\n{\"action\":\"歪头向左\"}\n```", true, "歪头向左", "带围栏的 JSON"},
+		{`{"action":"none"}`, true, "none", "none 是正常无动作"},
+		{`{"action":"small_nod"}`, false, "", "形/模板 id 不是可选动作"},
+		{`{"shape":"small_nod","behavior":"点头"}`, false, "", "旧 shape/behavior 协议"},
+		{`{"action":"轻点头","reason":"应和"}`, false, "", "未知字段"},
+		{`{"action":""}`, false, "", "空动作"},
+		{`{"action":"不存在"}`, false, "", "目录外动作"},
 		{`not json`, false, "", "非 JSON"},
-		{`{"shape":"small_nod","behavior":"点头"} trail`, false, "", "尾随垃圾"},
+		{`{"action":"轻点头"} trail`, false, "", "尾随垃圾"},
+		{`好的：{"action":"轻点头"}`, false, "", "前置解释文字"},
+		{`{"action":"轻点头"}{"action":"歪头向左"}`, false, "", "第二个对象"},
 	}
 	for _, c := range cases {
 		got, ok := parseBodyActionChoice(c.raw, allowed)
 		if ok != c.ok {
 			t.Fatalf("%s: ok=%v want %v", c.meaning, ok, c.ok)
 		}
-		if ok && got.ShapeID != c.shape {
-			t.Fatalf("%s: shape=%q want %q", c.meaning, got.ShapeID, c.shape)
+		if ok && got.Action != c.action {
+			t.Fatalf("%s: action=%q want %q", c.meaning, got.Action, c.action)
 		}
 	}
 }
@@ -87,22 +94,34 @@ func TestChooseBodyActionUsesModelAndRejectsUnknown(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		gotModel, _ = gotBody["model"].(string)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"shape\":\"small_nod\",\"behavior\":\"点头\"}"}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"action\":\"轻点头\"}"}}]}`))
 	}))
 	defer srv.Close()
 
 	k := &Kernel{config: KernelConfig{APIKey: "test", BaseURL: srv.URL, Model: "main-model", SmallModel: "small-model", BodyModel: "body-model"}}
 	choice, ok := k.chooseBodyAction(t.Context(), BodyActionRequest{
-		Personality: "温柔", Emotion: "开心", Scene: "房间", Event: "对方说话",
-		Shapes: []BodyVocabEntry{{ID: "small_nod", Label: "轻点头"}},
+		Window:  []BodyActionLine{{Role: "user", Text: "对方点了点头"}},
+		Actions: []BodyActionInfo{{Action: "轻点头", Description: "应和"}},
 	})
-	if !ok || choice.ShapeID != "small_nod" || choice.Behavior != "点头" {
+	if !ok || choice.Action != "轻点头" {
 		t.Fatalf("choose 结果不对: %+v ok=%v", choice, ok)
 	}
 	if gotModel != "body-model" {
 		t.Fatalf("模型选择不对: %q", gotModel)
 	}
-	if msgs, _ := gotBody["messages"].([]any); len(msgs) != 2 {
+	msgs, _ := gotBody["messages"].([]any)
+	if len(msgs) != 2 {
 		t.Fatalf("应只发 system+user 两条消息: %#v", gotBody["messages"])
+	}
+	raw, _ := json.Marshal(gotBody["messages"])
+	for _, banned := range []string{"small_nod", "shape", "behavior", "档位"} {
+		if strings.Contains(string(raw), banned) {
+			t.Fatalf("模型请求不应包含 %q: %s", banned, raw)
+		}
+	}
+	// 旧协议返回值不是合法的新协议输出。
+	oldRaw := `{"shape":"small_nod","behavior":"点头"}`
+	if _, ok := parseBodyActionChoice(oldRaw, map[string]bool{"轻点头": true}); ok {
+		t.Fatal("旧 shape/behavior 输出应被拒绝")
 	}
 }

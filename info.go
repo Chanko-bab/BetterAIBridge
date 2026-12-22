@@ -140,10 +140,11 @@ func NewInfoStore(agentDir string, hub *Hub) *InfoStore {
 	return s
 }
 
-// defaultInfoRules mirrors the old observable context: the five working
-// channels kept their visibility, 身体 was a separate two-line layer and is
-// now a normal configurable function with its current two entries. Values not
-// listed stay out of context (false/0) until someone configures them.
+// defaultInfoRules mirrors the old observable context: the working channels
+// kept their visibility, 身体 was a separate two-line layer and is now a normal
+// configurable function with its current two entries. 现场 has retired and has
+// no default rule (old rows stay readable in the gray log). Values not listed
+// stay out of context (false/0) until someone configures them.
 func defaultInfoRules() map[string]ContextRule {
 	r := func(include bool, max int) ContextRule { return ContextRule{Include: include, Max: max} }
 	return map[string]ContextRule{
@@ -151,7 +152,6 @@ func defaultInfoRules() map[string]ContextRule {
 		infoKey(LocalModuleName, FuncRecall):     r(true, 10),
 		infoKey(LocalModuleName, FuncBrain):      r(true, 10),
 		infoKey(LocalModuleName, FuncSmallBrain): r(true, 5),
-		infoKey(LocalModuleName, FuncSystem):     r(true, 10),
 		infoKey(LocalModuleName, FuncTool):       r(true, 20),
 		infoKey(LocalModuleName, FuncBody):       r(true, 2),
 		infoKey(LocalModuleName, FuncEmotion):    r(false, 0),
@@ -301,6 +301,11 @@ func (s *InfoStore) loadConfigLocked() {
 		return
 	}
 	for k, v := range f.Rules {
+		// 现场已退场：旧配置文件里的现场规则不再生效，也不进入 /context 列表；
+		// 其他旧规则保持不变，下一次保存会自然去掉这个键。
+		if k == infoKey(LocalModuleName, FuncSystem) {
+			continue
+		}
 		if v.Max < 0 {
 			v.Max = 0
 		}

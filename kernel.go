@@ -97,8 +97,14 @@ type Kernel struct {
 	relationObserver *relationObserver
 	relationDegraded string
 
-	agent           Agent
-	scene           string
+	agent Agent
+	scene string
+	// scenePending is the one-shot [场景] condition waiting for the next Chat
+	// turn that actually reaches the model. PromptPreview only peeks. The seq
+	// lets a successful in-flight turn clear only the pending it consumed, not
+	// a newer scene change that arrived while the model was running.
+	scenePending    string
+	scenePendingSeq uint64
 	emotion         *EmotionEngine
 	body            *BodyContext
 	bodyMu          sync.Mutex
@@ -183,25 +189,26 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 	}
 	hub := NewHub(agentDir)
 	k := &Kernel{
-		dataRoot:    st.Root,
-		agentDir:    agentDir,
-		slug:        slug,
-		name:        name,
-		config:      readKernelConfig(agentDir),
-		system:      readPersona(agentDir),
-		historyPath: filepath.Join(agentDir, "entity", "state", "chat.jsonl"),
-		started:     time.Now(),
-		agent:       agent,
-		scene:       agent.Scene,
-		emotion:     emotion,
-		body:        NewBodyContext(),
-		hub:         hub,
-		mem:         NewMemStore(agentDir),
-		memLayers:   NewMemLayers(agentDir),
-		small:       NewSmallBrain(agentDir),
-		drives:      NewDrives(agentDir),
-		brainEval:   NewBraEval(agentDir),
-		recallGate:  newRecallGate(),
+		dataRoot:     st.Root,
+		agentDir:     agentDir,
+		slug:         slug,
+		name:         name,
+		config:       readKernelConfig(agentDir),
+		system:       readPersona(agentDir),
+		historyPath:  filepath.Join(agentDir, "entity", "state", "chat.jsonl"),
+		started:      time.Now(),
+		agent:        agent,
+		scene:        agent.Scene,
+		scenePending: initialPendingScene(agent.Scene),
+		emotion:      emotion,
+		body:         NewBodyContext(),
+		hub:          hub,
+		mem:          NewMemStore(agentDir),
+		memLayers:    NewMemLayers(agentDir),
+		small:        NewSmallBrain(agentDir),
+		drives:       NewDrives(agentDir),
+		brainEval:    NewBraEval(agentDir),
+		recallGate:   newRecallGate(),
 	}
 	_ = k.memLayers.MigrateOldRules(agentDir, agent, time.Now())
 	k.memPipe = NewMemoryPipeline(agentDir, agent, k.hub, k.memLayers)
@@ -490,7 +497,6 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	userMessage := ChatMessage{Role: "user", Content: text, At: now.Format(time.RFC3339)}
 	k.mu.Lock()
 	k.history = append(k.history, userMessage)
-	history := append([]ChatMessage(nil), k.history...)
 	cfg := k.config
 	agent := k.agent
 	persona := k.system
@@ -523,9 +529,6 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.lastUserEvent = userEventID
 	k.mu.Unlock()
 	k.emotion.NoteMessage(text, true)
-	if k.bodyDirector != nil {
-		go k.bodyDirector.HandleUserText(text)
-	}
 	k.proactiveOnUser(now)
 	// 小脑裁判（阴影模式）：判断这句话对她的影响。后台跑，不阻塞本回合。
 	k.noteBrainRound(text)
@@ -603,6 +606,11 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	}
 	// One exchange marks the drive clock; there is no energy budget any more.
 	k.drives.Turn(now)
+	// [场景] 只作条件提示：取 pending 快照插到收束句前（此处不消费）；主动机
+	// 再按 helper 注入 [身体] 条件并解除自述禁令。不恢复每轮常驻层。
+	sceneCondition, sceneConditionSeq := k.peekSceneCondition()
+	k.applySceneConditionToPrompt(&prompt, sceneCondition)
+	k.applyBodyConditionToPrompt(&prompt)
 	replyFunc := FuncChat
 	if plan.Kind == "direct" && (recall != "" || mine != "") {
 		replyFunc = FuncRecall
@@ -617,7 +625,10 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		return ChatReply{Text: reply, Mode: "local", MessageID: id, Segments: segments}, nil
 	}
 
-	reply, err := callChatCompletion(ctx, cfg, prompt.System, history)
+	// 用户侧聊天历史（k.history / chat.jsonl）只给聊天页看，绝不作为 messages
+	// 送给模型；模型只读 system（人格 + 信息统筹 active + 条件）和一个不含
+	// 旧历史的极简触发 user。工具调用由本层执行，完成后不自动二次召唤模型。
+	result, err := callChatCompletionWithTools(ctx, cfg, prompt.System, k.agentToolDefs())
 	if err != nil {
 		// 被她自己取消（用户先说话）时记一条"我还没开口"：这不是错误气泡，
 		// 而是下一轮她该知道的事。
@@ -626,6 +637,28 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 			return ChatReply{}, fmt.Errorf("已打断")
 		}
 		return ChatReply{}, err
+	}
+	// 本轮 system 已成功送到模型，才消费这份 [场景] pending。本地回退、调用
+	// 失败会保留；请求期间用户又切场景时 seq 已变化，新的 pending 留给下一轮。
+	if sceneCondition != "" {
+		k.consumeSceneCondition(sceneConditionSeq)
+	}
+	toolOutcome, toolErr := k.runAgentToolCalls(result.ToolCalls, now)
+	reply := strings.TrimSpace(result.Content)
+	if reply == "" {
+		if toolOutcome.executed() > 0 {
+			// 纯工具回合：只写功能窗口事件（[查询] / [身体]），没有聊天气泡，
+			// 也不强行二次召唤模型。
+			return ChatReply{Mode: toolOutcome.replyMode()}, nil
+		}
+		if toolErr != nil {
+			return ChatReply{}, toolErr
+		}
+		return ChatReply{}, errors.New("模型返回了空回复")
+	}
+	// 模型同时给了正文与工具调用时，正文按 [对话] 处理（即使本轮本计划是回想）。
+	if len(result.ToolCalls) > 0 {
+		replyFunc = FuncChat
 	}
 	// 这里只处理 [对话] 窗口：模型正文里的任何字面（包括旧查询标记或
 	// [查询]… 文字）都只是聊天正文，不据此切换功能窗口。查询等窗口走
@@ -782,19 +815,63 @@ func (k *Kernel) NotePresence(state, source string, record bool) bool {
 	return true
 }
 
-// NoteSceneChange 在用户换了场景时写一条系统事件，并把新的场景名记进内核。
-// intent=hint：这是现场信息，不是对话；memory=skip：不进记忆流水。
+// initialPendingScene arms the first [场景] condition only when the persisted
+// scene is a real (non-default) one. A default BAB start gets no condition.
+func initialPendingScene(scene string) string {
+	scene = strings.TrimSpace(scene)
+	if scene == "" || scene == sceneDefault {
+		return ""
+	}
+	return scene
+}
+
+// peekSceneCondition returns the pending [场景] condition without consuming it.
+// PromptPreview uses this; Chat snapshots it and consumes after a successful
+// model response.
+func (k *Kernel) peekSceneCondition() (string, uint64) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.scenePending, k.scenePendingSeq
+}
+
+// consumeSceneCondition clears the pending condition only if it is still the
+// same generation that this turn showed the model. A scene change made while
+// the request was in flight keeps its newer pending condition for the next turn.
+func (k *Kernel) consumeSceneCondition(seq uint64) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.scenePendingSeq == seq {
+		k.scenePending = ""
+	}
+}
+
+// applySceneConditionToPrompt inserts the one-shot [场景] condition before the
+// closing sentence via the prompt layer helper. It never restores the old
+// resident "# 所在场景" layer.
+func (k *Kernel) applySceneConditionToPrompt(p *Prompt, scene string) {
+	if p == nil || strings.TrimSpace(scene) == "" {
+		return
+	}
+	*p = p.WithSceneCondition(scene)
+}
+
+// NoteSceneChange records the new scene and arms one pending [场景] condition.
+// [现场] is retired: this writes no FuncSystem hub event. A real scene change
+// (including returning to BAB) arms the condition; an unchanged scene does not.
 func (k *Kernel) NoteSceneChange(from, to string) {
+	from = strings.TrimSpace(from)
+	to = strings.TrimSpace(to)
+	if to == "" {
+		to = sceneDefault
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
 	k.scene = to
 	k.agent.Scene = to
-	k.record(HubEvent{
-		At: time.Now().Format("2006-01-02 15:04"), Project: ProjectBAB,
-		Function: FuncSystem, Actor: ActorUser,
-		Text:   "场景：" + from + " → " + to,
-		Intent: "hint", Knowledge: KnowledgeObserved, Importance: 2,
-		Visibility: VisibilityAgent, Memory: MemorySkip,
-		Source: "launcher",
-	})
+	if from != to {
+		k.scenePending = to
+		k.scenePendingSeq++
+	}
 }
 
 // drainNotices turns hidden engine shifts into hub events. Emotion and reason
@@ -1288,7 +1365,12 @@ func (k *Kernel) PromptPreview() Prompt {
 	}
 	now := time.Now()
 	live := k.liveContext(agent, now)
-	return BuildPromptWithMemoryLayers(agent, persona, "", mood, "", "", "", nil, live, k.memLayers.SummaryBlock(now), "", k.metAtTime(), nil, now)
+	p := BuildPromptWithMemoryLayers(agent, persona, "", mood, "", "", "", nil, live, k.memLayers.SummaryBlock(now), "", k.metAtTime(), nil, now)
+	// 预览 pending 的 [场景] 条件但不消费；Chat 成功送达模型后才消费。
+	sceneCondition, _ := k.peekSceneCondition()
+	k.applySceneConditionToPrompt(&p, sceneCondition)
+	k.applyBodyConditionToPrompt(&p)
+	return p
 }
 
 // liveContext chooses the information-hub view for this turn. Once any
@@ -1529,28 +1611,20 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 	k.mu.Lock()
 	cfg := k.config
 	system := k.system
-	history := append([]ChatMessage(nil), k.history...)
 	k.mu.Unlock()
-	if len(history) > 12 {
-		history = history[len(history)-12:]
-	}
 	system = moduleReplySystem(system, project, function, body.Instance, body.Description, body.Prompt, body.Events)
 
+	// 模块回复只看 system（人格 + 本批事件与功能说明）和一个极简触发 user；
+	// 用户侧聊天历史（k.history / chat.jsonl）不是上下文，不送模型。
 	refs := make([]string, 0, len(body.Events))
-	var user strings.Builder
-	for i, e := range body.Events {
+	for _, e := range body.Events {
 		refs = append(refs, e.ID)
-		fmt.Fprintf(&user, "%d. [%s] %s\n", i+1, e.Actor, e.Text)
 	}
-	history = append(history, ChatMessage{
-		Role:    "user",
-		Content: fmt.Sprintf("「%s」来了 %d 条新事件：\n%s请回应。", function, len(body.Events), user.String()),
-		At:      time.Now().Format(time.RFC3339),
-	})
+	trigger := []ChatMessage{{Role: "user", Content: moduleReplyUserTrigger, At: time.Now().Format(time.RFC3339)}}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	reply, err := callChatCompletion(ctx, cfg, system, history)
+	reply, err := callChatCompletion(ctx, cfg, system, trigger)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
 		return

@@ -2,16 +2,26 @@ package main
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
-const bodyGodHold = 4 * time.Second
-const bodyDirectorTimeout = 15 * time.Second
+const (
+	bodyGodHold         = 4 * time.Second
+	bodyDirectorTimeout = 15 * time.Second
 
-// BodyDirector turns emotion changes, user text and hub events into at most one
-// shape command per trigger. It owns no rendering state; all commands go through
-// Kernel.DispatchBodyCommand so the existing vocabulary and reject tracking apply.
+	bodyActionWindowMaxLines = 10
+	bodyActionWindowMaxRunes = 1600
+	bodyActionLineMaxRunes   = 400
+)
+
+// BodyDirector owns the body machine coordination: emotion spirit cues and the
+// automatic action model. It owns no rendering state; all commands go through
+// Kernel.DispatchBodyCommand so the existing vocabulary and reject tracking
+// apply. The active machine does not come here: it is driven by the main
+// agent's body tool via Kernel.RunBodyAction.
 type BodyDirector struct {
 	k            *Kernel
 	chooseAction func(context.Context, BodyActionRequest) (BodyActionChoice, bool)
@@ -21,6 +31,12 @@ type BodyDirector struct {
 	mu        sync.Mutex
 	holdTimer *time.Timer
 	holdSeq   uint64
+
+	// Automatic action-model call state: at most one in flight; switch/supersede
+	// advances autoSeq so a late result can never dispatch.
+	autoInFlight bool
+	autoCancel   context.CancelFunc
+	autoSeq      uint64
 }
 
 func NewBodyDirector(k *Kernel) *BodyDirector {
@@ -34,6 +50,11 @@ func NewBodyDirector(k *Kernel) *BodyDirector {
 	if d.dominant == nil {
 		d.dominant = func() string { return "calm" }
 	}
+	if k != nil {
+		// Register with the kernel's shared mode state so a mode switch cancels
+		// this director's in-flight automatic request too.
+		bodyModeStateOf(k).registerDirector(d)
+	}
 	return d
 }
 
@@ -45,6 +66,28 @@ func (d *BodyDirector) cancelHoldLocked() {
 	}
 }
 
+func (d *BodyDirector) cancelAutoLocked() {
+	d.autoSeq++
+	if d.autoInFlight {
+		if d.autoCancel != nil {
+			d.autoCancel()
+		}
+		d.autoInFlight = false
+		d.autoCancel = nil
+	}
+}
+
+// cancelAutoInFlight is called after a successful mode switch. It cancels the
+// current automatic request and invalidates its completion.
+func (d *BodyDirector) cancelAutoInFlight() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.cancelAutoLocked()
+}
+
 func (d *BodyDirector) dispatch(cmd BodyCommand) {
 	if d == nil || d.k == nil {
 		return
@@ -54,7 +97,8 @@ func (d *BodyDirector) dispatch(cmd BodyCommand) {
 
 // HandleEmotionCue handles the two cue kinds emitted by PromptBlock. A band
 // pins the dominant emotion; a below-band change shows its key for holdDelay
-// and then falls back to the dominant emotion.
+// and then falls back to the dominant emotion. Emotion spirits are a rule
+// channel independent of the body machine mode (no action model involved).
 func (d *BodyDirector) HandleEmotionCue(cue EmotionBodyCue) {
 	if d == nil {
 		return
@@ -82,68 +126,114 @@ func (d *BodyDirector) HandleEmotionCue(cue EmotionBodyCue) {
 	}
 }
 
-func (d *BodyDirector) actions() []BodyVocabEntry {
-	if d == nil || d.k == nil {
-		return nil
+// HandleUserText is retired. The active machine no longer calls the action
+// model from keyword-gated user text; the main agent drives it through the body
+// tool (RunBodyAction). Kept as a no-op for old callers/tests.
+func (d *BodyDirector) HandleUserText(_ string) {}
+
+func bodyActionCleanText(s string) string {
+	s = strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+	r := []rune(s)
+	if len(r) > bodyActionLineMaxRunes {
+		s = string(r[:bodyActionLineMaxRunes-1]) + "…"
 	}
-	d.k.bodyMu.Lock()
-	defer d.k.bodyMu.Unlock()
-	if !d.k.bodyLoaded {
-		return nil
-	}
-	out := make([]BodyVocabEntry, len(d.k.bodyVocab.Actions))
-	copy(out, d.k.bodyVocab.Actions)
-	return out
+	return s
 }
 
-func (d *BodyDirector) requestBase(mode, event string) BodyActionRequest {
-	req := BodyActionRequest{Mode: mode, Event: event, Shapes: d.actions()}
-	if d.k == nil {
-		return req
+// sessionWindow builds the bounded recent conversation sent to the automatic
+// action model. Its only source is the information-hub active set
+// (InfoStore.ActiveEntries, already Seq-ordered): active chat lines keep their
+// user/assistant role, active non-chat events use their canonical four-slot
+// line as an [事件] item. Chat history (k.History / chat.jsonl), the raw hub
+// journal and grayed entries are never read here. In particular, a seeded old
+// chat.jsonl or a gray event cannot leak into the action model.
+//
+// The trigger is not appended separately: recordRef admits the trigger into the
+// information store before calling HandleHubEvent, so a hidden/grayed trigger
+// must not be smuggled in. If there is no InfoStore (or no active entries), the
+// window is empty and the caller skips the model instead of falling back to
+// chat history.
+func (d *BodyDirector) sessionWindow(_ HubEvent) []BodyActionLine {
+	if d == nil || d.k == nil || d.k.info == nil {
+		return nil
 	}
 	d.k.mu.Lock()
-	req.Personality = d.k.agent.Personality
-	if req.Personality == "" {
-		req.Personality = d.k.agent.Style
-	}
-	req.Scene = d.k.agent.Scene
+	agent := d.k.agent
 	d.k.mu.Unlock()
-	if d.dominant != nil {
-		req.Emotion = d.dominant()
+
+	entries := d.k.info.ActiveEntries()
+	lines := make([]BodyActionLine, 0, len(entries))
+	for _, e := range entries {
+		if e.Visibility == VisibilityDebug {
+			continue // defensive: debug never reaches active, but keep it out.
+		}
+		if infoFunctionName(e) == FuncChat {
+			role := ""
+			switch e.Actor {
+			case ActorUser:
+				role = "user"
+			case ActorAgent:
+				role = "assistant"
+			}
+			if role != "" {
+				if text := bodyActionCleanText(e.Text); text != "" {
+					lines = append(lines, BodyActionLine{Role: role, Text: text})
+				}
+				continue
+			}
+		}
+		// Non-chat active events (and unusual chat actors) keep their canonical
+		// information-hub line so module/function/object context is not lost.
+		if line := bodyActionCleanText(e.LineWith(agent)); line != "" {
+			lines = append(lines, BodyActionLine{Role: "event", Text: line})
+		}
 	}
-	return req
+	if len(lines) > bodyActionWindowMaxLines {
+		lines = lines[len(lines)-bodyActionWindowMaxLines:]
+	}
+	total := 0
+	start := len(lines)
+	for i := len(lines) - 1; i >= 0; i-- {
+		n := utf8.RuneCountInString(lines[i].Text)
+		if start < len(lines) && total+n > bodyActionWindowMaxRunes {
+			break
+		}
+		total += n
+		start = i
+	}
+	if start < len(lines) {
+		lines = lines[start:]
+	}
+	return lines
 }
 
-// HandleUserText is the active machine: it only tries a shape when the user
-// text asks about the body. It cancels a pending spirit fallback so a stale
-// timer can never overwrite the active command.
-func (d *BodyDirector) HandleUserText(text string) {
-	if d == nil || !bodyGate(text) {
-		return
+// buildAutoRequest assembles the automatic action-model request. The semantic
+// action table is derived from the current allowed action labels; if it is
+// empty there is nothing the model may choose, so callers skip the model call
+// instead of exposing shape ids or inventing actions.
+func (d *BodyDirector) buildAutoRequest(trigger HubEvent) BodyActionRequest {
+	if d == nil || d.k == nil {
+		return BodyActionRequest{}
 	}
-	d.mu.Lock()
-	d.cancelHoldLocked()
-	d.mu.Unlock()
-	if d.chooseAction == nil {
-		return
+	return BodyActionRequest{
+		Window:  d.sessionWindow(trigger),
+		Actions: d.k.ActiveBodyActions(),
 	}
-	req := d.requestBase("active", text)
-	if len(req.Shapes) == 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), bodyDirectorTimeout)
-	defer cancel()
-	choice, ok := d.chooseAction(ctx, req)
-	if !ok {
-		return
-	}
-	d.dispatch(BodyCommand{Kind: "action", ID: choice.ShapeID, Priority: 0, Source: "active"})
 }
 
-// HandleHubEvent is the automatic machine. It ignores body/presence/debug
-// events and direct user chat (that path belongs to HandleUserText).
+// HandleHubEvent is the automatic machine. It runs only in auto mode; active
+// mode never calls the action model. In auto mode it keeps the existing broad
+// trigger range: newly written agent-visible hub events except body/presence/
+// debug. The old bodyGate keyword special-case is gone. At most one automatic
+// request runs at a time; triggers arriving while one is in flight are dropped.
+// The exact auto trigger policy (per-message/per-turn/cooldown) is still an
+// open product choice; see docs/plans/2026-12-22-* and task-25 notes.
 func (d *BodyDirector) HandleHubEvent(e HubEvent) {
-	if d == nil {
+	if d == nil || d.k == nil {
+		return
+	}
+	mode, epoch := d.k.bodyModeSnapshot()
+	if mode != BodyModeAuto {
 		return
 	}
 	if e.Visibility != VisibilityAgent {
@@ -153,21 +243,54 @@ func (d *BodyDirector) HandleHubEvent(e HubEvent) {
 	case FuncBody, FuncPresence, FuncDebug:
 		return
 	}
-	if e.Function == FuncChat && e.Actor == ActorUser && bodyGate(e.Text) {
-		return
-	}
 	if d.chooseAction == nil {
 		return
 	}
-	req := d.requestBase("auto", e.Text)
-	if len(req.Shapes) == 0 {
+	req := d.buildAutoRequest(e)
+	if len(req.Actions) == 0 || len(req.Window) == 0 {
 		return
 	}
+
+	d.mu.Lock()
+	if d.autoInFlight {
+		d.mu.Unlock()
+		return
+	}
+	d.autoSeq++
+	seq := d.autoSeq
 	ctx, cancel := context.WithTimeout(context.Background(), bodyDirectorTimeout)
-	defer cancel()
+	d.autoInFlight = true
+	d.autoCancel = cancel
+	d.mu.Unlock()
+
 	choice, ok := d.chooseAction(ctx, req)
-	if !ok {
+	cancel()
+	if !ok || strings.TrimSpace(choice.Action) == bodyActionNone {
+		d.mu.Lock()
+		if d.autoSeq == seq && d.autoInFlight {
+			d.cancelAutoLocked()
+		}
+		d.mu.Unlock()
 		return
 	}
-	d.dispatch(BodyCommand{Kind: "action", ID: choice.ShapeID, Priority: 2, Source: "body-auto"})
+
+	// Final gate: dispatch only if the same mode generation is still current and
+	// this call was not superseded/cancelled while the model was running. The
+	// semantic action is resolved again against the latest vocabulary so a shape
+	// that became unavailable during the model call is not dispatched.
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.autoSeq != seq || !d.autoInFlight {
+		return
+	}
+	mode, curEpoch := d.k.bodyModeSnapshot()
+	if mode != BodyModeAuto || curEpoch != epoch {
+		d.cancelAutoLocked()
+		return
+	}
+	binding, found := bodyActionBindingFor(d.k.bodyActionBindings(), choice.Action)
+	if found {
+		_, _ = d.k.DispatchBodyCommand(BodyCommand{Kind: "action", ID: binding.ShapeID, Priority: 2, Source: "body-auto"})
+	}
+	d.cancelAutoLocked()
 }

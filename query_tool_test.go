@@ -33,10 +33,13 @@ func TestQueryBuiltinFunctions(t *testing.T) {
 	if !ok {
 		t.Fatal("启动器功能应能列出")
 	}
-	for _, want := range []string{FuncChat, FuncRecall, FuncBrain, FuncSmallBrain, FuncEmotion, FuncSystem, FuncPresence, FuncDebug} {
+	for _, want := range []string{FuncChat, FuncRecall, FuncBrain, FuncSmallBrain, FuncEmotion, FuncPresence, FuncDebug} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("启动器清单缺 %s：%s", want, got)
 		}
+	}
+	if strings.Contains(got, FuncSystem) {
+		t.Fatalf("现场已退场，启动器功能清单不应再列出：%s", got)
 	}
 	if strings.Contains(got, "callable") || strings.Contains(got, "replyable") {
 		t.Fatalf("不该带能力标签：%s", got)

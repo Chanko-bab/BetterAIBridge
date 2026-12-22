@@ -1,11 +1,9 @@
 package main
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -81,28 +79,22 @@ func TestMainPromptExcludesLegacyBodyVocab(t *testing.T) {
 	}
 }
 
-func TestActiveBeatsStaleAutoTimer(t *testing.T) {
+func TestActiveBodyActionCancelsStaleSpiritFallback(t *testing.T) {
 	k := directorTestKernel(t)
-	d := NewBodyDirector(k)
+	d := k.bodyDirector
 	d.holdDelay = 10 * time.Millisecond
 	d.dominant = func() string { return "calm" }
-	d.chooseAction = func(ctx context.Context, req BodyActionRequest) (BodyActionChoice, bool) {
-		time.Sleep(35 * time.Millisecond)
-		return BodyActionChoice{ShapeID: "small_nod", Behavior: "点头"}, true
+	sink := installBodyCommandSink(k)
+	if err := k.SetBodyMode(BodyModeActive); err != nil {
+		t.Fatalf("切主动机失败: %v", err)
 	}
-	var mu sync.Mutex
-	var got []BodyCommand
-	k.SetBodyEmitter(func(c BodyCommand) {
-		mu.Lock()
-		got = append(got, c)
-		mu.Unlock()
-	})
 	d.HandleEmotionCue(EmotionBodyCue{Kind: "delta", Key: "anger"})
-	d.HandleUserText("请点个头")
+	if _, err := k.RunBodyAction("轻点头"); err != nil {
+		t.Fatalf("主动机执行失败: %v", err)
+	}
 	time.Sleep(60 * time.Millisecond)
-	mu.Lock()
-	defer mu.Unlock()
-	if len(got) < 2 || got[len(got)-1].Kind != "action" || got[len(got)-1].Source != "active" {
+	got := sink.snapshot()
+	if len(got) < 2 || got[len(got)-1].Kind != "action" || got[len(got)-1].ID != "small_nod" || got[len(got)-1].Source != "active" {
 		t.Fatalf("主动动作应压过过期自动回退: %+v", got)
 	}
 	for _, c := range got[1:] {

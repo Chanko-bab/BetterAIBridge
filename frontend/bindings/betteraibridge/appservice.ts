@@ -95,6 +95,14 @@ export function BindModule(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * BodyMode returns the per-agent body mode: "auto" (动作模型独立判断) or
+ * "active" (主模型在身体窗口行动). Defaults to "auto" when unset.
+ */
+export function BodyMode(): $CancellablePromise<string> {
+    return $Call.ByID(869876277);
+}
+
+/**
  * BrainState exposes the six substrate levels (ach/glu/gaba/da/5ht/oa) for the
  * details panel. Like EmotionState it is diagnostics only: none of it is ever
  * rendered into a prompt.
@@ -1363,6 +1371,14 @@ export function SetBabStartup(enabled: boolean): $CancellablePromise<$models.Bab
  */
 export function SetBackgroundOpacity(opacity: number): $CancellablePromise<void> {
     return $Call.ByID(1129236923, opacity);
+}
+
+/**
+ * SetBodyMode switches this agent between "auto" (自动机) and "active" (主动机).
+ * The frontend only updates its highlight after this resolves and re-reads BodyMode.
+ */
+export function SetBodyMode(mode: string): $CancellablePromise<void> {
+    return $Call.ByID(2838945237, mode);
 }
 
 /**

@@ -272,7 +272,7 @@ func (k *Kernel) tryProactive(trigger string) {
 	rises := k.emotion.TakeBandRises()
 	urge, source := proactiveUrge(rises, k.emotion.BandSnapshot(), snap, driveSource, driveUrge)
 
-	cfgSnapshot, history, system := k.snapshotForProactive()
+	cfgSnapshot, system, live := k.snapshotForProactive(now)
 	hasKey := strings.TrimSpace(cfgSnapshot.APIKey) != ""
 	act := k.activitySnapshot()
 
@@ -299,7 +299,7 @@ func (k *Kernel) tryProactive(trigger string) {
 	}
 
 	// 情绪与未解决没有可冷却的驱动；驱动的满足在说出口之后记。
-	text, err := k.generateProactive(cfgSnapshot, system, history, urge, source)
+	text, err := k.generateProactive(cfgSnapshot, system, live, urge, source)
 	if err != nil || text == "" || text == proactiveDecline {
 		return
 	}
@@ -329,15 +329,21 @@ func (k *Kernel) tryProactive(trigger string) {
 	k.appendProactive(text)
 }
 
-// generateProactive asks for one short line. It never explains itself.
-func (k *Kernel) generateProactive(cfg KernelConfig, system string, history []ChatMessage, urge float64, source string) (string, error) {
+// generateProactive asks for one short line. It never explains itself. The
+// model sees the resident system, the information-hub active context and the
+// "nobody is talking" instruction; user-side chat history (k.history /
+// chat.jsonl) is never sent as messages.
+func (k *Kernel) generateProactive(cfg KernelConfig, system, live string, urge float64, source string) (string, error) {
 	line := fmt.Sprintf("我心里动了动（来自 %s）。", source)
+	if strings.TrimSpace(live) != "" {
+		system = strings.TrimSpace(system) + "\n\n# 最近的信息统筹\n" + strings.TrimSpace(live)
+	}
 	system = system + "\n\n# 现在没人在说话\n没有人刚跟你说话。" + line +
 		"\n如果此刻有想说的话，就主动说一句，一到两句、二十五字以内；不想说就只回一个句号。" +
 		"\n不要解释你为什么开口，不要说『我想说』。"
 	ctx, cancel := context.WithTimeout(context.Background(), proactiveTimeout)
 	defer cancel()
-	reply, err := callChatCompletion(ctx, cfg, system, history)
+	reply, err := callChatCompletion(ctx, cfg, system, []ChatMessage{{Role: "user", Content: proactiveUserTrigger, At: time.Now().Format(time.RFC3339)}})
 	if err != nil {
 		return "", err
 	}
@@ -347,15 +353,14 @@ func (k *Kernel) generateProactive(cfg KernelConfig, system string, history []Ch
 }
 
 // snapshotForProactive copies what the model call needs so the network request
-// never holds the kernel lock.
-func (k *Kernel) snapshotForProactive() (KernelConfig, []ChatMessage, string) {
+// never holds the kernel lock. It reads the information-hub active context,
+// never the user-side chat history.
+func (k *Kernel) snapshotForProactive(now time.Time) (KernelConfig, string, string) {
 	k.mu.Lock()
-	defer k.mu.Unlock()
-	history := append([]ChatMessage(nil), k.history...)
-	if len(history) > 12 {
-		history = history[len(history)-12:]
-	}
-	return k.config, history, k.system
+	cfg, system, agent := k.config, k.system, k.agent
+	k.mu.Unlock()
+	live := k.liveContext(agent, now)
+	return cfg, system, live
 }
 
 // appendProactive writes the sentence like any other reply, splits it into

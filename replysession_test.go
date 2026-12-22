@@ -158,14 +158,15 @@ func TestHintLayerInjectedOnce(t *testing.T) {
 	}
 }
 
-// 提示层的顺序：驱动之后、此刻之前；没有提示时整层消失。
+// 条件提示层的顺序：驱动之后、收束句之前（"刚刚"仍早于"此刻"）；
+// 没有提示时整层消失。收束句之后才是生成块与动态上下文。
 func TestHintsLayerSitsBetweenDriveAndMood(t *testing.T) {
 	now := time.Date(2026, 11, 29, 20, 0, 0, 0, time.Local)
 	a := Agent{Name: "小兰", UserNickname: "阿辰", Relation: "搭档"}
 	p := BuildPromptWithHints(a, "我是小兰。", "", "我有点开心。", "", "", "有点想找你说说话。",
 		[]string{"我上一句话还没说完，被打断了。"}, nil, now)
 	ids := p.LayerIDs()
-	want := []string{"persona", "relation", "time", "drive", "hints", "mood", "ability", "rules"}
+	want := []string{"system", "strict", "drive", "hints", "closing", "persona", "relation", "time", "mood"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("层顺序 = %v，期望 %v", ids, want)
 	}

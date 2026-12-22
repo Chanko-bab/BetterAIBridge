@@ -86,8 +86,8 @@ func TestEmitKeepsReferences(t *testing.T) {
 
 func TestBuiltinFunctionCatalog(t *testing.T) {
 	specs := BuiltinFunctions()
-	if len(specs) != 10 {
-		t.Fatalf("内置功能应有 10 个，实际 %d", len(specs))
+	if len(specs) != 9 {
+		t.Fatalf("内置功能应有 9 个（现场已退场），实际 %d", len(specs))
 	}
 	byID := map[string]FunctionSpec{}
 	for _, s := range specs {
@@ -116,8 +116,15 @@ func TestBuiltinFunctionCatalog(t *testing.T) {
 	if byID[FuncTool].DefaultIntent != IntentReply || byID[FuncTool].Memory != MemorySkip {
 		t.Fatalf("关系网工具默认值不对：%+v", byID[FuncTool])
 	}
+	if _, ok := byID[FuncSystem]; ok {
+		t.Fatalf("现场应已从内置功能目录退场：%+v", specs)
+	}
 	if e := (HubEvent{Function: FuncPresence, Text: "上线了"}); defaultIntent(e) != IntentHint || classifyMemory(e) != MemorySkip {
 		t.Fatalf("状态事件应只作提示且不写记忆")
+	}
+	// 旧 [现场] 事件仍按原语义兼容读取（hint / 不写记忆），只是不再作为内置功能出现。
+	if e := (HubEvent{Function: FuncSystem, Text: "场景：BAB → 家"}); defaultIntent(e) != IntentHint || classifyMemory(e) != MemorySkip {
+		t.Fatalf("旧现场事件兼容语义变了")
 	}
 }
 

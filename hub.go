@@ -66,7 +66,9 @@ type FunctionSpec struct {
 }
 
 // builtinFunctions are the functions the launcher itself exposes today.
-// Modules register their own functions through the bridge shell.
+// Modules register their own functions through the bridge shell. 现场
+// (FuncSystem) has retired: its constant stays for old rows/legacy name
+// mapping, but it is no longer a builtin function, context setting or rule.
 var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncChat, DisplayName: "对话", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
 	{Project: ProjectBAB, ID: FuncRecall, DisplayName: "回想", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemorySkip},
@@ -74,7 +76,6 @@ var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncSmallBrain, DisplayName: "直觉", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncEmotion, DisplayName: "心情", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
 	{Project: ProjectBAB, ID: FuncBody, DisplayName: "身体", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
-	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "现场", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncDebug, DisplayName: "仪表", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncPresence, DisplayName: "状态", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncTool, DisplayName: "查询", Capabilities: []string{CapReplyable, CapCallable}, DefaultIntent: IntentReply, Memory: MemorySkip},
