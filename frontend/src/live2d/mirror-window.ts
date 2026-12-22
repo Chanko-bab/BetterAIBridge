@@ -5,7 +5,7 @@
  * 1. 透明窗口 + 「立绘舞台自己的背景」（不是外观页背景；没选舞台背景就完全透明，不画默认 bab-bg）；
  * 2. 用 mirror-render 载同一模型，吃主窗口经 Go 中转的「最终参数帧」原样显示
  *    （Wails 事件 live2d:frame + 启动/低频 LatestLive2DFrame 拉取；不再用 BroadcastChannel）；
- * 3. Alt + 鼠标左键拖动窗口（普通左键不拖，留给模型交互），落点绝不越出屏幕工作区；
+ * 3. Alt + 左键拖动窗口（可越界但留抓回区）；Alt + 滚轮缩放窗口（以中心为锚，普通滚轮不处理）；
  * 4. Esc / 右上角 × 只关小窗，不影响主程序。
  * 这里没有 BodyRuntime/CoordRuntime/自动机/随机源/情绪轮询/动作轮询——唯一权威在主立绘页。
  * 首帧超时/模型失败会把原因显示在窗内并写 debug.log（ReportLive2DMirror）便于真机排查。
@@ -18,6 +18,13 @@ import {parseMirrorFrame, type MirrorFrame} from "./mirror-protocol";
 import {readViewSettings} from "./view-settings";
 import {stageBackdropStyle} from "./stage-background";
 import {dragWindowPosition, isAltDragStart, type WorkAreaRect, type WindowPoint} from "./window-drag";
+import {
+    isAltWheelResize,
+    normalizeWheelDelta,
+    resizeRectByWheel,
+    type WheelResizeRect,
+    type WheelSizeLimits,
+} from "./window-resize";
 import type {ViewSettings} from "./types";
 
 const STAGE_BG_POLL_MS = 900;
@@ -304,10 +311,106 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
     window.addEventListener("pointercancel", () => void endDrag());
     window.addEventListener("blur", () => void endDrag());
 
+    // ---- Alt + 滚轮：连续缩放整个窗口（保持窗口中心），普通滚轮不处理 ----
+    // 上下限与 Go live2d_window.go / 设置弹层一致；初始值兜底，窗口状态返回后再同步。
+    let wheelLimits: WheelSizeLimits = {minWidth: 140, minHeight: 140, maxWidth: 900, maxHeight: 1400};
+    void AppService.Live2DWindowState().then((raw) => {
+        const st = (raw ?? {}) as Record<string, unknown>;
+        const num = (key: string, fallback: number) => Number.isFinite(Number(st[key])) ? Number(st[key]) : fallback;
+        wheelLimits = {
+            minWidth: num("minWidth", wheelLimits.minWidth),
+            minHeight: num("minHeight", wheelLimits.minHeight),
+            maxWidth: num("maxWidth", wheelLimits.maxWidth),
+            maxHeight: num("maxHeight", wheelLimits.maxHeight),
+        };
+    }).catch(() => undefined);
+    let wheelRect: WheelResizeRect | null = null;
+    // 同一串连续滚轮用固定浮点中心做锚：每一步取整只影响当前位置，不把半像素误差累加进下一步。
+    let wheelAnchor: {x: number; y: number} | null = null;
+    let wheelEndTimer = 0;
+    let wheelGeneration = 0;
+    let wheelQueue: Promise<void> = Promise.resolve();
+    const finishWheelResize = () => {
+        const generation = wheelGeneration;
+        wheelEndTimer = window.setTimeout(() => {
+            if (generation !== wheelGeneration) return;
+            wheelEndTimer = 0;
+            wheelQueue = wheelQueue.then(async () => {
+                // 定时器期间又来了新的滚轮：批次尚未结束，不保存/清状态，让新批次续算。
+                if (generation !== wheelGeneration) return;
+                const final = wheelRect;
+                if (!final) return;
+                try {
+                    await AppService.SaveLive2DWindowRect(Math.round(final.x), Math.round(final.y));
+                } catch {
+                    // 尺寸已实时改到窗口；存盘失败不把当前缩放弹回去
+                }
+                if (generation === wheelGeneration && wheelRect === final) {
+                    wheelRect = null;
+                    wheelAnchor = null;
+                }
+            }).catch(() => undefined);
+        }, 320);
+    };
+    const applyWheelResize = async (deltaPixels: number) => {
+        try {
+            if (!wheelRect) {
+                const [pos, size] = await Promise.all([WailsWindow.Position(), WailsWindow.Size()]);
+                wheelRect = {
+                    x: Number(pos?.x) || 0,
+                    y: Number(pos?.y) || 0,
+                    width: Math.max(1, Math.round(Number(size?.width) || 1)),
+                    height: Math.max(1, Math.round(Number(size?.height) || 1)),
+                };
+                wheelAnchor = {x: wheelRect.x + wheelRect.width / 2, y: wheelRect.y + wheelRect.height / 2};
+            }
+            const next = resizeRectByWheel(wheelRect, deltaPixels, wheelLimits);
+            if (next.width === wheelRect.width && next.height === wheelRect.height) return;
+            // 先改尺寸再居中落位；串行队列保证连续滚轮/多刻度按顺序应用、不竞态读旧尺寸。
+            await WailsWindow.SetSize(next.width, next.height);
+            // 以系统实际应用后的尺寸为准：高 DPI/系统最大跟踪尺寸可能把请求值取整或夹住，
+            // 此时按旧中心 + 实际宽高重算位置，保证边界/异常 DPI 下中心锚点也不漂。
+            let aw = next.width;
+            let ah = next.height;
+            try {
+                const actual = await WailsWindow.Size();
+                aw = Math.max(1, Math.round(Number(actual?.width) || next.width));
+                ah = Math.max(1, Math.round(Number(actual?.height) || next.height));
+            } catch {
+                // 读不到实际尺寸就按请求值居中，不影响主流程
+            }
+            const anchor = wheelAnchor ?? {x: wheelRect.x + wheelRect.width / 2, y: wheelRect.y + wheelRect.height / 2};
+            const placed = {
+                width: aw,
+                height: ah,
+                x: Math.round(anchor.x - aw / 2),
+                y: Math.round(anchor.y - ah / 2),
+            };
+            await WailsWindow.SetPosition(placed.x, placed.y);
+            wheelRect = placed;
+        } catch {
+            // Wails 窗口已关/不可用时停止本刻度；不打断页面其余功能
+        }
+    };
+    const onWheel = (ev: WheelEvent) => {
+        if (!isAltWheelResize(ev)) return; // 普通滚轮绝不缩放窗口
+        ev.preventDefault();
+        const deltaPixels = normalizeWheelDelta(ev.deltaY, ev.deltaMode || 0, window.innerHeight);
+        if (!deltaPixels) return;
+        window.clearTimeout(wheelEndTimer);
+        wheelGeneration += 1;
+        wheelQueue = wheelQueue.then(() => applyWheelResize(deltaPixels)).catch(() => undefined);
+        finishWheelResize();
+    };
+    window.addEventListener("wheel", onWheel, {passive: false});
+
     window.addEventListener("beforeunload", () => {
         window.clearInterval(backdropTimer);
         window.clearInterval(framePoll);
         window.clearTimeout(firstFrameTimer);
+        window.clearTimeout(wheelEndTimer);
+        wheelGeneration += 1;
+        window.removeEventListener("wheel", onWheel);
         window.removeEventListener("focus", onFocus);
         window.removeEventListener("keydown", onKey);
         try {

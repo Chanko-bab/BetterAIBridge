@@ -47,8 +47,8 @@ export const mountLive2DWindowControls = (deps: {
         </div>
         <div class="l2d-window-settings" data-l2d-window-settings hidden>
             <div class="l2d-window-size">
-                <label>宽 <input type="number" data-l2d-window-w min="220" max="900" step="10" value="360"></label>
-                <label>高 <input type="number" data-l2d-window-h min="280" max="1400" step="10" value="520"></label>
+                <label>宽 <input type="number" data-l2d-window-w min="140" max="900" step="10" value="360"></label>
+                <label>高 <input type="number" data-l2d-window-h min="140" max="1400" step="10" value="520"></label>
                 <button type="button" class="btn" data-l2d-window-apply>应用</button>
             </div>
             <div class="l2d-window-presets">
@@ -59,7 +59,7 @@ export const mountLive2DWindowControls = (deps: {
                 <button type="button" class="btn" data-l2d-window-reset>重置位置</button>
                 <button type="button" class="btn danger" data-l2d-window-close>关闭小窗</button>
             </div>
-            <p class="l2d-tip">Alt + 左键拖动小窗，普通左键留给模型；关小窗不影响主程序。小窗大小不是模型「大小/左右/上下」。</p>
+            <p class="l2d-tip">Alt + 左键拖动小窗，普通左键留给模型；可拖出桌面边缘，至少留一小段可抓回。大小范围 140–900 × 140–1400（DIP）；小窗大小不是模型「大小/左右/上下」。</p>
         </div>`;
     side.appendChild(box);
 
@@ -69,7 +69,7 @@ export const mountLive2DWindowControls = (deps: {
     const wInput = box.querySelector<HTMLInputElement>("[data-l2d-window-w]")!;
     const hInput = box.querySelector<HTMLInputElement>("[data-l2d-window-h]")!;
     let open = false;
-    let minW = 220, maxW = 900, minH = 280, maxH = 1400;
+    let minW = 140, maxW = 900, minH = 140, maxH = 1400;
     let disposed = false;
 
     const apply = (raw: unknown) => {

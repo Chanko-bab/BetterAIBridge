@@ -6,8 +6,15 @@ import {
     clampWindowPosition,
     dragWindowPosition,
     isAltDragStart,
+    LIVE2D_WINDOW_KEEP_VISIBLE,
     type WorkAreaRect,
 } from "../src/live2d/window-drag";
+import {
+    isAltWheelResize,
+    normalizeWheelDelta,
+    resizeRectByWheel,
+    type WheelSizeLimits,
+} from "../src/live2d/window-resize";
 import {
     isMirrorFrame,
     parseMirrorFrame,
@@ -28,7 +35,7 @@ const stripComments = (text: string): string =>
 
 const primary: WorkAreaRect = {x: 0, y: 0, width: 1920, height: 1040};
 
-describe("O-09 独立窗拖动：只认 Alt + 左键，落点不越界", () => {
+describe("O-09 独立窗拖动：只认 Alt + 左键，允许越界但保留可抓段", () => {
     it("只有 Alt + 鼠标左键才是拖窗；普通左键/中键/右键/无 Alt 都不是", () => {
         expect(isAltDragStart({button: 0, altKey: true})).toBe(true);
         expect(isAltDragStart({button: 0, altKey: false})).toBe(false);
@@ -44,21 +51,24 @@ describe("O-09 独立窗拖动：只认 Alt + 左键，落点不越界", () => {
         expect(dragWindowPosition(start, {x: 850, y: 480}, 360, 520, [primary])).toEqual({x: 350, y: 280});
     });
 
-    it("拖到边缘/屏幕外会被夹回工作区；窗口比屏幕大也贴左上角，保证可抓回", () => {
-        expect(clampWindowPosition(-500, -300, 360, 520, [primary])).toEqual({x: 0, y: 0});
-        expect(clampWindowPosition(5000, 5000, 360, 520, [primary])).toEqual({x: 1560, y: 520});
-        expect(clampWindowPosition(500, 500, 3000, 3000, [primary])).toEqual({x: 0, y: 0});
+    it("可拖出桌面边缘（保留48可抓）；窗口比屏幕大也能自由移动，不再整窗夹回", () => {
+        expect(clampWindowPosition(-500, -500, 360, 520, [primary])).toEqual({x: -312, y: -472});
+        expect(clampWindowPosition(5000, 5000, 360, 520, [primary])).toEqual({x: 1920 - LIVE2D_WINDOW_KEEP_VISIBLE, y: 1040 - LIVE2D_WINDOW_KEEP_VISIBLE});
+        expect(clampWindowPosition(1800, 900, 360, 520, [primary])).toEqual({x: 1800, y: 900});
+        expect(clampWindowPosition(500, 500, 3000, 3000, [primary])).toEqual({x: 500, y: 500});
+        expect(clampWindowPosition(99999, 99999, 3000, 3000, [primary])).toEqual({x: 1920 - LIVE2D_WINDOW_KEEP_VISIBLE, y: 1040 - LIVE2D_WINDOW_KEEP_VISIBLE});
         expect(clampWindowPosition(12, 34, 360, 520, [])).toEqual({x: 12, y: 34});
         const drag = dragWindowPosition({winX: 100, winY: 100, pointerX: 0, pointerY: 0}, {x: -9999, y: -9999}, 360, 520, [primary]);
-        expect(drag).toEqual({x: 0, y: 0});
+        expect(drag).toEqual({x: -312, y: -472});
     });
 
     it("多屏（左屏负坐标）：拖到哪块屏就夹进哪块工作区，不会丢到不可恢复处", () => {
         const areas: WorkAreaRect[] = [primary, {x: -1920, y: 0, width: 1920, height: 1040}];
         expect(clampWindowPosition(-900, 100, 360, 520, areas)).toEqual({x: -900, y: 100});
-        expect(clampWindowPosition(-2100, 100, 360, 520, areas)).toEqual({x: -1920, y: 100});
-        expect(clampWindowPosition(-100, 100, 360, 520, areas)).toEqual({x: 0, y: 100});
-        expect(clampWindowPosition(5000, 5000, 360, 520, areas)).toEqual({x: 1560, y: 520});
+        expect(clampWindowPosition(-2100, 100, 360, 520, areas)).toEqual({x: -2100, y: 100});
+        expect(clampWindowPosition(-99999, 100, 360, 520, areas)).toEqual({x: -1920 - 360 + LIVE2D_WINDOW_KEEP_VISIBLE, y: 100});
+        expect(clampWindowPosition(-100, 100, 360, 520, areas)).toEqual({x: -100, y: 100});
+        expect(clampWindowPosition(5000, 5000, 360, 520, areas)).toEqual({x: 1920 - LIVE2D_WINDOW_KEEP_VISIBLE, y: 1040 - LIVE2D_WINDOW_KEEP_VISIBLE});
     });
 });
 
@@ -91,7 +101,7 @@ describe("O-09 镜像协议与布局", () => {
         expect(parseMirrorFrame({...ok, view: {scale: 1, offsetX: 0}}, "xiaofeng")).toBeNull();
     });
 
-    it("镜像布局：contain*0.94 适配窗口，底边对齐并叠「大小/左右/上下」；不越界到非法值", () => {
+    it("镜像布局：满幅cover(缩放=1、偏移=0两条轴覆盖窗口)，放大按比例叠主窗偏移；不越界到非法值", () => {
         const p = mirrorPlacement({windowWidth: 360, windowHeight: 520, baseWidth: 720, baseHeight: 1040, view: {scale: 1, offsetX: 0, offsetY: 0}});
         expect(p.scale).toBeCloseTo(0.5 * MIRROR_FIT_RATIO, 6);
         expect(p.x).toBe(180);
@@ -99,7 +109,14 @@ describe("O-09 镜像协议与布局", () => {
         const zoom = mirrorPlacement({windowWidth: 360, windowHeight: 520, baseWidth: 720, baseHeight: 1040, view: {scale: 1.5, offsetX: 20, offsetY: -10}});
         expect(zoom.scale).toBeCloseTo(0.5 * MIRROR_FIT_RATIO * 1.5, 6);
         expect(zoom.x).toBe(200);
-        expect(zoom.y).toBe(510);
+        expect(zoom.y).toBe(1040 * zoom.scale - 10);
+        // 与窗口比例不等的素材：按较大的比值放大（cover），默认左右、上下都铺满，不留旧的6%空边。
+        const wider = mirrorPlacement({windowWidth: 360, windowHeight: 520, baseWidth: 720, baseHeight: 1800, view: {scale: 1, offsetX: 0, offsetY: 0}});
+        expect(wider.scale).toBeCloseTo(360 / 720, 6);
+        expect(720 * wider.scale).toBeGreaterThanOrEqual(360);
+        expect(1800 * wider.scale).toBeGreaterThanOrEqual(520);
+        expect(wider.x).toBe(180);
+        expect(wider.y).toBeCloseTo(1800 * wider.scale, 6);
         const bad = mirrorPlacement({windowWidth: 0, windowHeight: 0, baseWidth: 0, baseHeight: 0, view: {scale: Number.NaN, offsetX: Number.NaN, offsetY: 9999}});
         expect(Number.isFinite(bad.scale)).toBe(true);
         expect(bad.x).toBe(0.5);
@@ -138,7 +155,7 @@ describe("O-09 镜像协议与布局", () => {
         expect(writeCoreParams(core, null)).toBe(false);
     });
 
-    it("发布端把最终参数帧交给宿主中转；一次只一帧在途，忙时丢中间帧，detach摘sink，失败可上报", async () => {
+    it("发布端把最终帧交给宿主中转；一次一帧在途，忙时只留最新待发帧并续发，不丢动作尾帧；detach摘sink，失败可上报", async () => {
         const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
         const sent: Array<{slug: string; payload: string}> = [];
         const resolvers: Array<() => void> = [];
@@ -171,18 +188,26 @@ describe("O-09 镜像协议与布局", () => {
             type: "frame", slug: "xiaofeng", seq: 1, params: [1, 2, 3],
             view: {scale: 1.25, offsetX: 3, offsetY: -4},
         });
-        // 上一帧在途：不堆积/不并发；跳过的帧计数便于诊断。
+        // 上一帧在途：不发第二路并发，先把 seq2 留作最新待发。
         sink!([9, 9]);
+        expect(sent).toHaveLength(1);
+        expect(publisher.dropped).toBe(0);
+        // 再来新动作帧 seq3：覆盖尚未发出的 seq2（只计被覆盖的旧待发帧，不积队列）。
+        sink!([8, 8]);
         expect(sent).toHaveLength(1);
         expect(publisher.dropped).toBe(1);
         resolvers.shift()!();
         await flush();
-        sink!([4, 5, 6]);
         expect(sent).toHaveLength(2);
-        expect(JSON.parse(sent[1].payload)).toMatchObject({seq: 2, params: [4, 5, 6]});
+        expect(JSON.parse(sent[1].payload)).toMatchObject({seq: 3, params: [8, 8]});
         resolvers.shift()!();
         await flush();
-        expect(publisher.lastSeq).toBe(2);
+        sink!([4, 5, 6]);
+        expect(sent).toHaveLength(3);
+        expect(JSON.parse(sent[2].payload)).toMatchObject({seq: 4, params: [4, 5, 6]});
+        resolvers.shift()!();
+        await flush();
+        expect(publisher.lastSeq).toBe(4);
         expect(errors).toEqual([]);
 
         publisher.detach();
@@ -190,7 +215,7 @@ describe("O-09 镜像协议与布局", () => {
         expect(cleared).toBe(1);
         expect(publisher.active).toBe(false);
         sink?.([7]);
-        expect(sent).toHaveLength(2);
+        expect(sent).toHaveLength(3);
         publisher.dispose();
 
         let failingSink: ((params: number[]) => void) | null = null;
@@ -210,6 +235,64 @@ describe("O-09 镜像协议与布局", () => {
         expect(errors).toHaveLength(1);
         expect(errors[0]).toContain("host relay down");
         failing.dispose();
+    });
+});
+
+describe("独立窗 Alt+滚轮缩放窗口（连续、上下限、中心稳定）", () => {
+    const limits: WheelSizeLimits = {minWidth: 140, minHeight: 140, maxWidth: 900, maxHeight: 1400};
+    const base = {x: 100, y: 200, width: 400, height: 600};
+    const center = (r: {x: number; y: number; width: number; height: number}) => [r.x + r.width / 2, r.y + r.height / 2];
+
+    it("非 Alt、无方向滚轮都不触发；仅 Alt + 非零 deltaY 才是窗口缩放", () => {
+        expect(isAltWheelResize({altKey: false, deltaY: -100})).toBe(false);
+        expect(isAltWheelResize({deltaY: 100})).toBe(false);
+        expect(isAltWheelResize({altKey: true, deltaY: 0})).toBe(false);
+        expect(isAltWheelResize({altKey: true, deltaY: Number.NaN})).toBe(false);
+        expect(isAltWheelResize({altKey: true, deltaY: -1})).toBe(true);
+        expect(isAltWheelResize({altKey: true, deltaY: 120})).toBe(true);
+        // 行/页单位统一成像素，触控板小 delta 保留连续比例。
+        expect(normalizeWheelDelta(-1, 1)).toBe(-16);
+        expect(normalizeWheelDelta(-1, 2, 600)).toBe(-150);
+        expect(normalizeWheelDelta(-2, 0)).toBe(-2);
+    });
+
+    it("向上滚放大、向下缩小、小 delta 连续微调；窗口中心保持", () => {
+        const up = resizeRectByWheel(base, -100, limits);
+        const down = resizeRectByWheel(base, 100, limits);
+        const micro = resizeRectByWheel(base, -10, limits);
+        expect(up.width).toBeGreaterThan(base.width);
+        expect(up.height).toBeGreaterThan(base.height);
+        expect(down.width).toBeLessThan(base.width);
+        expect(down.height).toBeLessThan(base.height);
+        expect(micro.width).toBeGreaterThan(base.width);
+        expect(micro.width - base.width).toBeLessThan(up.width - base.width);
+        for (const next of [up, down, micro]) {
+            expect(Math.abs(center(next)[0] - center(base)[0])).toBeLessThanOrEqual(0.5);
+            expect(Math.abs(center(next)[1] - center(base)[1])).toBeLessThanOrEqual(0.5);
+        }
+        // 0/NaN 不清零、不跳变。
+        expect(resizeRectByWheel(base, 0, limits)).toEqual(base);
+        expect(resizeRectByWheel(base, Number.NaN, limits)).toEqual(base);
+    });
+
+    it("放大/缩小都在上下限夹紧且保持中心；只到单轴边界后另一轴仍可连续缩到自身下限", () => {
+        const maxed = resizeRectByWheel(base, -99999, limits);
+        expect(maxed.width).toBe(900);
+        expect(maxed.height).toBe(1400);
+        expect(resizeRectByWheel(maxed, -100, limits)).toEqual(maxed);
+        const mined = resizeRectByWheel(base, 99999, limits);
+        expect(mined.width).toBe(140);
+        expect(mined.height).toBe(140);
+        expect(resizeRectByWheel(mined, 100, limits)).toEqual(mined);
+        for (const next of [maxed, mined]) {
+            expect(Math.abs(center(next)[0] - center(base)[0])).toBeLessThanOrEqual(0.5);
+            expect(Math.abs(center(next)[1] - center(base)[1])).toBeLessThanOrEqual(0.5);
+        }
+        // 窗口又高又窄：宽已触底140后，继续向下滚只缩高，不越下限。
+        const narrow = resizeRectByWheel({x: 100, y: 100, width: 140, height: 700}, 100, limits);
+        expect(narrow.width).toBe(140);
+        expect(narrow.height).toBeLessThan(700);
+        expect(narrow.height).toBeGreaterThanOrEqual(140);
     });
 });
 
@@ -236,10 +319,19 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         expect(mirrorWindow).toContain("LatestLive2DFrame");
         expect(mirrorWindow).not.toContain("MIRROR_CHANNEL");
         expect(mirrorWindow).toContain("mountMirrorModel");
+        // 镜像不再跑自己的 physics 二次加工；ResizeObserver 处理任意视口重排，view 不变不每帧重设 renderer。
+        expect(mirrorRender).toContain("mirrorInternal.physics = undefined");
+        expect(mirrorRender).toContain("new ResizeObserver");
+        expect(mirrorRender).toContain("resizeObserver?.disconnect()");
+        expect(mirrorRender).toContain("getBoundingClientRect()");
+        expect(mirrorRender).toContain("Math.max(w / bw, h / bh)");
+        expect(mirrorRender).toContain("if (changed) place()");
         // 主窗口侧：发布端只挂 stage 的最终帧 sink（参数帧），不创建任何新运行时。
         const publisher = readSrc("panel/live2d-page/mirror-publisher.ts");
         expect(publisher).toContain("setDisplayFrameSink");
         expect(publisher).toContain("currentView");
+        expect(publisher).toContain("let pending: MirrorFrame | null = null");
+        expect(publisher).toContain("if (next) send(next)");
         for (const text of [mirrorWindow, mirrorRender, readSrc("live2d/mirror-protocol.ts"), publisher]) {
             expect(stripComments(text)).not.toContain("BroadcastChannel");
         }
@@ -263,7 +355,15 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         const stage = readSrc("live2d-stage.ts");
         expect(stage).toContain("setDisplayFrameSink");
         expect(stage).toContain("readCoreParams");
-        expect(stage).toContain("if (writing && displaySink)");
+        expect(stage).toContain("frameWriting = writing");
+        expect(stage).toContain('internal.on("beforeModelUpdate", captureDisplayFrame)');
+        expect(stage.indexOf('internal.on("beforeModelUpdate", captureDisplayFrame)')).toBeGreaterThan(stage.indexOf("const frame = createFrame("));
+        // 引擎 update 末尾 loadParameters 会还原物理前基线；快照必须取自
+        // beforeModelUpdate（reapply 之后、coreModel.update 之前），不能在 rawUpdate 返回后读。
+        expect(stage).toContain("if (!frameWriting) return;");
+        expect(stage).toContain("if (!displaySink || t - displayLastAt < 30) return;");
+        expect((stage.match(/readCoreParams\(/g) || []).length).toBe(1);
+        expect(stage).toContain('internal.off("beforeModelUpdate", captureDisplayFrame)');
         // 主窗口隐藏/最小化 rAF 停摆：仅当真实帧 >80ms 没来才用同一 internal.update 兜底推进。
         expect(stage).toContain("pumpMirrorWhileStalled");
         expect(stage).toContain("if (now - lastRealFrameAt < 80) return;");
@@ -294,6 +394,15 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         expect(mirrorWindow).toContain("dragWindowPosition");
         expect(mirrorWindow).toContain("GetAll()");
         expect(mirrorWindow).toContain("SaveLive2DWindowRect");
+        // 用户口径：Alt+左键拖动保留；Alt+滚轮连续缩放窗口（中心锚点、上下限、落盘），普通滚轮不进入。
+        expect(mirrorWindow).toContain('window.addEventListener("wheel", onWheel, {passive: false})');
+        expect(mirrorWindow).toContain("isAltWheelResize(ev)");
+        expect(mirrorWindow).toContain("resizeRectByWheel(wheelRect, deltaPixels, wheelLimits)");
+        expect(mirrorWindow).toContain("WailsWindow.SetSize(next.width, next.height)");
+        expect(mirrorWindow).toContain("WailsWindow.SetPosition(placed.x, placed.y)");
+        expect(mirrorWindow).toContain("const actual = await WailsWindow.Size()");
+        expect(mirrorWindow).toContain("AppService.SaveLive2DWindowRect(Math.round(final.x), Math.round(final.y))");
+        expect(mirrorWindow).toContain("window.removeEventListener(\"wheel\", onWheel)");
         expect(mirrorWindow).toContain("WailsWindow.Close()");
         expect(mirrorWindow).toContain('ev.key === "Escape"');
         // 不用原生可拖拽区域（否则普通左键也会拖窗）。
@@ -319,6 +428,9 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         expect(ui).toContain("data-l2d-window-preset");
         expect(ui).toContain("重置位置");
         expect(ui).toContain("Alt + 左键拖动");
+        expect(ui).toContain('data-l2d-window-w min="140" max="900"');
+        expect(ui).toContain('data-l2d-window-h min="140" max="1400"');
+        expect(ui).toContain("let minW = 140, maxW = 900, minH = 140, maxH = 1400");
         expect(ui).toContain("side.appendChild(box)");
         expect(ui).toContain("OpenLive2DWindow");
         expect(ui).toContain("CloseLive2DWindow");
@@ -358,6 +470,8 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         const block = mainGo.slice(Math.max(0, at - 1000), at);
         expect(block).toContain("InitialPosition:  application.WindowXY");
         expect(block).toContain("BackgroundColour: application.NewRGBA(0, 0, 0, 0)");
+        expect(block).toContain("MinWidth:  minLive2DWindowWidth");
+        expect(block).toContain("MaxHeight: maxLive2DWindowHeight");
         expect(mirrorWindow).not.toContain("AppService.Appearance");
         expect(mirrorWindow).not.toContain("RuntimeInfo");
         expect(mirrorWindow).toContain("stageBackdropStyle");
@@ -367,7 +481,7 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
 
     it("窗口状态按智能体持久化；关闭独立窗不退出主程序；旧/坏窗口数据可恢复", () => {
         const winGo = readRoot("live2d_window.go");
-        expect(winGo).toContain('live2DWindowConfigName    = "live2d_window.json"');
+        expect(winGo).toMatch(/live2DWindowConfigName\s*=\s*"live2d_window\.json"/);
         expect(winGo).toContain('entity", "config"');
         expect(winGo).toContain("clampLive2DWindowSize");
         expect(winGo).toContain("clampLive2DWindowRect");

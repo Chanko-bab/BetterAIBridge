@@ -14,12 +14,15 @@ import (
 const (
 	defaultLive2DWindowWidth  = 360
 	defaultLive2DWindowHeight = 520
-	minLive2DWindowWidth      = 220
-	minLive2DWindowHeight     = 280
-	maxLive2DWindowWidth      = 900
-	maxLive2DWindowHeight     = 1400
-	live2DWindowConfigName    = "live2d_window.json"
-	live2DWindowMargin        = 24
+	// 独立窗是桌面浮窗，允许缩到很小（不再以“内容够不够大”为由强制 220×280）。
+	minLive2DWindowWidth   = 140
+	minLive2DWindowHeight  = 140
+	maxLive2DWindowWidth   = 900
+	maxLive2DWindowHeight  = 1400
+	live2DWindowConfigName = "live2d_window.json"
+	live2DWindowMargin     = 24
+	// 拖出工作区时至少留这么多 DIP 在屏幕内，保证还能用 Alt+左键抓回来。
+	live2DWindowKeepVisible = 48
 )
 
 type live2DWindowState struct {
@@ -113,9 +116,9 @@ func rectOverlapArea(ax, ay, aw, ah, bx, by, bw, bh int) int {
 	return (right - left) * (bottom - top)
 }
 
-// clampLive2DWindowRect 把窗口框夹进它重叠最多的那块屏幕工作区（都不会被拖出屏幕外）。
-// 优先选与窗口重叠面积最大的工作区；完全不重叠时选离窗口中心最近的那块。
-// 某块工作区比窗口还小时，贴住该工作区左上角（仍保证窗口左/上边可抓）。
+// clampLive2DWindowRect 允许窗口自由越过工作区边缘，只保证至少一小段仍在屏内可抓回。
+// 优先按与窗口重叠面积最大的工作区算；完全不重叠时按最近的那块。
+// 左/右最多可伸出 width-keep，上/下最多可伸出 height-keep；窗口比工作区大时也能移动。
 func clampLive2DWindowRect(x, y, width, height int, areas []live2DWorkArea) (int, int) {
 	if len(areas) == 0 {
 		return x, y
@@ -143,22 +146,29 @@ func clampLive2DWindowRect(x, y, width, height int, areas []live2DWorkArea) (int
 		}
 	}
 	a := areas[best]
-	maxX := a.X
-	if a.Width > width {
-		maxX = a.X + a.Width - width
+	keepX, keepY := live2DWindowKeepVisible, live2DWindowKeepVisible
+	if keepX > width {
+		keepX = width
 	}
-	maxY := a.Y
-	if a.Height > height {
-		maxY = a.Y + a.Height - height
+	if keepX > a.Width {
+		keepX = a.Width
 	}
-	if x < a.X {
-		x = a.X
+	if keepY > height {
+		keepY = height
+	}
+	if keepY > a.Height {
+		keepY = a.Height
+	}
+	minX, maxX := a.X-width+keepX, a.X+a.Width-keepX
+	minY, maxY := a.Y-height+keepY, a.Y+a.Height-keepY
+	if x < minX {
+		x = minX
 	}
 	if x > maxX {
 		x = maxX
 	}
-	if y < a.Y {
-		y = a.Y
+	if y < minY {
+		y = minY
 	}
 	if y > maxY {
 		y = maxY
@@ -177,7 +187,8 @@ func defaultLive2DWindowRect(width, height int, areas []live2DWorkArea) (int, in
 	return clampLive2DWindowRect(x, y, width, height, areas)
 }
 
-// effectiveLive2DWindowRect 返回“真正使用的窗口框”：没存过位置时落默认位，并始终夹在屏幕工作区内。
+// effectiveLive2DWindowRect 返回“真正使用的窗口框”：没存过位置时落默认位，
+// 存过位置时尊重越界摆放，仅当可抓区域将离开屏幕才拉回到最近的工作区边缘。
 func effectiveLive2DWindowRect(st live2DWindowState, areas []live2DWorkArea) live2DWindowState {
 	st.Width, st.Height = clampLive2DWindowSize(st.Width, st.Height)
 	if st.X == 0 && st.Y == 0 {

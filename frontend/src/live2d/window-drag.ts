@@ -4,10 +4,13 @@
  * 关键点：
  * - 只认 Alt + 主键；普通左键/右键/中键/滚轮一律不移动窗口（留给模型交互）；
  * - 位移用 PointerEvent.screenX/screenY（屏幕坐标）：窗口跟着移动时 clientX 会失真，screenX 不会；
- * - 每次落点都夹进「重叠最多的工作区」；拖到屏幕外/窗口比屏幕大也至少保证可抓回。
+ * - 允许拖到工作区边缘之外（桌面外沿也可悬出）；但至少保留一段可抓回，不会整窗消失。
  */
 export type WorkAreaRect = {x: number; y: number; width: number; height: number};
 export type WindowPoint = {x: number; y: number};
+
+/** 允许越界后，仍留在工作区内的最小可抓宽度/高度（与 Go live2DWindowKeepVisible 对齐）。 */
+export const LIVE2D_WINDOW_KEEP_VISIBLE = 48;
 
 export type AltDragPointerLike = {
     button?: number;
@@ -31,8 +34,8 @@ const overlapArea = (ax: number, ay: number, aw: number, ah: number, bx: number,
 };
 
 /**
- * 把窗口左上角夹进与它重叠最多的工作区（完全不重叠就选离窗口中心最近的）。
- * 工作区比窗口还小时贴其左上角，保证左/上边永远可抓。
+ * 选取重叠最多的工作区（完全不重叠就选中心最近的），允许窗口整段伸出桌面边缘；
+ * 只把越界拉到“仍有 keep 大小可抓”的边界。窗口比工作区大时也保留双侧可动范围。
  */
 export const clampWindowPosition = (
     x: number,
@@ -66,11 +69,15 @@ export const clampWindowPosition = (
             }
         }
     }
-    const maxX = best.x + Math.max(0, best.width - width);
-    const maxY = best.y + Math.max(0, best.height - height);
+    const keepX = Math.min(LIVE2D_WINDOW_KEEP_VISIBLE, Math.max(0, width), best.width);
+    const keepY = Math.min(LIVE2D_WINDOW_KEEP_VISIBLE, Math.max(0, height), best.height);
+    const minX = best.x - width + keepX;
+    const maxX = best.x + best.width - keepX;
+    const minY = best.y - height + keepY;
+    const maxY = best.y + best.height - keepY;
     return {
-        x: Math.round(Math.max(best.x, Math.min(maxX, x))),
-        y: Math.round(Math.max(best.y, Math.min(maxY, y))),
+        x: Math.round(Math.max(minX, Math.min(maxX, x))),
+        y: Math.round(Math.max(minY, Math.min(maxY, y))),
     };
 };
 
@@ -83,7 +90,7 @@ export type DragStart = {
     pointerY: number;
 };
 
-/** 当前指针 → 窗口新位置：按下时的窗口位置 + 指针屏幕位移，再夹进屏幕工作区。 */
+/** 当前指针 → 窗口新位置：按下时的窗口位置 + 指针屏幕位移；可越界但保留可抓段。 */
 export const dragWindowPosition = (
     start: DragStart,
     pointer: {x: number; y: number},

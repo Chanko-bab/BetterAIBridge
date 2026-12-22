@@ -10,14 +10,15 @@ import {openSession} from "./session";
 import {writeCoreParams, type CoreParamsLike} from "./params-snapshot";
 import type {ViewSettings} from "./types";
 
-/** 与主舞台同口径：模型缩到窗口的 94%，留一点呼吸空间。 */
-export const MIRROR_FIT_RATIO = 0.94;
+/** 满幅覆盖：不再预留 6% 空边；按较短边都铺满的方式放大，保持比例、允许纵向裁掉超出部分。 */
+export const MIRROR_FIT_RATIO = 1;
 
 export type MirrorPlacement = {scale: number; x: number; y: number};
 
 /**
- * 独立窗布局：按窗口宽高做 contain 适配，再叠主页面「大小/左右/上下」作为倍率与像素偏移。
- * 底边对齐窗口底、水平居中（与主舞台底边对齐画布底、水平居中一致）。
+ * 独立窗布局：按窗口宽高做 cover 适配（max(w/bw,h/bh)），再叠主页面「大小/左右/上下」。
+ * 横向居中、模型顶边在窗口顶部（= offsetY），超出的部分向下延伸被窗口裁掉；这样脸和上身
+ * 默认看得清，窗口横向与高度都不再因旧的 94% 留边而空一圈。缩放=1、偏移=0时两条轴都覆盖。
  */
 export function mirrorPlacement(input: {
     windowWidth: number;
@@ -36,8 +37,10 @@ export function mirrorPlacement(input: {
     const rawY = Number(input.view.offsetY);
     const offsetX = Number.isFinite(rawX) ? Math.max(-100, Math.min(100, rawX)) : 0;
     const offsetY = Number.isFinite(rawY) ? Math.max(-100, Math.min(100, rawY)) : 0;
-    const fit = Math.min(w / bw, h / bh) * MIRROR_FIT_RATIO;
-    return {scale: Math.max(0.01, fit * viewScale), x: w / 2 + offsetX, y: h + offsetY};
+    const fit = Math.max(w / bw, h / bh) * MIRROR_FIT_RATIO;
+    const scale = Math.max(0.01, fit * viewScale);
+    // 顶边 = offsetY（与主舞台明确可调的上下位移同义）；底边放到 drawnH+offsetY，超过窗口的部分裁掉。
+    return {scale, x: w / 2 + offsetX, y: bh * scale + offsetY};
 }
 
 export type MirrorModelHandle = {
@@ -67,6 +70,9 @@ export async function mountMirrorModel(opts: {
     // 之前漏了这一行：模型其实在渲染，但 canvas 不在 DOM 里 → 真机只看到背景/灰窗。
     opts.host.appendChild(canvas);
     const model = rawModel as unknown as MirrorModelLike;
+    // 镜像只显示主窗已经算完的最终参数，不能再用自己的 physics 对同一组角度二次仿真。
+    const mirrorInternal = (rawModel as unknown as {internalModel?: {physics?: unknown}}).internalModel;
+    if (mirrorInternal) mirrorInternal.physics = undefined;
     const session = openSession(rawModel as unknown as {internalModel: unknown});
     const core = session.internal.coreModel as unknown as CoreParamsLike;
     const paramCount = (() => {
@@ -94,8 +100,10 @@ export async function mountMirrorModel(opts: {
 
     const place = () => {
         if (disposed) return;
-        const w = Math.max(1, opts.host.clientWidth);
-        const h = Math.max(1, opts.host.clientHeight);
+        // getBoundingClientRect 保留小数 CSS px（高 DPI/125% 时比 clientWidth 更准确，避免边缘露缝）。
+        const rect = opts.host.getBoundingClientRect();
+        const w = Math.max(1, rect.width || opts.host.clientWidth);
+        const h = Math.max(1, rect.height || opts.host.clientHeight);
         try {
             app.renderer.resize(w, h);
         } catch {
@@ -115,6 +123,12 @@ export async function mountMirrorModel(opts: {
     };
     session.internal.on("beforeModelUpdate", applyLatest);
     window.addEventListener("resize", place);
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+        // 视口尺寸变化即使没新一轮帧（主窗隐藏/暂停）也要立即按新宽高重排，不能等 window.resize 偶然触发。
+        resizeObserver = new ResizeObserver(() => place());
+        resizeObserver.observe(opts.host);
+    }
     place();
     app.ticker.start();
 
@@ -126,13 +140,17 @@ export async function mountMirrorModel(opts: {
             if (disposed || !params || params.length === 0 || params.length !== paramCount) return false;
             latest = Array.from(params);
             if (nextView) {
-                view = {
+                const next = {
                     scale: nextView.scale,
                     offsetX: nextView.offsetX,
                     offsetY: nextView.offsetY,
                     idleMotion: nextView.idleMotion !== false,
                 };
-                place();
+                const changed = next.scale !== view.scale || next.offsetX !== view.offsetX
+                    || next.offsetY !== view.offsetY || next.idleMotion !== view.idleMotion;
+                view = next;
+                // 正常镜像帧的 view 不会变：不要每帧重设 renderer/模型 transform（大窗时很贵，也易抖动）。
+                if (changed) place();
             }
             if (!shown) {
                 shown = true;
@@ -145,6 +163,8 @@ export async function mountMirrorModel(opts: {
             if (disposed) return;
             disposed = true;
             window.removeEventListener("resize", place);
+            resizeObserver?.disconnect();
+            resizeObserver = null;
             try {
                 session.internal.off("beforeModelUpdate", applyLatest);
             } catch {

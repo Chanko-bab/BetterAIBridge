@@ -737,6 +737,12 @@ func runAgent(st *Store, slug string) error {
 			Title:  "独立立绘 · " + agent.Name,
 			Width:  winState.Width,
 			Height: winState.Height,
+			// Alt+滚轮会连续改尺寸到 140–900 × 140–1400；显式给 Win32 上下限，
+			// 否则系统默认最大跟踪尺寸会偷偷把高于屏幕的窗口截短，中心锚点随之漂移。
+			MinWidth:  minLive2DWindowWidth,
+			MinHeight: minLive2DWindowHeight,
+			MaxWidth:  maxLive2DWindowWidth,
+			MaxHeight: maxLive2DWindowHeight,
 			// InitialPosition+XY 才吃 X/Y；只在建窗后 SetPosition 会被系统初始摆放覆盖（真机复现）。
 			InitialPosition:  application.WindowXY,
 			X:                winState.X,

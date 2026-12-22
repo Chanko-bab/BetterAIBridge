@@ -164,6 +164,9 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     // 层只在 1) 推进一次，2) 不推进、不重复缓动/弹簧；探测期两层都让给 probe。
     let frameWrites: Array<[number, number]> = [];
     let frameActive = true;
+    // 仅在 internal.update 的 rawUpdate 内为真：用于在 beforeModelUpdate（物理/姿态/重写之后、
+    // coreModel.update 之前）读“这一帧真正拿去绘制的最终参数”，而不是 update 末尾被还原的基线。
+    let frameWriting = false;
     // 独立窗镜像：只有有人接（sink != null）才采参数，约 30fps；没人接时零额外开销。
     let displaySink: ((params: number[]) => void) | null = null;
     let displayLastAt = -Infinity;
@@ -179,22 +182,12 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 const writing = !probe.on() && dt > 0;
                 frameActive = writing;
                 if (writing) callback();
+                frameWriting = writing;
                 try {
                     rawUpdate(dt, now);
                 } finally {
+                    frameWriting = false;
                     frameActive = true;
-                }
-                // 最终显示参数快照：update/物理/嘴型都算完后的所有模型参数，供独立窗原样镜像。
-                if (writing && displaySink) {
-                    const t = performance.now();
-                    if (!manualPump) lastRealFrameAt = t;
-                    if (t - displayLastAt >= 30) {
-                        displayLastAt = t;
-                        const params = readCoreParams(internal.coreModel as unknown as CoreParamsLike);
-                        if (params.length > 0) displaySink(params);
-                    }
-                } else if (writing && !manualPump) {
-                    lastRealFrameAt = performance.now();
                 }
             };
         },
@@ -236,6 +229,20 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             paramMask.clear();
         },
     });
+    // 必须在 createFrame 注册的 reapply 之后采：after updateMotions/表情/呼吸 → saveParameters →
+    // physics/pose → beforeModelUpdate（本回调重写本帧表情/嘴型等 → 此处读取真正显示值）→
+    // coreModel.update → loadParameters 还原。若在 rawUpdate 返回后才读，拿到的是还原后的物理前基线，
+    // 物理输出/最终重写不会送到独立窗，动作看起来不跟主舞台。
+    const captureDisplayFrame = () => {
+        if (!frameWriting) return;
+        const t = performance.now();
+        if (!manualPump) lastRealFrameAt = t;
+        if (!displaySink || t - displayLastAt < 30) return;
+        displayLastAt = t;
+        const params = readCoreParams(internal.coreModel as unknown as CoreParamsLike);
+        if (params.length > 0) displaySink(params);
+    };
+    internal.on("beforeModelUpdate", captureDisplayFrame);
 
     const capabilities = () => {
         const params: Record<string, boolean> = {};
@@ -489,6 +496,11 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         dispose() {
             if (shell.isDisposed()) return;
             displaySink = null;
+            try {
+                internal.off("beforeModelUpdate", captureDisplayFrame);
+            } catch {
+                // 引擎已卸载时忽略
+            }
             probe.end();
             frame.stop();
             shell.dispose();

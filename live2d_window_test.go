@@ -66,18 +66,21 @@ func TestLive2DWindowStateIgnoresBrokenJSON(t *testing.T) {
 	}
 }
 
-func TestLive2DWindowClampStaysInsideWorkArea(t *testing.T) {
+func TestLive2DWindowAllowsOverhangButKeepsGrabStrip(t *testing.T) {
 	areas := []live2DWorkArea{primaryArea()}
 	cases := []struct {
 		x, y, w, h int
 		wantX      int
 		wantY      int
 	}{
-		{-500, -400, 360, 520, 0, 0},
-		{99999, 99999, 360, 520, 1920 - 360, 1040 - 520},
+		// 越界不再整窗夹回：至少留 48 DIP 可抓，其余可自由悬出桌面。
+		{-500, -500, 360, 520, -360 + live2DWindowKeepVisible, -520 + live2DWindowKeepVisible},
+		{99999, 99999, 360, 520, 1920 - live2DWindowKeepVisible, 1040 - live2DWindowKeepVisible},
+		{1800, 900, 360, 520, 1800, 900},
 		{100, 80, 360, 520, 100, 80},
-		// 比工作区还大时贴左上角，至少左上边可抓。
-		{500, 500, 3000, 3000, 0, 0},
+		// 比工作区还大时可在“仍有 48 DIP 可见”的范围内任意摆，不再钉在左上角。
+		{500, 500, 3000, 3000, 500, 500},
+		{99999, 99999, 3000, 3000, 1920 - live2DWindowKeepVisible, 1040 - live2DWindowKeepVisible},
 	}
 	for _, c := range cases {
 		x, y := clampLive2DWindowRect(c.x, c.y, c.w, c.h, areas)
@@ -99,14 +102,19 @@ func TestLive2DWindowDefaultAndOffscreenRecovery(t *testing.T) {
 	if x != wantX || y != wantY {
 		t.Fatalf("default rect = %d,%d want %d,%d", x, y, wantX, wantY)
 	}
-	// 没存位置 → 默认位；存到屏幕外（拔掉副屏/改分辨率）→ 拉回可见工作区。
+	// 没存位置 → 默认位；存到屏幕外（拔掉副屏/改分辨率）→ 拉回到仍留可抓段，而不是强制整窗进屏。
 	eff := effectiveLive2DWindowRect(live2DWindowState{Width: 360, Height: 520}, areas)
 	if eff.X != wantX || eff.Y != wantY {
 		t.Fatalf("unset position should use default: %+v", eff)
 	}
 	eff = effectiveLive2DWindowRect(live2DWindowState{Width: 360, Height: 520, X: -4000, Y: 5000}, areas)
-	if eff.X < 0 || eff.Y < 0 || eff.X+eff.Width > 1920 || eff.Y+eff.Height > 1040 {
-		t.Fatalf("offscreen position not recovered: %+v", eff)
+	if eff.X != -360+live2DWindowKeepVisible || eff.Y != 1040-live2DWindowKeepVisible {
+		t.Fatalf("offscreen position should keep a grab strip: %+v", eff)
+	}
+	// 用户主动拖出的部分悬空位置要原样保留。
+	eff = effectiveLive2DWindowRect(live2DWindowState{Width: 360, Height: 520, X: 1800, Y: 900}, areas)
+	if eff.X != 1800 || eff.Y != 900 {
+		t.Fatalf("saved overhang should be respected: %+v", eff)
 	}
 }
 
@@ -119,17 +127,33 @@ func TestLive2DWindowClampMultiScreen(t *testing.T) {
 	if x, y := clampLive2DWindowRect(-900, 100, 360, 520, areas); x != -900 || y != 100 {
 		t.Fatalf("left screen position should be kept: %d,%d", x, y)
 	}
-	// 大部分已到左屏 → 夹在左屏内。
-	if x, y := clampLive2DWindowRect(-2100, 100, 360, 520, areas); x != -1920 || y != 100 {
-		t.Fatalf("drag to left edge should clamp to left work area: %d,%d", x, y)
+	// 跨到左屏边缘/外侧：仍允许悬出，只在会完全丢抓点时拉回。
+	if x, y := clampLive2DWindowRect(-2100, 100, 360, 520, areas); x != -2100 || y != 100 {
+		t.Fatalf("-2100 should stay as partial overhang: %d,%d", x, y)
 	}
-	// 跨在中间：落在重叠更多的右屏时，夹到右屏左缘。
-	if x, _ := clampLive2DWindowRect(-100, 100, 360, 520, areas); x != 0 {
-		t.Fatalf("right-screen clamp = %d want 0", x)
+	if x, y := clampLive2DWindowRect(-99999, 100, 360, 520, areas); x != -1920-360+live2DWindowKeepVisible || y != 100 {
+		t.Fatalf("far left should keep grab strip on left screen: %d,%d", x, y)
 	}
-	// 完全在屏幕外 → 归到最近的工作区（不丢到不可恢复处）。
-	if x, y := clampLive2DWindowRect(5000, 5000, 360, 520, areas); x != 1920-360 || y != 1040-520 {
-		t.Fatalf("far offscreen should land in nearest area: %d", x)
+	// 跨在中间：允许已悬在右屏左缘之外，不强行推回 x=0。
+	if x, _ := clampLive2DWindowRect(-100, 100, 360, 520, areas); x != -100 {
+		t.Fatalf("overhanging across screen seam = %d want -100", x)
+	}
+	// 完全在屏幕外 → 归到最近的工作区并保留可抓段。
+	if x, y := clampLive2DWindowRect(5000, 5000, 360, 520, areas); x != 1920-live2DWindowKeepVisible || y != 1040-live2DWindowKeepVisible {
+		t.Fatalf("far offscreen should land in nearest area with grab strip: %d,%d", x, y)
+	}
+}
+
+func TestLive2DWindowMinimumIsRelaxedAndMaxKept(t *testing.T) {
+	if minLive2DWindowWidth != 140 || minLive2DWindowHeight != 140 {
+		t.Fatalf("min size changed unexpectedly: %dx%d", minLive2DWindowWidth, minLive2DWindowHeight)
+	}
+	if maxLive2DWindowWidth != 900 || maxLive2DWindowHeight != 1400 {
+		t.Fatalf("max size should stay 900x1400: %dx%d", maxLive2DWindowWidth, maxLive2DWindowHeight)
+	}
+	w, h := clampLive2DWindowSize(20, 30)
+	if w != 140 || h != 140 {
+		t.Fatalf("tiny request should clamp to relaxed min: %dx%d", w, h)
 	}
 }
 
