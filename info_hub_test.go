@@ -99,7 +99,7 @@ func grayLeafPaths(t *testing.T, agentDir string) []string {
 func TestInfoLineV2SingleTimeLocalSlotAndResultObject(t *testing.T) {
 	a := Agent{Name: "小兰", UserNickname: "阿辰"}
 	e := HubEvent{At: "2026-12-21 22:38:59", Format: InfoFormatV2, Project: ProjectBAB, Function: FuncChat, Actor: ActorAgent, Text: "你好"}
-	if got, want := e.LineWith(a), "[2026-12-21 22:38][本地][对话][我]：你好"; got != want {
+	if got, want := e.LineWith(a), "[2026-12-21 22:38][BAB][对话][我]：你好"; got != want {
 		t.Fatalf("v2 line = %q, want %q", got, want)
 	}
 	mod := HubEvent{At: "2026-12-21 22:38", Format: InfoFormatV2, Project: "qq-bot", Function: "听见", Actor: ActorUser, Text: "在吗"}
@@ -107,7 +107,7 @@ func TestInfoLineV2SingleTimeLocalSlotAndResultObject(t *testing.T) {
 		t.Fatalf("module line = %q, want %q", got, want)
 	}
 	res := HubEvent{At: "2026-12-21 22:39", Format: InfoFormatV2, Function: FuncTool, Actor: ActorResult, Text: "可用功能…"}
-	if got, want := res.LineWith(a), "[2026-12-21 22:39][本地][查询][结果]：可用功能…"; got != want {
+	if got, want := res.LineWith(a), "[2026-12-21 22:39][BAB][查询][结果]：可用功能…"; got != want {
 		t.Fatalf("result line = %q, want %q", got, want)
 	}
 	// Old rows keep the legacy five-slot rendering and are not rewritten.
@@ -147,14 +147,14 @@ func TestKernelChatRecordsAfterDisplayWithV2Lines(t *testing.T) {
 	if user == nil || agent == nil {
 		t.Fatalf("after display active = %+v", after)
 	}
-	if !strings.Contains(user.LineWith(k.agent), "][本地][对话][阿辰]：你好") {
+	if !strings.Contains(user.LineWith(k.agent), "][BAB][对话][阿辰]：你好") {
 		t.Fatalf("user line = %s", user.LineWith(k.agent))
 	}
-	if !strings.Contains(agent.LineWith(k.agent), "][本地][对话][我]：") {
+	if !strings.Contains(agent.LineWith(k.agent), "][BAB][对话][我]：") {
 		t.Fatalf("agent line = %s", agent.LineWith(k.agent))
 	}
 	live := k.liveContext(k.agent, time.Now())
-	if strings.Contains(live, "[BAB][") || !strings.Contains(live, "[本地][对话][我]：") {
+	if !strings.Contains(live, "[BAB][对话][我]：") || strings.Contains(live, "[本地][") {
 		t.Fatalf("live context = %q", live)
 	}
 }
@@ -185,7 +185,7 @@ func TestInfoPerFunctionQuotaGrayLogAndRestore(t *testing.T) {
 	if g.Event.ID != id1 || g.GrayReason != GrayReasonOverflow || g.Bucket != BucketWrite || g.Module != LocalModuleName || g.Function != FuncChat {
 		t.Fatalf("gray entry wrong: %+v", g)
 	}
-	if !strings.Contains(g.Line, "][本地][对话][阿辰]：一") {
+	if !strings.Contains(g.Line, "][BAB][对话][阿辰]：一") {
 		t.Fatalf("gray line wrong: %s", g.Line)
 	}
 	// The raw journal still has every event; gray does not delete it.
@@ -203,17 +203,17 @@ func TestInfoPerFunctionQuotaGrayLogAndRestore(t *testing.T) {
 		t.Fatalf("gray leaf entry fields incomplete: %+v", fileGray[0])
 	}
 	day := fileGray[0].GrayAt[:10]
-	wantLeaf := filepath.Join(k.agentDir, "entity", "info", "logs", "写入记忆", "本地", "对话", day+".jsonl")
+	wantLeaf := filepath.Join(k.agentDir, "entity", "info", "logs", "写入记忆", "BAB", "对话", day+".jsonl")
 	if _, err := os.Stat(wantLeaf); err != nil {
 		t.Fatalf("real folder-tree leaf missing %s: %v", wantLeaf, err)
 	}
 	if _, err := os.Stat(k.info.legacyGrayPath()); !os.IsNotExist(err) {
 		t.Fatalf("legacy single gray.jsonl must not be written: %v", err)
 	}
-	if got := grayLeafPaths(t, k.agentDir); len(got) != 1 || got[0] != "写入记忆/本地/对话/"+day+".jsonl" {
+	if got := grayLeafPaths(t, k.agentDir); len(got) != 1 || got[0] != "写入记忆/BAB/对话/"+day+".jsonl" {
 		t.Fatalf("gray leaf paths = %+v", got)
 	}
-	// Tree: 写入记忆 → 本地 → 对话, and nothing in the no-write bucket.
+	// Tree: 写入记忆 → BAB → 对话, and nothing in the no-write bucket.
 	tree := k.info.GrayTree(k.agent)
 	if len(tree.Buckets) != 2 || tree.Buckets[0].Bucket != BucketWrite || tree.Buckets[0].Count != 1 || tree.Buckets[1].Count != 0 {
 		t.Fatalf("gray tree = %+v", tree)
@@ -357,7 +357,7 @@ func TestQueryEventPairDismissPreviousAndCommandLog(t *testing.T) {
 			t.Fatalf("result %d not v2", i)
 		}
 	}
-	if !strings.Contains(res[0].LineWith(k.agent), "][本地][查询][结果]：") {
+	if !strings.Contains(res[0].LineWith(k.agent), "][BAB][查询][结果]：") {
 		t.Fatalf("result line = %s", res[0].LineWith(k.agent))
 	}
 
@@ -398,13 +398,13 @@ func TestQueryEventPairDismissPreviousAndCommandLog(t *testing.T) {
 		t.Fatal("dismiss command should not stay in active context in this slice")
 	}
 	cmdGray, ok := byID[cmd.ID]
-	if !ok || cmdGray.GrayReason != GrayReasonCommand || !strings.Contains(cmdGray.Line, "][本地][查询][我]：停用") {
+	if !ok || cmdGray.GrayReason != GrayReasonCommand || !strings.Contains(cmdGray.Line, "][BAB][查询][我]：停用") {
 		t.Fatalf("dismiss command gray entry wrong: %+v", cmdGray)
 	}
 	if !activeIDs[reqs[0].ID] || !activeIDs[reqs[1].ID] || !activeIDs[res[1].ID] {
 		t.Fatalf("dismiss touched request/newest result: %+v", activeIDs)
 	}
-	// Tree puts 查询 under 不写记忆 → 本地. The dismissed result is still readable.
+	// Tree puts 查询 under 不写记忆 → BAB. The dismissed result is still readable.
 	tree := k.info.GrayTree(k.agent)
 	none := tree.Buckets[1]
 	if none.Bucket != BucketNone || none.Count != 2 {
@@ -417,7 +417,7 @@ func TestQueryEventPairDismissPreviousAndCommandLog(t *testing.T) {
 	if _, err := os.Stat(cmdLeaf); err != nil {
 		t.Fatalf("gray log leaf missing %s: %v", cmdLeaf, err)
 	}
-	if !strings.Contains(filepath.ToSlash(cmdLeaf), "/entity/info/logs/不写记忆/本地/查询/") {
+	if !strings.Contains(filepath.ToSlash(cmdLeaf), "/entity/info/logs/不写记忆/BAB/查询/") {
 		t.Fatalf("dismiss command leaf is not in the real folder tree: %s", cmdLeaf)
 	}
 	if _, err := os.Stat(k.info.legacyGrayPath()); !os.IsNotExist(err) {
@@ -709,7 +709,7 @@ func TestChatAndQueryWindowsAreIndependentEndToEnd(t *testing.T) {
 		t.Fatalf("model bodies = %d", len(bodies))
 	}
 	second := bodies[1]
-	if !strings.Contains(second, "[本地][查询][我]：我的功能有哪些？") || !strings.Contains(second, "可用功能：") || !strings.Contains(second, QueryDismissHint) {
+	if !strings.Contains(second, "[BAB][查询][我]：我的功能有哪些？") || !strings.Contains(second, "可用功能：") || !strings.Contains(second, QueryDismissHint) {
 		t.Fatalf("active query request/result missing from next chat prompt: %s", second)
 	}
 
@@ -748,7 +748,7 @@ func TestChatAndQueryWindowsAreIndependentEndToEnd(t *testing.T) {
 		t.Fatalf("model bodies = %d", len(bodies))
 	}
 	last := bodies[2]
-	if !strings.Contains(last, "[本地][查询][我]：我的功能有哪些？") {
+	if !strings.Contains(last, "[BAB][查询][我]：我的功能有哪些？") {
 		t.Fatalf("active query request missing from next prompt: %s", last)
 	}
 	if strings.Contains(last, "可用功能：") || strings.Contains(last, QueryDismissHint) {
@@ -875,7 +875,7 @@ func TestLegacyQueryMarkersRemainReadOnly(t *testing.T) {
 
 func TestSafeDirSegment(t *testing.T) {
 	cases := map[string]string{
-		"本地":                    "本地",
+		"BAB":                   "BAB",
 		"qq-bot":                "qq-bot",
 		"qq:bot":                "qq_bot",
 		`a/b\c`:                 "a_b_c",
@@ -906,7 +906,7 @@ func TestGrayLogDirectoryTreeAcrossBucketsModulesFunctions(t *testing.T) {
 	if err := k.info.SetLocalRule(FuncTool, false, 0); err != nil {
 		t.Fatal(err)
 	}
-	idChat := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:00", Function: FuncChat, Actor: ActorUser, Text: "本地写入", Memory: MemoryWrite, Visibility: VisibilityAgent})
+	idChat := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:00", Function: FuncChat, Actor: ActorUser, Text: "BAB写入", Memory: MemoryWrite, Visibility: VisibilityAgent})
 	idModWrite := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:01", Project: "qq-bot", Function: "听见", Actor: ActorUser, Text: "模组写入", Memory: MemoryWrite, Visibility: VisibilityAgent})
 	idQuery := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:02", Function: FuncTool, Actor: ActorAgent, Text: "我的功能有哪些？", Memory: MemorySkip, Visibility: VisibilityAgent, QueryKind: "function", QueryTarget: "functions:全部"})
 	idModNone := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:03", Project: "qq-bot", Function: "听见", Actor: ActorUser, Text: "模组不写", Memory: MemorySkip, Visibility: VisibilityAgent})
@@ -932,11 +932,11 @@ func TestGrayLogDirectoryTreeAcrossBucketsModulesFunctions(t *testing.T) {
 		return filepath.ToSlash(filepath.Join(bucket, module, function, day+".jsonl"))
 	}
 	wantLeaves := map[string]bool{
-		relFor(idChat, "写入记忆", "本地", "对话"):         true,
+		relFor(idChat, "写入记忆", "BAB", "对话"):        true,
 		relFor(idModWrite, "写入记忆", "qq-bot", "听见"): true,
-		relFor(idQuery, "不写记忆", "本地", "查询"):        true,
+		relFor(idQuery, "不写记忆", "BAB", "查询"):       true,
 		relFor(idModNone, "不写记忆", "qq-bot", "听见"):  true,
-		relFor(idPresence, "不写记忆", "本地", "状态"):     true,
+		relFor(idPresence, "不写记忆", "BAB", "状态"):    true,
 	}
 	gotLeaves := grayLeafPaths(t, k.agentDir)
 	if len(gotLeaves) != len(wantLeaves) {
@@ -1075,7 +1075,7 @@ func TestAppServiceInfoContextAndGrayTree(t *testing.T) {
 	if len(tree.Buckets) != 2 || tree.Buckets[0].Count != 1 || tree.Buckets[0].Modules[0].Module != LocalModuleName {
 		t.Fatalf("service gray tree = %+v", tree)
 	}
-	if logs := svc.InfoGrayLog(); len(logs) != 1 || !strings.Contains(logs[0].Line, "][本地][对话][阿辰]") && !strings.Contains(logs[0].Line, "][本地][对话][用户]") {
+	if logs := svc.InfoGrayLog(); len(logs) != 1 || !strings.Contains(logs[0].Line, "][BAB][对话][阿辰]") && !strings.Contains(logs[0].Line, "][BAB][对话][用户]") {
 		t.Fatalf("service gray log = %+v", logs)
 	}
 }

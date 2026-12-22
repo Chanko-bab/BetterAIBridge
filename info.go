@@ -17,8 +17,13 @@ import (
 // append-only Hub journal: the Hub keeps every event; InfoStore decides which
 // events the agent may still see and records the moment they turn gray.
 const (
-	LocalModuleName = "本地"
-	InfoFormatV2    = 2
+	// LocalModuleName is the internal rule-scope key for built-in functions and
+	// the default value of the first slot (the scene is BAB by default). It is
+	// never a substitute for the displayed project: a built-in event shows the
+	// scene that was current when it was written (BAB, 家, ...).
+	LocalModuleName       = ProjectBAB
+	legacyLocalModuleName = "本地"
+	InfoFormatV2          = 2
 
 	ContextActive = "active"
 	ContextGrayed = "grayed"
@@ -162,14 +167,25 @@ func defaultInfoRules() map[string]ContextRule {
 
 func infoKey(module, function string) string { return module + "|" + function }
 
-// infoModuleName normalises the first slot: local builtins are 本地; module
-// events keep the project/module value they were written with.
+// infoModuleName returns the first slot exactly as it should be shown. Local
+// events use the scene current at write time (BAB by default); module events
+// keep their module id. The old interim value 本地 is only a read-layer alias.
 func infoModuleName(project string) string {
 	p := strings.TrimSpace(project)
-	if p == "" || p == ProjectBAB || p == LocalModuleName {
-		return LocalModuleName
+	if p == "" || p == legacyLocalModuleName {
+		return ProjectBAB
 	}
 	return p
+}
+
+// infoModuleScope returns the key used by context rules. Built-in functions
+// are always the same local scope, even when the display value is a scene
+// name; module functions keep their module id.
+func infoModuleScope(e HubEvent) string {
+	if _, ok := functionSpecFor(infoFunctionName(e)); ok {
+		return LocalModuleName
+	}
+	return infoModuleName(e.Project)
 }
 
 func infoFunctionName(e HubEvent) string {
@@ -301,6 +317,11 @@ func (s *InfoStore) loadConfigLocked() {
 		return
 	}
 	for k, v := range f.Rules {
+		// Interim data used 本地 as the built-in module key. Normalize it to
+		// the default BAB scope on read; the next save writes the single key.
+		if strings.HasPrefix(k, legacyLocalModuleName+"|") {
+			k = infoKey(LocalModuleName, strings.TrimPrefix(k, legacyLocalModuleName+"|"))
+		}
 		// 现场已退场：旧配置文件里的现场规则不再生效，也不进入 /context 列表；
 		// 其他旧规则保持不变，下一次保存会自然去掉这个键。
 		if k == infoKey(LocalModuleName, FuncSystem) {
@@ -434,7 +455,7 @@ func (s *InfoStore) Admit(e HubEvent) {
 }
 
 func (s *InfoStore) admitLocked(e HubEvent) {
-	module := infoModuleName(e.Project)
+	module := infoModuleScope(e)
 	function := infoFunctionName(e)
 	key := infoKey(module, function)
 
@@ -562,7 +583,7 @@ func (s *InfoStore) DismissPrevious() (string, bool) {
 	cands := make([]cand, 0, 4)
 	for _, act := range s.active {
 		for _, e := range act {
-			if e.Actor == ActorResult && infoFunctionName(e) == FuncTool && infoModuleName(e.Project) == LocalModuleName {
+			if e.Actor == ActorResult && infoFunctionName(e) == FuncTool && infoModuleScope(e) == LocalModuleName {
 				cands = append(cands, cand{id: eventKey(e), seq: e.Seq})
 			}
 		}
@@ -703,7 +724,7 @@ func (s *InfoStore) ContextText(a Agent) (string, int) {
 func (s *InfoStore) ruleFor(e HubEvent) ContextRule {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.ruleLocked(infoModuleName(e.Project), infoFunctionName(e))
+	return s.ruleLocked(infoModuleScope(e), infoFunctionName(e))
 }
 
 // GrayEntries returns gray entries in gray order, filling the rendered line.

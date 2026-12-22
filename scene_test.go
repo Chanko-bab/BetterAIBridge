@@ -570,7 +570,60 @@ func TestLegacySceneRowsStillRenderAsScene(t *testing.T) {
 	}
 	v2 := legacy
 	v2.Format = InfoFormatV2
-	if line := v2.LineWith(a); !strings.Contains(line, "[本地][现场][阿辰]") {
+	if line := v2.LineWith(a); !strings.Contains(line, "[BAB][现场][阿辰]") {
 		t.Fatalf("Format-2 old [现场] line broken: %s", line)
+	}
+}
+
+// 本地内置事件的第一格跟写入时的场景走：默认 BAB；切场景后新行用场景名，
+// 旧行不改。上下文规则仍按“内置功能”同一位置生效，不因场景名换了键而失效。
+func TestBuiltinSlotUsesSceneAndContextRuleSurvivesSceneChange(t *testing.T) {
+	k := newTestKernel(t, "阿辰")
+	if err := k.info.SetLocalRule(FuncChat, true, 1); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	oldID, ok, _ := k.recordRef(HubEvent{
+		At: at.Format("2006-01-02 15:04"), Function: FuncChat, Actor: ActorUser,
+		Text: "旧场景的话", Memory: MemoryWrite, Visibility: VisibilityAgent,
+	})
+	if !ok || oldID == "" {
+		t.Fatal("默认场景事件没有写入")
+	}
+	k.NoteSceneChange(sceneDefault, "家")
+	newID, ok, _ := k.recordRef(HubEvent{
+		At: at.Add(time.Minute).Format("2006-01-02 15:04"), Function: FuncChat, Actor: ActorUser,
+		Text: "新场景的话", Memory: MemoryWrite, Visibility: VisibilityAgent,
+	})
+	if !ok || newID == "" {
+		t.Fatal("切场景后的事件没有写入")
+	}
+	active := k.info.ActiveEntries()
+	if len(active) != 1 || active[0].ID != newID {
+		t.Fatalf("上下文规则应在新场景仍生效且只留 1 条：%+v", active)
+	}
+	if line := active[0].LineWith(k.agent); !strings.Contains(line, "[家][对话][阿辰]：新场景的话") {
+		t.Fatalf("新场景行第一格应为家：%s", line)
+	}
+	gray := k.info.GrayEntries(k.agent)
+	foundOld := false
+	for _, g := range gray {
+		if g.Event.ID == oldID {
+			foundOld = true
+			if !strings.Contains(g.Line, "[BAB][对话][阿辰]：旧场景的话") {
+				t.Fatalf("旧行不应回溯改名：%s", g.Line)
+			}
+			if g.Module != ProjectBAB {
+				t.Fatalf("旧行灰目录应按写入时场景 BAB，实际 %q", g.Module)
+			}
+		}
+	}
+	if !foundOld {
+		t.Fatalf("旧场景事件未按上限进入灰日志：%+v", gray)
+	}
+	for _, e := range k.hub.Recent(10) {
+		if e.ID == newID && e.Project != "家" {
+			t.Fatalf("hub 新事件应保存场景名，实际 %q", e.Project)
+		}
 	}
 }

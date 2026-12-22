@@ -424,7 +424,7 @@ func TestQueryToolCallPureTool(t *testing.T) {
 	}
 	finishReplyForTest(t, k, r2)
 	second := requestMessages(t, cap.request(1))
-	if !strings.Contains(second[0]["content"], "[本地][查询][我]：我的功能有哪些？") || !strings.Contains(second[0]["content"], "可用功能：") {
+	if !strings.Contains(second[0]["content"], "[BAB][查询][我]：我的功能有哪些？") || !strings.Contains(second[0]["content"], "可用功能：") {
 		t.Fatalf("query rows not visible in next info-hub context: %s", second[0]["content"])
 	}
 }

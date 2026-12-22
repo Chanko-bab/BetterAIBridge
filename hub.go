@@ -158,7 +158,7 @@ type HubEvent struct {
 	Cool   time.Duration `json:"-"`
 	Source string        `json:"source,omitempty"`
 	// Format 2 marks the four-slot information-hub line with a single
-	// [YYYY-MM-DD HH:MM] timestamp and the 本地/模组-ID module slot. Rows
+	// [YYYY-MM-DD HH:MM] timestamp and the BAB-or-scene/module-ID module slot. Rows
 	// without it are legacy five-slot rows and keep rendering the old way.
 	Format int `json:"format,omitempty"`
 	// ContextState / GrayReason / GraySeq are the information-hub lifecycle

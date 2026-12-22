@@ -747,6 +747,11 @@ func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 	if k.hub == nil || k.mem == nil {
 		return "", false, false
 	}
+	// The first slot of a local event is the scene current when it is written:
+	// BAB by default, otherwise its scene name. Existing rows are never renamed.
+	if p := strings.TrimSpace(e.Project); p == "" || p == ProjectBAB || p == "本地" {
+		e.Project = k.sceneName()
+	}
 	if e.Format < InfoFormatV2 {
 		e.Format = InfoFormatV2
 	}
@@ -772,6 +777,14 @@ func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 		return e.ID, true, false
 	}
 	return e.ID, true, true
+}
+
+// sceneName is the current scene, with the product default BAB as fallback.
+func (k *Kernel) sceneName() string {
+	if s := strings.TrimSpace(k.agent.Scene); s != "" {
+		return s
+	}
+	return ProjectBAB
 }
 
 // NotePresence writes the objective status fact to the information hub. It is
@@ -805,7 +818,7 @@ func (k *Kernel) NotePresence(state, source string, record bool) bool {
 	// Store the role word, not the nickname: every reader renders the name
 	// through actorName, so renaming the user does not split the timeline.
 	k.record(HubEvent{
-		At: now.Format("2006-01-02 15:04"), Project: ProjectBAB,
+		At: now.Format("2006-01-02 15:04"), Project: k.sceneName(),
 		Function: FuncPresence, Actor: ActorUser, Text: text,
 		Knowledge: KnowledgeObserved, Importance: 1,
 		Visibility: VisibilityAgent, Memory: MemorySkip,
@@ -1150,7 +1163,7 @@ func (k *Kernel) ensureMeeting(now time.Time) {
 	// so the small brain and the read-only stream can see the beginning.
 	if k.hub != nil {
 		_, _ = k.hub.Emit(HubEvent{
-			At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
+			At: now.Format("2006-01-02 15:04"), Project: k.sceneName(), Function: FuncBrain, Actor: ActorAgent,
 			Text: line, Knowledge: KnowledgeInteroception, Importance: 2,
 			Memory: MemoryWrite, Cooldown: "meet", Source: "lifecycle",
 		})
