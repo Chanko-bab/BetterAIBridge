@@ -365,7 +365,9 @@ func (m *MemoryTimeline) PromptBlock(now time.Time) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var b strings.Builder
-	for _, name := range []string{MemoryToday, MemoryRecent, MemoryEarlier} {
+	// Oldest → newest, so the prompt budget's tail truncation keeps today's
+	// clearest layer and drops the older, shorter sections first.
+	for _, name := range []string{MemoryEarlier, MemoryRecent, MemoryToday} {
 		items := m.state.Layers[name]
 		if len(items) == 0 {
 			continue

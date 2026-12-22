@@ -53,6 +53,22 @@ func TestMemoryTimelinePromptReadsOnlyFirstThreeLayers(t *testing.T) {
 	}
 }
 
+func TestMemoryTimelinePromptKeepsNewestOnBudgetTruncation(t *testing.T) {
+	m := newMemoryTimeline(t.TempDir(), Agent{Name: "小兰"})
+	m.fresh = false
+	m.state.Layers[MemoryToday] = []MemoryTimelineItem{memItem("a", "2026-12-22 10:00", strings.Repeat("今天的事", 12))}
+	m.state.Layers[MemoryRecent] = []MemoryTimelineItem{memItem("b", "2026-12-20 10:00", strings.Repeat("最近的事", 12))}
+	m.state.Layers[MemoryEarlier] = []MemoryTimelineItem{memItem("c", "2026-12-10 10:00", strings.Repeat("前不久的事", 12))}
+	got := m.PromptBlock(time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local))
+	if i, j, k := strings.Index(got, "## 前不久"), strings.Index(got, "## 最近"), strings.Index(got, "## 今天"); !(i >= 0 && i < j && j < k) {
+		t.Fatalf("layer order should be oldest → newest: %d %d %d\n%s", i, j, k, got)
+	}
+	tail := tailRunes(got, 40)
+	if !strings.Contains(tail, "今天的事") || strings.Contains(tail, "前不久的事") {
+		t.Fatalf("tail truncation lost today instead of the oldest layer: %q", tail)
+	}
+}
+
 func TestMemoryTimelineCapacityCompressesOldestToNextLayer(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local)
 	m := newMemoryTimeline(t.TempDir(), Agent{Name: "小兰"})
