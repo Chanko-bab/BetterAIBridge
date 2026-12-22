@@ -149,7 +149,7 @@ func summaryBlock(body string) string {
 	if body == "" {
 		return ""
 	}
-	return "# 信息统筹日志摘要\n" + body
+	return "# 最近摘要\n" + body
 }
 
 func mineBlock(body string) string {

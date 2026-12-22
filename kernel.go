@@ -120,6 +120,7 @@ type Kernel struct {
 	mem             *MemStore
 	memLayers       *MemLayers
 	memPipe         *memoryPipeline
+	memTimeline     *MemoryTimeline
 
 	// lastUserEvent is the id of the turn's user line, so the reply can cite
 	// what it answers instead of floating free on the timeline.
@@ -213,6 +214,8 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 	_ = k.memLayers.MigrateOldRules(agentDir, agent, time.Now())
 	k.memPipe = NewMemoryPipeline(agentDir, agent, k.hub, k.memLayers)
 	k.info = NewInfoStore(agentDir, hub)
+	k.memTimeline = newMemoryTimeline(agentDir, agent)
+	k.memTimeline.Prime(k.info, k.agent)
 	k.bodyDirector = NewBodyDirector(k)
 	k.loadHistory()
 	return k, nil
@@ -544,7 +547,10 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	hints := k.takeHints()
 	metAt := k.metAtTime()
 	live := k.liveContext(agent, now)
-	summary := k.memLayers.SummaryBlock(now)
+	summary := ""
+	if k.memTimeline != nil {
+		summary = k.memTimeline.PromptBlock(now)
+	}
 	var mine string
 	if plan.Kind == "direct" {
 		if plan.When != "" {
@@ -918,11 +924,39 @@ func noticeFunction(n EngineNotice) string {
 	return FuncBrain
 }
 
-// StartMemory 启动记忆压缩管线：每十分钟看一次，跨天滚动，够量就压。
+// StartMemory starts the single timeline ticker. The tick only captures newly
+// greyed write events and checks layer capacities/ages; it is not a second
+// trigger beside the capacity rule.
 func (k *Kernel) StartMemory() {
-	if k.memPipe != nil {
-		go k.memPipe.Run(nil)
+	if k.memTimeline == nil {
+		return
 	}
+	go func() {
+		t := time.NewTicker(memoryTick)
+		defer t.Stop()
+		k.tickMemory(time.Now())
+		for range t.C {
+			k.tickMemory(time.Now())
+		}
+	}()
+}
+
+func (k *Kernel) tickMemory(now time.Time) {
+	if k.memTimeline == nil || k.info == nil {
+		return
+	}
+	k.memTimeline.Capture(k.info, k.agent, now)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, _ = k.memTimeline.Reconcile(ctx, now)
+}
+
+// MemoryOverview exposes the simple timeline state for settings/diagnostics.
+func (k *Kernel) MemoryOverview() map[string]any {
+	if k.memTimeline != nil {
+		return k.memTimeline.Stats()
+	}
+	return map[string]any{}
 }
 
 // MemoryLayers 给设置页看的三层统计。
@@ -1029,9 +1063,9 @@ func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
 		reply.References = []string{refs}
 	}
 	k.recordAgentOutbound(reply, now)
-	// 每轮结束顺手看一眼压缩管线：跨天或够量就压，不等十分钟的定时器。
-	if k.memPipe != nil {
-		go k.memPipe.Tick(time.Now())
+	// 每轮结束看一眼时间层：只接收新灰的写入记忆事件，到量才压。
+	if k.memTimeline != nil {
+		go k.tickMemory(time.Now())
 	}
 	// 回复说完也算一次判断：她对自己刚说的话是什么感受。
 	k.finishBrainRound(body)
@@ -1378,7 +1412,11 @@ func (k *Kernel) PromptPreview() Prompt {
 	}
 	now := time.Now()
 	live := k.liveContext(agent, now)
-	p := BuildPromptWithMemoryLayers(agent, persona, "", mood, "", "", "", nil, live, k.memLayers.SummaryBlock(now), "", k.metAtTime(), nil, now)
+	summary := ""
+	if k.memTimeline != nil {
+		summary = k.memTimeline.PromptBlock(now)
+	}
+	p := BuildPromptWithMemoryLayers(agent, persona, "", mood, "", "", "", nil, live, summary, "", k.metAtTime(), nil, now)
 	// 预览 pending 的 [场景] 条件但不消费；Chat 成功送达模型后才消费。
 	sceneCondition, _ := k.peekSceneCondition()
 	k.applySceneConditionToPrompt(&p, sceneCondition)
