@@ -86,6 +86,10 @@ func newMemoryTimeline(agentDir string, agent Agent) *MemoryTimeline {
 			}
 			m.state = st
 			m.fresh = false
+		} else {
+			// A corrupt timeline must not look like a freshly migrated store:
+			// Prime would then import every historical grey row as today.
+			m.fresh = true
 		}
 	} else if os.IsNotExist(err) {
 		m.fresh = true

@@ -229,6 +229,21 @@ func TestMemoryTimelineCapacityConfigAndCascade(t *testing.T) {
 	}
 }
 
+func TestMemoryTimelineCorruptStateIsTreatedAsFresh(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "entity", "memory", "timeline.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{bad json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := newMemoryTimeline(dir, Agent{Name: "小兰"})
+	if !m.fresh || len(m.state.Layers) != 0 || m.state.LastGraySeq != 0 {
+		t.Fatalf("corrupt state should reset and prime cursor, got fresh=%v state=%+v", m.fresh, m.state)
+	}
+}
+
 func TestMemoryTimelineCaptureGoesOnlyToToday(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
 	timeline := newMemoryTimeline(k.agentDir, k.agent)
