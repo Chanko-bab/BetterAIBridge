@@ -68,6 +68,27 @@ func TestBuildPromptLayerOrder(t *testing.T) {
 	}
 }
 
+func TestRecentMemoryLayerUsesNewTitle(t *testing.T) {
+	now := time.Date(2026, 12, 22, 15, 0, 0, 0, time.Local)
+	p := BuildPromptWithMemoryLayers(sampleAgent(), "我是小兰。", "", "", "", "", "", nil,
+		"", "## 今天\n- 今天的事", "", time.Time{}, nil, now)
+	if strings.Contains(p.System, "信息统筹日志摘要") || !strings.Contains(p.System, "# 最近摘要") {
+		t.Fatalf("summary layer still uses the old title:\n%s", p.System)
+	}
+	found := false
+	for _, l := range p.Layers {
+		if l.ID == "summary" {
+			found = true
+			if l.Title != "最近摘要" {
+				t.Fatalf("summary layer title = %q", l.Title)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("summary layer missing")
+	}
+}
+
 func TestBuildPromptSkipsEmptyLayers(t *testing.T) {
 	now := time.Date(2026, 11, 19, 9, 0, 0, 0, time.Local)
 	p := BuildPrompt(Agent{Slug: "x"}, "", "", "", now)
