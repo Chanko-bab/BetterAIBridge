@@ -1,0 +1,446 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// 记忆时间层：写入记忆的灰事件先进「今天」，之后由脑模型压到更老层。
+// 层名沿用旧 mineFuzzyBuckets 的月阈值；旧的「一月内」拆成
+// 今天 / 最近(1–7天) / 前不久(8–<30天)。
+const (
+	MemoryToday     = "今天"
+	MemoryRecent    = "最近"
+	MemoryEarlier   = "前不久"
+	MemoryMonthAgo  = "一月前"
+	MemoryMonthsAgo = "几月前"
+	MemoryYearAgo   = "一年前"
+	MemoryYearsAgo  = "几年前"
+	MemoryLongAgo   = "很久以前"
+)
+
+var memoryTimelineOrder = []string{
+	MemoryToday, MemoryRecent, MemoryEarlier, MemoryMonthAgo,
+	MemoryMonthsAgo, MemoryYearAgo, MemoryYearsAgo, MemoryLongAgo,
+}
+
+var defaultMemoryLayerCapacity = map[string]int{
+	MemoryToday: 40, MemoryRecent: 30, MemoryEarlier: 20, MemoryMonthAgo: 15,
+	MemoryMonthsAgo: 10, MemoryYearAgo: 6, MemoryYearsAgo: 3, MemoryLongAgo: 1,
+}
+
+// MemoryTimelineItem is one line in a time layer. Today items carry the grey
+// event id; items in older layers are brain-compressed summaries.
+type MemoryTimelineItem struct {
+	ID      string `json:"id"`
+	At      string `json:"at"` // original time, "2006-01-02 15:04"
+	Text    string `json:"text"`
+	EventID string `json:"eventId,omitempty"`
+}
+
+type memoryTimelineState struct {
+	Schema      int                             `json:"schema"`
+	LastGraySeq int64                           `json:"lastGraySeq"`
+	Layers      map[string][]MemoryTimelineItem `json:"layers"`
+}
+
+type memoryTimelineCompress func(ctx context.Context, agentDir string, agent Agent, items []MemoryTimelineItem, target string, now time.Time) (string, error)
+
+// MemoryTimeline stores the time layers in one small JSON file, so there is
+// one state machine rather than a daily/mine/summary chain.
+type MemoryTimeline struct {
+	mu         sync.Mutex
+	agentDir   string
+	agent      Agent
+	capacity   map[string]int
+	state      memoryTimelineState
+	fresh      bool
+	compressed int64
+	compress   memoryTimelineCompress
+}
+
+func newMemoryTimeline(agentDir string, agent Agent) *MemoryTimeline {
+	m := &MemoryTimeline{
+		agentDir: agentDir,
+		agent:    agent,
+		capacity: loadMemoryTimelineCapacity(agentDir),
+		state: memoryTimelineState{
+			Schema: 1,
+			Layers: map[string][]MemoryTimelineItem{},
+		},
+		compress: compressMemoryTimeline,
+	}
+	if b, err := os.ReadFile(m.path()); err == nil {
+		var st memoryTimelineState
+		if json.Unmarshal(trimBOM(b), &st) == nil {
+			if st.Layers == nil {
+				st.Layers = map[string][]MemoryTimelineItem{}
+			}
+			m.state = st
+			m.fresh = false
+		}
+	} else if os.IsNotExist(err) {
+		m.fresh = true
+	}
+	return m
+}
+
+func (m *MemoryTimeline) path() string {
+	return filepath.Join(m.agentDir, "entity", "memory", "timeline.json")
+}
+
+func loadMemoryTimelineCapacity(agentDir string) map[string]int {
+	out := map[string]int{}
+	for k, v := range defaultMemoryLayerCapacity {
+		out[k] = v
+	}
+	b, err := os.ReadFile(filepath.Join(agentDir, "entity", "config", "memory.json"))
+	if err != nil {
+		return out
+	}
+	var f struct {
+		LayerCapacity map[string]int `json:"layerCapacity"`
+	}
+	if json.Unmarshal(trimBOM(b), &f) != nil {
+		return out
+	}
+	for k, v := range f.LayerCapacity {
+		if v > 0 {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// Prime is called once after the info store exists. On a brand-new timeline
+// it starts at the current grey cursor so old logs are not re-imported; from
+// then on only newly greyed 写入记忆 events enter 今天.
+func (m *MemoryTimeline) Prime(info *InfoStore, a Agent) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.fresh {
+		return
+	}
+	var max int64
+	for _, g := range info.WriteMemoryEntries(a) {
+		if g.GraySeq > max {
+			max = g.GraySeq
+		}
+	}
+	m.state.LastGraySeq = max
+	m.fresh = false
+	m.saveLocked()
+}
+
+// Capture appends newly greyed write-memory events to the first layer only.
+func (m *MemoryTimeline) Capture(info *InfoStore, a Agent, now time.Time) int {
+	if m == nil || info == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fresh = false
+	added := 0
+	for _, g := range info.WriteMemoryEntries(a) {
+		if g.GraySeq <= m.state.LastGraySeq {
+			continue
+		}
+		at := eventTimeForMemory(g.Event.At, now).Format("2006-01-02 15:04")
+		text := strings.TrimSpace(g.Line)
+		if text == "" {
+			text = strings.TrimSpace(g.Event.LineWith(a))
+		}
+		if text == "" {
+			text = strings.TrimSpace(g.Event.Text)
+		}
+		if text == "" {
+			continue
+		}
+		m.state.Layers[MemoryToday] = append(m.state.Layers[MemoryToday], MemoryTimelineItem{
+			ID: fmt.Sprintf("g-%d", g.GraySeq), At: at, Text: text, EventID: g.Event.ID,
+		})
+		if g.GraySeq > m.state.LastGraySeq {
+			m.state.LastGraySeq = g.GraySeq
+		}
+		added++
+	}
+	if added > 0 {
+		m.sortLayerLocked(MemoryToday)
+		m.saveLocked()
+	}
+	return added
+}
+
+func eventTimeForMemory(at string, fallback time.Time) time.Time {
+	if t, err := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(at), time.Local); err == nil {
+		return t
+	}
+	return fallback
+}
+
+func memoryLayerFor(at string, now time.Time) string {
+	t, err := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(at), now.Location())
+	if err != nil {
+		return MemoryToday
+	}
+	start := func(x time.Time) time.Time {
+		return time.Date(x.Year(), x.Month(), x.Day(), 0, 0, 0, 0, now.Location())
+	}
+	days := int(start(now).Sub(start(t)).Hours() / 24)
+	if days < 0 {
+		days = 0
+	}
+	switch {
+	case days == 0:
+		return MemoryToday
+	case days <= 7:
+		return MemoryRecent
+	case days < 30:
+		return MemoryEarlier
+	}
+	months := int(now.Sub(t).Hours() / 24 / 30)
+	switch {
+	case months < 2:
+		return MemoryMonthAgo
+	case months < 6:
+		return MemoryMonthsAgo
+	case months < 12:
+		return MemoryYearAgo
+	case months < 24:
+		return MemoryYearsAgo
+	default:
+		return MemoryLongAgo
+	}
+}
+
+func memoryLayerIndex(name string) int {
+	for i, n := range memoryTimelineOrder {
+		if n == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// Reconcile is the single capacity-driven pass:
+//   - entries that have aged into an older layer are compressed and moved there;
+//   - a layer above its own capacity sends its oldest excess to the next layer;
+//   - the last layer is condensed in place.
+//
+// There is no separate timer threshold and no rule-based fallback: if the
+// brain call fails, the source layer is left untouched so nothing is lost.
+func (m *MemoryTimeline) Reconcile(ctx context.Context, now time.Time) (int, error) {
+	if m == nil {
+		return 0, nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.fresh = false
+	changed := 0
+	for pass := 0; pass < 64; pass++ {
+		progress := false
+		for i, name := range memoryTimelineOrder {
+			items := append([]MemoryTimelineItem(nil), m.state.Layers[name]...)
+			if len(items) == 0 {
+				continue
+			}
+			sort.SliceStable(items, func(a, b int) bool {
+				if items[a].At != items[b].At {
+					return items[a].At < items[b].At
+				}
+				return items[a].ID < items[b].ID
+			})
+			m.state.Layers[name] = items
+
+			cut, targetIdx := 0, -1
+			for cut < len(items) {
+				ti := memoryLayerIndex(memoryLayerFor(items[cut].At, now))
+				if ti > i {
+					cut++
+					if ti > targetIdx {
+						targetIdx = ti
+					}
+				} else {
+					break
+				}
+			}
+			if cut > 0 && targetIdx >= 0 {
+				if err := m.compressAndMoveLocked(ctx, now, name, targetIdx, cut); err != nil {
+					return changed, err
+				}
+				changed += cut
+				progress = true
+				break
+			}
+
+			cap := m.capacity[name]
+			if cap > 0 && len(items) > cap {
+				if i == len(memoryTimelineOrder)-1 {
+					if err := m.compressAndMoveLocked(ctx, now, name, i, len(items)); err != nil {
+						return changed, err
+					}
+					changed += len(items)
+				} else {
+					excess := len(items) - cap
+					if err := m.compressAndMoveLocked(ctx, now, name, i+1, excess); err != nil {
+						return changed, err
+					}
+					changed += excess
+				}
+				progress = true
+				break
+			}
+		}
+		if !progress {
+			break
+		}
+	}
+	if changed > 0 {
+		m.saveLocked()
+	}
+	return changed, nil
+}
+
+func (m *MemoryTimeline) compressAndMoveLocked(ctx context.Context, now time.Time, from string, targetIdx, count int) error {
+	items := m.state.Layers[from]
+	if count <= 0 || count > len(items) {
+		return fmt.Errorf("记忆压缩段不合法：%d/%d", count, len(items))
+	}
+	part := append([]MemoryTimelineItem(nil), items[:count]...)
+	target := memoryTimelineOrder[targetIdx]
+	text, err := m.compress(ctx, m.agentDir, m.agent, part, target, now)
+	if err != nil {
+		return err
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return fmt.Errorf("记忆压缩为空")
+	}
+	m.compressed++
+	item := MemoryTimelineItem{
+		ID:   fmt.Sprintf("c-%d-%d", now.UnixNano(), m.compressed),
+		At:   part[0].At,
+		Text: text,
+	}
+	remaining := append([]MemoryTimelineItem(nil), items[count:]...)
+	if targetIdx == memoryLayerIndex(from) && len(remaining) == 0 {
+		m.state.Layers[from] = []MemoryTimelineItem{item}
+	} else if targetIdx == memoryLayerIndex(from) {
+		m.state.Layers[from] = append([]MemoryTimelineItem{item}, remaining...)
+	} else {
+		m.state.Layers[from] = remaining
+		m.state.Layers[target] = append(m.state.Layers[target], item)
+		m.sortLayerLocked(target)
+	}
+	m.sortLayerLocked(from)
+	return nil
+}
+
+func (m *MemoryTimeline) sortLayerLocked(name string) {
+	items := m.state.Layers[name]
+	sort.SliceStable(items, func(a, b int) bool {
+		if items[a].At != items[b].At {
+			return items[a].At < items[b].At
+		}
+		return items[a].ID < items[b].ID
+	})
+	m.state.Layers[name] = items
+}
+
+// PromptBlock returns only the three layers the agent reads directly.
+func (m *MemoryTimeline) PromptBlock(now time.Time) string {
+	if m == nil {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var b strings.Builder
+	for _, name := range []string{MemoryToday, MemoryRecent, MemoryEarlier} {
+		items := m.state.Layers[name]
+		if len(items) == 0 {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString("## ")
+		b.WriteString(name)
+		b.WriteByte('\n')
+		for _, it := range items {
+			b.WriteString("- ")
+			b.WriteString(strings.TrimSpace(it.Text))
+			b.WriteByte('\n')
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func (m *MemoryTimeline) Stats() map[string]any {
+	if m == nil {
+		return map[string]any{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	counts := map[string]int{}
+	for _, name := range memoryTimelineOrder {
+		counts[name] = len(m.state.Layers[name])
+	}
+	return map[string]any{
+		"layers":    counts,
+		"lastSeq":   m.state.LastGraySeq,
+		"capacity":  m.capacity,
+		"timeline":  "entity/memory/timeline.json",
+		"updatedAt": time.Now().Format(time.RFC3339),
+	}
+}
+
+func (m *MemoryTimeline) saveLocked() {
+	b, err := json.MarshalIndent(m.state, "", "  ")
+	if err != nil {
+		return
+	}
+	path := m.path()
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	_ = os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+// compressMemoryTimeline is the single brain branch used for every layer.
+// It receives only the segment being pressed and the target layer; no persona,
+// no chat history and no old memory store.
+func compressMemoryTimeline(ctx context.Context, agentDir string, agent Agent, items []MemoryTimelineItem, target string, now time.Time) (string, error) {
+	cfg := readKernelConfig(agentDir)
+	model := strings.TrimSpace(cfg.SmallModel)
+	if model == "" {
+		model = strings.TrimSpace(cfg.Model)
+	}
+	if model == "" || strings.TrimSpace(cfg.APIKey) == "" {
+		return "", fmt.Errorf("没有可用的脑模型")
+	}
+	var b strings.Builder
+	for _, it := range items {
+		b.WriteString(strings.TrimSpace(it.Text))
+		b.WriteByte('\n')
+	}
+	b.WriteString("目标时间层：" + target)
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	out, _, err := callSmallModel(cctx, cfg, model, memoryCompressSystem, trimRunes(b.String(), 6000))
+	if err != nil {
+		return "", err
+	}
+	lines := cleanSummaryLines(out, 8, 1600)
+	if len(lines) == 0 {
+		return "", fmt.Errorf("记忆压缩结果为空")
+	}
+	return strings.Join(lines, "\n"), nil
+}
