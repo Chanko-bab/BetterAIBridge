@@ -751,19 +751,25 @@ func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 // the only producer of [BAB][状态] lines: the panel owns the switch and this
 // event only records what the user's state was changed to. It carries no
 // behavioural instruction; state is a soft prompt, never a scheduling gate.
+// Only user-initiated switches pass record=true (source: panel/tray/settings);
+// automatic lifecycle changes pass record=false and never impersonate the
+// user. The hub row keeps Source="presence" for existing log filters.
 // Repeating the same state inside a minute is merged into the previous line
 // instead of appending noise.
-func (k *Kernel) NotePresence(state string) {
+func (k *Kernel) NotePresence(state, source string, record bool) bool {
+	if k == nil || !record {
+		return false
+	}
 	text := presenceFactText(state)
 	if text == "" {
-		return
+		return false
 	}
 	now := time.Now()
 	k.presenceMu.Lock()
 	if state == k.lastPresence && now.Sub(k.lastPresenceAt) < time.Minute {
 		k.lastPresenceAt = now
 		k.presenceMu.Unlock()
-		return
+		return false
 	}
 	k.lastPresence = state
 	k.lastPresenceAt = now
@@ -778,6 +784,8 @@ func (k *Kernel) NotePresence(state string) {
 		Visibility: VisibilityAgent, Memory: MemorySkip,
 		Cooldown: "presence:" + state, Source: "presence",
 	})
+	_ = source // initiator (panel/tray/settings) is decided before this call
+	return true
 }
 
 // NoteSceneChange 在用户换了场景时写一条系统事件，并把新的场景名记进内核。

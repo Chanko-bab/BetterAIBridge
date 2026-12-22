@@ -746,9 +746,10 @@ func runAgent(st *Store, slug string) error {
 	tray := app.SystemTray.New()
 	tray.SetIcon(trayIcon)
 
-	// 托盘是窗口的「总开关」：左键显示、右键菜单、状态两态（离开由退出写入）。
+	// 托盘是窗口的「总开关」：左键显示、右键菜单、状态两态（离线由退出写入；
+	// 强制在线/离线时以当前生效状态显示，托盘手动切换不会覆盖强制选择）。
 	var presenceMu sync.Mutex
-	presence := PresenceOnline
+	presence := loadPresence(agentDir).State
 	// prevPresence remembers what the user was doing before minimising or
 	// closing to the tray, so restoring brings back that state rather than a
 	// blanket "online".
@@ -837,17 +838,23 @@ func runAgent(st *Store, slug string) error {
 	status := menu.AddSubmenu("状态")
 	onlineItem = status.AddRadio("在线", true)
 	busyItem = status.AddRadio("忙碌", false)
-	onlineItem.OnClick(func(*application.Context) {
+	// Tray radios are user-initiated (source "tray"). Only clear the pending
+	// restore target when the switch really happened; a forced mode rejects the
+	// click and setPresence resyncs the menu to the pinned state.
+	trayPresence := func(state string) {
+		if err := svc.setPresence(state, "tray"); err != nil {
+			updateTray()
+			return
+		}
 		presenceMu.Lock()
 		prevPresence = ""
 		presenceMu.Unlock()
-		setPresence(PresenceOnline, "tray", false)
+	}
+	onlineItem.OnClick(func(*application.Context) {
+		trayPresence(PresenceOnline)
 	})
 	busyItem.OnClick(func(*application.Context) {
-		presenceMu.Lock()
-		prevPresence = ""
-		presenceMu.Unlock()
-		setPresence(PresenceBusy, "tray", false)
+		trayPresence(PresenceBusy)
 	})
 	menu.AddSeparator()
 	menu.Add("打开数据目录").OnClick(func(*application.Context) {

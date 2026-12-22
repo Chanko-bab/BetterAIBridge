@@ -1340,6 +1340,18 @@ export function SetPresence(state: string): $CancellablePromise<void> {
 }
 
 /**
+ * SetPresenceRules persists the per-agent status policy from Settings → 状态.
+ * A mode change that changes the effective state is a user-initiated switch:
+ * it is a candidate for the objective fact line, controlled by the NEW quiet
+ * flags (the ones being saved in this call). Changing only quiet flags never
+ * writes a fact. Force modes are in-memory safe: quit still stores away; the
+ * rule re-applies on the next run.
+ */
+export function SetPresenceRules(mode: string, quietEnter: boolean, quietLeave: boolean, quietSwitch: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4073493414, mode, quietEnter, quietLeave, quietSwitch);
+}
+
+/**
  * SetReplying marks whether a reply is being generated or spoken; the chat
  * page sets it around SendChat and around playback.
  */
