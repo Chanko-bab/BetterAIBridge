@@ -65,8 +65,8 @@ func TestPermissionMemoryEmotion(t *testing.T) {
 		return len(strings.Split(strings.TrimSpace(string(raw)), "\n"))
 	}
 	containsMem := func(text string) bool {
-		for _, line := range k.mem.Recent(1) {
-			if strings.Contains(line, text) {
+		for _, e := range k.hub.Recent(20) {
+			if e.Memory == MemoryWrite && strings.Contains(e.Text, text) {
 				return true
 			}
 		}

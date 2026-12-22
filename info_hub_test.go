@@ -127,10 +127,17 @@ func TestKernelChatRecordsAfterDisplayWithV2Lines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Before the frontend finishes showing the reply, only the user event is
-	// active; the agent reply is recorded on finishReply (actual display done).
+	// Before the frontend finishes showing the reply, the user event is active;
+	// the agent reply is recorded on finishReply (actual display done). The
+	// one-time meeting event may share the active set; it is not the reply.
 	before := k.info.ActiveEntries()
-	if len(before) != 1 || before[0].Actor != ActorUser || before[0].Text != "你好" {
+	beforeUser := false
+	for _, e := range before {
+		if e.Actor == ActorUser && e.Function == FuncChat && e.Text == "你好" {
+			beforeUser = true
+		}
+	}
+	if !beforeUser {
 		t.Fatalf("before display active = %+v", before)
 	}
 	finishReplyForTest(t, k, reply)
@@ -139,9 +146,13 @@ func TestKernelChatRecordsAfterDisplayWithV2Lines(t *testing.T) {
 	for i := range after {
 		switch after[i].Actor {
 		case ActorUser:
-			user = &after[i]
+			if after[i].Function == FuncChat {
+				user = &after[i]
+			}
 		case ActorAgent:
-			agent = &after[i]
+			if after[i].Function == FuncChat {
+				agent = &after[i]
+			}
 		}
 	}
 	if user == nil || agent == nil {

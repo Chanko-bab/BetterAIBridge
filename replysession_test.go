@@ -44,26 +44,25 @@ func TestInterruptedReplyWritesOnlySentSegments(t *testing.T) {
 	if err := k.FinishReply(reply.MessageID, 1, true); err != nil {
 		t.Fatal(err)
 	}
-	joined := strings.Join(k.mem.Recent(1), "\n")
 	first := reply.Segments[0]
 	second := reply.Segments[1]
-	const marker = "][BAB][对话][我]："
 	agentLines := 0
-	for _, line := range k.mem.Recent(1) {
-		idx := strings.Index(line, marker)
-		if idx < 0 {
+	for _, e := range k.hub.Recent(20) {
+		if e.Function != FuncChat || e.Actor != ActorAgent {
 			continue
 		}
 		agentLines++
-		if body := line[idx+len(marker):]; body != first {
-			t.Fatalf("落盘的助手行不是第一段：%q", body)
+		if e.Text != first {
+			t.Fatalf("记录的助手行不是第一段：%q", e.Text)
 		}
 	}
 	if agentLines != 1 {
-		t.Fatalf("助手行应只有一条，实际 %d：%s", agentLines, joined)
+		t.Fatalf("助手行应只有一条，实际 %d", agentLines)
 	}
-	if strings.Contains(joined, first+second) {
-		t.Fatalf("没发出去的第二段不该落盘：%s", joined)
+	for _, e := range k.hub.Recent(20) {
+		if e.Function == FuncChat && e.Actor == ActorAgent && e.Text == first+second {
+			t.Fatalf("没发出去的第二段不该落盘：%+v", e)
+		}
 	}
 	// 一条 [思考] 打断提示，外加下一轮要用的"刚刚"。
 	found := false
@@ -102,15 +101,14 @@ func TestFullySpokenReplyIsPersistedOnce(t *testing.T) {
 	if err := k.FinishReply(reply.MessageID, -1, false); err != nil {
 		t.Fatal(err)
 	}
-	lines := k.mem.Recent(1)
 	n := 0
-	for _, line := range lines {
-		if strings.Contains(line, "[BAB][对话][我]：") {
+	for _, e := range k.hub.Recent(20) {
+		if e.Function == FuncChat && e.Actor == ActorAgent {
 			n++
 		}
 	}
 	if n != 1 {
-		t.Fatalf("智能体行出现 %d 次：%#v", n, lines)
+		t.Fatalf("智能体行出现 %d 次", n)
 	}
 }
 

@@ -119,7 +119,6 @@ type Kernel struct {
 	info            *InfoStore
 	mem             *MemStore
 	memLayers       *MemLayers
-	memPipe         *memoryPipeline
 	memTimeline     *MemoryTimeline
 
 	// lastUserEvent is the id of the turn's user line, so the reply can cite
@@ -211,8 +210,6 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		brainEval:    NewBraEval(agentDir),
 		recallGate:   newRecallGate(),
 	}
-	_ = k.memLayers.MigrateOldRules(agentDir, agent, time.Now())
-	k.memPipe = NewMemoryPipeline(agentDir, agent, k.hub, k.memLayers)
 	k.info = NewInfoStore(agentDir, hub)
 	k.memTimeline = newMemoryTimeline(agentDir, agent)
 	k.memTimeline.Prime(k.info, k.agent)
@@ -750,7 +747,7 @@ func (k *Kernel) record(e HubEvent) (hubOK bool, memOK bool) {
 // recordRef is record plus the event id, so callers that need to cite the line
 // (a reply pointing at the message it answers) can keep the reference.
 func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
-	if k.hub == nil || k.mem == nil {
+	if k.hub == nil {
 		return "", false, false
 	}
 	// The first slot of a local event is the scene current when it is written:
@@ -771,18 +768,10 @@ func (k *Kernel) recordRef(e HubEvent) (id string, hubOK bool, memOK bool) {
 	if k.bodyDirector != nil && e.Function != FuncBody {
 		go k.bodyDirector.HandleHubEvent(e)
 	}
-	// memory=skip 是调用方明确说「这条别进记忆」；P7 B1 起模组事件按实例的记忆权限决定。
-	if e.Memory == MemorySkip || !MemoryWorthy(e) {
-		return e.ID, true, false
-	}
-	at := time.Now()
-	if t, err := time.ParseInLocation("2006-01-02 15:04", e.At, time.Local); err == nil {
-		at = t
-	}
-	if err := k.mem.Append(at, fallback(e.Project, ProjectBAB), e.Function, slotLabel(k.agent, e.Actor), e.Text); err != nil {
-		return e.ID, true, false
-	}
-	return e.ID, true, true
+	// The info-hub grey log is now the only memory input. memOK reports the
+	// existing write eligibility gate (used by module memory metrics); it no
+	// longer means a second copy was appended to the old memory file.
+	return e.ID, true, MemoryWorthy(e)
 }
 
 // sceneName is the current scene, with the product default BAB as fallback.
@@ -934,21 +923,21 @@ func (k *Kernel) StartMemory() {
 	go func() {
 		t := time.NewTicker(memoryTick)
 		defer t.Stop()
-		k.tickMemory(time.Now())
+		_, _ = k.tickMemory(time.Now())
 		for range t.C {
-			k.tickMemory(time.Now())
+			_, _ = k.tickMemory(time.Now())
 		}
 	}()
 }
 
-func (k *Kernel) tickMemory(now time.Time) {
+func (k *Kernel) tickMemory(now time.Time) (int, error) {
 	if k.memTimeline == nil || k.info == nil {
-		return
+		return 0, nil
 	}
 	k.memTimeline.Capture(k.info, k.agent, now)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_, _ = k.memTimeline.Reconcile(ctx, now)
+	return k.memTimeline.Reconcile(ctx, now)
 }
 
 // MemoryOverview exposes the simple timeline state for settings/diagnostics.
@@ -961,10 +950,7 @@ func (k *Kernel) MemoryOverview() map[string]any {
 
 // MemoryLayers 给设置页看的三层统计。
 func (k *Kernel) MemoryLayers() map[string]any {
-	if k.memPipe == nil {
-		return map[string]any{}
-	}
-	out := k.memPipe.Stats()
+	out := k.MemoryOverview()
 	if k.memLayers != nil {
 		attempts, hits, rule, model, clarify := k.memLayers.RecallUsage()
 		out["recallAttempts"] = attempts
@@ -992,12 +978,13 @@ func (k *Kernel) MineMarkdown() string {
 	return k.memLayers.MineMarkdown(time.Now(), k.name)
 }
 
-// FoldMemoryNow 立刻压一次，再折一次旧摘要。
+// FoldMemoryNow captures new grey write events and runs the single
+// capacity/age check now.
 func (k *Kernel) FoldMemoryNow() (int, error) {
-	if k.memPipe == nil {
+	if k.memTimeline == nil {
 		return 0, fmt.Errorf("记忆管线还没启动")
 	}
-	return k.memPipe.FoldNow(time.Now())
+	return k.tickMemory(time.Now())
 }
 
 // DigestMemory runs one small-brain digest right now. It only reads memory
@@ -1065,7 +1052,7 @@ func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
 	k.recordAgentOutbound(reply, now)
 	// 每轮结束看一眼时间层：只接收新灰的写入记忆事件，到量才压。
 	if k.memTimeline != nil {
-		go k.tickMemory(time.Now())
+		go func() { _, _ = k.tickMemory(time.Now()) }()
 	}
 	// 回复说完也算一次判断：她对自己刚说的话是什么感受。
 	k.finishBrainRound(body)
@@ -1189,18 +1176,14 @@ func (k *Kernel) ensureMeeting(now time.Time) {
 	if rel := strings.TrimSpace(k.agent.Relation); rel != "" {
 		line = "我认识了我的" + rel + "，" + who
 	}
-	if err := k.mem.Append(now, ProjectBAB, FuncBrain, slotLabel(k.agent, ActorAgent), line); err != nil {
-		// Leave metAt empty so the line is retried on the next turn.
+	// One write: the normal information-hub event path. If it becomes grey it
+	// enters today through the timeline like every other write-memory event.
+	if _, ok := k.record(HubEvent{
+		At: now.Format("2006-01-02 15:04"), Project: k.sceneName(), Function: FuncBrain, Actor: ActorAgent,
+		Text: line, Knowledge: KnowledgeInteroception, Importance: 2,
+		Memory: MemoryWrite, Cooldown: "meet", Source: "lifecycle",
+	}); !ok {
 		return
-	}
-	// The memory copy is already written above; the hub only needs the event
-	// so the small brain and the read-only stream can see the beginning.
-	if k.hub != nil {
-		_, _ = k.hub.Emit(HubEvent{
-			At: now.Format("2006-01-02 15:04"), Project: k.sceneName(), Function: FuncBrain, Actor: ActorAgent,
-			Text: line, Knowledge: KnowledgeInteroception, Importance: 2,
-			Memory: MemoryWrite, Cooldown: "meet", Source: "lifecycle",
-		})
 	}
 	lc.MetAt = now.Format(time.RFC3339)
 	if b, err := json.MarshalIndent(lc, "", "  "); err == nil {

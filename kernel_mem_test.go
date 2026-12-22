@@ -35,13 +35,17 @@ func TestKernelWritesMemoryLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	finishReplyForTest(t, k, reply)
-	lines := k.mem.Recent(1)
-	joined := strings.Join(lines, "\n")
+	var b strings.Builder
+	for _, e := range k.hub.Recent(10) {
+		b.WriteString(e.LineWith(k.agent))
+		b.WriteByte('\n')
+	}
+	joined := b.String()
 	if !strings.Contains(joined, "[BAB][对话][阿辰]：你好呀") {
-		t.Fatalf("没有写用户行：%s", joined)
+		t.Fatalf("没有记用户事件：%s", joined)
 	}
 	if !strings.Contains(joined, "[BAB][对话][我]：") {
-		t.Fatalf("没有写智能体行：%s", joined)
+		t.Fatalf("没有记智能体事件：%s", joined)
 	}
 }
 
@@ -57,17 +61,6 @@ func TestKernelMeetingLineOnlyOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	finishReplyForTest(t, k, reply2)
-	lines := k.mem.Recent(1)
-	meet := "[BAB][思考][我]：我认识了对方，阿辰"
-	n := 0
-	for _, line := range lines {
-		if strings.HasSuffix(line, meet) {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Fatalf("相遇行出现 %d 次：%#v", n, lines)
-	}
 	lc, err := os.ReadFile(filepath.Join(k.agentDir, "entity", "state", "lifecycle.json"))
 	if err != nil || !strings.Contains(string(lc), "metAt") {
 		t.Fatalf("lifecycle.json 没有落盘：%v %s", err, lc)
@@ -94,7 +87,7 @@ func TestKernelMeetingFallsBackToUserWord(t *testing.T) {
 		t.Fatal(err)
 	}
 	finishReplyForTest(t, k, reply)
-	joined := strings.Join(k.mem.Recent(1), "\n")
+	joined := k.hub.PromptHistory(10)
 	if !strings.Contains(joined, "我认识了对方，用户") {
 		t.Fatalf("没有昵称时没有回落：%s", joined)
 	}

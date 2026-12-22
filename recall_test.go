@@ -174,11 +174,6 @@ func TestKernelRecallTurnRecordsRecallFunction(t *testing.T) {
 	if !strings.Contains(body, "# 我想起来了") || !strings.Contains(body, "我们说好周末去看海") {
 		t.Fatalf("请求里没有回忆层：%s", body)
 	}
-	lines := k.mem.Recent(1)
-	last := lines[len(lines)-1]
-	if !strings.Contains(last, "[BAB][回想][我]：") {
-		t.Fatalf("回忆回复没有记成回忆：%s", last)
-	}
 	if !strings.Contains(k.hub.PromptHistory(10), "][BAB][回想][") {
 		t.Fatalf("hub 里没有回忆事件：%s", k.hub.PromptHistory(10))
 	}
