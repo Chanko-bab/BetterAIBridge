@@ -33,6 +33,15 @@ func findInfoEvent(events []HubEvent, id string) *HubEvent {
 	return nil
 }
 
+func dispatchQuery(t *testing.T, k *Kernel, msg WindowMessage, at time.Time) WindowDispatchResult {
+	t.Helper()
+	res, err := k.DispatchWindow(QueryWindow(), msg, at)
+	if err != nil {
+		t.Fatalf("query window dispatch failed: %v", err)
+	}
+	return res
+}
+
 func readGrayFile(t *testing.T, agentDir string) []InfoGrayEntry {
 	t.Helper()
 	p := filepath.Join(agentDir, "entity", "info", "gray.jsonl")
@@ -261,18 +270,20 @@ func TestInfoSettingsTurnOffAndApply(t *testing.T) {
 func TestQueryEventPairDismissPreviousAndCommandLog(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
 	t0 := time.Date(2026, 12, 21, 22, 30, 0, 0, time.Local)
-	if cleaned, handled := k.handleFunctionalReply("[查询]我的功能有哪些？", t0); !handled || cleaned != "" {
-		t.Fatalf("first query: cleaned=%q handled=%v", cleaned, handled)
+	r1 := dispatchQuery(t, k, WindowMessage{Text: "我的功能有哪些？"}, t0)
+	r2 := dispatchQuery(t, k, WindowMessage{Text: "我的模组有哪些？"}, t0.Add(time.Minute))
+	if r1.Action != "query" || len(r1.Recorded) != 2 || r1.ResultID == "" {
+		t.Fatalf("first window dispatch = %+v", r1)
 	}
-	if cleaned, handled := k.handleFunctionalReply("[查询]我的模组有哪些？", t0.Add(time.Minute)); !handled || cleaned != "" {
-		t.Fatalf("second query: cleaned=%q handled=%v", cleaned, handled)
+	if r2.Action != "query" || len(r2.Recorded) != 2 || r2.ResultID == "" {
+		t.Fatalf("second window dispatch = %+v", r2)
 	}
 	var reqs, res []HubEvent
 	for _, e := range k.hub.Recent(50) {
 		if e.Function != FuncTool {
 			continue
 		}
-		if e.Actor == ActorAgent && e.Source == "query-tool" {
+		if e.Actor == ActorAgent && e.Source == "query-window" && e.QueryKind != "dismiss" {
 			reqs = append(reqs, e)
 		}
 		if e.Actor == ActorResult {
@@ -306,9 +317,11 @@ func TestQueryEventPairDismissPreviousAndCommandLog(t *testing.T) {
 		t.Fatalf("result line = %s", res[0].LineWith(k.agent))
 	}
 
-	// Dismiss: with two rounds, it ends the previous round (R1), not the new R2.
-	if cleaned, handled := k.handleFunctionalReply("[查询]停用", t0.Add(2*time.Minute)); !handled || cleaned != "" {
-		t.Fatalf("dismiss: cleaned=%q handled=%v", cleaned, handled)
+	// Dismiss in the query window: with two active results, it ends the
+	// previous round (R1) and keeps the newest R2.
+	dr := dispatchQuery(t, k, WindowMessage{Text: "停用"}, t0.Add(2*time.Minute))
+	if dr.Action != "dismiss" || dr.DismissedID != res[0].ID {
+		t.Fatalf("dismiss result = %+v, want dismissed %s", dr, res[0].ID)
 	}
 	gray := k.info.GrayEntries(k.agent)
 	byID := map[string]InfoGrayEntry{}
@@ -329,7 +342,7 @@ func TestQueryEventPairDismissPreviousAndCommandLog(t *testing.T) {
 		activeIDs[active[i].ID] = true
 	}
 	for _, e := range k.hub.Recent(60) {
-		if e.Source == "query-dismiss" {
+		if e.Source == "query-window" && e.QueryKind == "dismiss" {
 			cp := e
 			cmd = &cp
 		}
@@ -359,17 +372,29 @@ func TestQueryEventPairDismissPreviousAndCommandLog(t *testing.T) {
 	if _, err := os.Stat(k.info.grayPath()); err != nil {
 		t.Fatalf("gray log file missing: %v", err)
 	}
-	// A second dismiss must not fall back to the newest result.
-	if _, handled := k.handleFunctionalReply("[查询]停用", t0.Add(3*time.Minute)); !handled {
-		t.Fatal("second dismiss not recognised")
+	// After the first dismiss only R2 remains active; a second dismiss grays
+	// that single remaining result (只有一条灰该条).
+	dr2 := dispatchQuery(t, k, WindowMessage{Text: "停用"}, t0.Add(3*time.Minute))
+	if dr2.Action != "dismiss" || dr2.DismissedID != res[1].ID {
+		t.Fatalf("second dismiss = %+v, want dismissed %s", dr2, res[1].ID)
 	}
 	for _, e := range k.info.ActiveEntries() {
-		if e.ID == res[1].ID {
-			goto newestStillActive
+		if e.Actor == ActorResult {
+			t.Fatalf("result should be gray after second dismiss: %+v", e)
 		}
 	}
-	t.Fatal("second dismiss wrongly grayed the newest result R2")
-newestStillActive:
+	gray = k.info.GrayEntries(k.agent)
+	byID = map[string]InfoGrayEntry{}
+	for _, g := range gray {
+		byID[g.Event.ID] = g
+	}
+	if g2, ok := byID[res[1].ID]; !ok || g2.GrayReason != GrayReasonDismiss {
+		t.Fatalf("R2 gray entry wrong: %+v", g2)
+	}
+	// The dismiss command itself never appears as a visible context line.
+	if live, _ := k.info.ContextText(k.agent); strings.Contains(live, "][查询][我]：停用") {
+		t.Fatalf("dismiss command leaked into context: %q", live)
+	}
 }
 
 func TestQuerySharedQuotaAndConfig(t *testing.T) {
@@ -378,8 +403,8 @@ func TestQuerySharedQuotaAndConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	t0 := time.Date(2026, 12, 21, 22, 40, 0, 0, time.Local)
-	k.handleFunctionalReply("[查询]我的功能有哪些？", t0)
-	k.handleFunctionalReply("[查询]我的模组有哪些？", t0.Add(time.Minute))
+	dispatchQuery(t, k, WindowMessage{Text: "我的功能有哪些？"}, t0)
+	dispatchQuery(t, k, WindowMessage{Text: "我的模组有哪些？"}, t0.Add(time.Minute))
 	var queryEvents []HubEvent
 	for _, e := range k.hub.Recent(50) {
 		if e.Function == FuncTool {
@@ -423,8 +448,9 @@ func TestQueryObjectRequeryEndsPreviousAndSameNamePending(t *testing.T) {
 		t.Fatal(err)
 	}
 	t0 := time.Date(2026, 12, 21, 22, 50, 0, 0, time.Local)
-	k.handleFunctionalReply("〔关系网：库容〕", t0)
-	k.handleFunctionalReply("〔关系网：库容〕", t0.Add(time.Minute))
+	// Structured call: window=查询, kind/target given by caller, no text label.
+	dispatchQuery(t, k, WindowMessage{Query: &QueryCall{Kind: "object", Target: "库容"}}, t0)
+	dispatchQuery(t, k, WindowMessage{Query: &QueryCall{Kind: "object", Target: "库容"}}, t0.Add(time.Minute))
 	var res []HubEvent
 	for _, e := range k.hub.Recent(50) {
 		if e.Actor == ActorResult {
@@ -441,15 +467,30 @@ func TestQueryObjectRequeryEndsPreviousAndSameNamePending(t *testing.T) {
 	if len(gray) != 1 || gray[0].Event.ID != res[0].ID || gray[0].GrayReason != GrayReasonRefreshed {
 		t.Fatalf("same-object requery should gray only the older result: %+v", gray)
 	}
-	// Dismissing after the requery must not fall back to the newest result.
-	k.handleFunctionalReply("〔查询：停用〕", t0.Add(2*time.Minute))
+	// After same-object re-query only the new result remains active; 停用 then
+	// grays that single remaining result (只有一条灰该条).
+	dr := dispatchQuery(t, k, WindowMessage{Text: "停用"}, t0.Add(2*time.Minute))
+	if dr.DismissedID != res[1].ID {
+		t.Fatalf("dismiss after requery = %+v, want %s", dr, res[1].ID)
+	}
 	for _, e := range k.info.ActiveEntries() {
-		if e.ID == res[1].ID {
-			goto newestActive
+		if e.Actor == ActorResult {
+			t.Fatalf("new result should be gray after 停用: %+v", e)
 		}
 	}
-	t.Fatal("dismiss after object requery wrongly grayed the new result")
-newestActive:
+	gray = k.info.GrayEntries(k.agent)
+	if len(gray) != 3 {
+		t.Fatalf("expected refreshed + command + dismissed gray entries, got %+v", gray)
+	}
+	foundDismiss := false
+	for _, g := range gray {
+		if g.Event.ID == res[1].ID && g.GrayReason == GrayReasonDismiss {
+			foundDismiss = true
+		}
+	}
+	if !foundDismiss {
+		t.Fatalf("new result was not dismissed: %+v", gray)
+	}
 
 	// Same-name cards are recorded as pending and never auto-end one another.
 	k2 := newTestKernel(t, "阿辰")
@@ -462,8 +503,8 @@ newestActive:
 			t.Fatal(err)
 		}
 	}
-	k2.handleFunctionalReply("〔关系网：小枫〕", t0)
-	k2.handleFunctionalReply("〔关系网：小枫〕", t0.Add(time.Minute))
+	dispatchQuery(t, k2, WindowMessage{Query: &QueryCall{Kind: "object", Target: "小枫"}}, t0)
+	dispatchQuery(t, k2, WindowMessage{Query: &QueryCall{Kind: "object", Target: "小枫"}}, t0.Add(time.Minute))
 	var res2 []HubEvent
 	for _, e := range k2.hub.Recent(50) {
 		if e.Actor == ActorResult {
@@ -481,6 +522,19 @@ newestActive:
 	if len(k2.info.GrayEntries(k2.agent)) != 0 {
 		t.Fatalf("same-name pending should not auto-gray: %+v", k2.info.GrayEntries(k2.agent))
 	}
+	// With two active pending results, 停用 still stops the previous old one and
+	// keeps the newest; ambiguity is recorded, not silently merged.
+	dr2 := dispatchQuery(t, k2, WindowMessage{Text: "停用"}, t0.Add(2*time.Minute))
+	if dr2.DismissedID != res2[0].ID {
+		t.Fatalf("pending dismiss = %+v, want previous %s", dr2, res2[0].ID)
+	}
+	for _, e := range k2.info.ActiveEntries() {
+		if e.ID == res2[1].ID {
+			goto pendingNewestActive
+		}
+	}
+	t.Fatal("pending newest result was wrongly grayed")
+pendingNewestActive:
 }
 
 func TestInfoContextHasNoHiddenCharacterOrRoundCap(t *testing.T) {
@@ -513,13 +567,13 @@ func TestInfoContextHasNoHiddenCharacterOrRoundCap(t *testing.T) {
 	}
 }
 
-// End-to-end through Chat: a query-only turn records the event pair, shows no
-// chat bubble (no messageId), and the next model request sees the active
-// request/result in the information-hub layer. A later [查询]停用 grays only
-// the previous result; the next prompt no longer contains it.
-func TestChatQueryTurnAndDismissPreviousEndToEnd(t *testing.T) {
+// End-to-end by window: chat text that contains [查询]… remains ordinary
+// dialogue; a structured query-window dispatch records the event pair with no
+// model call; the next chat prompt sees it; 停用 in the query window grays the
+// result and the next prompt no longer contains it.
+func TestChatAndQueryWindowsAreIndependentEndToEnd(t *testing.T) {
 	var bodies []string
-	replies := []string{"[查询]我的功能有哪些？", "[查询]停用", "好。"}
+	replies := []string{"[查询]我的功能有哪些？", "好。", "嗯。"}
 	call := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -548,16 +602,29 @@ func TestChatQueryTurnAndDismissPreviousEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r1, err := k.Chat(context.Background(), "功能")
+	r1, err := k.Chat(context.Background(), "随便聊聊")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r1.Text != "" || r1.MessageID != "" || r1.Mode != "query" {
-		t.Fatalf("query-only turn should not produce a chat bubble: %+v", r1)
+	if r1.Text != "[查询]我的功能有哪些？" || r1.Mode != "llm" {
+		t.Fatalf("chat text with a query-like literal must stay chat: %+v", r1)
 	}
-	// Request + result were recorded at receipt, before any second model call.
 	if call != 1 {
-		t.Fatalf("query turn should call the model once, got %d", call)
+		t.Fatalf("chat must call the model once, got %d", call)
+	}
+	for _, e := range k.hub.Recent(20) {
+		if e.Function == FuncTool {
+			t.Fatalf("chat created a query event from text: %+v", e)
+		}
+	}
+	// The agent now asks in its own query window. No model call, no user turn,
+	// no second hop: the capability writes [查询][我] and [查询][结果].
+	qr := dispatchQuery(t, k, WindowMessage{Text: "我的功能有哪些？"}, time.Now())
+	if call != 1 {
+		t.Fatalf("query window dispatch must not call the model, got %d calls", call)
+	}
+	if qr.ResultID == "" || len(qr.Recorded) != 2 {
+		t.Fatalf("query dispatch = %+v", qr)
 	}
 	var reqText, resText string
 	for _, e := range k.info.ActiveEntries() {
@@ -571,18 +638,35 @@ func TestChatQueryTurnAndDismissPreviousEndToEnd(t *testing.T) {
 			resText = e.Text
 		}
 	}
-	if reqText != "我的功能有哪些？" || !strings.HasPrefix(resText, "可用功能：") {
+	if reqText != "我的功能有哪些？" || !strings.HasPrefix(resText, "可用功能：") || !strings.HasSuffix(strings.TrimSpace(resText), QueryDismissHint) {
 		t.Fatalf("query events not active: req=%q res=%q", reqText, resText)
 	}
+	if strings.Contains(QueryDismissHint, "[查询]") {
+		t.Fatalf("dismiss hint must use window semantics without a label: %q", QueryDismissHint)
+	}
 
-	// Second turn: the model asks to dismiss. Only the previous (and only)
-	// result is grayed.
-	r2, err := k.Chat(context.Background(), "停用")
+	// Next chat turn: active query request/result are in the information-hub
+	// layer; the query never becomes a hidden assistant/user message pair.
+	r2, err := k.Chat(context.Background(), "接着聊")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r2.Text != "" || r2.MessageID != "" {
-		t.Fatalf("dismiss-only turn should not produce a chat bubble: %+v", r2)
+	if r2.Text != "好。" || call != 2 {
+		t.Fatalf("second chat = %+v calls=%d", r2, call)
+	}
+	if len(bodies) < 2 {
+		t.Fatalf("model bodies = %d", len(bodies))
+	}
+	second := bodies[1]
+	if !strings.Contains(second, "[本地][查询][我]：我的功能有哪些？") || !strings.Contains(second, "可用功能：") || !strings.Contains(second, QueryDismissHint) {
+		t.Fatalf("active query request/result missing from next chat prompt: %s", second)
+	}
+
+	// Dismiss in the query window: only the (single remaining) result is
+	// grayed; the command itself is invisible; requests stay active.
+	dr := dispatchQuery(t, k, WindowMessage{Text: "停用"}, time.Now())
+	if dr.Action != "dismiss" || dr.DismissedID == "" {
+		t.Fatalf("dismiss dispatch = %+v", dr)
 	}
 	for _, e := range k.info.ActiveEntries() {
 		if e.Actor == ActorResult {
@@ -600,24 +684,141 @@ func TestChatQueryTurnAndDismissPreviousEndToEnd(t *testing.T) {
 		t.Fatalf("dismiss did not gray the result: %+v", gray)
 	}
 
-	// Third turn: the prompt still contains the active request but not the
-	// grayed result; the result never became a hidden second-hop message.
-	r3, err := k.Chat(context.Background(), "好")
+	// Next chat prompt: the active request remains, the grayed result and its
+	// hint are gone, and no visible 停用 command line exists.
+	r3, err := k.Chat(context.Background(), "继续聊")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r3.Text != "好。" {
-		t.Fatalf("third reply = %+v", r3)
+	if r3.Text != "嗯。" || call != 3 {
+		t.Fatalf("third chat = %+v calls=%d", r3, call)
 	}
 	if len(bodies) < 3 {
 		t.Fatalf("model bodies = %d", len(bodies))
 	}
-	last := bodies[len(bodies)-1]
+	last := bodies[2]
 	if !strings.Contains(last, "[本地][查询][我]：我的功能有哪些？") {
 		t.Fatalf("active query request missing from next prompt: %s", last)
 	}
 	if strings.Contains(last, "可用功能：") || strings.Contains(last, QueryDismissHint) {
 		t.Fatalf("grayed query result leaked into next prompt: %s", last)
+	}
+	if strings.Contains(last, "][查询][我]：停用") {
+		t.Fatalf("dismiss command is visible in context: %s", last)
+	}
+}
+
+// “同一对象再次查询自动结束旧结果” applies to every query kind, not only
+// relationship-object queries: function list / module list re-asks end their
+// own previous result.
+func TestSameQueryRequeryEndsPreviousForAllKinds(t *testing.T) {
+	k := newTestKernel(t, "阿辰")
+	t0 := time.Date(2026, 12, 21, 23, 0, 0, 0, time.Local)
+	dispatchQuery(t, k, WindowMessage{Text: "我的功能有哪些？"}, t0)
+	dispatchQuery(t, k, WindowMessage{Text: "我的功能有哪些？"}, t0.Add(time.Minute))
+	dispatchQuery(t, k, WindowMessage{Text: "我的模组有哪些？"}, t0.Add(2*time.Minute))
+	dispatchQuery(t, k, WindowMessage{Text: "我的模组有哪些？"}, t0.Add(3*time.Minute))
+
+	var results []HubEvent
+	for _, e := range k.hub.Recent(60) {
+		if e.Actor == ActorResult {
+			results = append(results, e)
+		}
+	}
+	if len(results) != 4 {
+		t.Fatalf("query results = %d, want 4", len(results))
+	}
+	gray := k.info.GrayEntries(k.agent)
+	if len(gray) != 2 {
+		t.Fatalf("expected 2 refreshed gray entries, got %+v", gray)
+	}
+	grayIDs := map[string]InfoGrayEntry{}
+	for _, g := range gray {
+		grayIDs[g.Event.ID] = g
+	}
+	for _, id := range []string{results[0].ID, results[2].ID} {
+		g, ok := grayIDs[id]
+		if !ok || g.GrayReason != GrayReasonRefreshed {
+			t.Fatalf("old result %s should be auto-ended on requery: %+v", id, g)
+		}
+	}
+	for _, e := range k.info.ActiveEntries() {
+		if e.Actor == ActorAgent && e.Function == FuncTool && e.Source != "query-window" {
+			t.Fatalf("unexpected agent query row: %+v", e)
+		}
+	}
+	activeRes := map[string]bool{}
+	for _, e := range k.info.ActiveEntries() {
+		if e.Actor == ActorResult {
+			activeRes[e.ID] = true
+		}
+	}
+	if len(activeRes) != 2 || !activeRes[results[1].ID] || !activeRes[results[3].ID] {
+		t.Fatalf("latest result per query kind should stay active: %+v", activeRes)
+	}
+}
+
+// The window field selects the function; text never routes. Unknown/unsupported
+// windows fail without recording. A label-like body in the query window is not
+// a dismiss command; only the plain window command 停用 is.
+func TestDispatchWindowValidationAndLabelTextIsNotRouting(t *testing.T) {
+	k := newTestKernel(t, "阿辰")
+	t0 := time.Date(2026, 12, 21, 23, 10, 0, 0, time.Local)
+	if _, err := k.DispatchWindow(FunctionWindow{Module: LocalModuleName, Function: "不存在"}, WindowMessage{Text: "我的功能有哪些？"}, t0); err == nil {
+		t.Fatal("unknown function window should fail")
+	}
+	if _, err := k.DispatchWindow(LocalFunctionWindow(FuncChat), WindowMessage{Text: "停用"}, t0); err == nil {
+		t.Fatal("unwired chat window should fail without recording")
+	}
+	if _, err := k.DispatchWindow(FunctionWindow{Module: "QQ", Function: FuncTool}, WindowMessage{Text: "我的功能有哪些？"}, t0); err == nil {
+		t.Fatal("unwired module window should fail")
+	}
+	if _, err := k.DispatchWindow(QueryWindow(), WindowMessage{}, t0); err == nil {
+		t.Fatal("empty query window message should fail")
+	}
+	if got := len(k.hub.Recent(20)); got != 0 {
+		t.Fatalf("failed dispatch must not record events, got %d", got)
+	}
+
+	r := dispatchQuery(t, k, WindowMessage{Text: "我的功能有哪些？"}, t0)
+	// "[查询]停用" is NOT the dismiss command; it is just query text and must not
+	// gray the active result.
+	qr := dispatchQuery(t, k, WindowMessage{Text: "[查询]停用"}, t0.Add(time.Minute))
+	if qr.Action != "query" || qr.DismissedID != "" {
+		t.Fatalf("label text was mistaken for window command: %+v", qr)
+	}
+	for _, e := range k.info.ActiveEntries() {
+		if e.ID == r.ResultID {
+			goto resultStillActive
+		}
+	}
+	t.Fatal("label text in query window wrongly grayed the result")
+resultStillActive:
+	for _, g := range k.info.GrayEntries(k.agent) {
+		if g.GrayReason == GrayReasonDismiss {
+			t.Fatalf("label text produced an agent_dismiss gray entry: %+v", g)
+		}
+	}
+	// Plain 停用 in the same window is the command (single active result → gray it).
+	dr := dispatchQuery(t, k, WindowMessage{Text: " 停用。 "}, t0.Add(2*time.Minute))
+	if dr.Action != "dismiss" || dr.DismissedID == "" {
+		t.Fatalf("plain window 停用 not accepted: %+v", dr)
+	}
+}
+
+// Old marker text is read-only compatibility for old data/tests; it is not the
+// new protocol and is not wired into Chat or DispatchWindow.
+func TestLegacyQueryMarkersRemainReadOnly(t *testing.T) {
+	qi, cleaned, ok := legacyQueryIntentFromReply("〔关系网：库容〕我查查。")
+	if !ok || qi.Kind != "object" || qi.Target != "库容" || cleaned != "我查查。" {
+		t.Fatalf("legacy object marker = %+v cleaned=%q ok=%v", qi, cleaned, ok)
+	}
+	qi, _, ok = legacyQueryIntentFromReply("〔查询：功能 启动器〕")
+	if !ok || qi.Kind != "function" || qi.Scope != "启动器" {
+		t.Fatalf("legacy function marker = %+v ok=%v", qi, ok)
+	}
+	if _, _, ok := legacyQueryIntentFromReply("没有标记"); ok {
+		t.Fatal("plain text must not be parsed as a legacy query")
 	}
 }
 

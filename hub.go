@@ -77,7 +77,7 @@ var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncSystem, DisplayName: "现场", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncDebug, DisplayName: "仪表", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncPresence, DisplayName: "状态", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
-	{Project: ProjectBAB, ID: FuncTool, DisplayName: "查询", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncTool, DisplayName: "查询", Capabilities: []string{CapReplyable, CapCallable}, DefaultIntent: IntentReply, Memory: MemorySkip},
 }
 
 // BuiltinFunctions returns a copy of the launcher's own function catalog.
@@ -172,8 +172,9 @@ type HubEvent struct {
 	QueryTarget  string `json:"queryTarget,omitempty"`
 	QueryPending bool   `json:"queryPending,omitempty"`
 	// GrayOnAdmit asks the information store to record a transient agent
-	// reply (e.g. [查询]停用) directly as gray: it is logged but never kept in
-	// the active context. Not persisted to the raw Hub row.
+	// reply (e.g. the query window's 停用 command) directly as gray: it is
+	// logged but never kept in the active context. Not persisted to the raw
+	// Hub row.
 	GrayOnAdmit string `json:"-"`
 }
 

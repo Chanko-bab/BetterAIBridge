@@ -34,7 +34,9 @@ const (
 
 	// QueryDismissHint is appended to a query result event's text. It is part
 	// of the event body, so it survives in the gray log after a dismissal.
-	QueryDismissHint = "需停用请回复[查询]停用"
+	// The command keeps window semantics: reply 停用 in the query window, with
+	// no [查询] prefix/body label.
+	QueryDismissHint = "需停用请回复：停用"
 )
 
 // ContextRule is the per-position setting from the user's 信息统筹上下文栏.
@@ -90,14 +92,6 @@ type InfoLogTree struct {
 	Buckets []InfoLogBucket `json:"buckets"`
 }
 
-type queryResultRef struct {
-	ID      string
-	Seq     int64
-	Kind    string
-	Target  string
-	Pending bool
-}
-
 // InfoStore owns context rules, the active set, gray state and the gray log
 // for one agent. All methods are safe for concurrent use.
 type InfoStore struct {
@@ -108,8 +102,6 @@ type InfoStore struct {
 	active   map[string][]HubEvent
 	grayIDs  map[string]bool
 	gray     []InfoGrayEntry
-	results  []queryResultRef
-	seenRes  map[string]bool
 	graySeq  int64
 	managed  bool
 }
@@ -125,7 +117,6 @@ func NewInfoStore(agentDir string, hub *Hub) *InfoStore {
 		rules:    defaultInfoRules(),
 		active:   map[string][]HubEvent{},
 		grayIDs:  map[string]bool{},
-		seenRes:  map[string]bool{},
 	}
 	s.loadConfigLocked()
 	s.loadGrayLocked()
@@ -138,7 +129,6 @@ func NewInfoStore(agentDir string, hub *Hub) *InfoStore {
 			if e.Visibility == VisibilityDebug {
 				continue
 			}
-			s.noteResultLocked(e)
 			if s.grayIDs[eventKey(e)] {
 				continue
 			}
@@ -317,7 +307,6 @@ func (s *InfoStore) Admit(e HubEvent) {
 	if e.Visibility == VisibilityDebug {
 		return
 	}
-	s.noteResultLocked(e)
 	if e.GrayOnAdmit != "" {
 		e.GrayOnAdmit = ""
 		s.grayLocked(e, GrayReasonCommand)
@@ -331,14 +320,16 @@ func (s *InfoStore) admitLocked(e HubEvent) {
 	function := infoFunctionName(e)
 	key := infoKey(module, function)
 
-	// A fresh detail query for the same object at the same position ends the
-	// previous result for that object. Ambiguous (same-name) targets are only
-	// recorded as pending and never supersede an earlier result.
-	if e.Actor == ActorResult && e.QueryKind == "object" && strings.TrimSpace(e.QueryTarget) != "" && !e.QueryPending {
+	// 同一对象/同一问题再次查询：所有查询都自动结束旧结果（不只关系网）。
+	// QueryTarget is the match key for every query kind (canonical object ID,
+	// objects/modules, functions:<scope>, unknown:<question>). Same-name
+	// ambiguous targets are only recorded as pending and never auto-end an
+	// earlier result.
+	if e.Actor == ActorResult && !e.QueryPending && strings.TrimSpace(e.QueryTarget) != "" {
 		act := s.active[key]
 		kept := make([]HubEvent, 0, len(act))
 		for _, old := range act {
-			if old.Actor == ActorResult && old.QueryKind == "object" && old.QueryTarget == e.QueryTarget {
+			if old.Actor == ActorResult && !old.QueryPending && old.QueryTarget == e.QueryTarget {
 				s.grayLocked(old, GrayReasonRefreshed)
 				continue
 			}
@@ -366,20 +357,6 @@ func (s *InfoStore) admitLocked(e HubEvent) {
 		s.grayLocked(old, GrayReasonOverflow)
 	}
 	s.active[key] = act
-}
-
-// noteResultLocked remembers every query result (active or gray) in sequence
-// order so [查询]停用 can target the previous round, not the newest result.
-func (s *InfoStore) noteResultLocked(e HubEvent) {
-	if e.Actor != ActorResult || infoFunctionName(e) != FuncTool {
-		return
-	}
-	id := eventKey(e)
-	if s.seenRes[id] {
-		return
-	}
-	s.seenRes[id] = true
-	s.results = append(s.results, queryResultRef{ID: id, Seq: e.Seq, Kind: e.QueryKind, Target: e.QueryTarget, Pending: e.QueryPending})
 }
 
 func (s *InfoStore) grayLocked(e HubEvent, reason string) {
@@ -445,44 +422,49 @@ func (s *InfoStore) grayActiveByIDLocked(id, reason string) bool {
 	return true
 }
 
-// DismissPrevious implements the user's 停用 target rule: end the previous
-// round's result, never the newest result by default. With only one round in
-// history its result is the only candidate. If the previous candidate was
-// already grayed (for example by a same-object re-query), nothing is grayed
-// and the newest result stays untouched.
+// DismissPrevious implements the confirmed query-window 停用 target rule:
+// among the *active* query results, when several exist gray the previous
+// (second-newest) result and keep the newest; when only one exists gray that
+// one. If a same-query re-query already made the old result gray, only the new
+// result remains active and 停用 ends it. Only results are touched; requests
+// keep their normal quota lifecycle.
 func (s *InfoStore) DismissPrevious() (string, bool) {
 	if s == nil {
 		return "", false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.results) == 0 {
-		return "", false
+	type cand struct {
+		id  string
+		seq int64
 	}
-	latest := len(s.results) - 1
-	target := -1
-	for i := latest - 1; i >= 0; i-- {
-		if s.isActiveLocked(s.results[i].ID) {
-			target = i
-			break
+	cands := make([]cand, 0, 4)
+	for _, act := range s.active {
+		for _, e := range act {
+			if e.Actor == ActorResult && infoFunctionName(e) == FuncTool && infoModuleName(e.Project) == LocalModuleName {
+				cands = append(cands, cand{id: eventKey(e), seq: e.Seq})
+			}
 		}
 	}
-	if target < 0 && len(s.results) == 1 && s.isActiveLocked(s.results[0].ID) {
-		target = 0
-	}
-	if target < 0 {
+	if len(cands) == 0 {
 		return "", false
 	}
-	id := s.results[target].ID
+	sort.SliceStable(cands, func(i, j int) bool {
+		if cands[i].seq != cands[j].seq {
+			return cands[i].seq < cands[j].seq
+		}
+		return cands[i].id < cands[j].id
+	})
+	// 多条结果：停上一轮旧结果、保留最新；只有一条：灰该条。
+	target := len(cands) - 1
+	if len(cands) >= 2 {
+		target = len(cands) - 2
+	}
+	id := cands[target].id
 	if s.grayActiveByIDLocked(id, GrayReasonDismiss) {
 		return id, true
 	}
 	return "", false
-}
-
-func (s *InfoStore) isActiveLocked(id string) bool {
-	_, idx := s.activeByIDLocked(id)
-	return idx >= 0
 }
 
 // SetRule updates one position's include/max, persists it and immediately

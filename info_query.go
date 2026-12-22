@@ -1,27 +1,74 @@
 package main
 
 import (
-	"regexp"
+	"fmt"
 	"strings"
 	"time"
 )
 
-// Query is an ordinary information-hub function: the agent's request is one
-// [查询][我] event and the capability's answer is one [查询][结果] event at the
-// same position. There is no hidden second model call. The prompt does not ask
-// the model to write a function prefix; the old query markers remain readable
-// and the semantic control words [查询]… / [查询]停用 are recognised here.
+// 功能=窗口。一个 FunctionWindow 是一个来源位置（模组 + 功能）；智能体在哪个
+// 窗口发出的消息，就归到哪个 [模组][功能] 位置，由系统生成行头。正文不写
+// [对话]/[查询]/[身体] 等标签，也不靠正文里的标签选择功能。
 //
-// 旧协议兼容：〔查询：对象 X〕、〔查询：功能 启动器|模组:Y〕、〔关系网：X〕。
-// 新语义：正文中的 [查询]<问题> 或 [查询]停用。
+// 当前接线范围：查询窗口（本地/查询）。DispatchWindow 是结构化窗口入口：
+// 调用方（以后的模型窗口选择层 / 工具调用层 / 测试）明确传入窗口与消息；
+// 正文只是该窗口里的内容。对话仍走 Chat/回复会话；别的窗口尚无执行器时
+// 明确返回“未接线”，不偷偷按正文猜功能，也不写假记录。
+//
+// 旧历史兼容：ExtractQuery / legacyQueryIntentFromReply 只给旧行和旧测试读取，
+// 不会被 Chat 或 DispatchWindow 调用，因此普通对话里出现 [查询]… 只是聊天文字。
 
-var (
-	queryDismissToken = regexp.MustCompile(`[\[【]\s*查询\s*[\]】]\s*停用|[〔\[]\s*查询\s*[：:]\s*停用\s*[〕\]]`)
-	queryBracketToken = regexp.MustCompile(`[\[【]\s*查询\s*[\]】]`)
-)
+// FunctionWindow identifies one agent function window: the source position
+// that owns every message sent in it. Module is the first slot of [模组];
+// local builtins use 本地. Empty Module means local.
+type FunctionWindow struct {
+	Module   string `json:"module,omitempty"`
+	Function string `json:"function"`
+}
+
+// LocalFunctionWindow returns the local window for a builtin function.
+func LocalFunctionWindow(function string) FunctionWindow {
+	return FunctionWindow{Module: LocalModuleName, Function: function}
+}
+
+// QueryWindow is the agent's own query function window. The agent talks here
+// to ask its own memory/function catalog; this is not a user-role action and
+// does not imply a "user asks → query → answers user" sequence.
+func QueryWindow() FunctionWindow {
+	return LocalFunctionWindow(FuncTool)
+}
+
+// QueryCall is an optional structured query instruction. Supplying Kind/Target/
+// Scope lets the caller avoid encoding the query type in prose; Question is the
+// body recorded on the [查询][我] line. Action is "ask" (default) or "dismiss".
+type QueryCall struct {
+	Action   string `json:"action,omitempty"`
+	Kind     string `json:"kind,omitempty"` // object / objects / function / modules / unknown
+	Scope    string `json:"scope,omitempty"`
+	Target   string `json:"target,omitempty"`
+	Question string `json:"question,omitempty"`
+}
+
+// WindowMessage is one message the agent sends into a function window. The
+// window (not Text) decides [模组][功能]; Text is the plain message body.
+// For the query window, bare Text "停用" is the dismiss command; any other Text
+// is the query question. The old [查询]… prefix is NOT recognised here.
+type WindowMessage struct {
+	Text  string     `json:"text,omitempty"`
+	Query *QueryCall `json:"query,omitempty"`
+}
+
+// WindowDispatchResult reports what one window dispatch recorded/executed.
+type WindowDispatchResult struct {
+	Window      FunctionWindow `json:"window"`
+	Action      string         `json:"action"` // query | dismiss
+	Recorded    []string       `json:"recorded,omitempty"`
+	ResultID    string         `json:"resultId,omitempty"`
+	DismissedID string         `json:"dismissedId,omitempty"`
+}
 
 type queryIntent struct {
-	Kind     string // object / objects / function / modules / unknown / dismiss
+	Kind     string // object / objects / function / modules / unknown
 	Scope    string
 	Target   string
 	Question string
@@ -35,28 +82,220 @@ type queryOutcome struct {
 	Pending bool
 }
 
-// parseQueryIntent recognises a functional query reply. It returns the text
-// that remains visible to the user (if the model mixed ordinary words with a
-// query) and whether this was a functional call.
-func parseQueryIntent(reply string) (queryIntent, string, bool) {
-	if loc := queryDismissToken.FindStringIndex(reply); loc != nil {
-		cleaned := strings.TrimSpace(reply[:loc[0]] + reply[loc[1]:])
-		return queryIntent{Kind: "dismiss"}, cleaned, true
+// DispatchWindow routes one agent message to a function window. The function
+// position is supplied structurally by the caller and validated against the
+// function catalog (replyable/callable capability); it is never parsed from
+// the message text. Only the query window has a wired executor in this slice.
+func (k *Kernel) DispatchWindow(window FunctionWindow, msg WindowMessage, now time.Time) (WindowDispatchResult, error) {
+	res := WindowDispatchResult{Window: window}
+	if k == nil {
+		return res, fmt.Errorf("内核未就绪")
 	}
-	if loc := queryBracketToken.FindStringIndex(reply); loc != nil {
-		content := strings.TrimSpace(reply[loc[1]:])
-		cleaned := strings.TrimSpace(reply[:loc[0]])
-		if content == "" {
-			return queryIntent{}, reply, false
+	module := infoModuleName(window.Module)
+	function := displayFunction(strings.TrimSpace(window.Function))
+	window.Module, window.Function = module, function
+	res.Window = window
+	if function == "" {
+		return res, fmt.Errorf("功能窗口缺少功能")
+	}
+	spec, ok := functionSpecFor(function)
+	if !ok {
+		return res, fmt.Errorf("未知功能窗口：%s/%s", module, function)
+	}
+	if !windowCapable(spec) {
+		return res, fmt.Errorf("功能窗口不可回复或调用：%s", function)
+	}
+	if module != LocalModuleName {
+		return res, fmt.Errorf("模组功能窗口尚未接线：%s/%s", module, function)
+	}
+	switch function {
+	case FuncTool:
+		return k.dispatchQueryWindow(msg, now)
+	default:
+		return res, fmt.Errorf("功能窗口已登记但还没有执行器：%s", function)
+	}
+}
+
+func windowCapable(spec FunctionSpec) bool {
+	for _, c := range spec.Capabilities {
+		if c == CapReplyable || c == CapCallable {
+			return true
 		}
-		qi := classifyQueryQuestion(content)
-		qi.Question = content
-		return qi, cleaned, true
 	}
-	if req, cleaned, ok := ExtractQuery(reply); ok {
-		return intentFromLegacyQuery(req), cleaned, true
+	return false
+}
+
+// isDismissWord is the whole message in the query window. It is not a prefix:
+// "停用" / "停用。" / " 停用 " dismiss; "[查询]停用" and "请停用" do not.
+func isDismissWord(text string) bool {
+	s := strings.TrimSpace(text)
+	s = strings.Trim(s, "。．.!！")
+	return s == "停用"
+}
+
+func (k *Kernel) dispatchQueryWindow(msg WindowMessage, now time.Time) (WindowDispatchResult, error) {
+	res := WindowDispatchResult{Window: QueryWindow(), Action: "query"}
+	action := "query"
+	if msg.Query != nil {
+		switch strings.TrimSpace(msg.Query.Action) {
+		case "", "ask", "query":
+			action = "query"
+		case "dismiss", "stop":
+			action = "dismiss"
+		default:
+			return res, fmt.Errorf("未知查询动作：%s", msg.Query.Action)
+		}
+	} else if isDismissWord(msg.Text) {
+		action = "dismiss"
 	}
-	return queryIntent{}, reply, false
+
+	if action == "dismiss" {
+		res.Action = "dismiss"
+		// 停用命令也是智能体在查询窗口发出的功能回复：先按统一出站记录，
+		// 但它不可见（Admit 直接以灰态落日志，不进入活动上下文）。
+		id, ok := k.recordAgentOutbound(HubEvent{
+			Function: FuncTool, Text: "停用",
+			Intent: IntentReply, Knowledge: KnowledgeInteroception, Importance: 1,
+			Visibility: VisibilityAgent, Memory: MemorySkip, Source: "query-window",
+			QueryKind: "dismiss", GrayOnAdmit: GrayReasonCommand,
+		}, now)
+		if !ok {
+			return res, fmt.Errorf("写停用命令失败")
+		}
+		res.Recorded = append(res.Recorded, id)
+		if k.info != nil {
+			if tid, dismissed := k.info.DismissPrevious(); dismissed {
+				res.DismissedID = tid
+			}
+		}
+		return res, nil
+	}
+
+	qi, err := intentFromWindowQuery(msg)
+	if err != nil {
+		return res, err
+	}
+	reqID, ok := k.recordAgentOutbound(HubEvent{
+		Function: FuncTool, Text: qi.Question,
+		Intent: IntentReply, Knowledge: KnowledgeInteroception, Importance: 1,
+		Visibility: VisibilityAgent, Memory: MemorySkip, Source: "query-window",
+		QueryKind: qi.Kind, QueryTarget: strings.TrimSpace(qi.Target),
+	}, now)
+	if !ok {
+		return res, fmt.Errorf("写查询请求失败")
+	}
+	res.Recorded = append(res.Recorded, reqID)
+
+	out := k.executeQueryIntent(qi)
+	body := strings.TrimRight(strings.TrimSpace(out.Text), "\n")
+	if body == "" {
+		body = functionMissLine
+	}
+	resultText := body + "\n" + QueryDismissHint
+	result := HubEvent{
+		At: queryStamp(now), Function: FuncTool, Actor: ActorResult, Text: resultText,
+		Intent: IntentHint, Knowledge: KnowledgeObserved, Importance: 1,
+		Visibility: VisibilityAgent, Memory: MemorySkip, Source: "query-result",
+		QueryKind: qi.Kind, QueryTarget: out.Target, QueryPending: out.Pending,
+	}
+	if reqID != "" {
+		result.References = []string{reqID}
+	}
+	if rid, hubOK, _ := k.recordRef(result); hubOK {
+		res.Recorded = append(res.Recorded, rid)
+		res.ResultID = rid
+	}
+	return res, nil
+}
+
+// intentFromWindowQuery turns a window message into a query intent. Structured
+// QueryCall fields win; otherwise the question text inside the query window is
+// classified (this is question parsing, not function routing).
+func intentFromWindowQuery(msg WindowMessage) (queryIntent, error) {
+	text := strings.TrimSpace(msg.Text)
+	if msg.Query != nil {
+		call := msg.Query
+		if q := strings.TrimSpace(call.Question); q != "" {
+			text = q
+		}
+		qi := queryIntent{
+			Kind: strings.TrimSpace(call.Kind), Scope: strings.TrimSpace(call.Scope),
+			Target: strings.TrimSpace(call.Target), Question: strings.TrimSpace(call.Question),
+		}
+		if qi.Kind == "" {
+			if qi.Target != "" && text == "" {
+				qi.Kind = "object"
+			} else if text != "" {
+				qi = classifyQueryQuestion(text)
+			} else {
+				return queryIntent{}, fmt.Errorf("查询内容为空")
+			}
+		}
+		if qi.Question == "" {
+			qi.Question = text
+		}
+		return finishQueryIntent(qi, text)
+	}
+	if text == "" {
+		return queryIntent{}, fmt.Errorf("查询内容为空")
+	}
+	qi := classifyQueryQuestion(text)
+	qi.Question = text
+	return finishQueryIntent(qi, text)
+}
+
+func finishQueryIntent(qi queryIntent, text string) (queryIntent, error) {
+	switch qi.Kind {
+	case "object":
+		if strings.TrimSpace(qi.Target) == "" && text != "" {
+			if derived := classifyQueryQuestion(text); derived.Kind == "object" {
+				qi.Target = derived.Target
+			}
+		}
+		if strings.TrimSpace(qi.Target) == "" {
+			return queryIntent{}, fmt.Errorf("对象查询缺少对象")
+		}
+	case "objects", "modules", "unknown":
+	case "function":
+		if strings.TrimSpace(qi.Scope) == "" {
+			qi.Scope = "全部"
+		}
+	default:
+		return queryIntent{}, fmt.Errorf("未知查询类型：%s", qi.Kind)
+	}
+	if strings.TrimSpace(qi.Question) == "" {
+		qi.Question = questionForIntent(qi)
+	}
+	return qi, nil
+}
+
+func questionForIntent(qi queryIntent) string {
+	switch qi.Kind {
+	case "object":
+		return "对象 " + strings.TrimSpace(qi.Target)
+	case "objects":
+		return "对象有哪些"
+	case "modules":
+		return "我的模组有哪些"
+	case "function":
+		if s := strings.TrimSpace(qi.Scope); s != "" && s != "全部" {
+			return "功能 " + s
+		}
+		return "我的功能有哪些"
+	default:
+		return "查询"
+	}
+}
+
+// legacyQueryIntentFromReply parses the pre-window query markers from old data.
+// It is a read/migration adapter only: Chat and DispatchWindow never call it,
+// and the markers are not the new protocol.
+func legacyQueryIntentFromReply(reply string) (queryIntent, string, bool) {
+	req, cleaned, ok := ExtractQuery(reply)
+	if !ok {
+		return queryIntent{}, reply, false
+	}
+	return intentFromLegacyQuery(req), cleaned, true
 }
 
 func intentFromLegacyQuery(req QueryRequest) queryIntent {
@@ -86,6 +325,9 @@ func queryListCue(s string) bool {
 	return false
 }
 
+// classifyQueryQuestion classifies the question inside the query window. It
+// never selects the function window; that is already 查询. It only decides
+// which read-only query the query capability should perform.
 func classifyQueryQuestion(content string) queryIntent {
 	q := strings.TrimSpace(content)
 	trimLead := func(rest string) string {
@@ -136,28 +378,29 @@ func (k *Kernel) executeQueryIntent(qi queryIntent) queryOutcome {
 		if !ok || strings.TrimSpace(text) == "" {
 			text = relationMissLine
 		}
-		return queryOutcome{Text: text, Found: ok}
+		return queryOutcome{Text: text, Found: ok, Target: "objects"}
 	case "modules":
 		text, ok := st.QueryModules(k.slug)
 		if !ok || strings.TrimSpace(text) == "" {
 			text = functionMissLine
 		}
-		return queryOutcome{Text: text, Found: ok}
+		return queryOutcome{Text: text, Found: ok, Target: "modules"}
 	case "function":
+		scope := strings.TrimSpace(qi.Scope)
 		var text string
 		var ok bool
-		if qi.Legacy && strings.TrimSpace(qi.Scope) != "" && qi.Scope != "全部" {
-			text, ok = st.QueryFunctions(k.slug, qi.Scope)
-			if !ok || strings.TrimSpace(text) == "" {
-				text = functionMissLine
-			}
+		if scope != "" && scope != "全部" {
+			text, ok = st.QueryFunctions(k.slug, scope)
 		} else {
 			text, ok = st.QueryAllFunctions(k.slug)
-			if !ok || strings.TrimSpace(text) == "" {
-				text = functionMissLine
+			if scope == "" {
+				scope = "全部"
 			}
 		}
-		return queryOutcome{Text: text, Found: ok}
+		if !ok || strings.TrimSpace(text) == "" {
+			text = functionMissLine
+		}
+		return queryOutcome{Text: text, Found: ok, Target: "functions:" + scope}
 	case "object":
 		text, ok := st.QueryRelation(k.slug, qi.Target)
 		canonical, pending := st.RelationTargetIdentity(k.slug, qi.Target)
@@ -166,14 +409,12 @@ func (k *Kernel) executeQueryIntent(qi queryIntent) queryOutcome {
 		}
 		return queryOutcome{Text: text, Found: ok, Target: canonical, Pending: pending}
 	default:
-		return queryOutcome{Text: functionMissLine, Found: false}
+		key := strings.TrimSpace(qi.Question)
+		if key == "" {
+			key = "unknown"
+		}
+		return queryOutcome{Text: functionMissLine, Found: false, Target: "unknown:" + key}
 	}
-}
-
-func trimCommandRemainder(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.Trim(s, "。．.!！,，;；:：、 \t\r\n")
-	return strings.TrimSpace(s)
 }
 
 func queryStamp(now time.Time) string {
@@ -181,54 +422,4 @@ func queryStamp(now time.Time) string {
 		now = time.Now()
 	}
 	return now.Format("2006-01-02 15:04")
-}
-
-// handleFunctionalReply is the single kernel hook for a functional call found
-// in a model reply. It handles only query semantics for now; other functions
-// keep their existing paths. It records the request when received and the
-// capability result when produced (never one merged line).
-func (k *Kernel) handleFunctionalReply(reply string, now time.Time) (string, bool) {
-	qi, cleaned, ok := parseQueryIntent(reply)
-	if !ok {
-		return reply, false
-	}
-	stamp := queryStamp(now)
-	if qi.Kind == "dismiss" {
-		cleaned = trimCommandRemainder(cleaned)
-		id, _ := k.recordAgentOutbound(HubEvent{
-			Function: FuncTool, Text: "停用",
-			Intent: IntentReply, Knowledge: KnowledgeInteroception, Importance: 1,
-			Visibility: VisibilityAgent, Memory: MemorySkip, Source: "query-dismiss",
-			QueryKind: "dismiss", GrayOnAdmit: GrayReasonCommand,
-		}, now)
-		if id != "" && k.info != nil {
-			k.info.DismissPrevious()
-		}
-		return cleaned, true
-	}
-
-	rawTarget := strings.TrimSpace(qi.Target)
-	reqID, _ := k.recordAgentOutbound(HubEvent{
-		Function: FuncTool, Text: qi.Question,
-		Intent: IntentReply, Knowledge: KnowledgeInteroception, Importance: 1,
-		Visibility: VisibilityAgent, Memory: MemorySkip, Source: "query-tool",
-		QueryKind: qi.Kind, QueryTarget: rawTarget,
-	}, now)
-	out := k.executeQueryIntent(qi)
-	body := strings.TrimRight(strings.TrimSpace(out.Text), "\n")
-	if body == "" {
-		body = functionMissLine
-	}
-	resultText := body + "\n" + QueryDismissHint
-	result := HubEvent{
-		At: stamp, Function: FuncTool, Actor: ActorResult, Text: resultText,
-		Intent: IntentHint, Knowledge: KnowledgeObserved, Importance: 1,
-		Visibility: VisibilityAgent, Memory: MemorySkip, Source: "query-result",
-		QueryKind: qi.Kind, QueryTarget: out.Target, QueryPending: out.Pending,
-	}
-	if reqID != "" {
-		result.References = []string{reqID}
-	}
-	k.recordRef(result)
-	return cleaned, true
 }

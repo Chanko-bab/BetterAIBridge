@@ -627,15 +627,9 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 		}
 		return ChatReply{}, err
 	}
-	// 功能层回复：模型只回内容，系统按语义（旧查询标记或 [查询]… / [查询]停用）
-	// 识别功能调用并写成信息统筹事件；不再有 queryToolHop 式隐式第二跳。
-	reply, handled := k.handleFunctionalReply(reply, now)
-	if handled && strings.TrimSpace(reply) == "" {
-		if k.memPipe != nil {
-			go k.memPipe.Tick(time.Now())
-		}
-		return ChatReply{Mode: "query"}, nil
-	}
+	// 这里只处理 [对话] 窗口：模型正文里的任何字面（包括旧查询标记或
+	// [查询]… 文字）都只是聊天正文，不据此切换功能窗口。查询等窗口走
+	// Kernel.DispatchWindow 的结构化入口，由调用方给出窗口位置。
 	// Saying something out loud is what satisfies "表达", not merely feeling it.
 	if strings.TrimSpace(reply) != "" {
 		k.drives.Satisfy("share", now)
