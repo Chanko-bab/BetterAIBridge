@@ -57,8 +57,6 @@ type AppService struct {
 	pickArchive     func() (string, error)
 	pickArchives    func() ([]string, error)
 	pickZip         func() (string, error)
-	// pickImage 给「替换背景」选一张图片。
-	pickImage func() (string, error)
 	// pickPackFolder 让用户选一个已经解压好的离线包文件夹。
 	pickPackFolder func() (string, error)
 	kernel         *Kernel

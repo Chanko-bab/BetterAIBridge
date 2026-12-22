@@ -182,7 +182,6 @@ describe("表情通道冲突矩阵", () => {
                 read: (idx: number) => values.get(idx) ?? 0,
                 write: (idx: number, value: number) => { values.set(idx, value); },
                 mask: (idx: number) => { masked.add(idx); },
-                weight: () => 1,
             },
         };
     }

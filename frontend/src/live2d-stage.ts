@@ -67,7 +67,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         }
     };
 
-    let view: ViewSettings = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1, idleMotion: true };
+    let view: ViewSettings = { scale: 1, offsetX: 0, offsetY: 0, idleMotion: true };
     const expression = createExpression({
         specs: exprSpecs,
         base: modelBase,
@@ -75,7 +75,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         read: exprReadParam,
         write: exprWriteParam,
         mask: (idx) => paramMask.add(idx),
-        weight: () => view.exprWeight,
     });
 
     const writeIdx = (idx: number, value: number) => {
@@ -288,8 +287,6 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                 scale: ns,
                 offsetX: nx,
                 offsetY: ny,
-                exprWeight: Math.max(0.3, Math.min(1, next.exprWeight || 1)),
-                ampScale: Math.max(0.2, Math.min(2, next.ampScale || 1)),
                 idleMotion: next.idleMotion !== false,
             };
             // 提线面板的「空闲动作」总开关：控制动态层的常驻驱动（呼吸/眨眼/视线/重心）

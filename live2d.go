@@ -25,8 +25,6 @@ const (
 	live2DMaxRatio      = 200 // 压缩比（解压后 / 压缩后），防 zip 炸弹
 	live2DMetaFile      = "meta.json"
 	live2DConfigFile    = "config.json"
-	// 背景视频上限：只做「拷进来」，不转码，超过就报错不落盘。
-	maxBgVideoBytes = 50 << 20
 )
 
 var live2DSlugPattern = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
@@ -582,68 +580,7 @@ func humanBytes(n int64) string {
 
 // serveLive2DFiles 只读地暴露 <root>/live2d/<slug>/model/** 给 WebView。
 // 走 ServeFile 而不是 ReadFile：大模型有几十 MB，不能整个读进内存。
-// PickLive2DBackground 让用户选一张背景图或一段 mp4，复制到 live2d/<slug>/bg/bg.<ext>，返回文件名。
-// 背景按智能体存（不是按模型），换模型不丢。视频限 50 MB，只存文件、不转码。
-func (s *AppService) PickLive2DBackground(slug string) (string, error) {
-	if s.pickImage == nil {
-		return "", errors.New("当前窗口不能选择背景")
-	}
-	target, err := s.resolveLive2DSlug(slug)
-	if err != nil {
-		return "", err
-	}
-	path, err := s.pickImage()
-	if err != nil {
-		if isDialogCancel(err) {
-			return "", nil
-		}
-		return "", err
-	}
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return "", nil
-	}
-	ext := strings.ToLower(filepath.Ext(path))
-	isVideo := ext == ".mp4"
-	switch ext {
-	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".mp4":
-	default:
-		return "", fmt.Errorf("不支持的背景格式：%s（只收图片或 mp4）", ext)
-	}
-	if isVideo {
-		if st, statErr := os.Stat(path); statErr == nil && st.Size() > maxBgVideoBytes {
-			return "", fmt.Errorf("视频太大：%.1f MB（上限 50 MB）", float64(st.Size())/(1<<20))
-		}
-	}
-	src, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer src.Close()
-	dir := filepath.Join(s.store.Root, "live2d", target, "bg")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	// 换图就是换文件：清掉旧 bg.*
-	if entries, err := os.ReadDir(dir); err == nil {
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), "bg.") {
-				_ = os.Remove(filepath.Join(dir, e.Name()))
-			}
-		}
-	}
-	name := "bg" + ext
-	dst, err := os.Create(filepath.Join(dir, name))
-	if err != nil {
-		return "", err
-	}
-	defer dst.Close()
-	if _, err := io.Copy(dst, src); err != nil {
-		return "", err
-	}
-	return name, nil
-}
-
+// 背景不在这里：立绘页与外观页同源（O-05），旧 live2d/<slug>/bg/ 不再提供读写入口。
 func serveLive2DFiles(root string) http.HandlerFunc {
 	base := filepath.Join(root, "live2d")
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -657,17 +594,12 @@ func serveLive2DFiles(root string) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		// model/ 是模型文件，bg/ 是智能体的背景图层（按智能体存，与模型无关）。
-		var sub string
-		switch {
-		case strings.HasPrefix(parts[1], "model/"):
-			sub = "model"
-		case strings.HasPrefix(parts[1], "bg/"):
-			sub = "bg"
-		default:
+		// 只暴露 model/（背景已统一走外观图册）。
+		if !strings.HasPrefix(parts[1], "model/") {
 			http.NotFound(w, r)
 			return
 		}
+		const sub = "model"
 		rel := strings.TrimPrefix(parts[1], sub+"/")
 		clean := filepath.Clean(filepath.FromSlash(rel))
 		if clean == "." || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(os.PathSeparator)) {

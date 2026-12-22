@@ -53,8 +53,6 @@ export interface ExpressionDeps {
     write(idx: number, value: number): void;
     /** 声明本帧占有该参数（覆盖微动/提线） */
     mask(idx: number): void;
-    /** 当前「表情强度」滑杆值 */
-    weight(): number;
 }
 
 export interface Expression {
@@ -115,7 +113,8 @@ export function createExpression(deps: ExpressionDeps): Expression {
             }
             st.layer = effectiveLayer;
             st.ms = Math.max(60, ms);
-            st.target = spec?.utility ? 1 : spec ? Math.max(0, Math.min(1, weight * (spec.weight ?? 1) * deps.weight())) : 0;
+            // 旧「表情强度」设置已删除：全局权重固定 1（O-06），只保留表情自身的 weight。
+            st.target = spec?.utility ? 1 : spec ? Math.max(0, Math.min(1, weight * (spec.weight ?? 1))) : 0;
             if (spec?.file && st.ops === null) void loadOps(id, spec);
         },
         active() {

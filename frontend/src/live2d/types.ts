@@ -42,8 +42,6 @@ export interface ViewSettings {
     scale: number;
     offsetX: number;
     offsetY: number;
-    exprWeight: number;
-    ampScale: number;
     /** 微动：随机眨眼、视线、位置漂移（呼吸不做） */
     idleMotion: boolean;
 }

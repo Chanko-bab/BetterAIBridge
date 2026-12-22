@@ -983,16 +983,6 @@ export function PickArchiveBatch(): $CancellablePromise<$models.ArchiveInfo[]> {
 }
 
 /**
- * serveLive2DFiles 只读地暴露 <root>/live2d/<slug>/model/** 给 WebView。
- * 走 ServeFile 而不是 ReadFile：大模型有几十 MB，不能整个读进内存。
- * PickLive2DBackground 让用户选一张背景图或一段 mp4，复制到 live2d/<slug>/bg/bg.<ext>，返回文件名。
- * 背景按智能体存（不是按模型），换模型不丢。视频限 50 MB，只存文件、不转码。
- */
-export function PickLive2DBackground(slug: string): $CancellablePromise<string> {
-    return $Call.ByID(591019971, slug);
-}
-
-/**
  * PickLive2DZip 只负责弹框选包，不安装。
  * 把「选择」和「解压」拆成两步，界面才能在两个阶段给不同文案；取消返回空路径。
  */

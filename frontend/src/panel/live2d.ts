@@ -21,13 +21,13 @@ import type {PanelCtx} from "./shell";
 import {calibKey, clearCalib, closeCalibModals, loadCalib, loadSavedTable, live2dModelName} from "./live2d-page/storage";
 import {openCalibModal} from "./live2d-page/calib";
 import {openWiringModal} from "./live2d-page/wiring";
-import {mountBackgroundBox} from "./live2d-page/mount/background";
 import {mountTetherControls} from "./live2d-page/mount/tether";
 import {mountProfileSwitch} from "./live2d-page/mount/profile";
 import {mountViewControls} from "./live2d-page/mount/view";
 import {createWiringOverlay, WIRING_TEXT} from "./live2d-page/wiring-overlay";
 import {applyEmotionFeed} from "./live2d-page/emotion-feed";
 import {syncStoredProfile} from "./live2d-page/profile";
+import {readViewSettings} from "../live2d/view-settings";
 import {onVoicePlaybackChange} from "./voice";
 import {syncVoicePlaybackToStage} from "./voice-stage-sync";
 import type {MouthCue} from "../live2d/mouth-timeline";
@@ -313,16 +313,8 @@ export function createLive2DPage(ctx: PanelCtx) {
             // 已标定过的模型：直接对接（分段仿射），不用每次重测。
             const savedCalib = loadCalib(info);
             if (Object.keys(savedCalib).length) handle.setCalib(savedCalib);
-            if (view) {
-                handle.applyView({
-                    scale: view.scale,
-                    offsetX: view.offsetX,
-                    offsetY: view.offsetY,
-                    exprWeight: view.exprWeight,
-                    ampScale: view.ampScale,
-                    idleMotion: view.idleMotion !== false,
-                });
-            }
+            // 只读当前显示字段（大小/左右/上下/微动）；旧 view.json 里已删除的字段一律忽略。
+            if (view) handle.applyView(readViewSettings(view));
             replayVoiceTo(handle);
             stage.classList.remove("is-loading");
             stage.classList.add("is-live");
@@ -449,7 +441,6 @@ export function createLive2DPage(ctx: PanelCtx) {
             onViewCalib: () => openCalib(info),
         });
         void mountViewControls({side, target, token, getStage: () => live2dStage, isCurrent});
-        void mountBackgroundBox({side, target, stageEl: stage, token, isCurrent});
         void attachLive2D(stage, target, info, token);
         startActionPoll(target, token);
     };
@@ -518,11 +509,13 @@ export function createLive2DPage(ctx: PanelCtx) {
         const preview = info.preview
             ? `<img class="l2d-preview" src="${live2dPreviewSrc(target, info.preview)}" alt="立绘预览" />`
             : `<p class="l2d-stage-note">这个模型没有可预览的贴图。</p>`;
-        stage.innerHTML = `${preview}<p class="l2d-stage-cap">站立 · 待机</p>
+        // 背景同源（O-05）：.l2d-bg 用 CSS 变量读外观页写入的 --bg-image / --bg-opacity，不再有独立图册/写盘。
+        stage.innerHTML = `<div class="l2d-bg" aria-hidden="true"></div>${preview}<p class="l2d-stage-cap">站立 · 待机</p>
             <div class="l2d-wiring-overlay" role="status" aria-live="polite" hidden><p class="l2d-wiring-text">${WIRING_TEXT}</p></div>`;
         side.innerHTML = `
             <div class="l2d-side-head">立绘信息</div>
             <div class="l2d-info">${rows}</div>
+            <p class="l2d-tip l2d-bg-tip">背景与「外观界面」同源：图册、浓淡都在那里设置。</p>
             ${info.warning ? `<p class="l2d-warn">${esc(info.warning)}</p>` : ""}
             <div class="l2d-actions">
                 <div class="l2d-actions-row">

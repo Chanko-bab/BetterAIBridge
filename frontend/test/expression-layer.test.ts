@@ -32,7 +32,6 @@ function setup() {
         mask: (idx) => {
             masked.add(idx);
         },
-        weight: () => 1,
     });
     const advance = (ms: number) => {
         now += ms;
@@ -76,5 +75,27 @@ describe("表情层优先级", () => {
 
         expr.set("face", 1, 60);
         expect(expr.debug().find((item) => item.id === "engine")?.target).toBe(0);
+    });
+
+    it("O-06：旧「表情强度」配置已删，全局权重固定 1（只保留表情自身 weight）", () => {
+        vi.spyOn(performance, "now").mockImplementation(() => 1000);
+        const expr = createExpression({
+            specs: [
+                {id: "plain", label: "普通", params: [{id: "ParamMouthForm", value: 0.5, blend: "Add"}]},
+                {id: "half", label: "半权", weight: 0.5, params: [{id: "ParamMouthForm", value: 0.5, blend: "Add"}]},
+            ],
+            base: "",
+            paramIndex: () => 0,
+            read: () => 0,
+            write: () => undefined,
+            mask: () => undefined,
+        });
+        expr.set("plain", 1, 60);
+        expect(expr.debug().find((item) => item.id === "plain")?.target).toBe(1);
+        expr.set("half", 1, 60);
+        expect(expr.debug().find((item) => item.id === "half")?.target).toBe(0.5);
+        // 显式调用 weight 参数仍生效；不存在隐藏的全局「表情强度」乘数。
+        expr.set("plain", 0.5, 60);
+        expect(expr.debug().find((item) => item.id === "plain")?.target).toBe(0.5);
     });
 });

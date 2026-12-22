@@ -1,8 +1,11 @@
-// 立绘页「显示」侧栏：大小 / 左右 / 上下 / 表情强度 / 动作幅度五档，改动即存。
+// 立绘页「显示」侧栏：大小 / 左右 / 上下，改动即存。
+// 「表情强度」「动作幅度」已删除（O-06）；背景不再在这里改（O-05：跟外观界面同源）。
 import {AppService} from "../../../../bindings/betteraibridge";
 import type {Live2DStageHandle} from "../../../live2d-stage";
+import {readViewSettings, viewSavePayload} from "../../../live2d/view-settings";
+import type {ViewSettings} from "../../../live2d/types";
 
-type NumKey = "scale" | "offsetX" | "offsetY" | "exprWeight" | "ampScale";
+type NumKey = "scale" | "offsetX" | "offsetY";
 
 export const mountViewControls = async (deps: {
     side: HTMLElement;
@@ -16,10 +19,10 @@ export const mountViewControls = async (deps: {
     box.className = "l2d-motion-box l2d-view-box";
     box.innerHTML = `<div class="l2d-motion-head">显示</div>`;
     side.insertBefore(box, side.querySelector(".l2d-actions"));
-    let view = { scale: 1, offsetX: 0, offsetY: 0, exprWeight: 1, ampScale: 1, idleMotion: true };
+    let view: ViewSettings = readViewSettings(null);
     try {
         const got = await AppService.Live2DView(target);
-        if (got) view = { scale: got.scale, offsetX: got.offsetX, offsetY: got.offsetY, exprWeight: got.exprWeight, ampScale: got.ampScale, idleMotion: got.idleMotion !== false };
+        if (got) view = readViewSettings(got);
     } catch {
         // 读不到就用默认值。
     }
@@ -29,8 +32,6 @@ export const mountViewControls = async (deps: {
         ["大小", "scale", 0.2, 1.6, 0.02],
         ["左右", "offsetX", -100, 100, 1],
         ["上下", "offsetY", -100, 100, 1],
-        ["表情强度", "exprWeight", 0.3, 1, 0.01],
-        ["动作幅度", "ampScale", 0.2, 2, 0.01],
     ];
     const fmt = (n: number) => String(Math.round(n * 100) / 100);
     for (const [label, key, min, max, step] of rows) {
@@ -51,7 +52,8 @@ export const mountViewControls = async (deps: {
     const save = () => {
         window.clearTimeout(saveTimer);
         saveTimer = window.setTimeout(() => {
-            void AppService.SaveLive2DView(target, view).catch(() => undefined);
+            // 只写当前字段；旧 view.json 里已删除的字段不再回写。
+            void AppService.SaveLive2DView(target, viewSavePayload(view)).catch(() => undefined);
         }, 400);
     };
     const rowOf = (key: string) => box.querySelector<HTMLElement>(`.l2d-view-row:has([data-view="${key}"])`);

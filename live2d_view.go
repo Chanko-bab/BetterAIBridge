@@ -8,23 +8,17 @@ import (
 )
 
 // Live2DView 是用户对某个立绘的显示覆盖层，独立于派生的 actions/expressions。
+// 只剩 大小 / 左右 / 上下 / 微动；旧文件里已删除的字段（表情强度/动作幅度/背景）读入时被 JSON 忽略，
+// 不会再写回，也不会影响外观背景（背景唯一来源是 appearance.json / 图册）。
 const live2DViewVersion = 2
 
 type Live2DView struct {
-	Version    int     `json:"version,omitempty"`
-	Scale      float64 `json:"scale"`
-	OffsetX    float64 `json:"offsetX"`
-	OffsetY    float64 `json:"offsetY"`
-	ExprWeight float64 `json:"exprWeight"`
-	AmpScale   float64 `json:"ampScale"`
+	Version int     `json:"version,omitempty"`
+	Scale   float64 `json:"scale"`
+	OffsetX float64 `json:"offsetX"`
+	OffsetY float64 `json:"offsetY"`
 	// IdleMotion 是「微动」开关：呼吸式的位置漂移与随机眨眼、视线。
 	IdleMotion *bool `json:"idleMotion,omitempty"`
-	// 背景图层（按智能体存，与模型无关）：Bg 是 live2d/<slug>/bg/ 下的文件名。
-	Bg        string  `json:"bg,omitempty"`
-	BgType    string  `json:"bgType,omitempty"`    // image | video（缺省 image）
-	BgFit     string  `json:"bgFit,omitempty"`     // cover | contain
-	BgOpacity float64 `json:"bgOpacity,omitempty"` // 0..1
-	BgEnabled *bool   `json:"bgEnabled,omitempty"`
 }
 
 const live2DViewFile = "view.json"
@@ -32,7 +26,7 @@ const live2DViewFile = "view.json"
 func defaultLive2DView() Live2DView {
 	// 1.28 让模型大约铺满舞台宽度，上下由舞台滚动查看。
 	on := true
-	return Live2DView{Version: live2DViewVersion, Scale: 1, OffsetX: 0, OffsetY: 0, ExprWeight: 1, AmpScale: 1, IdleMotion: &on}
+	return Live2DView{Version: live2DViewVersion, Scale: 1, OffsetX: 0, OffsetY: 0, IdleMotion: &on}
 }
 
 func (v Live2DView) normalized() Live2DView {
@@ -42,27 +36,9 @@ func (v Live2DView) normalized() Live2DView {
 	out.Scale = clampViewFloat(out.Scale, 0.2, 1.6)
 	out.OffsetX = clampViewFloat(out.OffsetX, -100, 100)
 	out.OffsetY = clampViewFloat(out.OffsetY, -100, 100)
-	out.ExprWeight = clampViewFloat(out.ExprWeight, 0.3, 1)
-	out.AmpScale = clampViewFloat(out.AmpScale, 0.2, 2)
 	if out.IdleMotion == nil {
 		on := true
 		out.IdleMotion = &on
-	}
-	// 背景：有图才谈贴合/不透明度；缺省 cover、不透明度 1。
-	if out.Bg != "" {
-		if out.BgType != "video" {
-			out.BgType = "image"
-		}
-		if out.BgFit != "contain" {
-			out.BgFit = "cover"
-		}
-		if out.BgOpacity <= 0 || out.BgOpacity > 1 {
-			out.BgOpacity = clampViewFloat(out.BgOpacity, 0.05, 1)
-		}
-		if out.BgEnabled == nil {
-			on := true
-			out.BgEnabled = &on
-		}
 	}
 	return out
 }
@@ -126,11 +102,11 @@ func (s *AppService) SaveLive2DView(slug string, view Live2DView) error {
 
 func clampView(v Live2DView) Live2DView {
 	out := v
+	// 写盘一律带上当前版本：否则新存的 view.json 缺 version，下次读会被当成旧版把 scale 重置成 1。
+	out.Version = live2DViewVersion
 	out.Scale = clampViewFloat(out.Scale, 0.2, 1.6)
 	out.OffsetX = clampViewFloat(out.OffsetX, -100, 100)
 	out.OffsetY = clampViewFloat(out.OffsetY, -100, 100)
-	out.ExprWeight = clampViewFloat(out.ExprWeight, 0.3, 1)
-	out.AmpScale = clampViewFloat(out.AmpScale, 0.2, 2)
 	if out.IdleMotion == nil {
 		on := true
 		out.IdleMotion = &on

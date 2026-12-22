@@ -1996,34 +1996,11 @@ export class Live2DView {
     "scale": number;
     "offsetX": number;
     "offsetY": number;
-    "exprWeight": number;
-    "ampScale": number;
 
     /**
      * IdleMotion 是「微动」开关：呼吸式的位置漂移与随机眨眼、视线。
      */
     "idleMotion"?: boolean | null;
-
-    /**
-     * 背景图层（按智能体存，与模型无关）：Bg 是 live2d/<slug>/bg/ 下的文件名。
-     */
-    "bg"?: string;
-
-    /**
-     * image | video（缺省 image）
-     */
-    "bgType"?: string;
-
-    /**
-     * cover | contain
-     */
-    "bgFit"?: string;
-
-    /**
-     * 0..1
-     */
-    "bgOpacity"?: number;
-    "bgEnabled"?: boolean | null;
 
     /** Creates a new Live2DView instance. */
     constructor($$source: Partial<Live2DView> = {}) {
@@ -2035,12 +2012,6 @@ export class Live2DView {
         }
         if (!("offsetY" in $$source)) {
             this["offsetY"] = 0;
-        }
-        if (!("exprWeight" in $$source)) {
-            this["exprWeight"] = 0;
-        }
-        if (!("ampScale" in $$source)) {
-            this["ampScale"] = 0;
         }
 
         Object.assign(this, $$source);
