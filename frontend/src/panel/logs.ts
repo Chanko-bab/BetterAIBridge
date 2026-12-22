@@ -1,18 +1,11 @@
 import {AppService} from "../../bindings/betteraibridge";
 import {errText, esc, toast} from "./core";
-import {
-    countGrayEntries,
-    filterGrayTree,
-    normalizeGrayTree,
-    normalizeMaxInput,
-    renderContextRowsHtml,
-    renderGrayTreeHtml,
-} from "./info-log";
-import type {InfoContextSettingView, InfoGrayTreeView} from "./info-log";
+import {normalizeMaxInput, renderContextRowsHtml} from "./info-log";
+import type {InfoContextSettingView} from "./info-log";
 import {mountPbabAudit} from "./pbab-audit";
 import type {PanelCtx} from "./shell";
 
-// 日志页：控制面板日志 + 信息统筹（上下文设置 / 灰态日志树 / 功能与桥）。
+// 日志页：控制面板日志 + 信息统筹日志（全部事件）+ 信息统筹上下文设置 + 功能与桥。
 let hubPollTimer: number | undefined;
 export function stopLogsPoll(): void {
     if (hubPollTimer) {
@@ -47,21 +40,20 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
                     <button class="btn primary" id="info-context-save">保存上下文设置</button>
                     <span class="muted" id="info-context-status" aria-live="polite"></span>
                 </div>
-                <p class="muted info-note">关闭或调低上限后，超出新上限的条目按既有规则进入灰态并写入下方灰态日志；再调大或重开不会让旧灰条复活。最多 0 条等同于该功能不保留上下文条目。</p>
+                <p class="muted info-note">关闭或调低上限后，超出新上限的条目按既有规则进入灰态；再调大或重开不会让旧灰条复活。最多 0 条等同于该功能不保留上下文条目。灰态只遮智能体上下文，这些事件仍可在下方的信息统筹日志里读到。</p>
             </div>
-            <div class="card" id="info-gray-card">
+            <div class="card" id="info-hub-card">
                 <div class="mod-head">
                     <div>
-                        <h2 class="card-title">信息统筹 · 灰态日志</h2>
-                        <p class="muted">已灰事件按「写入记忆 / 不写记忆」→ 模组 → 功能归档。灰只遮智能体上下文，用户仍可读；不删聊天历史，不撤销摘要或旧事召回。</p>
+                        <h2 class="card-title">信息统筹日志</h2>
                     </div>
                     <div class="panel-head-actions">
-                        <input class="hub-search" id="info-gray-search" placeholder="搜索灰态事件…"/>
-                        <button class="btn ghost" id="info-gray-refresh">刷新</button>
+                        <input class="hub-search" id="hub-search" placeholder="搜索事件…"/>
+                        <button class="btn ghost" id="hub-refresh">刷新</button>
                     </div>
                 </div>
-                <div class="info-gray-log" id="info-gray-log"><p class="muted">读取中…</p></div>
-                <p class="muted hub-log-note" id="info-gray-note">灰化即写入灰态日志；调试事件的压暗不是灰态。</p>
+                <div class="hub-log" id="hub-log"><p class="muted">读取中…</p></div>
+                <p class="muted hub-log-note">最近 3 天，最多 1000 条；悬停一行看原始字段。</p>
             </div>
             <div class="card">
                 <div class="mod-head">
@@ -86,6 +78,77 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
     };
     document.getElementById("log-refresh")!.addEventListener("click", () => void load());
     await load();
+
+    // ---- 信息统筹日志：用户可读的全部事件（active 与灰态都在这里，不只灰态） ----
+    type HubRow = {
+        seq: number; at: string; project: string; function: string; actor: string; role?: string; text: string; summary?: string;
+        intent: string; references?: string[]; memory: string; visibility: string; importance: number; knowledge: string;
+    };
+    const hubLog = document.getElementById("hub-log")!;
+    const hubSearch = document.getElementById("hub-search") as HTMLInputElement;
+    let hubRows: HubRow[] = [];
+    const intentLabel = (i: string) => i === "reply" ? "回复" : i === "hint" ? "提示" : i === "call" ? "调用" : i || "回复";
+    const memoryLabel = (m: string) => m === "write" ? "写记忆" : m === "digest" ? "只归档" : "内部";
+    // 日志只写规范行：[日期][时间][项目][功能][对象]：事件；其余字段只进悬停。
+    const hubLine = (r: HubRow): string => {
+        const at = (r.at || "").trim();
+        const date = at.length >= 10 ? at.slice(0, 10) : "";
+        const clock = at.length >= 16 ? at.slice(11, 16) : at;
+        // 旧功能名只在显示层映射到新名；数据本身不迁移。
+        const legacy: Record<string, string> = {
+            "聊天": "对话", "回忆": "回想", "大脑": "思考", "小脑": "直觉",
+            "系统": "现场", "调试": "仪表", "工具": "查询",
+        };
+        const fn = legacy[r.function] || r.function;
+        let text = r.text;
+        if (r.function === "调试") text = text.replace(/^小脑判断：/, "");
+        // 旧数据里思考的念头外面包着一层全角括号；新数据不再包，这里只剥历史行。
+        if (fn === "思考" && text.length > 2 && text.startsWith("（") && text.endsWith("）")) {
+            text = text.slice(1, -1);
+        }
+        // 情绪数值只留在 Summary（悬停 JSON），正文只有那句内心话；
+        // 旧行的内心话还裹着全角括号，这里剥掉。
+        const summary = (r.summary || "").trim();
+        if (summary) {
+            text = text.replace(/^（/, "").replace(/）$/, "");
+        }
+        // 不进上下文/提示词的功能（仪表等 debug 行）整行压暗，功能名单独标灰。
+        const offPrompt = r.visibility === "debug" || fn === "仪表";
+        const fnMark = offPrompt ? `<span class="hub-fn-off">${esc(fn)}</span>` : esc(fn);
+        const head = `[${date}][${clock}][${r.project}][${fnMark}][${r.actor}]`;
+        const meta = JSON.stringify({
+            seq: r.seq, at: r.at, role: r.role || "", intent: r.intent, memory: r.memory,
+            knowledge: r.knowledge, importance: r.importance, summary: r.summary || "",
+            visibility: r.visibility, references: r.references || [],
+        });
+        // 调试行是仪器读数：照旧显示，但压暗，和「想法」区分开。
+        const cls = offPrompt ? "hub-line hub-debug" : "hub-line";
+        return `<div class="${cls}" title="${esc(meta)}">${esc(head)}：${esc(text)}</div>`;
+    };
+    const paintHub = () => {
+        const q = hubSearch.value.trim().toLowerCase();
+        const shown = hubRows.filter((r) => !q
+            || (`${r.at} ${r.project} ${r.function} ${r.actor} ${r.text}`).toLowerCase().includes(q));
+        const atBottom = hubLog.scrollHeight - hubLog.scrollTop - hubLog.clientHeight < 24;
+        const keepTop = hubLog.scrollTop;
+        if (!shown.length) {
+            hubLog.innerHTML = `<p class="muted">还没有事件。</p>`;
+            return;
+        }
+        hubLog.innerHTML = shown.map(hubLine).join("");
+        // 跟日志一样：停在底部就跟着新行走，翻上去看旧的就别把人拽回来。
+        hubLog.scrollTop = atBottom ? hubLog.scrollHeight : keepTop;
+    };
+    const loadHub = async () => {
+        try {
+            hubRows = await AppService.HubLog(1000, 3) as unknown as HubRow[];
+            paintHub();
+        } catch (err) {
+            hubLog.innerHTML = `<p class="muted">${esc(errText(err))}</p>`;
+        }
+    };
+    hubSearch.addEventListener("input", paintHub);
+    document.getElementById("hub-refresh")!.addEventListener("click", () => void loadHub());
 
     // ---- 信息统筹 · 上下文：每内置功能独立 include / max ----
     const settingsHost = document.getElementById("info-context-list")!;
@@ -166,60 +229,23 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
             saveBtn.disabled = false;
             contextRefresh.disabled = false;
             await loadSettings();
-            await loadGray();
+            await loadHub();
             if (failed) {
                 settingsStatus.textContent = `保存失败：${failed}`;
             }
         }
     })());
 
-    // ---- 信息统筹 · 灰态日志树：write/none → 模组 → 功能 ----
-    let grayTree: InfoGrayTreeView = {buckets: []};
-    let grayBusy = false;
-    const grayHost = document.getElementById("info-gray-log")!;
-    const graySearch = document.getElementById("info-gray-search") as HTMLInputElement;
-    const grayNote = document.getElementById("info-gray-note")!;
-
-    const paintGray = () => {
-        grayHost.innerHTML = renderGrayTreeHtml(grayTree, graySearch.value);
-        const all = countGrayEntries(grayTree);
-        const shown = countGrayEntries(filterGrayTree(grayTree, graySearch.value));
-        const q = graySearch.value.trim();
-        grayNote.textContent = q
-            ? `共 ${all} 条灰态事件；当前搜索命中 ${shown} 条。灰只遮智能体上下文，不删聊天历史/摘要/旧事召回。`
-            : `共 ${all} 条灰态事件；按「写入记忆 / 不写记忆 → 模组 → 功能」归档，灰化即写入；用户仍可读，灰只遮智能体上下文，不删聊天历史/摘要/旧事召回。`;
-    };
-
-    const loadGray = async (silent = false) => {
-        if (grayBusy) return;
-        grayBusy = true;
-        try {
-            const raw = await AppService.InfoGrayTree() as unknown as InfoGrayTreeView | null;
-            grayTree = normalizeGrayTree(raw);
-            paintGray();
-        } catch (err) {
-            if (!silent) {
-                grayHost.innerHTML = `<p class="muted">读取灰态日志失败：${esc(errText(err))}</p>`;
-            }
-        } finally {
-            grayBusy = false;
-        }
-    };
-
-    graySearch.addEventListener("input", paintGray);
-    document.getElementById("info-gray-refresh")!.addEventListener("click", () => void loadGray());
-    contextRefresh.addEventListener("click", () => {
+    contextRefresh.addEventListener("click", () => void (async () => {
         settingsStatus.textContent = "";
-        void (async () => {
-            await loadSettings(true);
-            await loadGray();
-        })();
-    });
+        await loadSettings(true);
+        await loadHub();
+    })());
 
     await loadSettings();
-    await loadGray();
-    // 灰态日志持续追加：只轮询新灰态树（无旧 3 天/1000 条窗口），不覆盖设置输入。
-    hubPollTimer = window.setInterval(() => void loadGray(true), 2000);
+    await loadHub();
+    // 日志是「正在发生」的东西，停在这一页时每 2 秒自动看一次。
+    hubPollTimer = window.setInterval(() => void loadHub(), 2000);
 
     type FunctionRow = {
         project: string; id: string; displayName: string;
@@ -232,8 +258,6 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
         note: string;
     };
     const bridgeView = document.getElementById("bridge-view")!;
-    const intentLabel = (i: string) => i === "reply" ? "回复" : i === "hint" ? "提示" : i === "call" ? "调用" : i || "回复";
-    const memoryLabel = (m: string) => m === "write" ? "写记忆" : m === "digest" ? "只归档" : "内部";
     const capLabel = (caps: string[]) => caps.map((c) => c === "callable" ? "可调用" : c === "replyable" ? "可回复" : c === "hint_only" ? "只提示" : c).join(" / ");
     const paintBridge = (catalog: BridgeCatalog) => {
         const fnRows = (rows: FunctionRow[]) => rows.map((f) => `
