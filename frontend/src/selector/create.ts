@@ -60,10 +60,7 @@ export function renderCreate() {
         ["特殊慎用", "剧情向，不建议日常长聊。",
             ["病娇", "悲观厌世", "偏执研究者"]],
     ];
-    // “陌生”在落盘时按“没填关系”处理（旧口径：留空=陌生），这样提示词不会
-    // 多出一行“对方是我的：陌生”；但它仍作为一个明确选项显示，避免自定义
-    // 身份留空后下拉框悄悄显示成第一项“搭档”。
-    const relationPresets = ["搭档", "主人", "朋友", "家人", "恋人", "老师", "陌生"];
+    const relationPresets = ["搭档", "主人", "朋友", "家人", "恋人", "老师"];
 
     const runeCount = (value: string) => Array.from(value.trim()).length;
     const currentSource = () => personaGenerationKey(draft);
@@ -145,7 +142,7 @@ export function renderCreate() {
         if (step === 0) {
             // 身份确认确认的是“用户身份”：这里只有用户资料与连接配置，
             // 绝不出现头像、名字、性别、种族、身份、自称等智能体字段。
-            const current = relationPresets.includes(draft.relation) ? draft.relation : (draft.relation ? "自定义" : "陌生");
+            const current = relationPresets.includes(draft.relation) ? draft.relation : (draft.relation ? "自定义" : "搭档");
             const customRelation = current === "自定义" ? draft.relation : "";
             body = `
                 ${head("新建智能体 · 1 / 5", "身份确认", "先确认您是谁，以及 TA 如何找到您。")}
@@ -364,7 +361,7 @@ export function renderCreate() {
         const custom = document.getElementById("w-relation-custom") as HTMLInputElement | null;
         if (rel) {
             const value = rel.value === "自定义" ? (custom?.value.trim() || "") : rel.value;
-            draft.relation = value === "陌生" ? "" : value;
+            draft.relation = value;
         }
         draft.userTitle = (document.getElementById("w-title") as HTMLInputElement).value.trim();
     };
