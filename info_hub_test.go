@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -42,28 +43,56 @@ func dispatchQuery(t *testing.T, k *Kernel, msg WindowMessage, at time.Time) Win
 	return res
 }
 
+// readGrayFile reads every leaf under entity/info/logs (the real folder tree)
+// in global graySeq order. It deliberately does not read the legacy single
+// gray.jsonl — tests assert that new writes only go to the tree.
 func readGrayFile(t *testing.T, agentDir string) []InfoGrayEntry {
 	t.Helper()
-	p := filepath.Join(agentDir, "entity", "info", "gray.jsonl")
-	f, err := os.Open(p)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
+	root := filepath.Join(agentDir, "entity", "info", "logs")
 	var out []InfoGrayEntry
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || info.IsDir() || !strings.HasSuffix(strings.ToLower(info.Name()), ".jsonl") {
+			return nil
 		}
-		var e InfoGrayEntry
-		if err := json.Unmarshal([]byte(line), &e); err != nil {
-			t.Fatalf("bad gray line %q: %v", line, err)
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatalf("open gray leaf %s: %v", path, err)
 		}
-		out = append(out, e)
-	}
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" {
+				continue
+			}
+			var e InfoGrayEntry
+			if err := json.Unmarshal([]byte(line), &e); err != nil {
+				t.Fatalf("bad gray line %q in %s: %v", line, path, err)
+			}
+			out = append(out, e)
+		}
+		return nil
+	})
+	sort.SliceStable(out, func(i, j int) bool { return out[i].GraySeq < out[j].GraySeq })
+	return out
+}
+
+func grayLeafPaths(t *testing.T, agentDir string) []string {
+	t.Helper()
+	root := filepath.Join(agentDir, "entity", "info", "logs")
+	var out []string
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err == nil && info != nil && !info.IsDir() && strings.HasSuffix(strings.ToLower(info.Name()), ".jsonl") {
+			rel, rerr := filepath.Rel(root, path)
+			if rerr != nil {
+				t.Fatalf("rel %s: %v", path, rerr)
+			}
+			out = append(out, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	sort.Strings(out)
 	return out
 }
 
@@ -168,6 +197,21 @@ func TestInfoPerFunctionQuotaGrayLogAndRestore(t *testing.T) {
 	fileGray := readGrayFile(t, k.agentDir)
 	if len(fileGray) != 1 || fileGray[0].Event.ID != id1 {
 		t.Fatalf("gray file = %+v", fileGray)
+	}
+	if fileGray[0].Line == "" || fileGray[0].Bucket != BucketWrite || fileGray[0].Module != LocalModuleName ||
+		fileGray[0].Function != FuncChat || fileGray[0].Object != "用户" || fileGray[0].GrayReason == "" || fileGray[0].GrayAt == "" {
+		t.Fatalf("gray leaf entry fields incomplete: %+v", fileGray[0])
+	}
+	day := fileGray[0].GrayAt[:10]
+	wantLeaf := filepath.Join(k.agentDir, "entity", "info", "logs", "写入记忆", "本地", "对话", day+".jsonl")
+	if _, err := os.Stat(wantLeaf); err != nil {
+		t.Fatalf("real folder-tree leaf missing %s: %v", wantLeaf, err)
+	}
+	if _, err := os.Stat(k.info.legacyGrayPath()); !os.IsNotExist(err) {
+		t.Fatalf("legacy single gray.jsonl must not be written: %v", err)
+	}
+	if got := grayLeafPaths(t, k.agentDir); len(got) != 1 || got[0] != "写入记忆/本地/对话/"+day+".jsonl" {
+		t.Fatalf("gray leaf paths = %+v", got)
 	}
 	// Tree: 写入记忆 → 本地 → 对话, and nothing in the no-write bucket.
 	tree := k.info.GrayTree(k.agent)
@@ -369,8 +413,15 @@ func TestQueryEventPairDismissPreviousAndCommandLog(t *testing.T) {
 	if len(none.Modules) != 1 || none.Modules[0].Module != LocalModuleName || none.Modules[0].Functions[0].Function != FuncTool {
 		t.Fatalf("no-write path = %+v", none.Modules)
 	}
-	if _, err := os.Stat(k.info.grayPath()); err != nil {
-		t.Fatalf("gray log file missing: %v", err)
+	cmdLeaf := k.info.grayEntryPath(cmdGray)
+	if _, err := os.Stat(cmdLeaf); err != nil {
+		t.Fatalf("gray log leaf missing %s: %v", cmdLeaf, err)
+	}
+	if !strings.Contains(filepath.ToSlash(cmdLeaf), "/entity/info/logs/不写记忆/本地/查询/") {
+		t.Fatalf("dismiss command leaf is not in the real folder tree: %s", cmdLeaf)
+	}
+	if _, err := os.Stat(k.info.legacyGrayPath()); !os.IsNotExist(err) {
+		t.Fatalf("legacy gray.jsonl should not be written: %v", err)
 	}
 	// After the first dismiss only R2 remains active; a second dismiss grays
 	// that single remaining result (只有一条灰该条).
@@ -819,6 +870,176 @@ func TestLegacyQueryMarkersRemainReadOnly(t *testing.T) {
 	}
 	if _, _, ok := legacyQueryIntentFromReply("没有标记"); ok {
 		t.Fatal("plain text must not be parsed as a legacy query")
+	}
+}
+
+func TestSafeDirSegment(t *testing.T) {
+	cases := map[string]string{
+		"本地":                    "本地",
+		"qq-bot":                "qq-bot",
+		"qq:bot":                "qq_bot",
+		`a/b\c`:                 "a_b_c",
+		"听见?":                   "听见_",
+		"  ":                    "未命名",
+		"CON":                   "_CON",
+		"con":                   "_con",
+		"名字. ":                  "名字",
+		strings.Repeat("长", 80): strings.Repeat("长", 64),
+	}
+	for in, want := range cases {
+		if got := safeDirSegment(in); got != want {
+			t.Fatalf("safeDirSegment(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := safeDirSegment("a<b>c:d\"e/f\\g|h?i*j"); got != "a_b_c_d_e_f_g_h_i_j" {
+		t.Fatalf("unsafe chars = %q", got)
+	}
+}
+
+// 灰日志按真实文件夹写入：写入记忆/不写记忆 → 模组 → 功能 → 日期.jsonl；
+// 跨目录 graySeq 全局排序可恢复，重复灰幂等，write-only 视图只读写桶。
+func TestGrayLogDirectoryTreeAcrossBucketsModulesFunctions(t *testing.T) {
+	k := newTestKernel(t, "阿辰")
+	if err := k.info.SetLocalRule(FuncChat, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.info.SetLocalRule(FuncTool, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	idChat := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:00", Function: FuncChat, Actor: ActorUser, Text: "本地写入", Memory: MemoryWrite, Visibility: VisibilityAgent})
+	idModWrite := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:01", Project: "qq-bot", Function: "听见", Actor: ActorUser, Text: "模组写入", Memory: MemoryWrite, Visibility: VisibilityAgent})
+	idQuery := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:02", Function: FuncTool, Actor: ActorAgent, Text: "我的功能有哪些？", Memory: MemorySkip, Visibility: VisibilityAgent, QueryKind: "function", QueryTarget: "functions:全部"})
+	idModNone := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:03", Project: "qq-bot", Function: "听见", Actor: ActorUser, Text: "模组不写", Memory: MemorySkip, Visibility: VisibilityAgent})
+	idPresence := mustRecordInfo(t, k, HubEvent{At: "2026-12-22 09:04", Function: FuncPresence, Actor: ActorUser, Text: "将自己的状态改为了离线", Memory: MemorySkip, Visibility: VisibilityAgent})
+
+	gray := k.info.GrayEntries(k.agent)
+	if len(gray) != 5 {
+		t.Fatalf("gray entries = %d, want 5", len(gray))
+	}
+	byID := map[string]InfoGrayEntry{}
+	for _, g := range gray {
+		byID[g.Event.ID] = g
+	}
+	wantOrder := []string{idChat, idModWrite, idQuery, idModNone, idPresence}
+	for i, id := range wantOrder {
+		if gray[i].Event.ID != id || gray[i].GraySeq != int64(i+1) {
+			t.Fatalf("gray order[%d] = %s seq=%d, want %s seq=%d", i, gray[i].Event.ID, gray[i].GraySeq, id, i+1)
+		}
+	}
+	// Each bucket/module/function has its own real leaf file under the tree.
+	relFor := func(id, bucket, module, function string) string {
+		day := byID[id].GrayAt[:10]
+		return filepath.ToSlash(filepath.Join(bucket, module, function, day+".jsonl"))
+	}
+	wantLeaves := map[string]bool{
+		relFor(idChat, "写入记忆", "本地", "对话"):         true,
+		relFor(idModWrite, "写入记忆", "qq-bot", "听见"): true,
+		relFor(idQuery, "不写记忆", "本地", "查询"):        true,
+		relFor(idModNone, "不写记忆", "qq-bot", "听见"):  true,
+		relFor(idPresence, "不写记忆", "本地", "状态"):     true,
+	}
+	gotLeaves := grayLeafPaths(t, k.agentDir)
+	if len(gotLeaves) != len(wantLeaves) {
+		t.Fatalf("gray leaf count = %d, want %d: %+v", len(gotLeaves), len(wantLeaves), gotLeaves)
+	}
+	for _, p := range gotLeaves {
+		if !wantLeaves[p] {
+			t.Fatalf("unexpected gray leaf %s", p)
+		}
+	}
+	for rel := range wantLeaves {
+		abs := filepath.Join(k.agentDir, "entity", "info", "logs", filepath.FromSlash(rel))
+		if _, err := os.Stat(abs); err != nil {
+			t.Fatalf("expected gray leaf missing %s: %v", abs, err)
+		}
+	}
+	if _, err := os.Stat(k.info.legacyGrayPath()); !os.IsNotExist(err) {
+		t.Fatalf("gray.jsonl must not be the write target: %v", err)
+	}
+	// File lines carry full InfoGrayEntry fields (event/line/bucket/module/function/
+	// object/graySeq/grayReason/grayAt) and are readable directly.
+	fileGray := readGrayFile(t, k.agentDir)
+	if len(fileGray) != 5 {
+		t.Fatalf("file gray entries = %d", len(fileGray))
+	}
+	for i, e := range fileGray {
+		if e.Event.ID != wantOrder[i] || e.Event.Text == "" || e.Line == "" || e.GraySeq != int64(i+1) ||
+			e.GrayReason == "" || e.GrayAt == "" || e.Bucket == "" || e.Module == "" || e.Function == "" || e.Object == "" {
+			t.Fatalf("file gray entry[%d] incomplete: %+v", i, e)
+		}
+	}
+	// Restart/reload: all leaves are read, merged and sorted by graySeq across
+	// directories; write-only memory view contains only 写入记忆 entries.
+	reloaded := NewInfoStore(k.agentDir, k.hub)
+	got := reloaded.GrayEntries(k.agent)
+	if len(got) != 5 {
+		t.Fatalf("reloaded gray = %d", len(got))
+	}
+	for i, id := range wantOrder {
+		if got[i].Event.ID != id || got[i].GraySeq != int64(i+1) {
+			t.Fatalf("reloaded order[%d] = %+v, want %s", i, got[i], id)
+		}
+	}
+	wm := reloaded.WriteMemoryEntries(k.agent)
+	if len(wm) != 2 || wm[0].Event.ID != idChat || wm[1].Event.ID != idModWrite {
+		t.Fatalf("write-only view after reload = %+v", wm)
+	}
+	tree := reloaded.GrayTree(k.agent)
+	if len(tree.Buckets) != 2 || tree.Buckets[0].Count != 2 || tree.Buckets[1].Count != 3 {
+		t.Fatalf("reloaded tree counts = %+v", tree)
+	}
+	// Repeated gray of the same event is idempotent (memory + files unchanged).
+	k.info.grayLocked(gray[0].Event, GrayReasonOverflow)
+	k.info.grayLocked(gray[0].Event, GrayReasonOverflow)
+	if got := len(k.info.GrayEntries(k.agent)); got != 5 {
+		t.Fatalf("duplicate gray appended in memory: %d", got)
+	}
+	if got := len(readGrayFile(t, k.agentDir)); got != 5 {
+		t.Fatalf("duplicate gray appended to files: %d", got)
+	}
+}
+
+// 旧单个 gray.jsonl 仅作只读兼容：能加载、能按 graySeq 合并/排序，但不被改写，
+// 也不会阻止新的真实目录树写入。
+func TestLegacySingleGrayFileReadOnlyFallback(t *testing.T) {
+	dir := t.TempDir()
+	legacy := filepath.Join(dir, "entity", "info", "gray.jsonl")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	eNewer := InfoGrayEntry{
+		Event:  HubEvent{ID: "old-2", Seq: 2, At: "2026-12-21 10:00", Function: FuncChat, Actor: ActorAgent, Text: "旧二"},
+		Bucket: BucketWrite, Module: LocalModuleName, Function: FuncChat, Object: "我",
+		GraySeq: 2, GrayReason: GrayReasonOverflow, GrayAt: "2026-12-21T10:01:00+08:00",
+	}
+	eOlder := InfoGrayEntry{
+		Event:  HubEvent{ID: "old-1", Seq: 1, At: "2026-12-21 09:00", Function: FuncPresence, Actor: ActorUser, Text: "旧一"},
+		Bucket: BucketNone, Module: LocalModuleName, Function: FuncPresence, Object: "用户",
+		GraySeq: 1, GrayReason: GrayReasonConfig, GrayAt: "2026-12-21T09:01:00+08:00",
+	}
+	b1, _ := json.Marshal(eNewer)
+	b2, _ := json.Marshal(eOlder)
+	before := append(append(append([]byte{}, b1...), '\n'), append(b2, '\n')...)
+	if err := os.WriteFile(legacy, before, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := NewInfoStore(dir, nil)
+	got := s.GrayEntries(Agent{Name: "小兰", UserNickname: "阿辰"})
+	if len(got) != 2 || got[0].Event.ID != "old-1" || got[1].Event.ID != "old-2" {
+		t.Fatalf("legacy load/sort = %+v", got)
+	}
+	if len(got[0].Line) == 0 {
+		t.Fatalf("legacy entry line not rendered: %+v", got[0])
+	}
+	if wm := s.WriteMemoryEntries(Agent{}); len(wm) != 1 || wm[0].Event.ID != "old-2" {
+		t.Fatalf("legacy write-only view = %+v", wm)
+	}
+	after, err := os.ReadFile(legacy)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("legacy gray.jsonl was rewritten: err=%v", err)
+	}
+	if _, err := os.Stat(s.grayRoot()); !os.IsNotExist(err) {
+		t.Fatalf("reading legacy file should not create the new tree: %v", err)
 	}
 }
 

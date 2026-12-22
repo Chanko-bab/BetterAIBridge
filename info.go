@@ -53,8 +53,10 @@ type InfoContextSetting struct {
 	Max         int    `json:"max"`
 }
 
-// InfoGrayEntry is one event at the moment it became gray. The gray log is a
-// single append-only JSONL file; bucket/module/function are its tree keys.
+// InfoGrayEntry is one event at the moment it became gray. It is persisted as
+// one JSONL line under the real folder tree
+// entity/info/logs/<写入记忆|不写记忆>/<模组>/<功能>/YYYY-MM-DD.jsonl;
+// bucket/module/function stay in the entry too so the tree is self-describing.
 type InfoGrayEntry struct {
 	Event      HubEvent `json:"event"`
 	Line       string   `json:"line,omitempty"`
@@ -205,8 +207,82 @@ func eventKey(e HubEvent) string {
 	return fmt.Sprintf("seq:%d", e.Seq)
 }
 
-func (s *InfoStore) grayPath() string {
+// grayRoot is the real folder tree root: 写入记忆/不写记忆 → 模组 → 功能 →
+// YYYY-MM-DD.jsonl. Each gray event is appended immediately to its leaf file.
+func (s *InfoStore) grayRoot() string {
+	return filepath.Join(s.agentDir, "entity", "info", "logs")
+}
+
+// legacyGrayPath is the old single-file gray log. It is read-only fallback for
+// data roots that still contain it; new writes never go there and the old file
+// is never rewritten. (Current user data was cleared; this only protects old
+// data from loss.)
+func (s *InfoStore) legacyGrayPath() string {
 	return filepath.Join(s.agentDir, "entity", "info", "gray.jsonl")
+}
+
+func grayBucketDirName(bucket string) string {
+	switch bucket {
+	case BucketWrite:
+		return "写入记忆"
+	case BucketNone:
+		return "不写记忆"
+	default:
+		return safeDirSegment(bucket)
+	}
+}
+
+var reservedWindowsNames = map[string]bool{
+	"CON": true, "PRN": true, "AUX": true, "NUL": true,
+	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
+	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
+	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+}
+
+// safeDirSegment turns a module/function/object name into one safe folder
+// component. Display names in the entry stay untouched; only the folder name
+// is normalised (invalid Windows characters -> _, trailing dots/spaces
+// stripped, reserved device names prefixed, length bounded).
+func safeDirSegment(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "未命名"
+	}
+	var b strings.Builder
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`<>:"/\|?*`, r) {
+			b.WriteRune('_')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	out := strings.TrimSpace(b.String())
+	out = strings.TrimRight(out, ". ")
+	if out == "" {
+		return "未命名"
+	}
+	if rs := []rune(out); len(rs) > 64 {
+		out = string(rs[:64])
+		out = strings.TrimRight(out, ". ")
+		if out == "" {
+			return "未命名"
+		}
+	}
+	if reservedWindowsNames[strings.ToUpper(out)] {
+		out = "_" + out
+	}
+	return out
+}
+
+// grayEntryPath is the leaf file for an entry: bucket folder → module folder →
+// function folder → local date file. The date comes from GrayAt.
+func (s *InfoStore) grayEntryPath(entry InfoGrayEntry) string {
+	day := time.Now().Format("2006-01-02")
+	if t, err := time.Parse(time.RFC3339, entry.GrayAt); err == nil {
+		day = t.Format("2006-01-02")
+	}
+	return filepath.Join(s.grayRoot(), grayBucketDirName(entry.Bucket), safeDirSegment(entry.Module), safeDirSegment(entry.Function), day+".jsonl")
 }
 
 func (s *InfoStore) configPath() string {
@@ -246,7 +322,44 @@ func (s *InfoStore) saveConfigLocked() error {
 }
 
 func (s *InfoStore) loadGrayLocked() {
-	f, err := os.Open(s.grayPath())
+	// Load every leaf under the real folder tree.
+	_ = filepath.Walk(s.grayRoot(), func(path string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || info.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(info.Name()), ".jsonl") {
+			return nil
+		}
+		s.readGrayFileLocked(path)
+		return nil
+	})
+	// Legacy single gray.jsonl is read-only fallback; never required, never
+	// rewritten by new writes.
+	s.readGrayFileLocked(s.legacyGrayPath())
+	if len(s.gray) == 0 {
+		return
+	}
+	// Files are split by bucket/module/function/date; graySeq is the global
+	// order across them. Sort once after loading everything.
+	sort.SliceStable(s.gray, func(i, j int) bool {
+		if s.gray[i].GraySeq != s.gray[j].GraySeq {
+			return s.gray[i].GraySeq < s.gray[j].GraySeq
+		}
+		if s.gray[i].GrayAt != s.gray[j].GrayAt {
+			return s.gray[i].GrayAt < s.gray[j].GrayAt
+		}
+		return eventKey(s.gray[i].Event) < eventKey(s.gray[j].Event)
+	})
+	for _, e := range s.gray {
+		if e.GraySeq > s.graySeq {
+			s.graySeq = e.GraySeq
+		}
+		s.managed = true
+	}
+}
+
+func (s *InfoStore) readGrayFileLocked(path string) {
+	f, err := os.Open(path)
 	if err != nil {
 		return
 	}
@@ -262,12 +375,12 @@ func (s *InfoStore) loadGrayLocked() {
 		if json.Unmarshal([]byte(line), &e) != nil {
 			continue
 		}
-		s.gray = append(s.gray, e)
-		s.grayIDs[eventKey(e.Event)] = true
-		if e.GraySeq > s.graySeq {
-			s.graySeq = e.GraySeq
+		key := eventKey(e.Event)
+		if key == "" || s.grayIDs[key] {
+			continue
 		}
-		s.managed = true
+		s.grayIDs[key] = true
+		s.gray = append(s.gray, e)
 	}
 }
 
@@ -372,6 +485,7 @@ func (s *InfoStore) grayLocked(e HubEvent, reason string) {
 	function := infoFunctionName(e)
 	entry := InfoGrayEntry{
 		Event:      e,
+		Line:       e.LineWith(Agent{}),
 		Bucket:     infoBucket(e),
 		Module:     module,
 		Function:   function,
@@ -383,10 +497,12 @@ func (s *InfoStore) grayLocked(e HubEvent, reason string) {
 	s.grayIDs[id] = true
 	s.gray = append(s.gray, entry)
 	// The in-memory transition is authoritative; failing to append the log
-	// must not crash a chat turn. Tests read the file to catch write failures.
+	// must not crash a chat turn. Tests read the leaf file to catch failures.
+	// Real directory: 写入记忆|不写记忆 / 模组 / 功能 / YYYY-MM-DD.jsonl.
 	if b, err := json.Marshal(entry); err == nil {
-		if err := os.MkdirAll(filepath.Dir(s.grayPath()), 0o755); err == nil {
-			if f, err := os.OpenFile(s.grayPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		path := s.grayEntryPath(entry)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
+			if f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
 				_, _ = f.Write(append(b, '\n'))
 				_ = f.Close()
 			}
