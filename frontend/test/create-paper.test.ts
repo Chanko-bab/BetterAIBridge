@@ -3,10 +3,22 @@ import {
     EMPTY_PERSONA_PARTS,
     parsePersonaSections,
     personaGenerationKey,
+    splitPersonaFailure,
     type PersonaKeyInput,
 } from "../src/selector/create-paper";
 
 describe("智能体档案 · CompilePersona 四节解析", () => {
+    it("四节没拼起来时把失败详情当可用原文，其他失败不提供“仍要使用”", () => {
+        const structure = "四节没拼起来：缺「我是谁」或「我的性格」。可以再试一次。\n---\n# 我是谁\n我是小满。";
+        const split = splitPersonaFailure(structure);
+        expect(split.head).toContain("四节没拼起来");
+        expect(split.detail).toBe("# 我是谁\n我是小满。");
+        expect(split.canUseAnyway).toBe(true);
+        const http = splitPersonaFailure("第 2 段没写成：接口返回 500。\n---\nHTTP body");
+        expect(http.canUseAnyway).toBe(false);
+        expect(splitPersonaFailure("没有详情").canUseAnyway).toBe(false);
+    });
+
     it("按 CompilePersona 的规范输出填进 人设/资料 四格", () => {
         const md = [
             "# 我是谁",

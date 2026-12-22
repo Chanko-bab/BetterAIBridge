@@ -340,7 +340,7 @@ describe("立绘页旧调试 UI 清理 / 入口重命名 / 接线遮罩接线（
         expect(style).toContain(".l2d-tether-actions");
     });
 
-    it("接线遮罩接线：手动/自动进入 → 结束 recover；查看标定不进入；离开/重绘 dispose", () => {
+    it("接线遮罩接线：自动接线/导入自动接线进入 → 结束 recover；手动接线与查看标定不进入；离开/重绘 dispose", () => {
         // 接线遮罩 DOM/样式落在正式页。
         expect(live2d).toContain("createWiringOverlay");
         expect(live2d).toContain("l2d-wiring-overlay");
@@ -350,13 +350,17 @@ describe("立绘页旧调试 UI 清理 / 入口重命名 / 接线遮罩接线（
         expect(style).toContain(".l2d-wiring-overlay");
         expect(style).toContain(".l2d-wiring-text");
 
-        // 手动接线 / 自动接线带生命周期回调；查看标定（openCalib(info) 无 fresh）不带。
+        // 自动接线带生命周期回调；查看标定（无 fresh）与手动接线都不带遮罩。
         expect(live2d).toContain("onManualWiring: () => openWiring(info)");
         expect(live2d).toContain("onAutoWiring: () => openCalib(info, {fresh: true, withAI: true})");
         expect(live2d).toContain("onViewCalib: () => openCalib(info)");
         expect(live2d).toContain("onOpen: () => wiringOverlay.begin()");
         expect(live2d).toContain("onClose: () => wiringOverlay.end()");
         expect(live2d).toContain("...(opts.fresh ? wiringLifecycle : {})");
+        expect(live2d).toContain("openWiringModal(info, {stage: () => live2dStage})");
+        // 导入后的自动接线（无存档标定）也要显示“接入中…”，并在 finally 收尾。
+        expect(live2d).toMatch(/autoWiring\.add\(key\);\s*(?:\/\/[^\n]*\n\s*)*wiringOverlay\.begin\(\)/);
+        expect(live2d).toMatch(/autoWire[\s\S]*?finally \{\s*wiringOverlay\.end\(\);/);
 
         // 两个模态在真正打开/关闭时通知页面。
         const wiring = src("panel/live2d-page/wiring.ts");

@@ -169,3 +169,15 @@ export function personaGenerationKey(d: PersonaKeyInput): string {
         d.age, d.height, d.weight, d.likes, d.speechFeature,
     ].map((v) => String(v ?? "").trim()));
 }
+
+/** 人格生成失败提示拆成一句人话与详情；只有“四节没拼起来”的详情是可复用的原文。 */
+export function splitPersonaFailure(error: string): {head: string; detail: string; canUseAnyway: boolean} {
+    const cut = String(error || "").indexOf("\n---\n");
+    const head = cut >= 0 ? error.slice(0, cut) : error;
+    const detail = cut >= 0 ? error.slice(cut + 5).trim() : "";
+    return {
+        head,
+        detail,
+        canUseAnyway: !!detail && head.startsWith("四节没拼起来"),
+    };
+}

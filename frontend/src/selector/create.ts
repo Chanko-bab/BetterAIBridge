@@ -5,7 +5,7 @@ import {esc, errText, toast, EMOTION_LABELS} from "../panel/core";
 import {formatSeedValue} from "../emotion-visual/ui/emotion-display";
 import {bindWindowButtons, titlebarMarkup} from "../panel/chrome";
 import {RACES} from "./context";
-import {parsePersonaSections, personaGenerationKey} from "./create-paper";
+import {parsePersonaSections, personaGenerationKey, splitPersonaFailure} from "./create-paper";
 
 function identityLabel(race: string): string {
     if (race === "正常人类") return "职业";
@@ -75,11 +75,10 @@ export function renderCreate() {
 
     const err = () => {
         if (!error) return "";
-        const cut = error.indexOf("\n---\n");
-        const head = cut >= 0 ? error.slice(0, cut) : error;
-        const detail = cut >= 0 ? error.slice(cut + 5).trim() : "";
+        const {head, detail, canUseAnyway} = splitPersonaFailure(error);
         return `<div class="paper-alert" role="alert"><p>${esc(head)}</p>${detail
-            ? `<details><summary>查看详情</summary><pre>${esc(detail)}</pre></details>` : ""}</div>`;
+            ? `<details><summary>查看详情</summary><pre>${esc(detail)}</pre>${canUseAnyway
+                ? `<button type="button" class="paper-btn light" id="w-use-detail">仍要使用</button>` : ""}</details>` : ""}</div>`;
     };
     const head = (stepLine: string, title: string, sub = "") => `
         <header class="paper-head">
@@ -587,6 +586,19 @@ export function renderCreate() {
         document.getElementById("w-test")?.addEventListener("click", () => void testKey(false));
         document.getElementById("w-think")?.addEventListener("click", () => void think());
         document.getElementById("w-generate")?.addEventListener("click", () => void generate(true));
+        document.getElementById("w-use-detail")?.addEventListener("click", () => {
+            const {detail, canUseAnyway} = splitPersonaFailure(error);
+            if (!canUseAnyway) return;
+            collectAll();
+            // 生成失败但原文里有内容：用户主动确认后，直接把它作为人格继续。
+            persona = detail;
+            personaSource = currentSource();
+            styleProfile = null;
+            draft.customProfile = "";
+            error = "";
+            step = 3;
+            paint();
+        });
         document.getElementById("w-scene-skip")?.addEventListener("click", () => {
             if (busy) return;
             // 清空输入框再走 create()，否则 create() 里的 collectAll 会把刚填的

@@ -317,17 +317,11 @@ func runSelector(st *Store, autoAgents bool) error {
 		winW, winH := createWindowSize(workW, workH)
 		debugLog(st, "openCreate: window %dx%d (work area %dx%d)", winW, winH, workW, workH)
 		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Title:         "新建智能体",
-			Width:         winW,
-			Height:        winH,
-			Frameless:     true,
-			DisableResize: true,
-			AlwaysOnTop:   true,
-			// 无边框默认会在获得焦点时画 Win11 圆角/Aero 阴影边（“点一下就变灰”）；
-			// 独立窗要纯透明无边框，装饰全关。
-			Windows: application.WindowsWindow{
-				DisableFramelessWindowDecorations: true,
-			},
+			Title:            "新建智能体",
+			Width:            winW,
+			Height:           winH,
+			Frameless:        true,
+			DisableResize:    true,
 			BackgroundType:   application.BackgroundTypeTransparent,
 			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 			URL:              "/?mode=create",
@@ -750,11 +744,20 @@ func runAgent(st *Store, slug string) error {
 			MaxWidth:  maxLive2DWindowWidth,
 			MaxHeight: maxLive2DWindowHeight,
 			// InitialPosition+XY 才吃 X/Y；只在建窗后 SetPosition 会被系统初始摆放覆盖（真机复现）。
-			InitialPosition:  application.WindowXY,
-			X:                winState.X,
-			Y:                winState.Y,
-			Frameless:        true,
-			DisableResize:    true,
+			InitialPosition: application.WindowXY,
+			X:               winState.X,
+			Y:               winState.Y,
+			Frameless:       true,
+			DisableResize:   true,
+			AlwaysOnTop:     true,
+			// 默认整窗鼠标穿透；按住 Alt 时由窗口循环临时关闭穿透（Alt+左键拖动、
+			// Alt+滚轮缩放）。普通点击/右键/滚轮都落到下层窗口，不会“选中”叠层。
+			IgnoreMouseEvents: true,
+			// 无边框默认会在获得焦点时画 Win11 圆角/Aero 阴影边（“点一下就变灰”）；
+			// 独立窗要纯透明无边框，装饰全关。
+			Windows: application.WindowsWindow{
+				DisableFramelessWindowDecorations: true,
+			},
 			BackgroundType:   application.BackgroundTypeTransparent,
 			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 			URL:              "/?mode=live2d-mirror&slug=" + url.QueryEscape(slug),
@@ -766,25 +769,40 @@ func runAgent(st *Store, slug string) error {
 		application.InvokeSync(func() {
 			overlayHWND = uintptr(w.NativeWindow())
 			installLive2DOverlayWindow(overlayHWND)
+			refreshLive2DLayeredWindow(overlayHWND)
 		})
 		w.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
 			application.InvokeSync(func() {
 				if h := uintptr(w.NativeWindow()); h != 0 {
 					overlayHWND = h
 					installLive2DOverlayWindow(h)
+					refreshLive2DLayeredWindow(h)
 				}
 			})
 		})
 		topmostStop := make(chan struct{})
 		var topmostStopOnce sync.Once
+		altWasDown := live2DAltDown()
+		w.SetIgnoreMouseEvents(!altWasDown)
 		go func() {
-			t := time.NewTicker(1200 * time.Millisecond)
-			defer t.Stop()
+			altTicker := time.NewTicker(20 * time.Millisecond)
+			topTicker := time.NewTicker(1200 * time.Millisecond)
+			defer altTicker.Stop()
+			defer topTicker.Stop()
 			for {
 				select {
 				case <-topmostStop:
 					return
-				case <-t.C:
+				case <-altTicker.C:
+					down := live2DAltDown()
+					if down == altWasDown {
+						continue
+					}
+					altWasDown = down
+					// Alt 按住才接收鼠标；松开立即恢复整窗穿透。
+					w.SetIgnoreMouseEvents(!down)
+					refreshLive2DLayeredWindow(overlayHWND)
+				case <-topTicker.C:
 					if h := overlayHWND; h != 0 {
 						keepLive2DWindowTopmost(h)
 					}

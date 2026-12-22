@@ -428,6 +428,8 @@ export function createLive2DPage(ctx: PanelCtx) {
         if (autoWiring.has(key)) return;
         if (loadSavedTable(info)) return;
         autoWiring.add(key);
+        // 导入后的自动接线也需要让用户看到“接入中…”，避免模型突然抖动却无提示。
+        wiringOverlay.begin();
         try {
             await new Promise<void>((r) => requestAnimationFrame(() => r()));
             const device = stageNow.probe;
@@ -442,6 +444,8 @@ export function createLive2DPage(ctx: PanelCtx) {
             }
         } catch (err) {
             console.warn("[autoWire]", err);
+        } finally {
+            wiringOverlay.end();
         }
     };
 
@@ -454,8 +458,9 @@ export function createLive2DPage(ctx: PanelCtx) {
         onClose: () => wiringOverlay.end(),
     };
 
+    // 手动接线是逐行调试工具，打开即停在可操作状态，不显示“接入中…”遮罩。
     const openWiring = (info: Live2DModelInfo): void =>
-        openWiringModal(info, {stage: () => live2dStage, ...wiringLifecycle});
+        openWiringModal(info, {stage: () => live2dStage});
 
     const openCalib = (info: Live2DModelInfo, opts: {fresh?: boolean; withAI?: boolean} = {}): void =>
         openCalibModal(info, opts, {
