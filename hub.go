@@ -192,6 +192,9 @@ func (e HubEvent) Line() string {
 
 // LineWith is Line with the agent's names available for the object slot.
 func (e HubEvent) LineWith(a Agent) string {
+	if isCorruptSelfExcite(e) {
+		return ""
+	}
 	if e.Format >= 2 {
 		stamp := eventStamp(e.At)
 		module := infoModuleName(e.Project)

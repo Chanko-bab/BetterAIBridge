@@ -184,6 +184,9 @@ func unwrapModelJSON(s string) string {
 func sanitizeReflection(s string) string {
 	s = unwrapModelJSON(s)
 	s = strings.TrimSpace(s)
+	if looksLikeStructuredModelOutput(s) {
+		return ""
+	}
 	s = strings.Trim(s, "\"'“”‘’「」『』")
 	s = collapseBreaks(s)
 	s = strings.Join(strings.Fields(s), " ")
@@ -197,6 +200,29 @@ func sanitizeReflection(s string) string {
 		}
 	}
 	return s
+}
+
+// Self-talk and reflection are plain first-person sentences. A small model
+// occasionally answers with a JSON object or a fenced data block instead; that
+// is not a thought and must never be recorded as one.
+func looksLikeStructuredModelOutput(s string) bool {
+	t := strings.ToLower(strings.TrimSpace(s))
+	if t == "" {
+		return false
+	}
+	if strings.Contains(t, "```") || strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[") {
+		return true
+	}
+	for _, key := range []string{`"anger"`, `"anxiety"`, `"changes"`, `"reason"`, `"why"`, `"line"`, `"joy"`, `"sadness"`} {
+		if strings.Contains(t, key) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCorruptSelfExcite(e HubEvent) bool {
+	return e.Source == "self" && e.Function == FuncBrain && looksLikeStructuredModelOutput(e.Text)
 }
 
 // ensureQuestion 把反思收尾成问句（模型偶尔写成陈述句）。

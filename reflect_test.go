@@ -92,11 +92,30 @@ func TestSanitizeReflection(t *testing.T) {
 		{"她大概忙吧", ""},
 		{"TA 不想理我", ""},
 		{strings.Repeat("我", 60), strings.Repeat("我", reflectBudget)},
+		{"```json {\"anger\": 2.0, \"anxiety\": 0.0}\n```", ""},
+		{"{\"anger\": 2.0, \"anxiety\": 0.0}", ""},
+		{"{\"line\":\"我有点在意。\",\"reason\":-1}", "我有点在意。"},
 	}
 	for _, c := range cases {
 		if got := sanitizeReflection(c.in); got != c.want {
 			t.Errorf("sanitizeReflection(%q) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+func TestCorruptSelfExciteLineIsHidden(t *testing.T) {
+	a := Agent{Name: "库容", UserNickname: "琛柯"}
+	bad := HubEvent{
+		At: "2026-12-22 18:17", Format: InfoFormatV2, Function: FuncBrain, Actor: ActorAgent,
+		Source: "self", Text: "```json { \"anger\": 2.0, \"anxiety\": 0.0, ",
+	}
+	if line := bad.LineWith(a); line != "" {
+		t.Fatalf("corrupt self-excite line leaked: %q", line)
+	}
+	good := bad
+	good.Text = "对方问得这么直，我得留半截话不说满。"
+	if line := good.LineWith(a); !strings.Contains(line, "[BAB][思考][我]：") {
+		t.Fatalf("normal self-excite line hidden: %q", line)
 	}
 }
 

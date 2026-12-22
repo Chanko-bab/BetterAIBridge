@@ -612,6 +612,9 @@ func (s *AppService) HubLog(limit, days int) []map[string]any {
 	who, _ := s.store.Get(s.slug)
 	out := make([]map[string]any, 0, len(events))
 	for _, e := range events {
+		if isCorruptSelfExcite(e) {
+			continue
+		}
 		out = append(out, hubLogItem(who, e))
 	}
 	return out
@@ -631,6 +634,9 @@ func (s *AppService) hubLogAll(limit int, cutoff time.Time) []map[string]any {
 	for _, who := range agents {
 		events := NewHub(s.store.AgentDir(who.Slug)).RecentSince(limit, cutoff)
 		for _, e := range events {
+			if isCorruptSelfExcite(e) {
+				continue
+			}
 			rows = append(rows, row{at: e.At, item: hubLogItem(who, e)})
 		}
 	}
@@ -671,6 +677,9 @@ func (s *AppService) HubEvents(limit int) []map[string]any {
 	events := NewHub(s.store.AgentDir(s.slug)).Recent(limit)
 	out := make([]map[string]any, 0, len(events))
 	for _, e := range events {
+		if isCorruptSelfExcite(e) {
+			continue
+		}
 		out = append(out, map[string]any{
 			"seq":        e.Seq,
 			"at":         e.At,
