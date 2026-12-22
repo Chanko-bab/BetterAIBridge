@@ -1079,3 +1079,31 @@ func TestAppServiceInfoContextAndGrayTree(t *testing.T) {
 		t.Fatalf("service gray log = %+v", logs)
 	}
 }
+
+// 写入记忆/不写记忆必须沿用已有记忆资格门槛，不另造一套判断。
+func TestInfoBucketUsesMemoryWorthyGate(t *testing.T) {
+	base := HubEvent{
+		At: "2026-12-22 10:00", Function: FuncChat, Actor: ActorUser, Text: "值得记的话",
+		Knowledge: KnowledgeObserved, Visibility: VisibilityAgent, Memory: MemoryWrite,
+	}
+	if got := infoBucket(base); got != BucketWrite {
+		t.Fatalf("write material bucket = %q", got)
+	}
+	cases := []struct {
+		name string
+		edit func(*HubEvent)
+	}{
+		{"inferred", func(e *HubEvent) { e.Knowledge = KnowledgeInferred }},
+		{"debug", func(e *HubEvent) { e.Visibility = VisibilityDebug }},
+		{"empty", func(e *HubEvent) { e.Text = "  " }},
+		{"skip", func(e *HubEvent) { e.Memory = MemorySkip }},
+		{"digest", func(e *HubEvent) { e.Memory = MemoryDigest }},
+	}
+	for _, c := range cases {
+		e := base
+		c.edit(&e)
+		if got := infoBucket(e); got != BucketNone {
+			t.Errorf("%s bucket = %q, want none", c.name, got)
+		}
+	}
+}

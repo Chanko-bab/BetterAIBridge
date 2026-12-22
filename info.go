@@ -192,12 +192,11 @@ func infoFunctionName(e HubEvent) string {
 	return displayFunction(fallback(strings.TrimSpace(e.Function), FuncChat))
 }
 
-// infoBucket is the provisional two-bucket mapping for newly written events:
-// explicit write material (chat and other MemoryWrite events) goes to the
-// write tree; everything else goes to no-write. Old digest/skip rows are not
-// migrated here (their migration is still undecided).
+// infoBucket uses the same memory eligibility gate as the rest of the
+// launcher: only MemoryWorthy events go to the write tree. Empty text, debug
+// rows, inferred knowledge and skip/digest material go to no-write.
 func infoBucket(e HubEvent) string {
-	if e.Memory == MemoryWrite && e.Visibility != VisibilityDebug {
+	if MemoryWorthy(e) {
 		return BucketWrite
 	}
 	return BucketNone
