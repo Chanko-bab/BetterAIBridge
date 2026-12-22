@@ -23,12 +23,12 @@ const chatModelTimeout = 60 * time.Second
 
 // Synthetic user turn used only to satisfy providers that require a user
 // message. It never contains chat.jsonl / k.history content: the real context
-// lives in the system prompt (information-hub active rows + persona).
-const chatUserTrigger = "（请根据系统说明与当前信息统筹上下文，处理这一轮。）"
+// lives in the system prompt (what is written to the agent + persona).
+const chatUserTrigger = "（请根据系统说明与当前感知，处理这一轮。）"
 
 // moduleReplyUserTrigger is the equivalent minimal trigger for module replies;
 // the batch itself is already in the system prompt built by moduleReplySystem.
-const moduleReplyUserTrigger = "（请按要求回应这一批事件。）"
+const moduleReplyUserTrigger = "（请根据上面的说明回话。）"
 
 // proactiveUserTrigger is the equivalent minimal trigger for proactive speech;
 // the active context and the "nobody is talking" instruction are in the system.

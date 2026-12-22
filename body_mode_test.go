@@ -60,7 +60,7 @@ func TestBodyModeDefaultPersistenceAndConditionPrompt(t *testing.T) {
 		t.Fatalf("模式文件内容不对: %s", b)
 	}
 	prompt := k.BodyConditionPrompt()
-	for _, want := range []string{"## 身体", "屏幕上的化身", "轻点头", "应和", "歪头向左", "好奇/卖萌", "body", "动作名"} {
+	for _, want := range []string{"## 身体", "屏幕上的化身", "轻点头", "应和", "歪头向左", "好奇/卖萌", "目标动作", "动作名"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("主动机条件提示缺少 %q:\n%s", want, prompt)
 		}

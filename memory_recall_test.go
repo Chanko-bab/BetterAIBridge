@@ -47,7 +47,7 @@ func TestMemoryRecallPromptTextDropsEarlierAndKeepsDirectLayers(t *testing.T) {
 	if strings.Contains(text, "前不久") {
 		t.Fatalf("prompt still mentions the removed 前不久 layer")
 	}
-	for _, want := range []string{"今天和最近", "从「一月内」起"} {
+	for _, want := range []string{"更早的旧事", "在 [回想] 里找", "[回想][结果]"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("recall prompt missing %q", want)
 		}

@@ -183,7 +183,7 @@ func TestPromptCarriesMemoryLayers(t *testing.T) {
 	a := memTestAgent()
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
 	p := BuildPromptWithMemoryLayers(a, "我是小兰。", "", "", "", "", "", nil, "[2026-12-04][12:00][BAB][对话][阿辰]：在吗", "## 今天\n- 聊了几句", "- 2026年11月29日（非常重要）：看海", time.Time{}, nil, now)
-	for _, want := range []string{"# 信息统筹", "# 最近摘要", "# 我的记忆", "## 今天"} {
+	for _, want := range []string{"# 你的感知", "# 最近摘要", "# 我的记忆", "## 今天"} {
 		if !strings.Contains(p.System, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, p.System)
 		}

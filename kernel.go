@@ -1595,25 +1595,23 @@ type moduleReplyBody struct {
 	Events       []moduleReplyEvent `json:"events"`
 }
 
-// moduleReplySystem 把「这是哪个会话窗口、它怎么用、这一批有什么」拼进系统提示。
+// moduleReplySystem 把「你正在哪个窗口、这里刚收到什么」拼进系统提示。
 // 纯函数，方便单测；不改 k.system 本身。
 func moduleReplySystem(base, project, window, description, prompt string, events []moduleReplyEvent) string {
 	var b strings.Builder
-	b.WriteString(base)
-	b.WriteString("\n\n# 你在一个外部功能里回话\n")
-	fmt.Fprintf(&b, "你正在「%s」的「%s」里说话。\n", project, window)
+	b.WriteString(strings.TrimSpace(base))
+	fmt.Fprintf(&b, "\n\n# 你正在「%s」的「%s」里说话\n", project, window)
 	if description != "" {
 		b.WriteString("这个功能是：" + description + "\n")
 	}
 	if prompt != "" {
 		b.WriteString("功能给你定的说法：" + prompt + "\n")
 	}
-	b.WriteString("\n这一批新事件（按时间顺序）：\n")
+	b.WriteString("\n这里刚收到的记录（按时间顺序）：\n")
 	for i, e := range events {
-		fmt.Fprintf(&b, "%d. [%s] %s\n", i+1, e.Actor, e.Text)
+		fmt.Fprintf(&b, "%d. [%s]：%s\n", i+1, e.Actor, e.Text)
 	}
-	b.WriteString("\n要求：只回一句，把这一批当成一件事来答；不要复述事件编号或时间戳；" +
-		"不要解释你在做什么；不要输出角色名或方括号标签。\n")
+	b.WriteString("\n只回一句，把这件事答完；不要复述编号或时间；不要解释你在做什么；不要写角色名或方括号。\n")
 	return b.String()
 }
 
@@ -1665,12 +1663,13 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 	k.mu.Lock()
 	cfg := k.config
 	agent := k.agent
-	system := k.system
+	persona := k.system
 	k.mu.Unlock()
+	system := agentSystemBase(persona)
 	system = moduleReplySystem(system, project, window, body.Description, body.Prompt, body.Events)
 	if k.info != nil {
 		if contextText, n := k.info.ContextText(agent); n > 0 && strings.TrimSpace(contextText) != "" {
-			system += "\n\n# 信息统筹记录\n" + contextText
+			system += "\n\n# 你的感知\n" + contextText
 		}
 	}
 

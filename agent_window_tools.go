@@ -75,10 +75,12 @@ func (k *Kernel) moduleWindowTargets() []moduleWindowTarget {
 }
 
 func moduleWindowToolDefinition(t moduleWindowTarget) map[string]any {
-	desc := "给「" + t.ModuleName + "」的「" + t.Window + "」这个会话窗口发一条消息/回话。" +
-		"它属于功能「" + t.KindName + "」"
+	desc := "在「" + t.ModuleName + "」的「" + t.Window + "」里发一条消息。"
+	if strings.TrimSpace(t.KindName) != "" {
+		desc += "功能：" + t.KindName + "。"
+	}
 	if strings.TrimSpace(t.Description) != "" {
-		desc += "：" + t.Description
+		desc += t.Description
 	}
 	if strings.TrimSpace(t.Prompt) != "" {
 		desc += " 功能提示：" + t.Prompt
@@ -93,7 +95,7 @@ func moduleWindowToolDefinition(t moduleWindowTarget) map[string]any {
 				"properties": map[string]any{
 					"text": map[string]any{
 						"type":        "string",
-						"description": "要发到「" + t.Window + "」窗口里的正文。",
+						"description": "要发到「" + t.Window + "」里的正文。",
 					},
 				},
 				"required": []string{"text"},

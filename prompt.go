@@ -171,12 +171,11 @@ func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string,
 	recall = tailRunes(strings.TrimSpace(recall), recallBudgetRunes)
 	drive = trimRunes(strings.TrimSpace(drive), driveBudgetRunes)
 
-	// 提示块1：系统与功能说明 → 严格表达约束 → 条件提示 → 收束句。
+	// 提示块1：系统与感知说明 → 条件提示 → 收束句。
 	// 调用方追加的条件（场景、主动机身体等）走 Prompt.AppendCondition /
 	// WithActiveBody / WithSceneCondition，插在收束句之前、旧条件之后。
 	pre := []PromptLayer{
-		newLayer(promptLayerSystem, "系统与功能", systemPromptBlock()),
-		newLayer(promptLayerStrict, "表达约束", selfNarrationBanBlock()),
+		newLayer(promptLayerSystem, "系统与你同在", systemPromptBlock()),
 		newLayer("firstmeet", "初见", firstMeet),
 		newLayer("drive", "现在想干什么", driveBlock(drive)),
 		newLayer(promptLayerClosing, "收束", closingSentenceBlock()),
@@ -191,7 +190,7 @@ func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string,
 	// 主动机条件走 WithActiveBody；body 参数仅为旧调用方保留为隔离的记录块。
 	post = append(post,
 		newLayer("body", "近来的身体记录", bodyBlock(body)),
-		newLayer("hub", "信息统筹记录", hubBlock(hub)),
+		newLayer("hub", "你的感知", hubBlock(hub)),
 		newLayer("summary", "最近摘要", summaryBlock(summary)),
 		newLayer("mine", "我的记忆", mineBlock(mine)),
 		newLayer("memory", "我记得的最近", memoryBlock(memory)),
@@ -389,15 +388,15 @@ func tailLines(s string, maxRunes int) string {
 	return strings.Join(lines, "\n")
 }
 
-// hubBlock is the information-hub context: the active rows assembled by
-// InfoStore, verbatim and in order. It is a separate dynamic context block;
-// the block-1 guide explains the four fields while this block carries the
-// current window. There is no second hidden round/character cap here.
+// hubBlock is the perception context: the active rows assembled by InfoStore,
+// verbatim and in order. It is a separate dynamic block; the system guide
+// explains the four fields while this block carries what is written to the
+// agent now. There is no second hidden round/character cap here.
 func hubBlock(hub string) string {
 	if hub == "" {
 		return ""
 	}
-	return "# 信息统筹记录\n以下是此刻留在信息统筹里的记录（按时间顺序）：\n" + hub
+	return "# 你的感知\n以下是此刻写给你的事件记录（按时间顺序）：\n" + hub
 }
 
 // recallBlock is the one-off layer for a remembered episode. It is not a

@@ -53,9 +53,8 @@ func queryToolDefinition() map[string]any {
 	return map[string]any{
 		"type": "function",
 		"function": map[string]any{
-			"name": toolNameQuery,
-			"description": "在查询窗口中查询自己的信息（可用功能、模组、具体对象等）。" +
-				"这里只提交问题；系统会自动执行查询并把请求与结果记回信息统筹，正文不需要写任何功能标签。",
+			"name":        toolNameQuery,
+			"description": "在 [查询] 窗口里查自己的信息（模组、功能、对象等）。",
 			"parameters": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -84,7 +83,7 @@ func bodyToolDefinition(actions []BodyActionInfo) map[string]any {
 			lines = append(lines, a.Action)
 		}
 	}
-	hint := "控制屏幕上的化身做一个目标动作。"
+	hint := "让屏幕上的化身做一个目标动作。"
 	if len(lines) > 0 {
 		hint += "当前可用动作：" + strings.Join(lines, "；") + "。"
 	} else {
@@ -92,16 +91,20 @@ func bodyToolDefinition(actions []BodyActionInfo) map[string]any {
 	}
 	actionProp := map[string]any{
 		"type":        "string",
-		"description": "要做的目标动作（语义名，不是内部形 id）。" + hint,
+		"description": "要做的目标动作。",
 	}
 	if len(ids) > 0 {
 		actionProp["enum"] = ids
+	}
+	description := hint + " 动作名只能从上面的列表里选。"
+	if len(lines) == 0 {
+		description = hint
 	}
 	return map[string]any{
 		"type": "function",
 		"function": map[string]any{
 			"name":        toolNameBody,
-			"description": hint + "只能在主动机模式使用；系统会校验并让化身执行，同时把这条目标动作记入 [身体] 窗口。",
+			"description": description,
 			"parameters": map[string]any{
 				"type":       "object",
 				"properties": map[string]any{"action": actionProp},
@@ -115,9 +118,8 @@ func recallToolDefinition() map[string]any {
 	return map[string]any{
 		"type": "function",
 		"function": map[string]any{
-			"name": toolNameRecall,
-			"description": "在回想窗口中翻更早的记忆（一月内及更早）和记事本里重要的事。" +
-				"只在这里提交你想回想什么；系统会把请求与结果记回信息统筹，正文不需要写功能标签。",
+			"name":        toolNameRecall,
+			"description": "在 [回想] 窗口里翻更早的旧事，和记事本里的重要事。",
 			"parameters": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -137,7 +139,7 @@ func chatToolDefinition() map[string]any {
 		"type": "function",
 		"function": map[string]any{
 			"name":        toolNameChat,
-			"description": "回到本地 [对话] 窗口对用户说一句话。你不在 [对话] 窗口、但想对用户说话时用它；已经在 [对话] 里就直接用正文说。",
+			"description": "回到 [对话] 窗口对用户说话。你不在 [对话] 时用它；已经在 [对话] 里就直接用正文说。",
 			"parameters": map[string]any{
 				"type": "object",
 				"properties": map[string]any{

@@ -669,10 +669,6 @@ func TestBodyToolOfferedOnlyInActiveMode(t *testing.T) {
 	if strings.Contains(cap.rawAt(0), "现在由你直接控制") || strings.Contains(cap.rawAt(0), "可用动作（动作名：说明）：") {
 		t.Fatalf("auto mode leaked body condition prompt")
 	}
-	if !strings.Contains(requestMessages(t, cap.request(0))[0]["content"], "严禁任何形式的自述行为") {
-		t.Fatalf("auto mode should keep the default self-narration ban")
-	}
-
 	// active: body tool appears with semantic action names only.
 	k.BodyReport(sampleBodyReport())
 	if err := k.SetBodyMode(BodyModeActive); err != nil {

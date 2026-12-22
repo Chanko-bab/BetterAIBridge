@@ -162,7 +162,7 @@ func TestRetiredDynamicLayersAbsent(t *testing.T) {
 	p := BuildPromptWithHints(a, "我是小兰。", "", "我有点开心。", "", "", "有点想找你说说话。",
 		[]string{"我上一句话还没说完，被打断了。"}, nil, now)
 	ids := p.LayerIDs()
-	want := []string{"system", "strict", "drive", "closing", "persona", "relation"}
+	want := []string{"system", "drive", "closing", "persona", "relation"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatalf("层顺序 = %v，期望 %v", ids, want)
 	}

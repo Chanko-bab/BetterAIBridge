@@ -23,7 +23,7 @@ func sampleAgent() Agent {
 func TestBuildPromptLayerOrder(t *testing.T) {
 	now := time.Date(2026, 11, 19, 23, 5, 0, 0, time.Local)
 	p := BuildPrompt(sampleAgent(), "        # 我是谁\n\n我是小兰。", "11 月 18 日 聊了工作。", "我有点开心。", now)
-	want := []string{"system", "strict", "closing", "persona", "relation", "memory"}
+	want := []string{"system", "closing", "persona", "relation", "memory"}
 	got := p.LayerIDs()
 	if len(got) != len(want) {
 		t.Fatalf("layers = %v", got)
@@ -39,13 +39,13 @@ func TestBuildPromptLayerOrder(t *testing.T) {
 		"对方是阿辰，我把对方当作搭档。",
 		"说出口的时候，我叫对方「您」。",
 		"# 我记得的最近\n11 月 18 日 聊了工作。",
-		"每个功能就是一个窗口",
+		"每个 [功能] 就是一个窗口",
 		"[时间][模组][功能][对象]：正文",
-		"[模组]：这件事所在的模组。内置功能这一格写当前所在的场景（默认 BAB；切换场景后写场景名，如 家）。拓展模组写它自己的 ID。",
-		"你自己写作「我」",
-		"查询的结果写作「结果」",
-		"严禁任何形式的自述行为",
-		"以上是关于该系统的所有设定，你在该系统下是第一人称‘我’或者你的名字。",
+		"模组：记录事件所在的位置",
+		"对象：记录文本的归属",
+		"对象是「我」",
+		"对象是「结果」",
+		"以上是关于此系统的所有设定，你在该系统下是第一人称「我」或你的名字，文本与此系统无关。",
 	} {
 		if !strings.Contains(p.System, needle) {
 			t.Fatalf("system missing %q:\n%s", needle, p.System)
@@ -57,6 +57,7 @@ func TestBuildPromptLayerOrder(t *testing.T) {
 		"# 所在场景", "# 身体\n", "# 对方现在的状态",
 		"# 现在\n2026 年 11 月 19 日", "# 此刻\n我有点开心。",
 		"# 信息统筹\n最近发生的事，按时间顺序：",
+		"信息统筹", "窗口之间", "当前会话窗口", "消费层", "表达约束",
 	} {
 		if strings.Contains(p.System, bad) {
 			t.Fatalf("legacy block leaked (%q):\n%s", bad, p.System)
@@ -348,8 +349,7 @@ func TestPromptDriveLayer(t *testing.T) {
 	}
 }
 
-// 提示块1必须逐项讲清信息统筹、本地功能、模组与三样非信息统筹功能，而不是
-// 旧的泛化 abilities/rules。这里同时锁住“功能=窗口、不写标签”的关键文案。
+// 提示块1是一份精而简的“系统存在方式”描述：功能窗口、感知与本地功能。
 func TestSystemBlockIsAFunctionGuide(t *testing.T) {
 	now := time.Date(2026, 12, 22, 15, 0, 0, 0, time.Local)
 	p := BuildPrompt(sampleAgent(), "# 我是谁\n我是小兰。", "", "", now)
@@ -358,43 +358,44 @@ func TestSystemBlockIsAFunctionGuide(t *testing.T) {
 		t.Fatal("missing system layer")
 	}
 	for _, want := range []string{
-		"每个功能就是一个窗口",
-		"## 信息统筹",
-		"[时间][模组][功能][对象]：",
-		"[模组]：这件事所在的模组。内置功能这一格写当前所在的场景（默认 BAB；切换场景后写场景名，如 家）。拓展模组写它自己的 ID。",
-		"你自己写作「我」",
-		"查询的结果写作「结果」",
+		"# 系统与你同在",
+		"每个 [功能] 就是一个窗口",
+		"## 你的感知",
+		"你的感知由系统为你维护，将每个事件记录写入给你",
+		"[时间][模组][功能][对象]：正文",
+		"模组：记录事件所在的位置",
+		"对象：记录文本的归属",
+		"对象是「我」",
+		"对象是「结果」",
 		"### [对话]", "### [查询]", "### [回想]",
 		"### 状态与场景",
-		"## 模组",
-		"## 不在信息统筹里的功能",
-		"关系网：", "记事本：", "文件夹：",
+		"## 说话与表达",
+		"没找到的，不要编",
 	} {
 		if !strings.Contains(system, want) {
 			t.Fatalf("system guide missing %q:\n%s", want, system)
 		}
 	}
-	// 不教模型写功能标签；不出现旧 〖〗 许可、旧能力声明、旧单句信息统筹。
+	// 不出现机制说明、旧信息统筹名、模块/关系等越界内容。
 	for _, bad := range []string{
 		"在内容前面写上", "回复前写", "回复 [查询]", "回复 [身体]", "[查询]停用", "需停用请回复",
 		"动作只放在全角〖〗里", "不超过 8 个字", "不能做的：上网", "调用外部工具",
 		"# 信息统筹\n最近发生的事，按时间顺序：",
 		"### [身体]", "屏幕上的化身", "主动机", // 身体/主动机只由条件提示追加，不常驻
+		"信息统筹", "窗口之间", "当前会话窗口", "消费层", "输入和输出", "表达约束",
+		"## 模组", "## 不在你感知内", "关系网：", "记事本：", "文件夹：",
 	} {
 		if strings.Contains(system, bad) {
 			t.Fatalf("system guide contains legacy/tag text %q:\n%s", bad, system)
 		}
 	}
-	if !strings.Contains(p.System, "严禁任何形式的自述行为") {
-		t.Fatalf("default prompt must carry the strict self-narration ban:\n%s", p.System)
-	}
 	// 收束句必须只在 closing 层，并在功能说明与条件之后、生成块之前。
 	if got := strings.Count(p.System, promptClosingSentence); got != 1 {
 		t.Fatalf("closing sentence appears %d times, want 1", got)
 	}
-	sysIdx, strictIdx, closingIdx, personaIdx := promptLayerIndex(p, "system"), promptLayerIndex(p, "strict"), promptLayerIndex(p, "closing"), promptLayerIndex(p, "persona")
-	if !(sysIdx >= 0 && sysIdx < strictIdx && strictIdx < closingIdx && closingIdx < personaIdx) {
-		t.Fatalf("block-1 order wrong: system=%d strict=%d closing=%d persona=%d (%v)", sysIdx, strictIdx, closingIdx, personaIdx, p.LayerIDs())
+	sysIdx, closingIdx, personaIdx := promptLayerIndex(p, "system"), promptLayerIndex(p, "closing"), promptLayerIndex(p, "persona")
+	if !(sysIdx >= 0 && sysIdx < closingIdx && closingIdx < personaIdx) {
+		t.Fatalf("block-1 order wrong: system=%d closing=%d persona=%d (%v)", sysIdx, closingIdx, personaIdx, p.LayerIDs())
 	}
 }
 
@@ -404,17 +405,14 @@ func TestSystemBlockCarriesQueryStatusAndSceneRulings(t *testing.T) {
 	p := BuildPrompt(sampleAgent(), "# 我是谁\n我是小兰。", "", "", now)
 	system := promptLayerText(p, "system")
 	for _, want := range []string{
-		"它不是等对方来问才做的事",
-		"是否、什么时候在对话窗口说，由你决定",
-		"在查询窗口回复「停用」",
-		"这条命令不会留在你看到的上下文里",
-		"最新那条会留着",
-		"同一目标再次查询时，上一次的结果也会结束——不只是查对象，所有查询都如此。",
-		"重名的对象会先被记录",
-		"对方自己切换状态时",
-		"系统自动变化的在线、忙碌或离线，不会写成这样的句子",
-		"当不当真、要不要因此调整说话，由你决定",
-		"[场景] 也不在信息统筹的四字段里",
+		"这是你能主动使用的自查窗口",
+		"它不必等对方来问才启动",
+		"要不要在 [对话] 里说、什么时候说，由你决定",
+		"在 [查询] 里回复「停用」",
+		"这条规则对所有查询都适用",
+		"重名对象会先被记录",
+		"[状态] 是对方的客观事实",
+		"[场景] 是你所在的地方",
 	} {
 		if !strings.Contains(system, want) {
 			t.Fatalf("system guide missing ruling %q:\n%s", want, system)
@@ -425,28 +423,25 @@ func TestSystemBlockCarriesQueryStatusAndSceneRulings(t *testing.T) {
 	}
 }
 
-// 默认必须有严格自述禁令；主动机 helper 只移除该禁令并把身体条件插到收束句前。
+// 默认提示不再带固定自述禁令；主动机 helper 把身体条件插到收束句前。
 func TestSelfNarrationBanAndActiveBodyHelper(t *testing.T) {
 	now := time.Date(2026, 12, 22, 15, 0, 0, 0, time.Local)
 	a := Agent{Name: "小兰", UserNickname: "阿辰", Relation: "搭档"}
 	base := BuildPromptWithHints(a, "我是小兰。", "", "我有点开心。", "", "", "有点想找你说说话。",
 		[]string{"我上一句话还没说完，被打断了。"}, nil, now)
 
-	if !strings.Contains(base.System, "严禁任何形式的自述行为") {
-		t.Fatalf("default prompt lost strict ban:\n%s", base.System)
+	if strings.Contains(base.System, "严禁任何形式的自述行为") {
+		t.Fatalf("default prompt should not carry a prompt-level self-narration ban:\n%s", base.System)
 	}
 	if strings.Contains(base.System, "屏幕上的化身") || strings.Contains(base.System, "### [身体]") {
 		t.Fatalf("auto/default prompt must not carry the active-body condition:\n%s", base.System)
 	}
-	if promptLayerIndex(base, "strict") < 0 {
-		t.Fatalf("default prompt lost strict layer: %v", base.LayerIDs())
+	if promptLayerIndex(base, "strict") >= 0 {
+		t.Fatalf("default prompt should not carry strict layer: %v", base.LayerIDs())
 	}
 
 	cond := "[身体] 条件提示\n可用动作：向对方点点头、摇摇头"
 	active := base.WithActiveBody(cond)
-	if strings.Contains(active.System, "严禁任何形式的自述行为") {
-		t.Fatalf("active body turn still carries the self-narration ban:\n%s", active.System)
-	}
 	if promptLayerIndex(active, "strict") >= 0 {
 		t.Fatalf("active body turn still carries strict layer: %v", active.LayerIDs())
 	}
@@ -472,7 +467,7 @@ func TestSelfNarrationBanAndActiveBodyHelper(t *testing.T) {
 		t.Fatalf("active prompt chars=%d runes=%d", active.Chars, runeLen(active.System))
 	}
 	// helper 是值语义：不改原 Prompt。
-	if !strings.Contains(base.System, "严禁任何形式的自述行为") || promptLayerIndex(base, "body_active") >= 0 {
+	if base.System == active.System || promptLayerIndex(base, "body_active") >= 0 {
 		t.Fatal("WithActiveBody mutated the input Prompt")
 	}
 	// 幂等：重复调用不会多出重复层。
@@ -505,9 +500,6 @@ func TestConditionHelperInsertsBeforeClosing(t *testing.T) {
 	firstIdx, sceneIdx, closingIdx, personaIdx := promptLayerIndex(p, "firstmeet"), promptLayerIndex(p, "scene"), promptLayerIndex(p, "closing"), promptLayerIndex(p, "persona")
 	if !(firstIdx >= 0 && firstIdx < sceneIdx && sceneIdx < closingIdx && closingIdx < personaIdx) {
 		t.Fatalf("condition order wrong: firstmeet=%d scene=%d closing=%d persona=%d (%v)", firstIdx, sceneIdx, closingIdx, personaIdx, p.LayerIDs())
-	}
-	if !strings.Contains(p.System, "严禁任何形式的自述行为") {
-		t.Fatal("generic condition must not lift the default ban")
 	}
 	if got := promptLayerText(p, "scene"); got != "[场景] 你现在在「家」。" {
 		t.Fatalf("scene condition text = %q", got)

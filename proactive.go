@@ -336,7 +336,7 @@ func (k *Kernel) tryProactive(trigger string) {
 func (k *Kernel) generateProactive(cfg KernelConfig, system, live string, urge float64, source string) (string, error) {
 	line := fmt.Sprintf("我心里动了动（来自 %s）。", source)
 	if strings.TrimSpace(live) != "" {
-		system = strings.TrimSpace(system) + "\n\n# 最近的信息统筹\n" + strings.TrimSpace(live)
+		system = strings.TrimSpace(system) + "\n\n# 你的感知\n" + strings.TrimSpace(live)
 	}
 	system = system + "\n\n# 现在没人在说话\n没有人刚跟你说话。" + line +
 		"\n如果此刻有想说的话，就主动说一句，一到两句、二十五字以内；不想说就只回一个句号。" +
@@ -357,10 +357,10 @@ func (k *Kernel) generateProactive(cfg KernelConfig, system, live string, urge f
 // never the user-side chat history.
 func (k *Kernel) snapshotForProactive(now time.Time) (KernelConfig, string, string) {
 	k.mu.Lock()
-	cfg, system, agent := k.config, k.system, k.agent
+	cfg, persona, agent := k.config, k.system, k.agent
 	k.mu.Unlock()
 	live := k.liveContext(agent, now)
-	return cfg, system, live
+	return cfg, agentSystemBase(persona), live
 }
 
 // appendProactive writes the sentence like any other reply, splits it into
