@@ -9,8 +9,8 @@ import (
 )
 
 // RecallFunctionWindow is the agent's own old-memory window. It is separate
-// from 今天/最近/前不久 in the prompt: older layers and notebook importance
-// items are only available through this window.
+// from the directly-read 今天/最近 layers in the prompt: layers from 一月内
+// onward and notebook importance items are only available through this window.
 func RecallFunctionWindow() FunctionWindow {
 	return LocalFunctionWindow(FuncRecall)
 }

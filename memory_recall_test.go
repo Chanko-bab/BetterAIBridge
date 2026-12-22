@@ -8,25 +8,53 @@ import (
 	"time"
 )
 
-func TestRecallOlderSearchesOnlyOldLayers(t *testing.T) {
+func TestMemoryRecallOlderSearchesFromWithinMonth(t *testing.T) {
 	m := newMemoryTimeline(t.TempDir(), Agent{Name: "小兰"})
 	m.fresh = false
 	m.state.Layers[MemoryToday] = []MemoryTimelineItem{memItem("t", "2026-12-22 10:00", "今天去海边")}
 	m.state.Layers[MemoryRecent] = []MemoryTimelineItem{memItem("r", "2026-12-20 10:00", "最近去海边")}
-	m.state.Layers[MemoryEarlier] = []MemoryTimelineItem{memItem("e", "2026-12-10 10:00", "前不久去海边")}
+	m.state.Layers[MemoryWithinMonth] = []MemoryTimelineItem{memItem("e", "2026-12-10 10:00", "一月内去海边")}
 	m.state.Layers[MemoryYearAgo] = []MemoryTimelineItem{memItem("y", "2025-12-10 10:00", "一年前去海边")}
 	hits := m.RecallOlder("海边", 4)
-	if len(hits) != 1 || hits[0].Layer != MemoryYearAgo || !strings.Contains(hits[0].Text, "一年前去海边") {
+	if len(hits) != 2 || hits[0].Layer != MemoryWithinMonth || hits[1].Layer != MemoryYearAgo {
 		t.Fatalf("recall hits = %+v", hits)
 	}
+	if !strings.Contains(hits[0].Text, "一月内去海边") || !strings.Contains(hits[1].Text, "一年前去海边") {
+		t.Fatalf("recall texts = %+v", hits)
+	}
 	for _, h := range hits {
-		if h.Layer == MemoryToday || h.Layer == MemoryRecent || h.Layer == MemoryEarlier {
+		if h.Layer == MemoryToday || h.Layer == MemoryRecent {
 			t.Fatalf("recall leaked a directly-readable layer: %+v", h)
 		}
 	}
 }
 
-func TestRecallToolCallExecutesAndRecords(t *testing.T) {
+func TestMemoryRecallOlderWithoutTermsAlsoStartsAtWithinMonth(t *testing.T) {
+	m := newMemoryTimeline(t.TempDir(), Agent{Name: "小兰"})
+	m.fresh = false
+	m.state.Layers[MemoryToday] = []MemoryTimelineItem{memItem("t", "2026-12-22 10:00", "今天的事")}
+	m.state.Layers[MemoryRecent] = []MemoryTimelineItem{memItem("r", "2026-12-20 10:00", "最近的事")}
+	m.state.Layers[MemoryWithinMonth] = []MemoryTimelineItem{memItem("e", "2026-12-10 10:00", "一月内的事")}
+	m.state.Layers[MemoryMonthAgo] = []MemoryTimelineItem{memItem("m", "2026-11-10 10:00", "一月前的事")}
+	hits := m.RecallOlder("", 0)
+	if len(hits) != 2 || hits[0].Layer != MemoryWithinMonth || hits[1].Layer != MemoryMonthAgo {
+		t.Fatalf("recall hits = %+v", hits)
+	}
+}
+
+func TestMemoryRecallPromptTextDropsEarlierAndKeepsDirectLayers(t *testing.T) {
+	text := systemPromptBlock()
+	if strings.Contains(text, "前不久") {
+		t.Fatalf("prompt still mentions the removed 前不久 layer")
+	}
+	for _, want := range []string{"今天和最近", "从「一月内」起"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("recall prompt missing %q", want)
+		}
+	}
+}
+
+func TestMemoryRecallToolCallExecutesAndRecords(t *testing.T) {
 	k, cap := newToolTestKernel(t, chatToolResponse(nil, chatToolCall("recall", `{"question":"看海"}`)))
 	k.memTimeline.mu.Lock()
 	k.memTimeline.state.Layers[MemoryYearAgo] = []MemoryTimelineItem{{

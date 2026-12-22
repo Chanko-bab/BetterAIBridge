@@ -107,7 +107,7 @@ func recallToolDefinition() map[string]any {
 		"type": "function",
 		"function": map[string]any{
 			"name": toolNameRecall,
-			"description": "在回想窗口中翻更早的记忆（一月前及更早）和记事本里重要的事。" +
+			"description": "在回想窗口中翻更早的记忆（一月内及更早）和记事本里重要的事。" +
 				"只在这里提交你想回想什么；系统会把请求与结果记回信息统筹，正文不需要写功能标签。",
 			"parameters": map[string]any{
 				"type": "object",

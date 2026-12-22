@@ -13,26 +13,27 @@ import (
 )
 
 // 记忆时间层：写入记忆的灰事件先进「今天」，之后由脑模型压到更老层。
-// 层名沿用旧 mineFuzzyBuckets 的月阈值；旧的「一月内」拆成
-// 今天 / 最近(1–7天) / 前不久(8–<30天)。
+// 层名沿用旧 mineFuzzyBuckets 的月阈值；「一月内」拆成
+// 今天 / 最近(1–7天) / 一月内(8–<30天)。只有前两层直接进提示词。
 const (
-	MemoryToday     = "今天"
-	MemoryRecent    = "最近"
-	MemoryEarlier   = "前不久"
-	MemoryMonthAgo  = "一月前"
-	MemoryMonthsAgo = "几月前"
-	MemoryYearAgo   = "一年前"
-	MemoryYearsAgo  = "几年前"
-	MemoryLongAgo   = "很久以前"
+	MemoryToday         = "今天"
+	MemoryRecent        = "最近"
+	MemoryWithinMonth   = "一月内"
+	MemoryMonthAgo      = "一月前"
+	MemoryMonthsAgo     = "几月前"
+	MemoryYearAgo       = "一年前"
+	MemoryYearsAgo      = "几年前"
+	MemoryLongAgo       = "很久以前"
+	legacyMemoryEarlier = "前不久"
 )
 
 var memoryTimelineOrder = []string{
-	MemoryToday, MemoryRecent, MemoryEarlier, MemoryMonthAgo,
+	MemoryToday, MemoryRecent, MemoryWithinMonth, MemoryMonthAgo,
 	MemoryMonthsAgo, MemoryYearAgo, MemoryYearsAgo, MemoryLongAgo,
 }
 
 var defaultMemoryLayerCapacity = map[string]int{
-	MemoryToday: 40, MemoryRecent: 30, MemoryEarlier: 20, MemoryMonthAgo: 15,
+	MemoryToday: 40, MemoryRecent: 30, MemoryWithinMonth: 20, MemoryMonthAgo: 15,
 	MemoryMonthsAgo: 10, MemoryYearAgo: 6, MemoryYearsAgo: 3, MemoryLongAgo: 1,
 }
 
@@ -94,11 +95,30 @@ func newMemoryTimeline(agentDir string, agent Agent) *MemoryTimeline {
 	} else if os.IsNotExist(err) {
 		m.fresh = true
 	}
+	if m.migrateLegacyEarlierLocked() {
+		m.saveLocked()
+	}
 	return m
 }
 
 func (m *MemoryTimeline) path() string {
 	return filepath.Join(m.agentDir, "entity", "memory", "timeline.json")
+}
+
+// migrateLegacyEarlierLocked folds the retired 前不久 layer into 一月内. The old
+// name was only an alias for the layer now called MemoryWithinMonth; keeping the
+// items is what matters, so both sets are merged and sorted.
+func (m *MemoryTimeline) migrateLegacyEarlierLocked() bool {
+	old, ok := m.state.Layers[legacyMemoryEarlier]
+	if !ok {
+		return false
+	}
+	delete(m.state.Layers, legacyMemoryEarlier)
+	if len(old) > 0 {
+		m.state.Layers[MemoryWithinMonth] = append(m.state.Layers[MemoryWithinMonth], old...)
+		m.sortLayerLocked(MemoryWithinMonth)
+	}
+	return true
 }
 
 func loadMemoryTimelineCapacity(agentDir string) map[string]int {
@@ -116,10 +136,16 @@ func loadMemoryTimelineCapacity(agentDir string) map[string]int {
 	if json.Unmarshal(trimBOM(b), &f) != nil {
 		return out
 	}
+	// Old configs called 一月内 by its former name. Map it only when the config
+	// still uses the legacy key; an explicit 一月内 entry below wins.
+	if v := f.LayerCapacity[legacyMemoryEarlier]; v > 0 {
+		out[MemoryWithinMonth] = v
+	}
 	for k, v := range f.LayerCapacity {
-		if v > 0 {
-			out[k] = v
+		if v <= 0 || k == legacyMemoryEarlier {
+			continue
 		}
+		out[k] = v
 	}
 	return out
 }
@@ -211,7 +237,7 @@ func memoryLayerFor(at string, now time.Time) string {
 	case days <= 7:
 		return MemoryRecent
 	case days < 30:
-		return MemoryEarlier
+		return MemoryWithinMonth
 	}
 	months := int(now.Sub(t).Hours() / 24 / 30)
 	switch {
@@ -371,7 +397,7 @@ func (m *MemoryTimeline) sortLayerLocked(name string) {
 	m.state.Layers[name] = items
 }
 
-// PromptBlock returns only the three layers the agent reads directly.
+// PromptBlock returns only the two layers the agent reads directly: 最近 then 今天.
 func (m *MemoryTimeline) PromptBlock(now time.Time) string {
 	if m == nil {
 		return ""
@@ -381,7 +407,7 @@ func (m *MemoryTimeline) PromptBlock(now time.Time) string {
 	var b strings.Builder
 	// Oldest → newest, so the prompt budget's tail truncation keeps today's
 	// clearest layer and drops the older, shorter sections first.
-	for _, name := range []string{MemoryEarlier, MemoryRecent, MemoryToday} {
+	for _, name := range []string{MemoryRecent, MemoryToday} {
 		items := m.state.Layers[name]
 		if len(items) == 0 {
 			continue
@@ -453,7 +479,7 @@ func (m *MemoryTimeline) MemStats() MemStats {
 }
 
 // Markdown is the export view of every layer. It is the same data the prompt
-// reads for the first three sections plus the recall-only older layers.
+// reads for the first two sections plus the recall-only older layers.
 func (m *MemoryTimeline) Markdown(owner string) string {
 	title := memoryExportTitle(owner)
 	if m == nil {
@@ -489,7 +515,7 @@ type MemoryRecallHit struct {
 }
 
 // RecallOlder searches only the layers the agent cannot read directly
-// (一月前 and older). The first three layers stay in the prompt itself.
+// (一月内 and older). The first two layers stay in the prompt itself.
 func (m *MemoryTimeline) RecallOlder(question string, limit int) []MemoryRecallHit {
 	if m == nil {
 		return nil
@@ -505,7 +531,7 @@ func (m *MemoryTimeline) RecallOlder(question string, limit int) []MemoryRecallH
 		score int
 	}
 	var hits []hit
-	for _, layer := range memoryTimelineOrder[3:] {
+	for _, layer := range memoryTimelineOrder[2:] {
 		for _, it := range m.state.Layers[layer] {
 			text := strings.ToLower(it.Text)
 			score := 0
@@ -521,7 +547,7 @@ func (m *MemoryTimeline) RecallOlder(question string, limit int) []MemoryRecallH
 		}
 	}
 	if len(hits) == 0 && len(terms) == 0 {
-		for _, layer := range memoryTimelineOrder[3:] {
+		for _, layer := range memoryTimelineOrder[2:] {
 			for _, it := range m.state.Layers[layer] {
 				hits = append(hits, hit{item: MemoryRecallHit{Layer: layer, At: it.At, Text: it.Text}})
 			}

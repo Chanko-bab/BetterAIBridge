@@ -14,7 +14,7 @@ func memItem(id, at, text string) MemoryTimelineItem {
 	return MemoryTimelineItem{ID: id, At: at, Text: text}
 }
 
-func TestMemoryLayerForUsesExistingMonthBuckets(t *testing.T) {
+func TestMemoryTimelineLayerForUsesExistingMonthBuckets(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local)
 	cases := []struct {
 		t    time.Time
@@ -23,8 +23,9 @@ func TestMemoryLayerForUsesExistingMonthBuckets(t *testing.T) {
 		{now, MemoryToday},
 		{now.AddDate(0, 0, -1), MemoryRecent},
 		{now.AddDate(0, 0, -7), MemoryRecent},
-		{now.AddDate(0, 0, -8), MemoryEarlier},
-		{now.AddDate(0, 0, -29), MemoryEarlier},
+		{now.AddDate(0, 0, -8), MemoryWithinMonth},
+		{now.AddDate(0, 0, -29), MemoryWithinMonth},
+		{now.Add(-30 * 24 * time.Hour), MemoryMonthAgo},
 		{now.Add(-31 * 24 * time.Hour), MemoryMonthAgo},
 		{now.Add(-60 * 24 * time.Hour), MemoryMonthsAgo},
 		{now.Add(-180 * 24 * time.Hour), MemoryYearAgo},
@@ -38,21 +39,23 @@ func TestMemoryLayerForUsesExistingMonthBuckets(t *testing.T) {
 	}
 }
 
-func TestMemoryTimelinePromptReadsOnlyFirstThreeLayers(t *testing.T) {
+func TestMemoryTimelinePromptReadsOnlyTodayAndRecent(t *testing.T) {
 	m := newMemoryTimeline(t.TempDir(), Agent{Name: "小兰"})
 	m.fresh = false
 	m.state.Layers[MemoryToday] = []MemoryTimelineItem{memItem("a", "2026-12-22 10:00", "今天的事")}
 	m.state.Layers[MemoryRecent] = []MemoryTimelineItem{memItem("b", "2026-12-20 10:00", "最近的事")}
-	m.state.Layers[MemoryEarlier] = []MemoryTimelineItem{memItem("c", "2026-12-10 10:00", "前不久的事")}
+	m.state.Layers[MemoryWithinMonth] = []MemoryTimelineItem{memItem("c", "2026-12-10 10:00", "一月内的事")}
 	m.state.Layers[MemoryMonthAgo] = []MemoryTimelineItem{memItem("d", "2026-11-01 10:00", "一月前的事")}
 	got := m.PromptBlock(time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local))
-	for _, want := range []string{"## 今天", "今天的事", "## 最近", "最近的事", "## 前不久", "前不久的事"} {
+	for _, want := range []string{"## 今天", "今天的事", "## 最近", "最近的事"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "一月前") || strings.Contains(got, "一月前的事") {
-		t.Fatalf("prompt leaked an older layer:\n%s", got)
+	for _, leaked := range []string{"一月内", "一月前"} {
+		if strings.Contains(got, leaked) {
+			t.Fatalf("prompt leaked a recall-only layer %q:\n%s", leaked, got)
+		}
 	}
 }
 
@@ -61,13 +64,13 @@ func TestMemoryTimelinePromptKeepsNewestOnBudgetTruncation(t *testing.T) {
 	m.fresh = false
 	m.state.Layers[MemoryToday] = []MemoryTimelineItem{memItem("a", "2026-12-22 10:00", strings.Repeat("今天的事", 12))}
 	m.state.Layers[MemoryRecent] = []MemoryTimelineItem{memItem("b", "2026-12-20 10:00", strings.Repeat("最近的事", 12))}
-	m.state.Layers[MemoryEarlier] = []MemoryTimelineItem{memItem("c", "2026-12-10 10:00", strings.Repeat("前不久的事", 12))}
+	m.state.Layers[MemoryWithinMonth] = []MemoryTimelineItem{memItem("c", "2026-12-10 10:00", strings.Repeat("一月内的事", 12))}
 	got := m.PromptBlock(time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local))
-	if i, j, k := strings.Index(got, "## 前不久"), strings.Index(got, "## 最近"), strings.Index(got, "## 今天"); !(i >= 0 && i < j && j < k) {
-		t.Fatalf("layer order should be oldest → newest: %d %d %d\n%s", i, j, k, got)
+	if i, j := strings.Index(got, "## 最近"), strings.Index(got, "## 今天"); !(i >= 0 && i < j) {
+		t.Fatalf("layer order should be oldest → newest: %d %d\n%s", i, j, got)
 	}
 	tail := tailRunes(got, 40)
-	if !strings.Contains(tail, "今天的事") || strings.Contains(tail, "前不久的事") {
+	if !strings.Contains(tail, "今天的事") || strings.Contains(tail, "一月内的事") {
 		t.Fatalf("tail truncation lost today instead of the oldest layer: %q", tail)
 	}
 }
@@ -119,11 +122,95 @@ func TestMemoryTimelineAgeMovesToOlderLayer(t *testing.T) {
 	if _, err := m.Reconcile(context.Background(), now); err != nil {
 		t.Fatal(err)
 	}
-	if gotTarget != MemoryEarlier {
-		t.Fatalf("target = %q, want 前不久", gotTarget)
+	if gotTarget != MemoryWithinMonth {
+		t.Fatalf("target = %q, want 一月内", gotTarget)
 	}
-	if len(m.state.Layers[MemoryToday]) != 0 || len(m.state.Layers[MemoryEarlier]) != 1 {
+	if len(m.state.Layers[MemoryToday]) != 0 || len(m.state.Layers[MemoryWithinMonth]) != 1 {
 		t.Fatalf("layers = %+v", m.state.Layers)
+	}
+}
+
+func TestMemoryTimelineLoadFoldsLegacyEarlierIntoWithinMonth(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "entity", "memory", "timeline.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacy, _ := json.Marshal(map[string]any{
+		"schema":      1,
+		"lastGraySeq": int64(12),
+		"layers": map[string]any{
+			"一月内": []MemoryTimelineItem{
+				{ID: "new-2", At: "2026-12-16 10:00", Text: "月内新事"},
+				{ID: "new-1", At: "2026-12-04 10:00", Text: "月内旧事"},
+			},
+			"前不久": []MemoryTimelineItem{
+				{ID: "old-1", At: "2026-12-10 10:00", Text: "旧名里的月内事"},
+			},
+		},
+	})
+	if err := os.WriteFile(path, legacy, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := newMemoryTimeline(dir, Agent{Name: "小兰"})
+	items := m.state.Layers[MemoryWithinMonth]
+	if len(items) != 3 {
+		t.Fatalf("一月内 = %+v, want 3 merged items", items)
+	}
+	wantOrder := []string{"new-1", "old-1", "new-2"}
+	for i, want := range wantOrder {
+		if items[i].ID != want {
+			t.Fatalf("merged order = %+v, want %v", items, wantOrder)
+		}
+	}
+	if _, ok := m.state.Layers["前不久"]; ok {
+		t.Fatalf("legacy layer still present: %+v", m.state.Layers)
+	}
+	if m.state.LastGraySeq != 12 {
+		t.Fatalf("lastGraySeq = %d, want 12", m.state.LastGraySeq)
+	}
+	// The merged state is written back, so a second load sees no legacy key.
+	onDisk, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(onDisk), "前不久") {
+		t.Fatalf("timeline file still contains legacy layer: %s", onDisk)
+	}
+	m2 := newMemoryTimeline(dir, Agent{Name: "小兰"})
+	if len(m2.state.Layers[MemoryWithinMonth]) != 3 {
+		t.Fatalf("reloaded 一月内 = %+v", m2.state.Layers[MemoryWithinMonth])
+	}
+}
+
+func TestMemoryTimelineCapacityFoldsLegacyEarlierKey(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "entity", "config", "memory.json")
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeCfg := func(capacity map[string]int) {
+		raw, _ := json.Marshal(map[string]any{"layerCapacity": capacity})
+		if err := os.WriteFile(cfgPath, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeCfg(map[string]int{"前不久": 7, "最近": 2})
+	m := newMemoryTimeline(dir, Agent{Name: "小兰"})
+	if m.capacity[MemoryWithinMonth] != 7 || m.capacity[MemoryRecent] != 2 {
+		t.Fatalf("legacy capacity was not folded into 一月内: %+v", m.capacity)
+	}
+	if m.capacity[MemoryToday] != defaultMemoryLayerCapacity[MemoryToday] {
+		t.Fatalf("unrelated default capacity lost: %+v", m.capacity)
+	}
+	if _, ok := m.capacity["前不久"]; ok {
+		t.Fatalf("legacy capacity key still present: %+v", m.capacity)
+	}
+	// If both names are present, the explicit new key wins; the old key is ignored.
+	writeCfg(map[string]int{"前不久": 7, "一月内": 4})
+	m2 := newMemoryTimeline(dir, Agent{Name: "小兰"})
+	if m2.capacity[MemoryWithinMonth] != 4 {
+		t.Fatalf("explicit 一月内 capacity = %d, want 4", m2.capacity[MemoryWithinMonth])
 	}
 }
 
@@ -198,7 +285,7 @@ func TestMemoryTimelineCapacityConfigAndCascade(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local)
 	m := newMemoryTimeline(dir, Agent{Name: "小兰"})
-	if m.capacity[MemoryToday] != 1 || m.capacity[MemoryRecent] != 1 || m.capacity[MemoryEarlier] != defaultMemoryLayerCapacity[MemoryEarlier] {
+	if m.capacity[MemoryToday] != 1 || m.capacity[MemoryRecent] != 1 || m.capacity[MemoryWithinMonth] != defaultMemoryLayerCapacity[MemoryWithinMonth] {
 		t.Fatalf("capacity config = %+v", m.capacity)
 	}
 	m.fresh = false
@@ -215,7 +302,7 @@ func TestMemoryTimelineCapacityConfigAndCascade(t *testing.T) {
 	if _, err := m.Reconcile(context.Background(), now); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(targets, ",") != MemoryRecent+","+MemoryEarlier {
+	if strings.Join(targets, ",") != MemoryRecent+","+MemoryWithinMonth {
 		t.Fatalf("cascade targets = %v", targets)
 	}
 	if got := m.state.Layers[MemoryToday]; len(got) != 1 || !strings.Contains(got[0].Text, "今天二") {
@@ -224,8 +311,8 @@ func TestMemoryTimelineCapacityConfigAndCascade(t *testing.T) {
 	if got := m.state.Layers[MemoryRecent]; len(got) != 1 || !strings.Contains(got[0].Text, "压:今天一") {
 		t.Fatalf("recent = %+v", got)
 	}
-	if got := m.state.Layers[MemoryEarlier]; len(got) != 1 || !strings.Contains(got[0].Text, "压:最近旧") {
-		t.Fatalf("earlier = %+v", got)
+	if got := m.state.Layers[MemoryWithinMonth]; len(got) != 1 || !strings.Contains(got[0].Text, "压:最近旧") {
+		t.Fatalf("within-month = %+v", got)
 	}
 }
 
@@ -272,7 +359,7 @@ func TestMemoryTimelineCaptureGoesOnlyToToday(t *testing.T) {
 
 // Full path: greyed chat events enter 今天; a full 今天 layer calls the brain
 // branch once and puts the compressed segment into 最近, without a second path.
-func TestKernelMemoryTickCompressesOverflowIntoRecent(t *testing.T) {
+func TestMemoryTimelineKernelTickCompressesOverflowIntoRecent(t *testing.T) {
 	k, cap := newToolTestKernel(t, chatTextResponse("- 她把两件小事收成了一句"))
 	k.memTimeline.mu.Lock()
 	k.memTimeline.capacity[MemoryToday] = 1

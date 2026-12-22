@@ -56,8 +56,8 @@ const loadMemory = async (): Promise<void> => {
             .reduce((n, name) => n + Number(counts[name] || 0), 0);
         const layerCards: [string, string, string][] = [
             ["今天", `${counts["今天"] ?? 0} 条`, "直接读"],
-            ["最近", `${counts["最近"] ?? 0} 条`, "今天之前的 7 天"],
-            ["前不久", `${counts["前不久"] ?? 0} 条`, "更早、不到 30 天"],
+            ["最近", `${counts["最近"] ?? 0} 条`, "今天之前的 7 天 · 直接读"],
+            ["一月内", `${counts["一月内"] ?? 0} 条`, "8–<30 天 · 只有回忆能查"],
             ["一月前及更早", `${older} 条`, "只有回忆能查"],
         ];
         stats.innerHTML =
