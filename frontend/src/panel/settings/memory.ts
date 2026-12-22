@@ -46,7 +46,7 @@ const loadMemory = async (): Promise<void> => {
         const s = info.stats || ({} as MemoryStatsView["stats"]);
         const l = info.layers || ({} as NonNullable<MemoryStatsView["layers"]>);
         const rows: [string, string][] = [
-            ["天数", `${s.files ?? 0} 天`],
+            ["层数", `${s.files ?? 0} 层`],
             ["行数", `${s.lines ?? 0} 行`],
             ["大小", fmtBytes(Number(s.bytes || 0))],
             ["范围", s.oldestDay ? `${s.oldestDay} → ${s.newestDay}` : "还没有记忆"],

@@ -124,7 +124,6 @@ type Kernel struct {
 	// lastUserEvent is the id of the turn's user line, so the reply can cite
 	// what it answers instead of floating free on the timeline.
 	lastUserEvent string
-	small         *SmallBrain
 	drives        *Drives
 
 	// recallGate 缓存「这句话要不要回忆」的小脑判断，避免重复调用。
@@ -205,7 +204,6 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 		hub:          hub,
 		mem:          NewMemStore(agentDir),
 		memLayers:    NewMemLayers(agentDir),
-		small:        NewSmallBrain(agentDir),
 		drives:       NewDrives(agentDir),
 		brainEval:    NewBraEval(agentDir),
 		recallGate:   newRecallGate(),
@@ -936,13 +934,17 @@ func (k *Kernel) FoldMemoryNow() (int, error) {
 	return k.tickMemory(time.Now())
 }
 
-// DigestMemory runs one small-brain digest right now. It only reads memory
-// files and writes a new summary; chat and the main model are not involved.
+// DigestMemory is the manual CLI entry for the same timeline tick. It captures
+// new grey write events and runs the single capacity/age check.
 func (k *Kernel) DigestMemory(ctx context.Context) (SmallBrainResult, error) {
-	if k.small == nil {
-		return SmallBrainResult{Skipped: true, Reason: "没有小脑"}, nil
+	n, err := k.tickMemory(time.Now())
+	if err != nil {
+		return SmallBrainResult{}, err
 	}
-	return k.small.Run(ctx)
+	if n == 0 {
+		return SmallBrainResult{Skipped: true, Reason: "还没有到容量的记忆"}, nil
+	}
+	return SmallBrainResult{Digest: fmt.Sprintf("已处理 %d 条", n), Bytes: int64(n), Files: []string{"timeline"}}, nil
 }
 
 // Old 450k SmallBrain daily digest is retired. Time layers are compressed only

@@ -136,7 +136,7 @@ export const showSettingsDetail = async (ctx: PanelCtx, reload: () => void): Pro
             <section class="detail-band mem-band">
                 <div class="band-head"><h3>记忆</h3></div>
                 <p class="mem-line">
-                    <b>${Number(stats.files || 0)} 天</b>
+                    <b>${Number(stats.files || 0)} 层</b>
                     <span>${Number(stats.lines || 0)} 行</span>
                     <span>${fmtBytes(Number(stats.bytes || 0))}</span>
                     <span>${esc(String(stats.oldestDay || "—"))} → ${esc(String(stats.newestDay || "—"))}</span>
