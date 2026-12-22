@@ -636,12 +636,14 @@ func (s *AppService) hubLogAll(limit int, cutoff time.Time) []map[string]any {
 
 func hubLogItem(who Agent, e HubEvent) map[string]any {
 	return map[string]any{
+		"id":         e.ID,
 		"seq":        e.Seq,
 		"at":         e.At,
 		"project":    e.Project,
 		"function":   e.Function,
 		"actor":      slotLabel(who, e.Actor),
 		"role":       e.Actor,
+		"line":       e.LineWith(who),
 		"text":       e.Text,
 		"summary":    e.Summary,
 		"intent":     e.Intent,

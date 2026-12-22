@@ -1391,6 +1391,8 @@ body[data-theme="dark"] .dlg-body{background:rgba(22,30,42,.95)}
 .hub-line:hover { background: rgba(31, 45, 70, .05); }
 /* 调试行（基质数值等）只给人排查用：可以看见，但不该和「想法」同等醒目□*/
 .hub-line.hub-debug { opacity: .55; }
+/* 退出信息统筹上下文的条目就在同一条日志里自动变灰；仍可读，不删记录。 */
+.hub-line.is-gray { color: var(--muted); opacity: .62; }
 .hub-line .hub-fn-off { color: #8a8f98; }
 .hub-log-note { margin-top: 8px; font-size: 11px; }
 body[data-theme="dark"] .hub-log { background: rgba(255, 255, 255, .05); }

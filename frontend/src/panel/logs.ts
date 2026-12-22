@@ -81,12 +81,29 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
 
     // ---- 信息统筹日志：用户可读的全部事件（active 与灰态都在这里，不只灰态） ----
     type HubRow = {
-        seq: number; at: string; project: string; function: string; actor: string; role?: string; text: string; summary?: string;
+        id?: string; seq: number; at: string; project: string; function: string; actor: string; role?: string; text: string; summary?: string; line?: string;
         intent: string; references?: string[]; memory: string; visibility: string; importance: number; knowledge: string;
+    };
+    type GrayRow = {
+        event?: {id?: string; seq?: number};
+        grayReason?: string; grayAt?: string; graySeq?: number; bucket?: string;
     };
     const hubLog = document.getElementById("hub-log")!;
     const hubSearch = document.getElementById("hub-search") as HTMLInputElement;
     let hubRows: HubRow[] = [];
+    const grayByKey = new Map<string, GrayRow>();
+    const eventKey = (id: string | undefined, seq: number | undefined): string => {
+        const cleanID = (id || "").trim();
+        return cleanID ? `id:${cleanID}` : `seq:${seq ?? ""}`;
+    };
+    const rebuildGrayMap = (rows: GrayRow[]): void => {
+        grayByKey.clear();
+        for (const row of rows) {
+            const ev = row.event || {};
+            grayByKey.set(eventKey(ev.id, ev.seq), row);
+            if (ev.seq != null) grayByKey.set(`seq:${ev.seq}`, row);
+        }
+    };
     const intentLabel = (i: string) => i === "reply" ? "回复" : i === "hint" ? "提示" : i === "call" ? "调用" : i || "回复";
     const memoryLabel = (m: string) => m === "write" ? "写记忆" : m === "digest" ? "只归档" : "内部";
     // 日志只写规范行：[日期][时间][项目][功能][对象]：事件；其余字段只进悬停。
@@ -116,19 +133,23 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
         const offPrompt = r.visibility === "debug" || fn === "仪表";
         const fnMark = offPrompt ? `<span class="hub-fn-off">${esc(fn)}</span>` : esc(fn);
         const head = `[${date}][${clock}][${r.project}][${fnMark}][${r.actor}]`;
+        const gray = grayByKey.get(eventKey(r.id, r.seq));
         const meta = JSON.stringify({
-            seq: r.seq, at: r.at, role: r.role || "", intent: r.intent, memory: r.memory,
+            id: r.id || "", seq: r.seq, at: r.at, role: r.role || "", intent: r.intent, memory: r.memory,
             knowledge: r.knowledge, importance: r.importance, summary: r.summary || "",
             visibility: r.visibility, references: r.references || [],
+            gray: !!gray, grayReason: gray?.grayReason || "", grayAt: gray?.grayAt || "",
+            graySeq: gray?.graySeq || 0, bucket: gray?.bucket || "",
         });
-        // 调试行是仪器读数：照旧显示，但压暗，和「想法」区分开。
-        const cls = offPrompt ? "hub-line hub-debug" : "hub-line";
-        return `<div class="${cls}" title="${esc(meta)}">${esc(head)}：${esc(text)}</div>`;
+        // 调试行是仪器读数：照旧显示，但压暗；退出上下文的条目也直接在这条日志上变灰。
+        const cls = ["hub-line", offPrompt ? "hub-debug" : "", gray ? "is-gray" : ""].filter(Boolean).join(" ");
+        const content = (r.line || "").trim() || `${head}：${text}`;
+        return `<div class="${cls}" title="${esc(meta)}">${esc(content)}</div>`;
     };
     const paintHub = () => {
         const q = hubSearch.value.trim().toLowerCase();
         const shown = hubRows.filter((r) => !q
-            || (`${r.at} ${r.project} ${r.function} ${r.actor} ${r.text}`).toLowerCase().includes(q));
+            || (`${r.at} ${r.project} ${r.function} ${r.actor} ${r.text} ${r.line || ""}`).toLowerCase().includes(q));
         const atBottom = hubLog.scrollHeight - hubLog.scrollTop - hubLog.clientHeight < 24;
         const keepTop = hubLog.scrollTop;
         if (!shown.length) {
@@ -142,6 +163,13 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
     const loadHub = async () => {
         try {
             hubRows = await AppService.HubLog(1000, 3) as unknown as HubRow[];
+            try {
+                const gray = await AppService.InfoGrayLog() as unknown as GrayRow[] | null;
+                rebuildGrayMap(Array.isArray(gray) ? gray : []);
+            } catch {
+                // 选择器模式或内核尚未起时只显示日志本体，不把整页拖垮。
+                rebuildGrayMap([]);
+            }
             paintHub();
         } catch (err) {
             hubLog.innerHTML = `<p class="muted">${esc(errText(err))}</p>`;

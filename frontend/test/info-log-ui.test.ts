@@ -52,9 +52,11 @@ describe("信息统筹 · 上下文设置行", () => {
 describe("信息统筹日志页接线", () => {
     const logs = readSrc("panel/logs.ts");
 
-    it("恢复并保留『信息统筹日志』：读取全部事件，不用灰态日志替代原日志页", () => {
+    it("恢复并保留『信息统筹日志』：读取全部事件，退出上下文的条目在同一条日志里变灰", () => {
         expect(logs).toContain("信息统筹日志");
         expect(logs).toContain("AppService.HubLog(1000, 3)");
+        expect(logs).toContain("AppService.InfoGrayLog()");
+        expect(logs).toContain("is-gray");
         expect(logs).toContain("AppService.InfoContextSettings()");
         expect(logs).toContain("AppService.SetInfoContext(");
         expect(logs).not.toContain("InfoGrayTree");
@@ -83,6 +85,7 @@ describe("信息统筹日志页接线", () => {
         for (const cls of [".info-context-row", ".info-context-list", ".info-context-name"]) {
             expect(css).toContain(cls);
         }
+        expect(css).toContain(".hub-line.is-gray");
         expect(css).toContain("body[data-theme=\"dark\"] .info-context-row");
     });
 
@@ -103,6 +106,7 @@ describe("信息统筹日志页接线", () => {
         for (const fn of ["InfoContextSettings", "SetInfoContext", "HubLog"]) {
             expect(go, fn).toContain(`func (s *AppService) ${fn}(`);
         }
+        expect(go).toContain('"line":       e.LineWith(who)');
         expect(readRoot("info.go")).toContain("func (s *InfoStore) SetLocalRule(");
     });
 });
