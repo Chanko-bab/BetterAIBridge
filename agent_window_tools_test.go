@@ -204,3 +204,26 @@ func TestChatWindowToolCanSpeakFromAnotherWindow(t *testing.T) {
 		t.Fatalf("chat window tool did not queue the bubble: %#v", pending)
 	}
 }
+
+// A module-window turn may choose to stay silent in that window: empty model
+// output is not an error and fabricates no [功能][我] row.
+func TestModuleReplyMayChooseSilence(t *testing.T) {
+	k, _ := newToolTestKernel(t)
+	payload := map[string]any{
+		"project": "演示", "function": "msg", "window": "演示群", "instance": "msg:g1",
+		"capabilities": []string{"replyable"},
+		"events":       []map[string]string{{"id": "e1", "actor": "张三", "text": "在吗"}},
+	}
+	raw, _ := json.Marshal(payload)
+	req := httptest.NewRequest(http.MethodPost, "/v1/modules/reply", strings.NewReader(string(raw)))
+	rec := httptest.NewRecorder()
+	k.handleModuleReply(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"skipped":true`) {
+		t.Fatalf("silent module reply = %d %s", rec.Code, rec.Body.String())
+	}
+	for _, e := range k.info.ActiveEntries() {
+		if e.Function == "演示群" && e.Actor == ActorAgent {
+			t.Fatalf("silence fabricated a module reply: %+v", e)
+		}
+	}
+}

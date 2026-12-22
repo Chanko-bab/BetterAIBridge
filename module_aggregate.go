@@ -61,7 +61,7 @@ func (s *Store) aggState() map[aggKey]*aggBatch {
 // enqueueModuleEvent 把一条已落 hub 的事件放进聚合窗口。
 // hubID 为空时不参与回复，只当记录。member 是收件成员，replyTo 是回执去向
 // （host 只留宿主场景、module 回传模组，缺省 module）。
-func (s *Store) enqueueModuleEvent(moduleID, moduleName, function, instance, hubID, actor, text, intent string, importance int, member, replyTo, window string) {
+func (s *Store) enqueueModuleEvent(moduleID, moduleName, function, instance, hubID, actor, text, intent string, importance int, member, replyTo, window, object string) {
 	if strings.TrimSpace(hubID) == "" || text == "" {
 		return
 	}
@@ -84,7 +84,11 @@ func (s *Store) enqueueModuleEvent(moduleID, moduleName, function, instance, hub
 	if strings.TrimSpace(b.window) == "" {
 		b.window = window
 	}
-	b.events = append(b.events, aggEvent{ID: hubID, Actor: actor, Text: text})
+	aggActor := actor
+	if strings.TrimSpace(object) != "" {
+		aggActor = strings.TrimSpace(object)
+	}
+	b.events = append(b.events, aggEvent{ID: hubID, Actor: aggActor, Text: text})
 	if b.timer == nil {
 		batch := b
 		b.timer = time.AfterFunc(time.Duration(aggWindow)*time.Millisecond, func() { s.flushAggregate(batch) })

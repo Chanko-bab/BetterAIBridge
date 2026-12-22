@@ -109,8 +109,8 @@ func TestAggregateBucketPerMember(t *testing.T) {
 	st.SetKernelAgent(a.Slug)
 	seedDispatchPack(t, st, "rt-mem", "shared-coexist", "", []string{a.Slug, b.Slug})
 
-	st.enqueueModuleEvent("rt-mem", "演示 PBAB", "msg", "msg:g1", "h1", ActorUser, "给阿渺的话", "", 5, b.Slug, "module", "演示群")
-	st.enqueueModuleEvent("rt-mem", "演示 PBAB", "msg", "msg:g1", "h2", ActorUser, "给小兰的话", "", 5, a.Slug, "module", "演示群")
+	st.enqueueModuleEvent("rt-mem", "演示 PBAB", "msg", "msg:g1", "h1", ActorUser, "给阿渺的话", "", 5, b.Slug, "module", "演示群", "")
+	st.enqueueModuleEvent("rt-mem", "演示 PBAB", "msg", "msg:g1", "h2", ActorUser, "给小兰的话", "", 5, a.Slug, "module", "演示群", "")
 
 	deadline := time.Now().Add(3 * time.Second)
 	for len(bodies()) < 2 && time.Now().Before(deadline) {

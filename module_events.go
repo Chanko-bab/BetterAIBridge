@@ -306,7 +306,7 @@ func (s *Store) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 				memberForBatch = delivered[0]
 			}
 		}
-		s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance, memberForBatch, replyTo, moduleWindowLabel(inst))
+		s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance, memberForBatch, replyTo, moduleWindowLabel(inst), strings.TrimSpace(req.Object))
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -13,6 +13,10 @@ import (
 	"time"
 )
 
+// errEmptyChatResponse means the model returned neither prose nor a tool call.
+// Chat reports it; a module-window turn may treat it as choosing not to reply.
+var errEmptyChatResponse = errors.New("模型返回了空回复")
+
 // chatModelTimeout bounds one main-chat (or tool-enabled) model call. The same
 // value is used for the HTTP client and the request context.
 const chatModelTimeout = 60 * time.Second
@@ -210,7 +214,7 @@ func callChatCompletionWithToolsAndTrigger(ctx context.Context, cfg KernelConfig
 		})
 	}
 	if out.Content == "" && len(out.ToolCalls) == 0 {
-		return zero, errors.New("模型返回了空回复")
+		return zero, errEmptyChatResponse
 	}
 	return out, nil
 }

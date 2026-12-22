@@ -1694,6 +1694,11 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := callChatCompletionWithToolsAndTrigger(ctx, cfg, system, k.agentToolDefs(), moduleReplyUserTrigger)
 	if err != nil {
+		if errors.Is(err, errEmptyChatResponse) {
+			// Keeping silent in the current window is allowed.
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": "", "id": "", "refs": len(refs), "skipped": true})
+			return
+		}
 		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
