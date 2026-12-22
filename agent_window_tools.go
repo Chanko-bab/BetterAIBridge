@@ -83,7 +83,6 @@ func moduleWindowToolDefinition(t moduleWindowTarget) map[string]any {
 	if strings.TrimSpace(t.Prompt) != "" {
 		desc += " 功能提示：" + t.Prompt
 	}
-	desc += " 调用只把这条消息发到这个窗口，不会顶替你当前窗口的正文回复；当前窗口也可以不回复。"
 	return map[string]any{
 		"type": "function",
 		"function": map[string]any{

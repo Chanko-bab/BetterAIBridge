@@ -170,6 +170,47 @@ func TestEvaluateRoundWritesEmotionWhenWired(t *testing.T) {
 	}
 }
 
+// One brain-eval judgement writes one inner-thought row (思考). The same line
+// must not also be copied into [直觉] — that was the 21:22 duplicate BUG.
+func TestEvaluateRoundWritesThoughtOnce(t *testing.T) {
+	const line = "主人肯开口，我答得清楚，这样就够了。"
+	k, _ := newToolTestKernel(t, chatTextResponse(`{"changes":{},"reason":1,"why":"主人主动搭话，问时间答清","line":"`+line+`"}`))
+	k.EnableBrainEval(true)
+	k.record(HubEvent{
+		At: time.Now().Format("2006-01-02 15:04"), Function: FuncChat,
+		Actor: ActorUser, Text: "现在什么时候",
+	})
+	k.evaluateRound("round", []string{"[阿辰]：现在什么时候", "[我]：九点二十二分。"})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		found := false
+		for _, e := range k.hub.Recent(20) {
+			if e.Function == FuncBrain && e.Text == line {
+				found = true
+			}
+		}
+		if found {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	brainRows, intuitionRows := 0, 0
+	for _, e := range k.hub.Recent(20) {
+		if e.Text != line {
+			continue
+		}
+		switch e.Function {
+		case FuncBrain:
+			brainRows++
+		case FuncSmallBrain:
+			intuitionRows++
+		}
+	}
+	if brainRows != 1 || intuitionRows != 0 {
+		t.Fatalf("same inner line must appear once under 思考 and never under 直觉: brain=%d intuition=%d", brainRows, intuitionRows)
+	}
+}
+
 func TestBraEvalRecordWritesLedger(t *testing.T) {
 	dir := t.TempDir()
 	b := NewBraEval(dir)

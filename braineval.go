@@ -756,17 +756,9 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 			thought = braEvalThought(res.Why)
 		}
 		summary := braEvalSummaryLine(res)
-		if thought != "" {
-			// 直觉：这轮判断的闪念本身落一条，供「直觉」格子在日志里可见。
-			k.record(HubEvent{
-				At: now.Format("2006-01-02 15:04"), Function: FuncSmallBrain, Actor: ActorAgent,
-				Text: trimRunes(thought, 80), Intent: IntentHint, Memory: MemorySkip,
-				Cooldown: "intuition:round", Source: "intuition",
-			})
-		}
 		if thought != "" || summary != "" {
-			// 正文只放内心话：不带括号、不带前缀。情绪数值只留在 Summary，
-			// 供悬停排查，不进正文，也不进提示词。
+			// 一条事件同时承载档位与内心话：正文只放内心话，档位只留在 Summary。
+			// 不要再把同一句 line 另写成 [直觉]；那是同一条判断的重复。
 			text := thought
 			k.record(HubEvent{
 				At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,

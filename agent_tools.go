@@ -136,10 +136,8 @@ func chatToolDefinition() map[string]any {
 	return map[string]any{
 		"type": "function",
 		"function": map[string]any{
-			"name": toolNameChat,
-			"description": "在本地 [对话] 窗口说一句话。用于你正在别的窗口（身体或模块会话窗口）时，主动回到 [对话] 里对用户说话；" +
-				"如果你当前本来就在 [对话] 窗口，直接用正文回复即可，不要调用本工具来重复说话。" +
-				"调用只把话发到 [对话] 窗口，不会顶替你在当前窗口的正文回复；当前窗口也可以不回。",
+			"name":        toolNameChat,
+			"description": "回到本地 [对话] 窗口对用户说一句话。你不在 [对话] 窗口、但想对用户说话时用它；已经在 [对话] 里就直接用正文说。",
 			"parameters": map[string]any{
 				"type": "object",
 				"properties": map[string]any{

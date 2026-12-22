@@ -595,14 +595,7 @@ func (k *Kernel) chatInWindow(ctx context.Context, target chatWindowTarget, text
 	k.applyBodyConditionToPrompt(&prompt)
 	replyFunc := target.Function
 	if target.DirectReply {
-		prompt.System += "\n\n# 当前会话窗口\n" +
-			fmt.Sprintf("你正在「%s」的「%s」这个会话窗口里收到消息。", target.Project, target.Function) +
-			"你的正文回复会记到当前这个 [功能] 窗口；调用其它窗口的工具则把话发到那个窗口。\n" +
-			"当前窗口有消息不要求你一定在这里说话；你也可以只在别的窗口发言。\n"
-	} else {
-		prompt.System += "\n\n# 当前会话窗口\n" +
-			"你正在本地 [对话] 窗口里收到消息。正文回复会记到 [对话] 窗口；不要在 [对话] 里再调用 chat 工具重复说话；" +
-			"要主动去别的窗口，可以调用那个窗口的工具。当前窗口也可以不回。\n"
+		prompt.System += "\n\n你现在在「" + target.Project + "」的「" + target.Function + "」里说话。"
 	}
 	if target.PersistLocal {
 		k.persistMessage(userMessage)
@@ -1608,7 +1601,7 @@ func moduleReplySystem(base, project, window, description, prompt string, events
 	var b strings.Builder
 	b.WriteString(base)
 	b.WriteString("\n\n# 你在一个外部功能里回话\n")
-	fmt.Fprintf(&b, "你正在「%s」的「%s」这个会话窗口里说话。\n", project, window)
+	fmt.Fprintf(&b, "你正在「%s」的「%s」里说话。\n", project, window)
 	if description != "" {
 		b.WriteString("这个功能是：" + description + "\n")
 	}
@@ -1619,9 +1612,8 @@ func moduleReplySystem(base, project, window, description, prompt string, events
 	for i, e := range events {
 		fmt.Fprintf(&b, "%d. [%s] %s\n", i+1, e.Actor, e.Text)
 	}
-	b.WriteString("\n要求：在这个窗口说话时只回一句，把这一批当成一件事来答；不要复述事件编号或时间戳；" +
-		"不要解释你在做什么；不要输出角色名或方括号标签。" +
-		"这一批也可以不在这里回：可以调用别的窗口工具把话发过去，或者这次保持沉默。\n")
+	b.WriteString("\n要求：只回一句，把这一批当成一件事来答；不要复述事件编号或时间戳；" +
+		"不要解释你在做什么；不要输出角色名或方括号标签。\n")
 	return b.String()
 }
 
@@ -1676,11 +1668,9 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 	system := k.system
 	k.mu.Unlock()
 	system = moduleReplySystem(system, project, window, body.Description, body.Prompt, body.Events)
-	// The whole point of multiple windows is one aggregated information hub:
-	// a reply in any window must see the same unified context as every other.
 	if k.info != nil {
 		if contextText, n := k.info.ContextText(agent); n > 0 && strings.TrimSpace(contextText) != "" {
-			system += "\n\n# 信息统筹记录（全部功能窗口的统一上下文）\n" + contextText
+			system += "\n\n# 信息统筹记录\n" + contextText
 		}
 	}
 
