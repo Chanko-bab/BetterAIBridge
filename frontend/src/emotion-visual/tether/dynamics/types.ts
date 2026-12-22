@@ -11,7 +11,8 @@ export type DriverKind = "breath" | "blink" | "gaze" | "weight" | "idle";
 
 export const DRIVER_CHANNELS: Record<DriverKind, string[]> = {
   breath: ["value"],
-  blink: ["value"],
+  // value = 闭合强度指令（0..2.5，>1 为强调闭眼）；smile = 笑眼通道（0..1，仅表演档会输出非零）
+  blink: ["value", "smile"],
   gaze: ["x", "y"],
   weight: ["value"],
   idle: ["bodyX", "bodyY", "captureDepth", "blink"],
@@ -32,6 +33,131 @@ export interface BlinkDriverConfig {
   durationMs: number;
   doubleProb: number;
   amp: number;
+}
+
+/**
+ * 情绪/语音响应配置：value = clamp(base + Σ coef × 输入, min, max)。
+ * 输入为 0..1 的 arousal / speaking / speech 与 -1..1 的 energy / tension / warmth / low / dominance。
+ * 省略的系数按 0；min 缺省 0.2，max 缺省 2.5。
+ */
+export interface MoodResponseConfig {
+  base: number;
+  arousal?: number;
+  energy?: number;
+  tension?: number;
+  warmth?: number;
+  low?: number;
+  dominance?: number;
+  /** 语音能量 0..1（TTS / 预览说话中）。 */
+  speech?: number;
+  /** 是否正在说话 0..1。 */
+  speaking?: number;
+  min?: number;
+  max?: number;
+}
+
+/** 眨眼波形：blink=直线闭合再睁开；soft=缓起缓落的轻波；squint=快压、保持、缓放。 */
+export type BlinkShape = "blink" | "soft" | "squint";
+
+/**
+ * 单个眨眼层（常驻微动层 / 偶发大强调层各自一份）。
+ * 两次动作的间隔、时长、幅度、保持、连眨概率、波形与情绪响应全部独立配置。
+ */
+export interface BlinkLayerConfig {
+  /** 上一动作结束到下一动作开始的间隔（秒，绝对区间；旧档位标量不再二次相乘）。 */
+  interval: [number, number];
+  /** 单次动作总时长（毫秒）。 */
+  durationMs: [number, number];
+  /**
+   * 闭眼/眯眼闭合强度范围（乘 profile.amplitude 与 gain 后作为 driver:blink.value 输出，夹到 2.5）。
+   * 微动层通常 0.1–0.5；强调层可 > 1，用较高原始强度穿过软预算，使眼线真正接近全闭。
+   */
+  amp: [number, number];
+  /** 动作结束后再接一次同层眨眼的概率；省略 0。 */
+  doubleProb?: number;
+  /** 连眨前的等待（毫秒）；省略 120（沿用旧连眨）。 */
+  doubleDelayMs?: number;
+  /** 首次动作前等待 = interval × 该倍率；省略 0.6（沿用旧实现）。 */
+  firstDelay?: number;
+  /** 闭眼峰值保持（毫秒，运行时夹到总时长的 60%）；省略 0。 */
+  holdMs?: [number, number];
+  /** 非保持段中“闭合/下压”占比；省略 0.35（沿用旧眨眼形状）。 */
+  closeRatio?: number;
+  /** 波形；省略 blink。 */
+  shape?: BlinkShape;
+  /** 节奏倍率（>1 更快）；省略 1。 */
+  pace?: MoodResponseConfig;
+  /** 幅度倍率；省略 1。 */
+  gain?: MoodResponseConfig;
+}
+
+/** 档位眨眼配方：至少提供一层；有 performance.blink 后不再走旧单层眨眼。 */
+export interface BlinkProfileConfig {
+  micro?: BlinkLayerConfig;
+  macro?: BlinkLayerConfig;
+}
+
+/** 笑眼层（主播档）：缓慢抬起/保持/回落的笑眼驱动；省略则该档不输出 smile 通道。 */
+export interface SmileLayerConfig {
+  interval: [number, number];
+  amp: [number, number];
+  riseMs: [number, number];
+  holdMs: [number, number];
+  fallMs: [number, number];
+  firstDelay?: number;
+  pace?: MoodResponseConfig;
+  gain?: MoodResponseConfig;
+}
+
+/** 头部常驻微动单轴：正弦微摆的振幅范围与周期范围。 */
+export interface HeadMicroAxisConfig {
+  /** 归一化 DOF 振幅范围。 */
+  amp: [number, number];
+  /** 周期范围（秒）。 */
+  period: [number, number];
+}
+
+export interface HeadMicroConfig {
+  x?: HeadMicroAxisConfig;
+  y?: HeadMicroAxisConfig;
+}
+
+/**
+ * 偶发头部强调动作：按权重随机选 x（偏头/回正）、y（点头/仰头）、tilt（歪头），
+ * 缓起 → 保持 → 缓落，再回到常驻微动。
+ */
+export interface HeadEmphasisConfig {
+  interval: [number, number];
+  /** 头部 x/y 强调峰值范围（归一化 DOF，方向随机）。 */
+  amp: [number, number];
+  riseMs: [number, number];
+  holdMs: [number, number];
+  fallMs: [number, number];
+  /** 三类手势概率，和为 1。 */
+  gestures: { x: number; y: number; tilt: number };
+  /** 歪头峰值范围（归一化 CaptureLine.tilt）；省略时用 amp。 */
+  tiltAmp?: [number, number];
+  firstDelay?: number;
+}
+
+/**
+ * 头部表演层：常驻微动 + 偶发强调，两者独立配置；省略则该档不产生额外头部节律
+ * （只保留 MotionChain 原有的视线/重心链）。
+ */
+export interface HeadPerformanceConfig {
+  micro?: HeadMicroConfig;
+  emphasis?: HeadEmphasisConfig;
+  /** 表演跟随：头部 x → CaptureLine.x、头部 y → CaptureLine.depth；系数 0..1，缺省 0。 */
+  follow?: { captureX?: number; captureDepth?: number };
+  /** 表演层的情绪/语音响应：amp 乘微动与强调振幅，pace 乘节奏（>1 更快）。 */
+  reactivity?: { amp?: MoodResponseConfig; pace?: MoodResponseConfig };
+}
+
+/** 每档独立的表演配方；整体省略 = 该档完全沿用旧常驻驱动与旧 MotionChain 行为。 */
+export interface PerformanceProfileConfig {
+  blink?: BlinkProfileConfig;
+  head?: HeadPerformanceConfig;
+  smile?: SmileLayerConfig;
 }
 
 export interface GazeDriverConfig {
@@ -181,7 +307,7 @@ export interface ProfileConfig {
   amplitude: number;
   /** 呼吸周期倍率（>1 更慢）。 */
   breathPeriod: number;
-  /** 眨眼间隔倍率（>1 更稀）。 */
+  /** 眨眼间隔倍率（>1 更稀）；仅在档位未提供 performance.blink 的旧单层眨眼里生效。 */
   blinkInterval: number;
   gazeActivity: number;
   weight: number;
@@ -197,6 +323,11 @@ export interface ProfileConfig {
   idle?: number;
   /** 常驻摆动周期倍率（>1 更慢）；省略按 1。 */
   idlePeriod?: number;
+  /**
+   * 本档表演配方（分层眨眼 / 头部节律 / 笑眼）；省略 = 沿用旧单层眨眼与旧 MotionChain 行为。
+   * 旧配置没有该字段时完全兼容；三档可各自给出不同形状、节奏与层次，而不是共享标量。
+   */
+  performance?: PerformanceProfileConfig;
 }
 
 export interface DynamicsConfig {
@@ -223,6 +354,10 @@ export interface DynamicsMods {
   warmth?: number;
   low?: number;
   dominance?: number;
+  /** 语音能量 0..1（TTS / 预览说话）；缺省 0。仅表演层（主播档等）可调。 */
+  speech?: number;
+  /** 是否正在说话 0..1；缺省 0。 */
+  speaking?: number;
 }
 
 /** 头线允许带单轴范围（归一化 DOF 空间）。 */
@@ -244,7 +379,7 @@ export interface DynamicsInput {
   authority?: Record<string, number>;
   profile?: ProfileName;
   mods?: DynamicsMods;
-  /** 是否采样常驻驱动（呼吸/眨眼/视线/重心）；false 时驱动按 0 记，不推进相位。缺省 true。 */
+  /** 是否采样常驻驱动（呼吸/眨眼/视线/重心）与头部表演层；false 时按 0 记、不推进相位。缺省 true。 */
   drivers?: boolean;
   /** 运动链整体增益（0..2），缺省 1；来自当前动态形的 motion.chainGain。 */
   motionChainGain?: number;

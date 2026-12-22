@@ -86,7 +86,9 @@ export class DynamicsLayer {
     this.drivers = createDrivers(config.drivers, this.seed);
     this.edges = compileCouplings(config.couplings, config.drivers);
     this.gazeChain = config.gazeChain ? new GazeChain(config.gazeChain) : null;
-    this.motionChain = config.motionChain ? new MotionChain(config.motionChain) : null;
+    this.motionChain = config.motionChain
+      ? new MotionChain(config.motionChain, config.profiles, this.seed)
+      : null;
   }
 
   /**
@@ -139,6 +141,9 @@ export class DynamicsLayer {
     const arousal = input.mods?.arousal !== undefined
       ? clamp01(input.mods.arousal)
       : clamp01(0.5 + 0.45 * energy + 0.35 * tension - 0.25 * low + 0.1 * warmth);
+    // 语音能量 / 说话态：只由既有 TTS / 预览说话叠加层同步进来；缺省 0，旧输入完全兼容。
+    const speech = Number.isFinite(input.mods?.speech) ? clamp01(input.mods!.speech as number) : 0;
+    const speaking = Number.isFinite(input.mods?.speaking) ? clamp01(input.mods!.speaking as number) : 0;
 
     const driverSamples: Record<string, Record<string, number>> = {};
     const driversOn = input.drivers !== false;
@@ -154,6 +159,8 @@ export class DynamicsLayer {
           warmth,
           low,
           dominance,
+          speech,
+          speaking,
         });
       } else {
         // 驱动关掉时不推进相位：只产出 0，弹簧会把线收回语义目标 S
@@ -196,6 +203,20 @@ export class DynamicsLayer {
         gazeX: att.x ?? 0,
         gazeY: att.y ?? 0,
         sway: sw.value ?? 0,
+        profile: profileName,
+        drivers: driversOn,
+        dt: dtEff,
+        mods: {
+          arousal,
+          valence: input.mods?.valence,
+          energy,
+          tension,
+          warmth,
+          low,
+          dominance,
+          speech,
+          speaking,
+        },
       });
       const chainGain = clamp(input.motionChainGain ?? 1, 0, 2);
       const headGain = Number.isFinite(input.motionHeadGain) ? clamp(input.motionHeadGain!, 0, 1) : 1;

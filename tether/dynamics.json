@@ -22,7 +22,53 @@
       "omega": 1.2,
       "zeta": 0.65,
       "budget": 1.1,
-      "rate": 1.1
+      "rate": 1.1,
+      "performance": {
+        "blink": {
+          "micro": {
+            "interval": [2.0, 4.6],
+            "durationMs": [220, 420],
+            "amp": [0.12, 0.22],
+            "shape": "soft",
+            "firstDelay": 0.5,
+            "pace": { "base": 0.85, "arousal": 0.35, "energy": 0.18, "min": 0.55, "max": 1.8 },
+            "gain": { "base": 0.92, "arousal": 0.12, "energy": 0.12, "min": 0.65, "max": 1.25 }
+          },
+          "macro": {
+            "interval": [7.5, 14.0],
+            "durationMs": [340, 440],
+            "amp": [1.3, 1.5],
+            "shape": "blink",
+            "closeRatio": 0.42,
+            "holdMs": [80, 140],
+            "doubleProb": 0.06,
+            "firstDelay": 0.55,
+            "pace": { "base": 0.85, "arousal": 0.25, "energy": 0.15, "min": 0.6, "max": 1.6 },
+            "gain": { "base": 0.96, "arousal": 0.1, "energy": 0.08, "min": 0.82, "max": 1.12 }
+          }
+        },
+        "head": {
+          "micro": {
+            "x": { "amp": [0.012, 0.026], "period": [5.5, 10.0] },
+            "y": { "amp": [0.008, 0.018], "period": [4.5, 8.5] }
+          },
+          "emphasis": {
+            "interval": [8.0, 15.0],
+            "amp": [0.045, 0.085],
+            "riseMs": [260, 520],
+            "holdMs": [160, 380],
+            "fallMs": [340, 720],
+            "gestures": { "x": 0.28, "y": 0.47, "tilt": 0.25 },
+            "tiltAmp": [0.035, 0.065],
+            "firstDelay": 0.6
+          },
+          "follow": { "captureX": 0.3, "captureDepth": 0.45 },
+          "reactivity": {
+            "amp": { "base": 0.92, "arousal": 0.12, "energy": 0.10, "low": -0.10, "min": 0.65, "max": 1.25 },
+            "pace": { "base": 0.88, "arousal": 0.25, "energy": 0.15, "low": -0.15, "min": 0.55, "max": 1.8 }
+          }
+        }
+      }
     },
     "streamer": {
       "amplitude": 0.95,
@@ -33,7 +79,66 @@
       "omega": 1.0,
       "zeta": 0.85,
       "budget": 1.0,
-      "rate": 1.0
+      "rate": 1.0,
+      "performance": {
+        "blink": {
+          "micro": {
+            "interval": [1.0, 2.4],
+            "durationMs": [220, 440],
+            "amp": [0.26, 0.46],
+            "shape": "squint",
+            "closeRatio": 0.28,
+            "holdMs": [60, 160],
+            "firstDelay": 0.45,
+            "pace": { "base": 0.9, "arousal": 0.35, "energy": 0.25, "low": -0.2, "speech": 0.3, "speaking": 0.12, "min": 0.55, "max": 2.2 },
+            "gain": { "base": 0.94, "arousal": 0.12, "energy": 0.12, "warmth": 0.08, "low": -0.12, "min": 0.6, "max": 1.3 }
+          },
+          "macro": {
+            "interval": [4.2, 8.0],
+            "durationMs": [320, 420],
+            "amp": [2.0, 2.2],
+            "shape": "blink",
+            "closeRatio": 0.42,
+            "holdMs": [70, 130],
+            "doubleProb": 0.2,
+            "doubleDelayMs": 130,
+            "firstDelay": 0.5,
+            "pace": { "base": 0.9, "arousal": 0.3, "energy": 0.2, "low": -0.15, "speech": 0.2, "min": 0.6, "max": 1.9 },
+            "gain": { "base": 0.95, "arousal": 0.1, "energy": 0.08, "warmth": 0.04, "min": 0.82, "max": 1.12 }
+          }
+        },
+        "head": {
+          "micro": {
+            "x": { "amp": [0.035, 0.07], "period": [2.8, 5.6] },
+            "y": { "amp": [0.022, 0.048], "period": [2.4, 4.6] }
+          },
+          "emphasis": {
+            "interval": [3.2, 6.5],
+            "amp": [0.11, 0.19],
+            "riseMs": [160, 360],
+            "holdMs": [140, 380],
+            "fallMs": [240, 560],
+            "gestures": { "x": 0.32, "y": 0.36, "tilt": 0.32 },
+            "tiltAmp": [0.07, 0.13],
+            "firstDelay": 0.5
+          },
+          "follow": { "captureX": 0.38, "captureDepth": 0.55 },
+          "reactivity": {
+            "amp": { "base": 0.95, "arousal": 0.18, "energy": 0.20, "warmth": 0.08, "low": -0.14, "speech": 0.12, "min": 0.65, "max": 1.35 },
+            "pace": { "base": 0.92, "arousal": 0.30, "energy": 0.28, "low": -0.20, "speech": 0.30, "speaking": 0.10, "min": 0.6, "max": 2.0 }
+          }
+        },
+        "smile": {
+          "interval": [3.2, 7.5],
+          "amp": [0.18, 0.36],
+          "riseMs": [200, 420],
+          "holdMs": [500, 1500],
+          "fallMs": [300, 620],
+          "firstDelay": 0.5,
+          "pace": { "base": 0.9, "warmth": 0.25, "energy": 0.15, "speech": 0.15, "min": 0.6, "max": 1.8 },
+          "gain": { "base": 0.85, "warmth": 0.3, "energy": 0.1, "min": 0.5, "max": 1.25 }
+        }
+      }
     }
   },
   "drivers": [
@@ -72,8 +177,10 @@
   "couplings": [
     { "from": "driver:breath", "to": "BreathLine.y", "coef": 0.9, "cap": 0.9 },
     { "from": "driver:breath", "to": "ShoulderLine.y", "coef": 0.1, "cap": 0.2 },
-    { "from": "driver:blink", "to": "LeftEyeLine.y", "coef": -0.9, "cap": 1 },
-    { "from": "driver:blink", "to": "RightEyeLine.y", "coef": -0.9, "cap": 1 },
+    { "from": "driver:blink", "to": "LeftEyeLine.y", "coef": -0.9, "cap": 2.5 },
+    { "from": "driver:blink", "to": "RightEyeLine.y", "coef": -0.9, "cap": 2.5 },
+    { "from": "driver:blink.smile", "to": "SmileEyeLine.L", "coef": 0.55, "cap": 0.6 },
+    { "from": "driver:blink.smile", "to": "SmileEyeLine.R", "coef": 0.55, "cap": 0.6 },
     { "from": "driver:gaze.x", "to": "EyeLine.x", "coef": 0.9, "cap": 0.95 },
     { "from": "driver:gaze.y", "to": "EyeLine.y", "coef": 0.7, "cap": 0.95 },
     { "from": "driver:weight", "to": "ShoulderLine.y", "coef": 0.04, "cap": 0.1 }

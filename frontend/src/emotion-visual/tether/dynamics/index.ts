@@ -13,6 +13,9 @@ export { allDofKeys, dofExists, dynamicsConfig, validateDynamicsConfig } from ".
 export { clamp, clamp01, rateLimit, softLimit } from "./limits";
 export { springStep, tuningFor } from "./spring";
 export type {
+  BlinkLayerConfig,
+  BlinkProfileConfig,
+  BlinkShape,
   CouplingConfig,
   CouplingSourceType,
   DriverConfig,
@@ -26,13 +29,20 @@ export type {
   DynamicsMods,
   GazeChainConfig,
   GazeChainStageConfig,
+  HeadEmphasisConfig,
+  HeadMicroAxisConfig,
+  HeadMicroConfig,
+  HeadPerformanceConfig,
   LimitsConfig,
+  MoodResponseConfig,
   MotionChainAttentionConfig,
   MotionChainConfig,
   MotionChainStageConfig,
   MotionChainSwayConfig,
+  PerformanceProfileConfig,
   ProfileConfig,
   ProfileName,
+  SmileLayerConfig,
   SpringConfig,
   SpringTuning,
 } from "./types";

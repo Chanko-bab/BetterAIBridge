@@ -6,26 +6,24 @@
  */
 
 import { mulberry32, type Rng } from "./rng";
+import { moodResponse, type MoodInput } from "./mood";
 import type {
+  BlinkLayerConfig,
   BlinkDriverConfig,
+  BlinkShape,
   BreathDriverConfig,
   DriverConfig,
   GazeDriverConfig,
   IdleDriverConfig,
   ProfileConfig,
+  SmileLayerConfig,
   WeightDriverConfig,
 } from "./types";
 
-export interface DriverContext {
+export interface DriverContext extends MoodInput {
   dt: number;
   time: number;
   profile: ProfileConfig;
-  arousal: number;
-  energy: number;
-  tension: number;
-  warmth: number;
-  low: number;
-  dominance: number;
 }
 
 export interface DriverRuntime {
@@ -62,14 +60,183 @@ function createBreath(cfg: BreathDriverConfig, rng: Rng): DriverRuntime {
   };
 }
 
+interface BlinkLayerState {
+  nextAt: number;
+  start: number;
+  peak: number;
+  closeMs: number;
+  holdMs: number;
+  openMs: number;
+  shape: BlinkShape;
+  doublePending: boolean;
+}
+
+function blinkEnvelopeAt(ms: number, state: BlinkLayerState): number {
+  if (ms < state.closeMs) {
+    const p = state.closeMs > 0 ? ms / state.closeMs : 1;
+    return state.shape === "soft" ? smoothStep(p) : p;
+  }
+  if (ms < state.closeMs + state.holdMs) return 1;
+  const span = state.openMs > 0 ? state.openMs : 1;
+  const p = clamp((ms - state.closeMs - state.holdMs) / span, 0, 1);
+  return state.shape === "blink" ? 1 - p : 1 - smoothStep(p);
+}
+
+/**
+ * 分层眨眼的一层（常驻微动 / 偶发强调各自一份状态与独立配置）：
+ * 触发时抽取时长、保持、峰值、连眨；结束后按本层节奏排下一次。
+ */
+function createBlinkLayer(cfg: BlinkLayerConfig, rng: Rng): { sample(ctx: DriverContext): number } {
+  const state: BlinkLayerState = {
+    nextAt: within(rng, cfg.interval) * Math.max(0, cfg.firstDelay ?? 0.6),
+    start: -1,
+    peak: 0,
+    closeMs: 60,
+    holdMs: 0,
+    openMs: 80,
+    shape: cfg.shape ?? "blink",
+    doublePending: false,
+  };
+  function arm(ctx: DriverContext): void {
+    const durationMs = Math.max(1, within(rng, cfg.durationMs));
+    const holdMs = Math.min(durationMs * 0.6, cfg.holdMs ? Math.max(0, within(rng, cfg.holdMs)) : 0);
+    const nonHold = Math.max(1, durationMs - holdMs);
+    const shape = cfg.shape ?? "blink";
+    // blink 默认 35/65（旧形状）；soft 对称缓起缓落；squint 默认快压、长保持、缓放。
+    const closeRatio = clamp(cfg.closeRatio ?? (shape === "soft" ? 0.5 : shape === "squint" ? 0.28 : 0.35), 0.05, 0.95);
+    state.shape = shape;
+    state.holdMs = holdMs;
+    state.closeMs = nonHold * closeRatio;
+    state.openMs = Math.max(1, nonHold - state.closeMs);
+    state.peak = clamp(
+      within(rng, cfg.amp) * ctx.profile.amplitude * moodResponse(cfg.gain, ctx, 1),
+      0,
+      2.5,
+    );
+    state.doublePending = rng() < (cfg.doubleProb ?? 0);
+    state.start = ctx.time;
+  }
+  function finish(ctx: DriverContext): void {
+    state.start = -1;
+    if (state.doublePending) {
+      state.doublePending = false;
+      state.nextAt = ctx.time + (cfg.doubleDelayMs ?? 120) / 1000;
+    } else {
+      const pace = Math.max(moodResponse(cfg.pace, ctx, 1), 0.05);
+      state.nextAt = ctx.time + within(rng, cfg.interval) / pace;
+    }
+  }
+  return {
+    sample(ctx) {
+      if (state.start < 0 && ctx.time >= state.nextAt) arm(ctx);
+      if (state.start < 0) return 0;
+      const elapsedMs = (ctx.time - state.start) * 1000;
+      if (elapsedMs >= state.closeMs + state.holdMs + state.openMs) {
+        finish(ctx);
+        return 0;
+      }
+      return clamp(blinkEnvelopeAt(elapsedMs, state) * state.peak, 0, 2.5);
+    },
+  };
+}
+
+/** 笑眼层：缓起 → 保持 → 缓落；仅当档位配置 performance.smile 时输出非零。 */
+function createSmileLayer(cfg: SmileLayerConfig, rng: Rng): { sample(ctx: DriverContext): number } {
+  let nextAt = within(rng, cfg.interval) * Math.max(0, cfg.firstDelay ?? 0.6);
+  let start = -1;
+  let peak = 0;
+  let rise = 0.2;
+  let hold = 0.5;
+  let fall = 0.3;
+  function arm(ctx: DriverContext): void {
+    const pace = Math.max(moodResponse(cfg.pace, ctx, 1), 0.05);
+    peak = clamp(
+      within(rng, cfg.amp) * ctx.profile.amplitude * moodResponse(cfg.gain, ctx, 1),
+      0,
+      2.5,
+    );
+    rise = Math.max(0.02, within(rng, cfg.riseMs) / 1000 / pace);
+    hold = Math.max(0, within(rng, cfg.holdMs) / 1000 / pace);
+    fall = Math.max(0.02, within(rng, cfg.fallMs) / 1000 / pace);
+    start = ctx.time;
+  }
+  return {
+    sample(ctx) {
+      if (start < 0 && ctx.time >= nextAt) arm(ctx);
+      if (start < 0) return 0;
+      const t = ctx.time - start;
+      let v: number;
+      if (t < rise) v = smoothStep(t / rise);
+      else if (t < rise + hold) v = 1;
+      else if (t < rise + hold + fall) v = 1 - smoothStep((t - rise - hold) / fall);
+      else {
+        start = -1;
+        const pace = Math.max(moodResponse(cfg.pace, ctx, 1), 0.05);
+        nextAt = ctx.time + within(rng, cfg.interval) / pace;
+        return 0;
+      }
+      return clamp(v * peak, 0, 1);
+    },
+  };
+}
+
+/**
+ * 眨眼驱动：
+ * - 档位无 performance 时走旧单层眨眼（保持拟真基准与旧配置语义）；
+ * - 档位有 performance.blink / smile 时，按独立配置的常驻微动层 + 偶发大强调层叠加，
+ *   输出“闭合强度指令”（微动 0..0.5、强调可 >1，最高 2.5），再经既有耦合 cap 2.5 / 软预算 /
+ *   眼线限速 / 弹簧 / [-1,1] 落到真实眼睑，并可按情绪/语音能量调幅与调速。
+ *   两个层使用独立随机流，互不挤占节奏；档位切回旧单层档时重新排期，避免复用过期触发时刻。
+ */
 function createBlink(cfg: BlinkDriverConfig, rng: Rng): DriverRuntime {
+  // 旧单层眨眼状态：构造期的首次排期与旧实现一致（同种子时不影响后续驱动取随机数的次序）。
   let nextAt = within(rng, cfg.interval) * 0.6;
   let start = -1;
   let doublePending = false;
   const duration = Math.max(cfg.durationMs, 1) / 1000;
+  let layered: {
+    micro: ReturnType<typeof createBlinkLayer> | null;
+    macro: ReturnType<typeof createBlinkLayer> | null;
+    smile: ReturnType<typeof createSmileLayer> | null;
+  } | null = null;
+  let layeredUsed = false;
+  let legacyRearmed = false;
   return {
     id: cfg.id,
     sample(ctx) {
+      const perf = ctx.profile.performance;
+      const hasLayered = !!(
+        perf && ((perf.blink && (perf.blink.micro || perf.blink.macro)) || perf.smile)
+      );
+      if (hasLayered && perf) {
+        if (!layered) {
+          // 各层用独立随机流：微动层与大强调层互不挤占对方节奏，便于独立调参与测试。
+          const microSeed = Math.floor(rng() * 0x100000000) >>> 0;
+          const macroSeed = Math.floor(rng() * 0x100000000) >>> 0;
+          const smileSeed = Math.floor(rng() * 0x100000000) >>> 0;
+          layered = {
+            micro: perf.blink?.micro ? createBlinkLayer(perf.blink.micro, mulberry32(microSeed)) : null,
+            macro: perf.blink?.macro ? createBlinkLayer(perf.blink.macro, mulberry32(macroSeed)) : null,
+            smile: perf.smile ? createSmileLayer(perf.smile, mulberry32(smileSeed)) : null,
+          };
+        }
+        layeredUsed = true;
+        legacyRearmed = false;
+        const micro = layered.micro?.sample(ctx) ?? 0;
+        const macro = layered.macro?.sample(ctx) ?? 0;
+        return {
+          // 闭合强度指令可 > 1（强调闭眼），最终由耦合 cap / 软预算 / 限速 / 弹簧 / [-1,1] 收住。
+          value: clamp(micro + macro, 0, 2.5),
+          smile: layered.smile?.sample(ctx) ?? 0,
+        };
+      }
+      if (layeredUsed && !legacyRearmed) {
+        // 从表演档切回旧单层档（如拟真）：重新排期，避免复用切档前遗留的过期触发时刻。
+        nextAt = ctx.time + within(rng, cfg.interval) * 0.6;
+        start = -1;
+        doublePending = false;
+        legacyRearmed = true;
+      }
       if (start < 0 && ctx.time >= nextAt) {
         start = ctx.time;
         doublePending = rng() < cfg.doubleProb;
@@ -92,7 +259,7 @@ function createBlink(cfg: BlinkDriverConfig, rng: Rng): DriverRuntime {
         }
       }
       const amp = clamp(0.85 + 0.15 * ctx.arousal + 0.1 * ctx.dominance, 0.4, 1.3);
-      return { value: clamp(value, 0, 1) * cfg.amp * ctx.profile.amplitude * amp };
+      return { value: clamp(value, 0, 1) * cfg.amp * ctx.profile.amplitude * amp, smile: 0 };
     },
   };
 }

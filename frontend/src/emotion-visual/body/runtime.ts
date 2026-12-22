@@ -556,10 +556,20 @@ export class BodyRuntime {
         const s = this.scaleNow();
         return this.headBudget ? this.headBudget.factor : s;
     }
+    /**
+     * 现有说话/语音能量 → dynamics 表演层输入（仅复用现有 TTS / 预览叠加层，不新增音频链路）。
+     * 不说话时两路均为 0；旧调用方不传这两项时驱动/表演层按 0 处理。
+     */
+    private speechDynamicsMods(): { speech: number; speaking: number } {
+        const overlay = this.activeSpeechOverlay();
+        if (!overlay) return { speech: 0, speaking: 0 };
+        return { speech: clamp(Number.isFinite(overlay.energy) ? overlay.energy : 0, 0, 1), speaking: 1 };
+    }
     private syncDynamicsMods(): void {
+        const speechMods = this.speechDynamicsMods();
         const b = this.behavior;
         if (!b) {
-            this.runtime.setDynamicsMods({});
+            this.runtime.setDynamicsMods({ ...speechMods });
             return;
         }
         const arousal = clamp(0.5 + 0.45 * b.energy + 0.35 * b.tension - 0.25 * b.low + 0.08 * b.warmth, 0, 1);
@@ -571,6 +581,7 @@ export class BodyRuntime {
             warmth: b.warmth,
             low: b.low,
             dominance: b.dominance,
+            ...speechMods,
         });
     }
     private pauseAutoSpirit(): void {
@@ -2779,6 +2790,8 @@ export class BodyRuntime {
             this.caseRuntime.advance(dt);
             const overlay = this.activeSpeechOverlay();
             if (overlay) tickSpeechOverlay(overlay, dt);
+            // 说话/语音能量随帧同步到 dynamics（供主播档等表演层调速调幅）；不影响优先级/形/表情。
+            this.syncDynamicsMods();
             if (this.spiritTransition) {
                 const trans = this.spiritTransition;
                 trans.elapsedMs += dt;

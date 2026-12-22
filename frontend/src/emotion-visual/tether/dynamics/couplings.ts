@@ -2,7 +2,7 @@
  * 耦合矩阵：驱动源 / 提线运动 → 其它 DOF 的残差贡献。
  *
  * `from`：
- *   - `driver:<id>` 或 `driver:<id>.<channel>`（呼吸/眨眼/重心只有一个 value；视线有 x/y）
+ *   - `driver:<id>` 或 `driver:<id>.<channel>`（呼吸/重心一个 value；视线 x/y；眨眼 value/smile）
  *   - `line:<lineId>.<dofKey>`（默认取速率，可显式 type=position）
  *
  * 边可以带毫秒级延迟；延迟只作用在这一条边上，不拖慢整个层。
