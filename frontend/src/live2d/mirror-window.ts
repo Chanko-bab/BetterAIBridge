@@ -1,32 +1,28 @@
 /**
- * 独立透明立绘窗（O-09）的页面入口（mode=live2d-mirror）。
+ * 独立透明立绘窗（O-09 修复版）的页面入口（mode=live2d-mirror）。
  *
  * 这一页只做四件事：
- * 1. 透明窗口 + 外观选中的背景（没选图就完全透明，不画默认 bab-bg）；
- * 2. 用 mirror-render 载同一模型，吃 BroadcastChannel 的「最终参数帧」原样显示；
+ * 1. 透明窗口 + 「立绘舞台自己的背景」（不是外观页背景；没选舞台背景就完全透明，不画默认 bab-bg）；
+ * 2. 用 mirror-render 载同一模型，吃主窗口经 Go 中转的「最终参数帧」原样显示
+ *    （Wails 事件 live2d:frame + 启动/低频 LatestLive2DFrame 拉取；不再用 BroadcastChannel）；
  * 3. Alt + 鼠标左键拖动窗口（普通左键不拖，留给模型交互），落点绝不越出屏幕工作区；
  * 4. Esc / 右上角 × 只关小窗，不影响主程序。
  * 这里没有 BodyRuntime/CoordRuntime/自动机/随机源/情绪轮询/动作轮询——唯一权威在主立绘页。
+ * 首帧超时/模型失败会把原因显示在窗内并写 debug.log（ReportLive2DMirror）便于真机排查。
  */
-import {Screens, Window as WailsWindow} from "@wailsio/runtime";
+import {Events, Screens, Window as WailsWindow} from "@wailsio/runtime";
 import {AppService} from "../../bindings/betteraibridge";
 import {errText} from "../panel/core";
 import {mountMirrorModel, type MirrorModelHandle} from "./mirror-render";
-import {
-    isMirrorFrame,
-    MIRROR_CHANNEL,
-    mirrorBackdrop,
-    type MirrorFrame,
-    type MirrorHello,
-    type MirrorMessage,
-} from "./mirror-protocol";
+import {parseMirrorFrame, type MirrorFrame} from "./mirror-protocol";
 import {readViewSettings} from "./view-settings";
+import {stageBackdropStyle} from "./stage-background";
 import {dragWindowPosition, isAltDragStart, type WorkAreaRect, type WindowPoint} from "./window-drag";
 import type {ViewSettings} from "./types";
 
-type AppearanceLike = {hasImage?: boolean; opacity?: number; version?: string; theme?: string};
-
-const APPEARANCE_POLL_MS = 1500;
+const STAGE_BG_POLL_MS = 900;
+const FRAME_POLL_MS = 250;
+const FIRST_FRAME_TIMEOUT_MS = 9000;
 
 async function readWorkAreas(): Promise<WorkAreaRect[]> {
     try {
@@ -65,17 +61,22 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
         msgEl.hidden = true;
         msgEl.textContent = "";
     };
-
-    // ---- 外观背景：外观选中的图才显示；无图完全透明（不画默认 bab-bg）----
-    const paintBackdrop = async () => {
+    const report = (status: string) => {
         try {
-            const [appearance, runtime] = await Promise.all([
-                AppService.Appearance() as Promise<AppearanceLike | null>,
-                AppService.RuntimeInfo() as Promise<{kernelPort?: number} | null>,
-            ]);
-            const bd = mirrorBackdrop(appearance, runtime?.kernelPort);
-            if (bd.url) {
-                bgEl.style.backgroundImage = `url("${bd.url}")`;
+            void Promise.resolve(AppService.ReportLive2DMirror(slug, status)).catch(() => undefined);
+        } catch {
+            // 旧后端没有该方法时不让独立窗崩
+        }
+    };
+    report("boot");
+
+    // ---- 舞台背景（独立于外观页）：有选图才画；无背景 → 整窗透明 ----
+    const paintStageBackdrop = async () => {
+        try {
+            const sb = await AppService.StageBackground();
+            const bd = stageBackdropStyle(slug, sb);
+            if (bd.image !== "none") {
+                bgEl.style.backgroundImage = bd.image;
                 bgEl.style.opacity = String(bd.opacity);
                 bgEl.style.display = "block";
             } else {
@@ -83,58 +84,128 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
                 bgEl.style.opacity = "0";
                 bgEl.style.display = "none";
             }
-            const theme = appearance?.theme || "light";
-            const dark = theme === "dark"
-                || (theme === "system" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches);
-            document.body.dataset.theme = dark ? "dark" : "light";
         } catch {
             bgEl.style.backgroundImage = "none";
+            bgEl.style.opacity = "0";
             bgEl.style.display = "none";
         }
     };
-    void paintBackdrop();
-    const backdropTimer = window.setInterval(() => void paintBackdrop(), APPEARANCE_POLL_MS);
-    window.addEventListener("focus", () => void paintBackdrop());
+    void paintStageBackdrop();
+    const backdropTimer = window.setInterval(() => void paintStageBackdrop(), STAGE_BG_POLL_MS);
+    const onFocus = () => void paintStageBackdrop();
+    window.addEventListener("focus", onFocus);
 
-    // ---- 镜像帧：只接收，不产生、不模拟 ----
+    // ---- 初始显示设置（之后每帧 view 会带上主页面当前值）----
     let initialView: ViewSettings = readViewSettings(null);
     try {
         initialView = readViewSettings(await AppService.Live2DView(slug));
     } catch {
-        // 读不到就用默认大小/位置；后续帧里会带主页面当前 view。
+        // 读不到就用默认大小/位置
     }
+
+    // ---- 镜像帧：Go 中转（事件 + 最新帧拉取/轮询），只收不产生 ----
     let model: MirrorModelHandle | null = null;
     let latestFrame: MirrorFrame | null = null;
-    const channel = new BroadcastChannel(MIRROR_CHANNEL);
-    channel.onmessage = (ev: MessageEvent) => {
-        const data = ev.data as MirrorMessage;
-        if (!isMirrorFrame(data, slug)) return;
-        latestFrame = data;
-        if (model) {
-            model.applyFrame(data.params, {...data.view, idleMotion: initialView.idleMotion});
-            hideMsg();
+    let lastFrameKey = "";
+    let gotFirstFrame = false;
+    let firstFrameReported = false;
+    let modelFailed = false;
+
+    const markFirstFrame = (frame: MirrorFrame) => {
+        if (modelFailed) return;
+        hideMsg();
+        if (!gotFirstFrame) {
+            gotFirstFrame = true;
+            window.clearTimeout(firstFrameTimer);
+        }
+        if (!firstFrameReported) {
+            firstFrameReported = true;
+            report(`first-frame seq=${frame.seq} params=${frame.params.length}`);
         }
     };
+    const applyToModel = (frame: MirrorFrame): boolean => {
+        if (!model || modelFailed) return false;
+        const ok = model.applyFrame(frame.params, {...frame.view, idleMotion: initialView.idleMotion});
+        if (ok) markFirstFrame(frame);
+        return ok;
+    };
+    // 事件 payload / latest 字符串都可能是同一个帧；用原始 key 去重（轮询不会反复写同一帧）。
+    const applyPayload = (raw: unknown): boolean => {
+        let key = "";
+        if (typeof raw === "string") key = raw;
+        else if (raw && typeof raw === "object") {
+            try {
+                key = JSON.stringify(raw);
+            } catch {
+                key = "";
+            }
+        }
+        if (!key || key === lastFrameKey) return false;
+        const frame = parseMirrorFrame(raw, slug);
+        if (!frame) return false;
+        lastFrameKey = key;
+        latestFrame = frame;
+        return model ? applyToModel(frame) : true;
+    };
+
+    // 先订阅事件，再载模型：载入期间到达的帧会被记住，挂好后补写。
+    let offFrame: (() => void) | null = null;
+    try {
+        offFrame = Events.On("live2d:frame", (ev: {data?: unknown}) => {
+            applyPayload(ev?.data);
+        }) ?? null;
+    } catch {
+        // 订阅失败也有下面轮询兜底
+    }
+    let pollInFlight = false;
+    const pollLatest = async () => {
+        if (pollInFlight) return;
+        pollInFlight = true;
+        try {
+            const latest = await AppService.LatestLive2DFrame(slug);
+            if (typeof latest === "string" && latest) applyPayload(latest);
+        } catch {
+            // 拉取失败不打断；下一拍重试
+        } finally {
+            pollInFlight = false;
+        }
+    };
+    const framePoll = window.setInterval(() => void pollLatest(), FRAME_POLL_MS);
+
+    // 首帧超时：不闪默认姿态；超时后把原因显示出来并写日志（帧/模型一旦就绪会自动隐藏）。
+    const firstFrameTimer = window.setTimeout(() => {
+        if (gotFirstFrame || modelFailed) return;
+        showMsg("还没有收到主立绘页的立绘画面：请确认立绘页已打开并显示模型");
+        report("timeout waiting first frame");
+    }, FIRST_FRAME_TIMEOUT_MS);
 
     // ---- 载入同一模型（不创建任何运行时）----
     try {
         const info = await AppService.Live2DStatus(slug) as {installed?: boolean; model3?: string};
         if (!info?.installed || !info.model3) {
+            modelFailed = true;
+            window.clearTimeout(firstFrameTimer);
             showMsg("还没有安装立绘");
+            report("error: model not installed");
         } else {
             const modelURL = `/live2d/${encodeURIComponent(slug)}/${info.model3.split("/").map(encodeURIComponent).join("/")}`;
-            model = await mountMirrorModel({host, modelURL, initialView});
-            // 读取回调期间可能已到达的最新帧（TS 不追踪闭包赋值，这里显式取值）。
-            const pending = latestFrame as MirrorFrame | null;
-            if (pending) model.applyFrame(pending.params, {...pending.view, idleMotion: initialView.idleMotion});
+            model = await mountMirrorModel({
+                host, modelURL, initialView,
+                onFirstFrame: () => {
+                    // mirror-render 在首帧写入后的回调；具体原因/序号由 markFirstFrame 记日志
+                },
+            });
+            report("model-ready");
+            // 载入期间（事件/轮询）可能已收到帧：挂好后补写一次。
+            if (latestFrame) applyToModel(latestFrame);
+            await pollLatest();
         }
     } catch (err) {
-        showMsg(`立绘加载失败：${errText(err)}`);
-    }
-    try {
-        channel.postMessage({type: "mirror-hello", slug} satisfies MirrorHello);
-    } catch {
-        // 主窗口还没开始广播时，等下一帧即可
+        modelFailed = true;
+        window.clearTimeout(firstFrameTimer);
+        const detail = errText(err);
+        showMsg(`立绘加载失败：${detail}`);
+        report(`error: model load: ${detail}`);
     }
 
     // ---- 关闭：× / Esc 只关小窗 ----
@@ -235,12 +306,16 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
 
     window.addEventListener("beforeunload", () => {
         window.clearInterval(backdropTimer);
+        window.clearInterval(framePoll);
+        window.clearTimeout(firstFrameTimer);
+        window.removeEventListener("focus", onFocus);
         window.removeEventListener("keydown", onKey);
         try {
-            channel.close();
+            offFrame?.();
         } catch {
             // ignore
         }
+        report("unload");
         model?.dispose();
         model = null;
     });

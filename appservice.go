@@ -78,6 +78,9 @@ type AppService struct {
 	// onPresenceChanged keeps the tray tooltip and the status radio in sync
 	// when the panel buttons flip presence.
 	onPresenceChanged func(state string)
+	// 独立立绘窗的宿主中转（O-09 修复）：保留最新最终参数帧、广播并写诊断日志。
+	// 只在 runAgent 初始化；其它窗口/测试里为 nil 时是安全空操作。
+	live2DMirror *live2DMirrorRelay
 	// spawnAgent starts a detached agent process. Tests replace it so the
 	// auto-start pass can be checked without opening real windows.
 	spawnAgent func(slug string) error

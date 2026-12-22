@@ -1,67 +1,70 @@
 /**
- * 主窗口侧的镜像发布端（O-09）。
+ * 主窗口侧的镜像发布端（O-09 修复）。
  *
- * 只把唯一 Live2DStageHandle 每帧算完的「最终参数快照 + 当前显示设置」通过
- * BroadcastChannel 广播给独立窗。独立窗不在时完全不挂 sink（零额外开销）；
- * 离开立绘页而独立窗仍开时由 live2d.ts 保持运行时与发布端继续跑。
+ * 只把唯一 Live2DStageHandle 每帧算完的「最终参数快照 + 当前显示设置」序列化后交给
+ * AppService.PublishLive2DFrame（Go 中转 → Wails 事件 live2d:frame + 最新帧保存）。
+ * 不再用 BroadcastChannel：真实 Wails 两个 WebView2 之间收不到。
+ * 一次只允许一帧在途（前帧没返回就跳过本帧，下一帧仍是完整快照），不排队堆积；
+ * 独立窗不在时完全不挂 sink（零额外开销）。
  */
-import {MIRROR_CHANNEL, type MirrorFrame, type MirrorMessage} from "../../live2d/mirror-protocol";
+import type {MirrorFrame} from "../../live2d/mirror-protocol";
 import type {Live2DStageHandle} from "../../live2d-stage";
 
 export type MirrorPublisherSource = Pick<Live2DStageHandle, "setDisplayFrameSink" | "currentView">;
 
 export type MirrorPublisher = {
-    /** 开始从该舞台收帧并广播；重复 attach 同一舞台幂等。 */
+    /** 开始从该舞台收帧并发布；重复 attach 同一舞台幂等。 */
     attach(source: MirrorPublisherSource): void;
-    /** 停止收帧（独立窗关闭/舞台销毁）；保留频道等待下次 attach。 */
+    /** 停止收帧（独立窗关闭/舞台销毁）。 */
     detach(): void;
-    /** 页面销毁时彻底关闭频道。 */
+    /** 页面销毁时彻底释放 sink。 */
     dispose(): void;
     readonly active: boolean;
     readonly lastSeq: number;
+    /** 因上一帧还在途而跳过的帧数（排查/测试用）。 */
+    readonly dropped: number;
 };
 
-export function createMirrorPublisher(slug: string): MirrorPublisher {
-    let channel: BroadcastChannel | null = null;
+export type MirrorPublisherOptions = {
+    slug: string;
+    /** 交给 Go 中转：AppService.PublishLive2DFrame(slug, payload)。 */
+    publishFrame: (payload: string) => Promise<unknown> | unknown;
+    /** 发送失败（只记录/上报，不打断主页面）。 */
+    onError?: (message: string) => void;
+};
+
+export function createMirrorPublisher(opts: MirrorPublisherOptions): MirrorPublisher {
     let source: MirrorPublisherSource | null = null;
     let seq = 0;
-    let latest: MirrorFrame | null = null;
-
-    const ensureChannel = (): BroadcastChannel | null => {
-        if (channel || typeof BroadcastChannel === "undefined") return channel;
-        channel = new BroadcastChannel(MIRROR_CHANNEL);
-        channel.onmessage = (ev: MessageEvent) => {
-            const msg = ev.data as MirrorMessage | null;
-            if (msg?.type !== "mirror-hello") return;
-            if (msg.slug && msg.slug !== slug) return;
-            // 独立窗刚载入/重载：补发最新一帧（不需要等下一拍）。
-            if (latest) {
-                try {
-                    channel?.postMessage(latest);
-                } catch {
-                    // 帧发不出去不影响主页面
-                }
-            }
-        };
-        return channel;
-    };
+    let dropped = 0;
+    let inFlight = false;
 
     const publish = (params: number[]) => {
         if (!source || !params || params.length === 0) return;
+        if (inFlight) {
+            dropped += 1;
+            return;
+        }
         const view = source.currentView();
         const frame: MirrorFrame = {
             type: "frame",
-            slug,
+            slug: opts.slug,
             seq: ++seq,
             params,
             view: {scale: view.scale, offsetX: view.offsetX, offsetY: view.offsetY},
         };
-        latest = frame;
+        inFlight = true;
+        let sent: Promise<unknown>;
         try {
-            ensureChannel()?.postMessage(frame);
-        } catch {
-            // 广播失败（独立窗已关）不打断唯一运行时
+            sent = Promise.resolve(opts.publishFrame(JSON.stringify(frame)));
+        } catch (err) {
+            sent = Promise.reject(err);
         }
+        void sent.catch((err) => {
+            opts.onError?.(`镜像帧发送失败：${String(err)}`);
+        }).finally(() => {
+            inFlight = false;
+        });
     };
 
     return {
@@ -69,31 +72,24 @@ export function createMirrorPublisher(slug: string): MirrorPublisher {
             if (source === next) return;
             if (source) source.setDisplayFrameSink(null);
             source = next;
-            latest = null;
-            ensureChannel();
             next.setDisplayFrameSink(publish);
         },
         detach() {
             if (source) source.setDisplayFrameSink(null);
             source = null;
-            latest = null;
         },
         dispose() {
             if (source) source.setDisplayFrameSink(null);
             source = null;
-            latest = null;
-            try {
-                channel?.close();
-            } catch {
-                // ignore
-            }
-            channel = null;
         },
         get active() {
             return source !== null;
         },
         get lastSeq() {
             return seq;
+        },
+        get dropped() {
+            return dropped;
         },
     };
 }

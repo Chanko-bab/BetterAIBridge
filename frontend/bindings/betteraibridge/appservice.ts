@@ -95,8 +95,9 @@ export function BindModule(id: string): $CancellablePromise<void> {
 }
 
 /**
- * BodyMode returns the per-agent body mode: "auto" (动作模型独立判断) or
- * "active" (主模型在身体窗口行动). Defaults to "auto" when unset.
+ * BodyMode exposes the per-agent body machine mode to the UI: "auto" or
+ * "active". An agent without a kernel (selector/creation windows) reports the
+ * default auto.
  */
 export function BodyMode(): $CancellablePromise<string> {
     return $Call.ByID(869876277);
@@ -282,6 +283,13 @@ export function DeleteBackground(name: string): $CancellablePromise<$models.Appe
     return $Call.ByID(2884682797, name).then(($result: any) => {
         return $$createType19($result);
     });
+}
+
+/**
+ * DeleteStageBackground removes one stage album image (active -> no background).
+ */
+export function DeleteStageBackground(name: string): $CancellablePromise<void> {
+    return $Call.ByID(1486441285, name);
 }
 
 /**
@@ -655,6 +663,13 @@ export function JoinModule(id: string): $CancellablePromise<void> {
  */
 export function KernelBaseURL(): $CancellablePromise<string> {
     return $Call.ByID(3158088111);
+}
+
+/**
+ * LatestLive2DFrame 返回宿主缓存的最新最终参数帧，供独立窗载入后/兜底轮询。
+ */
+export function LatestLive2DFrame(slug: string): $CancellablePromise<string> {
+    return $Call.ByID(2621159574, slug);
 }
 
 export function LaunchAgent(slug: string): $CancellablePromise<string> {
@@ -1081,6 +1096,14 @@ export function ProbeCacheStat(): $CancellablePromise<$models.ProbeCacheStat> {
     });
 }
 
+/**
+ * PublishLive2DFrame 是主立绘页交帧的唯一入口。它只转发最终参数，
+ * 不参与/不创建任何角色运行时。成功后把原始帧广播给独立窗。
+ */
+export function PublishLive2DFrame(slug: string, payload: string): $CancellablePromise<void> {
+    return $Call.ByID(4077618582, slug, payload);
+}
+
 export function QuitControl(): $CancellablePromise<void> {
     return $Call.ByID(2932567978);
 }
@@ -1167,6 +1190,13 @@ export function RemovePack(id: string): $CancellablePromise<{ [_ in string]?: an
     return $Call.ByID(1582499447, id).then(($result: any) => {
         return $$createType4($result);
     });
+}
+
+/**
+ * ReportLive2DMirror 让独立窗把加载/首帧/超时等里程碑写入启动器 debug.log。
+ */
+export function ReportLive2DMirror(slug: string, status: string): $CancellablePromise<void> {
+    return $Call.ByID(2679759247, slug, status);
 }
 
 /**
@@ -1290,6 +1320,13 @@ export function SaveProbeBatch(req: $models.ProbeBatchReq): $CancellablePromise<
 }
 
 /**
+ * SaveStageBackground stores a data URL into the stage album and switches to it.
+ */
+export function SaveStageBackground(dataURL: string, opacity: number): $CancellablePromise<void> {
+    return $Call.ByID(2360698479, dataURL, opacity);
+}
+
+/**
  * SaveTheme stores the panel theme for this agent.主题跟着智能体走，
  * 同一个人换智能体时会看到各自的口味，而不是全局面板一套。
  */
@@ -1374,8 +1411,9 @@ export function SetBackgroundOpacity(opacity: number): $CancellablePromise<void>
 }
 
 /**
- * SetBodyMode switches this agent between "auto" (自动机) and "active" (主动机).
- * The frontend only updates its highlight after this resolves and re-reads BodyMode.
+ * SetBodyMode persists and applies the selected body machine mode. The kernel
+ * is the single source of truth; the UI re-reads BodyMode after this succeeds.
+ * The call returns an error for an invalid value or a failed write.
  */
 export function SetBodyMode(mode: string): $CancellablePromise<void> {
     return $Call.ByID(2838945237, mode);
@@ -1473,11 +1511,36 @@ export function SetScene(slug: string, name: string): $CancellablePromise<$model
 }
 
 /**
+ * SetStageBackgroundOpacity only changes the stage backdrop opacity.
+ */
+export function SetStageBackgroundOpacity(opacity: number): $CancellablePromise<void> {
+    return $Call.ByID(4218948309, opacity);
+}
+
+/**
  * Speak 合成一段朗读，返回 {audio(base64), mime, engine, cached, ms}。
  */
 export function Speak(text: string, voice: string): $CancellablePromise<{ [_ in string]?: any }> {
     return $Call.ByID(4157804420, text, voice).then(($result: any) => {
         return $$createType4($result);
+    });
+}
+
+/**
+ * StageBackground reports the live2d stage's own backdrop (independent from Appearance).
+ */
+export function StageBackground(): $CancellablePromise<{ [_ in string]?: any }> {
+    return $Call.ByID(2019702784).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
+/**
+ * StageBackgroundGallery lists the stage backdrop album, newest first.
+ */
+export function StageBackgroundGallery(): $CancellablePromise<$models.AppearanceImage[]> {
+    return $Call.ByID(4210879326).then(($result: any) => {
+        return $$createType6($result);
     });
 }
 
@@ -1590,6 +1653,13 @@ export function UseBackground(name: string): $CancellablePromise<$models.Appeara
     return $Call.ByID(3921615349, name).then(($result: any) => {
         return $$createType19($result);
     });
+}
+
+/**
+ * UseStageBackground switches to a stage album image; empty = no background (transparent).
+ */
+export function UseStageBackground(name: string): $CancellablePromise<void> {
+    return $Call.ByID(3766249661, name);
 }
 
 /**

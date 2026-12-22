@@ -1593,9 +1593,8 @@ body[data-theme="dark"] .wizard-error summary { color: #e88; }
     min-width: 0;
     border: 1px solid var(--line);
     border-radius: 18px;
-    background:
-        radial-gradient(circle at 50% 78%, rgba(47, 111, 223, .10), rgba(47, 111, 223, 0) 62%),
-        var(--card);
+    /* 舞台本身透明：没有「舞台背景」时露出页面底；不再有默认卡片/默认 bab-bg。 */
+    background: transparent;
     overflow: hidden;
 }
 .l2d-empty {
@@ -1624,19 +1623,19 @@ body[data-theme="dark"] .wizard-error summary { color: #e88; }
 .l2d-tip { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.6; }
 .l2d-stage-note { margin: 0; color: var(--muted); }
 
-/* 背景同源（O-05）：垫在皮套下面，不参与布局、不吃事件。
-   唯一来源是外观页写入根元素的 --bg-image / --bg-opacity（与 body::after 同一个变量），
-   所以切外观背景即时反映；没有自定义图时同样是外观的默认 bab-bg.jpg。 */
+/* 舞台背景（独立于外观页）：垫在皮套下面，不参与布局、不吃事件。
+   只读立绘页自己的「舞台背景」写到 .live2d-page 上的 --stage-bg-image / --stage-bg-opacity；
+   没选舞台背景时是 none/0（透明），不再读外观的 --bg-image / 默认 bab-bg。 */
 .l2d-bg {
     position: absolute;
     inset: 0;
     z-index: 0;
     pointer-events: none;
-    background-image: var(--bg-image);
+    background-image: var(--stage-bg-image, none);
     background-size: cover;
     background-position: center center;
     background-repeat: no-repeat;
-    opacity: var(--bg-opacity);
+    opacity: var(--stage-bg-opacity, 0);
 }
 .l2d-stage > canvas,
 .l2d-stage > .l2d-stage-inner,
@@ -1644,8 +1643,6 @@ body[data-theme="dark"] .wizard-error summary { color: #e88; }
 .l2d-stage > .l2d-stage-note { z-index: 1; }
 .l2d-stage > .l2d-preview,
 .l2d-stage > .l2d-stage-note { position: relative; }
-body[data-theme="dark"] .l2d-bg { opacity: calc(var(--bg-opacity) * .35); }
-.l2d-bg-tip { margin-bottom: 2px; }
 .l2d-side {
     display: flex;
     flex-direction: column;
@@ -2965,3 +2962,56 @@ body.live2d-mirror-body #app { background: transparent; }
 .l2d-body-mode-note { margin: 6px 0 0; }
 .l2d-body-mode-error { color: #b23b3b; }
 body[data-theme="dark"] .l2d-body-mode-error { color: #f2a7a7; }
+
+/* ── 舞台背景（独立于外观页）：立绘页自己的图册/无背景/浓淡 ── */
+.l2d-stage-bg-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.l2d-stage-bg-current { color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
+.l2d-stage-bg-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.l2d-stage-bg-cell { position: relative; min-width: 0; }
+.l2d-stage-bg-tile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 52px;
+    padding: 0;
+    overflow: hidden;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background: var(--bg-base);
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+}
+.l2d-stage-bg-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.l2d-stage-bg-tile:hover { border-color: var(--blue); }
+.l2d-stage-bg-tile.is-active { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-soft); }
+.l2d-stage-bg-tile[aria-pressed="true"] span { color: var(--blue); font-weight: 600; }
+.l2d-stage-bg-cell.failed .l2d-stage-bg-tile img { display: none; }
+.l2d-stage-bg-cell.failed .l2d-stage-bg-tile::after { content: "加载失败"; font-size: 10px; color: var(--muted); }
+.l2d-stage-bg-del {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .58);
+    color: #fff;
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity .15s ease;
+}
+.l2d-stage-bg-cell:hover .l2d-stage-bg-del,
+.l2d-stage-bg-del:focus-visible { opacity: 1; }
+.l2d-stage-bg-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.l2d-stage-bg-controls .btn { padding: 6px 8px; font-size: 11.5px; flex: 0 0 auto; }
+.l2d-stage-bg-opacity { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.l2d-stage-bg-opacity input { width: 84px; accent-color: var(--blue); }
+
+/* 独立窗提示（首帧超时/加载失败）允许换行，别溢出 460px 小窗 */
+.l2d-mirror-msg { white-space: normal; max-width: 86%; text-align: center; line-height: 1.6; }

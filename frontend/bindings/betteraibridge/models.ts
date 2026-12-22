@@ -1897,8 +1897,10 @@ export class InfoContextSetting {
 }
 
 /**
- * InfoGrayEntry is one event at the moment it became gray. The gray log is a
- * single append-only JSONL file; bucket/module/function are its tree keys.
+ * InfoGrayEntry is one event at the moment it became gray. It is persisted as
+ * one JSONL line under the real folder tree
+ * entity/info/logs/<写入记忆|不写记忆>/<模组>/<功能>/YYYY-MM-DD.jsonl;
+ * bucket/module/function stay in the entry too so the tree is self-describing.
  */
 export class InfoGrayEntry {
     "event": HubEvent;

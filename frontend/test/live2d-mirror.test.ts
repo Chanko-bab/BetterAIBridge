@@ -10,10 +10,8 @@ import {
 } from "../src/live2d/window-drag";
 import {
     isMirrorFrame,
-    MIRROR_CHANNEL,
-    mirrorBackdrop,
+    parseMirrorFrame,
     type MirrorFrame,
-    type MirrorMessage,
 } from "../src/live2d/mirror-protocol";
 import {mirrorPlacement, MIRROR_FIT_RATIO} from "../src/live2d/mirror-render";
 import {readCoreParams, writeCoreParams} from "../src/live2d/params-snapshot";
@@ -79,14 +77,18 @@ describe("O-09 镜像协议与布局", () => {
         expect(isMirrorFrame(null)).toBe(false);
     });
 
-    it("独立窗背景只认外观选中的图：无自定义图=空（不画默认 bab-bg），有图=内核 /background + 浓淡", () => {
-        expect(mirrorBackdrop(null, 12345)).toEqual({url: "", opacity: 0});
-        expect(mirrorBackdrop({hasImage: false, opacity: 1}, 12345)).toEqual({url: "", opacity: 0});
-        expect(mirrorBackdrop({hasImage: true, opacity: 1, version: "v1"}, undefined).url).toBe("");
-        const light = mirrorBackdrop({hasImage: true, opacity: 0.7, version: "abc", theme: "light"}, 12345);
-        expect(light).toEqual({url: "http://127.0.0.1:12345/background?v=abc", opacity: 0.7});
-        const dark = mirrorBackdrop({hasImage: true, opacity: 0.8, version: "abc", theme: "dark"}, 12345);
-        expect(dark.opacity).toBeCloseTo(0.28, 6);
+    it("宿主中转载荷：对象/JSON 字符串都可解析，坏 JSON、错误 slug、缺字段一律拒收", () => {
+        const ok: MirrorFrame = {
+            type: "frame", slug: "xiaofeng", seq: 7, params: [0.1, -0.2, 1],
+            view: {scale: 1.2, offsetX: 3, offsetY: -4},
+        };
+        expect(parseMirrorFrame(JSON.stringify(ok), "xiaofeng")).toEqual(ok);
+        expect(parseMirrorFrame(ok, "xiaofeng")).toEqual(ok);
+        expect(parseMirrorFrame(JSON.stringify(ok), "other")).toBeNull();
+        expect(parseMirrorFrame("{not json", "xiaofeng")).toBeNull();
+        expect(parseMirrorFrame("", "xiaofeng")).toBeNull();
+        expect(parseMirrorFrame(null, "xiaofeng")).toBeNull();
+        expect(parseMirrorFrame({...ok, view: {scale: 1, offsetX: 0}}, "xiaofeng")).toBeNull();
     });
 
     it("镜像布局：contain*0.94 适配窗口，底边对齐并叠「大小/左右/上下」；不越界到非法值", () => {
@@ -136,53 +138,78 @@ describe("O-09 镜像协议与布局", () => {
         expect(writeCoreParams(core, null)).toBe(false);
     });
 
-    it("发布端只广播主舞台 sink 的最终参数帧；hello 补发最新帧；detach 摘掉 sink", async () => {
-        const listener = new BroadcastChannel(MIRROR_CHANNEL);
-        const inbox: MirrorMessage[] = [];
-        const waiters: Array<(msg: MirrorMessage) => void> = [];
-        listener.onmessage = (ev: MessageEvent) => {
-            const msg = ev.data as MirrorMessage;
-            inbox.push(msg);
-            const w = waiters.shift();
-            if (w) w(msg);
+    it("发布端把最终参数帧交给宿主中转；一次只一帧在途，忙时丢中间帧，detach摘sink，失败可上报", async () => {
+        const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+        const sent: Array<{slug: string; payload: string}> = [];
+        const resolvers: Array<() => void> = [];
+        const errors: string[] = [];
+        let sink: ((params: number[]) => void) | null = null;
+        let cleared = 0;
+        const fakeStage = {
+            setDisplayFrameSink(cb: ((params: number[]) => void) | null) {
+                sink = cb;
+                if (!cb) cleared += 1;
+            },
+            currentView() {
+                return {scale: 1.25, offsetX: 3, offsetY: -4, idleMotion: true};
+            },
         };
-        const next = (): Promise<MirrorMessage> => new Promise((resolve) => waiters.push(resolve));
-        try {
-            let sink: ((params: number[]) => void) | null = null;
-            let cleared = 0;
-            const fakeStage = {
-                setDisplayFrameSink(cb: ((params: number[]) => void) | null) {
-                    sink = cb;
-                    if (!cb) cleared += 1;
-                },
-                currentView() {
-                    return {scale: 1.25, offsetX: 3, offsetY: -4, idleMotion: true};
-                },
-            };
-            const publisher = createMirrorPublisher("xiaofeng");
-            publisher.attach(fakeStage);
-            expect(publisher.active).toBe(true);
-            expect(sink).toBeTypeOf("function");
-            sink!([1, 2, 3]);
-            const first = await next();
-            expect(first).toMatchObject({
-                type: "frame", slug: "xiaofeng", seq: 1, params: [1, 2, 3],
-                view: {scale: 1.25, offsetX: 3, offsetY: -4},
-            });
-            // 独立窗刚连上问 hello → 补发最新帧；别的 agent 的 hello 不回。
-            listener.postMessage({type: "mirror-hello", slug: "xiaofeng"});
-            const again = await next();
-            expect(again).toMatchObject({type: "frame", slug: "xiaofeng", params: [1, 2, 3]});
+        const publisher = createMirrorPublisher({
+            slug: "xiaofeng",
+            publishFrame: (payload) => {
+                sent.push({slug: "xiaofeng", payload});
+                return new Promise<void>((resolve) => resolvers.push(resolve));
+            },
+            onError: (message) => errors.push(message),
+        });
+        publisher.attach(fakeStage);
+        expect(publisher.active).toBe(true);
+        expect(sink).toBeTypeOf("function");
+        sink!([1, 2, 3]);
+        expect(sent).toHaveLength(1);
+        expect(JSON.parse(sent[0].payload)).toMatchObject({
+            type: "frame", slug: "xiaofeng", seq: 1, params: [1, 2, 3],
+            view: {scale: 1.25, offsetX: 3, offsetY: -4},
+        });
+        // 上一帧在途：不堆积/不并发；跳过的帧计数便于诊断。
+        sink!([9, 9]);
+        expect(sent).toHaveLength(1);
+        expect(publisher.dropped).toBe(1);
+        resolvers.shift()!();
+        await flush();
+        sink!([4, 5, 6]);
+        expect(sent).toHaveLength(2);
+        expect(JSON.parse(sent[1].payload)).toMatchObject({seq: 2, params: [4, 5, 6]});
+        resolvers.shift()!();
+        await flush();
+        expect(publisher.lastSeq).toBe(2);
+        expect(errors).toEqual([]);
 
-            publisher.detach();
-            expect(sink).toBeNull();
-            expect(cleared).toBe(1);
-            expect(publisher.active).toBe(false);
-            sink?.([]); // no-op after detach
-            publisher.dispose();
-        } finally {
-            listener.close();
-        }
+        publisher.detach();
+        expect(sink).toBeNull();
+        expect(cleared).toBe(1);
+        expect(publisher.active).toBe(false);
+        sink?.([7]);
+        expect(sent).toHaveLength(2);
+        publisher.dispose();
+
+        let failingSink: ((params: number[]) => void) | null = null;
+        const failing = createMirrorPublisher({
+            slug: "xiaofeng",
+            publishFrame: () => {
+                throw new Error("host relay down");
+            },
+            onError: (message) => errors.push(message),
+        });
+        failing.attach({
+            setDisplayFrameSink(cb: ((params: number[]) => void) | null) { failingSink = cb; },
+            currentView: () => ({scale: 1, offsetX: 0, offsetY: 0, idleMotion: true}),
+        });
+        failingSink!([1]);
+        await flush();
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toContain("host relay down");
+        failing.dispose();
     });
 });
 
@@ -200,16 +227,22 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         for (const text of mirrorFiles) {
             expect(stripComments(text)).not.toMatch(/BodyRuntime|CoordRuntime|DynamicsLayer|ActionScheduler|BodyBridge|createTether|mountLive2DStage|EmotionState|TakePendingActions|setAutoSpirit|setEmotions|setBrainEval|setInterval\([^)]*Emotion/);
         }
-        // 独立窗只从主窗口广播拿帧，原样写参数。
+        // 独立窗只从宿主中转拿最终帧，原样写参数；模型 canvas 必须真正挂进 host（真机根因）。
         expect(mirrorRender).toContain("beforeModelUpdate");
         expect(mirrorRender).toContain("writeCoreParams");
-        expect(mirrorWindow).toContain("isMirrorFrame");
-        expect(mirrorWindow).toContain("MIRROR_CHANNEL");
+        expect(mirrorRender).toContain("opts.host.appendChild(canvas)");
+        expect(mirrorWindow).toContain("parseMirrorFrame");
+        expect(mirrorWindow).toContain('Events.On("live2d:frame"');
+        expect(mirrorWindow).toContain("LatestLive2DFrame");
+        expect(mirrorWindow).not.toContain("MIRROR_CHANNEL");
         expect(mirrorWindow).toContain("mountMirrorModel");
         // 主窗口侧：发布端只挂 stage 的最终帧 sink（参数帧），不创建任何新运行时。
         const publisher = readSrc("panel/live2d-page/mirror-publisher.ts");
         expect(publisher).toContain("setDisplayFrameSink");
         expect(publisher).toContain("currentView");
+        for (const text of [mirrorWindow, mirrorRender, readSrc("live2d/mirror-protocol.ts"), publisher]) {
+            expect(stripComments(text)).not.toContain("BroadcastChannel");
+        }
         expect(publisher).not.toMatch(/new BodyRuntime|new CoordRuntime|new DynamicsLayer|mountLive2DStage/);
     });
 
@@ -301,6 +334,35 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
             expect(text).not.toContain("mountTetherControls");
             expect(text).not.toContain("openWiringModal");
         }
+    });
+
+    it("宿主中转闭环：主窗交帧、Go校验缓存广播、独立窗事件订阅+最新帧拉取；不依赖BroadcastChannel", () => {
+        const live2d = readSrc("panel/live2d.ts");
+        const relay = readRoot("live2d_mirror.go");
+        const mainGo = readRoot("main.go");
+        expect(live2d).toContain("AppService.PublishLive2DFrame");
+        expect(live2d).toContain("AppService.ReportLive2DMirror");
+        expect(live2d).toContain("publishFrame:");
+        expect(relay).toMatch(/live2DFrameEvent\s*=\s*"live2d:frame"/);
+        expect(relay).toContain("func (s *AppService) PublishLive2DFrame(slug, payload string) error");
+        expect(relay).toContain("func (s *AppService) LatestLive2DFrame(slug string) string");
+        expect(relay).toContain("func (s *AppService) ReportLive2DMirror(slug, status string)");
+        expect(relay).toContain("json.Unmarshal");
+        expect(relay).toContain("r.emit(payload)");
+        // 只在 runAgent 注入中转；开窗清旧帧，关窗钩子再清，避免重开闪上次姿态。
+        expect(mainGo).toContain("svc.live2DMirror = newLive2DMirrorRelay(");
+        expect(mainGo).toContain("app.Event.Emit(live2DFrameEvent, payload)");
+        expect(mainGo).toContain("svc.live2DMirror.clear()");
+        // 真实窗位置/透明交给原生窗口选项；独立窗不再铺 appearance 背景或默认 bab-bg。
+        const at = mainGo.indexOf('"/?mode=live2d-mirror&slug="');
+        const block = mainGo.slice(Math.max(0, at - 1000), at);
+        expect(block).toContain("InitialPosition:  application.WindowXY");
+        expect(block).toContain("BackgroundColour: application.NewRGBA(0, 0, 0, 0)");
+        expect(mirrorWindow).not.toContain("AppService.Appearance");
+        expect(mirrorWindow).not.toContain("RuntimeInfo");
+        expect(mirrorWindow).toContain("stageBackdropStyle");
+        expect(mirrorWindow).toContain("FIRST_FRAME_TIMEOUT_MS");
+        expect(mirrorWindow).toContain("ReportLive2DMirror");
     });
 
     it("窗口状态按智能体持久化；关闭独立窗不退出主程序；旧/坏窗口数据可恢复", () => {

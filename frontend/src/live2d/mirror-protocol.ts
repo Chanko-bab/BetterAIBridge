@@ -2,12 +2,13 @@
  * 独立立绘窗（O-09）的镜像协议。
  *
  * 主窗口里的立绘页是唯一权威 BodyRuntime/CoordRuntime/动态层/语音嘴型所在；
- * 独立窗只接收主窗口广播的「最终显示参数帧」原样写入模型参数，绝不新建 BodyRuntime、
- * 不跑自动机、不拉情绪、不持随机源。两条 WebView 同源，用 BroadcastChannel 直连最省事
- * （不需要每帧走 Go RPC）；Go 只负责开/关窗口、存大小位置、发窗口状态事件。
+ * 独立窗只接收主窗口经 Go 中转来的「最终显示参数帧」原样写入模型参数，绝不新建
+ * BodyRuntime、不跑自动机、不拉情绪、不持随机源。
+ *
+ * 传输：AppService.PublishLive2DFrame → Go 保存最新帧并广播 Wails 事件 live2d:frame；
+ * 独立窗用 Events.On("live2d:frame") + AppService.LatestLive2DFrame 初始拉取/低频轮询。
+ * 不再用 BroadcastChannel（真实 Wails 两 WebView2 间不可靠）。
  */
-export const MIRROR_CHANNEL = "bab.live2d.mirror";
-
 export type MirrorView = {scale: number; offsetX: number; offsetY: number};
 
 /** 主运行时某一帧更新/物理/嘴型都算完后的全参数快照。 */
@@ -19,11 +20,6 @@ export type MirrorFrame = {
     params: number[];
     view: MirrorView;
 };
-
-/** 独立窗刚连上/重载时问一声，发布端回最新一帧（发布端不常驻状态，帧本身持续在广播）。 */
-export type MirrorHello = {type: "mirror-hello"; slug: string};
-
-export type MirrorMessage = MirrorFrame | MirrorHello;
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -39,28 +35,18 @@ export function isMirrorFrame(value: unknown, slug?: string): value is MirrorFra
 }
 
 /**
- * 独立窗背景：只认外观页当前选中的图（没有 → 空，不画默认 bab-bg）。
- * 与主窗口同源：内核 /background + 外观 opacity；深色主题同样按 0.35 压暗（与 body::after / .l2d-bg 一致）。
+ * 事件/拉取到的原始数据 → 合法帧：字符串按 JSON 解析，对象直接校验；坏数据返回 null（绝不抛）。
+ * Wails 事件可能把 payload 原样给字符串；latest 拉取也是字符串。
  */
-export function mirrorBackdrop(
-    appearance: {hasImage?: boolean; opacity?: number; version?: string; theme?: string} | null | undefined,
-    kernelPort: number | undefined,
-): {url: string; opacity: number} {
-    if (!appearance?.hasImage || !kernelPort) return {url: "", opacity: 0};
-    const rawOpacity = Number(appearance.opacity);
-    const opacity = Number.isFinite(rawOpacity) ? Math.max(0, Math.min(1, rawOpacity)) : 1;
-    const theme = appearance.theme || "light";
-    let dark = theme === "dark";
-    if (theme === "system") {
+export function parseMirrorFrame(raw: unknown, slug?: string): MirrorFrame | null {
+    let value: unknown = raw;
+    if (typeof raw === "string") {
+        if (!raw.trim()) return null;
         try {
-            dark = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+            value = JSON.parse(raw);
         } catch {
-            dark = false;
+            return null;
         }
     }
-    const version = encodeURIComponent(String(appearance.version || ""));
-    return {
-        url: `http://127.0.0.1:${kernelPort}/background?v=${version}`,
-        opacity: dark ? opacity * 0.35 : opacity,
-    };
+    return isMirrorFrame(value, slug) ? value : null;
 }

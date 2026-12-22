@@ -215,14 +215,19 @@ func newApplication(svc *AppService, webviewDir string) *application.App {
 	})
 }
 
-// live2DAwareAssets 在静态资源服务器前拦一层 /live2d/：
-// 立绘模型在数据根（不在 embed 里），只能由这层从磁盘读。
+// live2DAwareAssets 在静态资源服务器前拦一层 /live2d/ 与 /stage-bg/：
+// 立绘模型与「舞台背景」图册在数据根（不在 embed 里），只能由这层从磁盘读。
 func live2DAwareAssets(svc *AppService) http.Handler {
 	inner := application.AssetFileServerFS(assets)
 	files := serveLive2DFiles(svc.store.Root)
+	stageBg := serveStageBackgroundFiles(svc.store.Root)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/live2d/") {
 			files.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, stageBgRoute) {
+			stageBg.ServeHTTP(w, r)
 			return
 		}
 		inner.ServeHTTP(w, r)
@@ -667,8 +672,14 @@ func runAgent(st *Store, slug string) error {
 	}
 
 	// ---- 独立透明立绘小窗（O-09）----
-	// 唯一权威 BodyRuntime 仍在主立绘页；小窗只经 BroadcastChannel 吃最终参数帧并画出来。
+	// 唯一权威 BodyRuntime 仍在主立绘页；小窗只吃 Go 中转的最终参数帧并画出来
+	// （AppService.PublishLive2DFrame → 事件 live2d:frame + 最新帧拉取；不再依赖 BroadcastChannel）。
 	// 窗口无边框、整窗透明、禁用边缘缩放；大小/位置按智能体存 entity/config/live2d_window.json。
+	svc.live2DMirror = newLive2DMirrorRelay(
+		slug,
+		func(payload string) { app.Event.Emit(live2DFrameEvent, payload) },
+		func(message string) { debugLog(st, "live2d mirror: %s", message) },
+	)
 	var live2dWinMu sync.Mutex
 	var live2dWin *application.WebviewWindow
 	live2dAreas := func() []live2DWorkArea {
@@ -723,9 +734,13 @@ func runAgent(st *Store, slug string) error {
 		}
 		winState := effectiveLive2DWindowRect(loadLive2DWindowState(agentDir), live2dAreas())
 		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Title:            "独立立绘 · " + agent.Name,
-			Width:            winState.Width,
-			Height:           winState.Height,
+			Title:  "独立立绘 · " + agent.Name,
+			Width:  winState.Width,
+			Height: winState.Height,
+			// InitialPosition+XY 才吃 X/Y；只在建窗后 SetPosition 会被系统初始摆放覆盖（真机复现）。
+			InitialPosition:  application.WindowXY,
+			X:                winState.X,
+			Y:                winState.Y,
 			Frameless:        true,
 			DisableResize:    true,
 			BackgroundType:   application.BackgroundTypeTransparent,
@@ -736,6 +751,7 @@ func runAgent(st *Store, slug string) error {
 		live2dWinMu.Lock()
 		live2dWin = w
 		live2dWinMu.Unlock()
+		svc.live2DMirror.clear()
 		_ = saveLive2DWindowState(agentDir, winState)
 		debugLog(st, "live2d window: open %dx%d at %d,%d", winState.Width, winState.Height, winState.X, winState.Y)
 		var saveTimer *time.Timer
@@ -776,6 +792,7 @@ func runAgent(st *Store, slug string) error {
 				live2dWin = nil
 			}
 			live2dWinMu.Unlock()
+			svc.live2DMirror.clear()
 			debugLog(st, "live2d window: closing hook")
 			emitLive2DWindow(false)
 		})

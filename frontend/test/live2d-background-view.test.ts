@@ -125,18 +125,20 @@ describe("O-06 死字段清理：只保留 大小 / 左右 / 上下 / 微动", (
     });
 });
 
-describe("O-05 背景同源：外观图册是唯一来源，立绘页不再自管背景", () => {
-    it("舞台背景 .l2d-bg 与窗口背景 body::after 消费同一组根变量（切外观背景即时反映）", () => {
+describe("舞台背景独立于外观页（用户纠正 B）：立绘页自己一套图册/无背景/浓淡", () => {
+    it("舞台 .l2d-bg 只读自己的 --stage-bg-*；body::after / 外观页仍走外观 --bg-*（互不覆盖）", () => {
         const stageBg = ruleBlock(css, ".l2d-bg");
-        expect(stageBg).toContain("background-image: var(--bg-image)");
-        expect(stageBg).toContain("opacity: var(--bg-opacity)");
+        expect(stageBg).toContain("background-image: var(--stage-bg-image, none)");
+        expect(stageBg).toContain("opacity: var(--stage-bg-opacity, 0)");
         expect(stageBg).toContain("background-size: cover");
+        expect(stageBg).not.toContain("--bg-image");
+        expect(stageBg).not.toContain("--bg-opacity");
         // 定位层：背景在皮套之下，预览/画布/角标在上面。
         expect(stageBg).toMatch(/z-index:\s*0/);
+        // 外观页的窗口背景继续消费外观根变量（原逻辑不动）。
         const bodyAfter = css.slice(css.indexOf("body::after {"), css.indexOf("}", css.indexOf("body::after {")));
         expect(bodyAfter).toContain("background-image: var(--bg-image)");
         expect(bodyAfter).toContain("opacity: var(--bg-opacity)");
-        // 根变量由外壳的 applyBackdrop 按外观 AppService.Appearance() 写入；外观页切换后立即重刷。
         const shell = readSrc("panel/shell.ts");
         expect(shell).toContain("AppService.Appearance()");
         expect(shell).toContain('root.style.setProperty("--bg-image", next)');
@@ -145,30 +147,86 @@ describe("O-05 背景同源：外观图册是唯一来源，立绘页不再自�
         expect(appearance).toContain("await applyBackdrop()");
         expect(appearance).toContain("AppService.UseBackground");
         expect(appearance).toContain("AppService.ResetBackground");
+        // 舞台没有默认卡片底/默认 bab-bg：.l2d-stage 透明；无舞台背景时由 --stage-bg-opacity=0 兜底。
+        const stage = ruleBlock(css, ".l2d-stage");
+        expect(stage).toContain("background: transparent");
+        expect(stage).not.toContain("--bg-image");
+        expect(css).not.toContain("body[data-theme=\"dark\"] .l2d-bg");
     });
 
-    it("立绘页用静态 .l2d-bg 读根变量；删掉 mountBackgroundBox 旧图册/视频/写盘 UI", () => {
+    it("立绘页有自己的一套舞台背景 UI（图册/导入/删除/无背景/浓淡），不再提示去外观页", () => {
         const live2d = readSrc("panel/live2d.ts");
         expect(live2d).toContain('<div class="l2d-bg" aria-hidden="true"></div>');
+        expect(live2d).toContain("mountStageBackground({side, target})");
+        expect(live2d).not.toContain("背景与「外观界面」同源");
+        expect(live2d).not.toContain("l2d-bg-tip");
+        // 旧调试/旧写盘字段仍不能回来（保留 O-05/O-06 死字段清理）。
         for (const banned of [
             "mountBackgroundBox", "PickLive2DBackground", "SaveLive2DView", "data-bg", "l2d-bg-box",
-            "l2d-bg-video", "替换背景", "不透明度", "bgType", "bgFit", "bgOpacity", "bgEnabled",
+            "l2d-bg-video", "bgType", "bgFit", "bgOpacity", "bgEnabled",
         ]) {
             expect(live2d, banned).not.toContain(banned);
         }
         expect(srcExists("panel/live2d-page/mount/background.ts")).toBe(false);
+        expect(srcExists("panel/live2d-page/mount/stage-background.ts")).toBe(true);
+        const ui = readSrc("panel/live2d-page/mount/stage-background.ts");
+        expect(ui).toContain("舞台背景");
+        expect(ui).toContain("StageBackground()");
+        expect(ui).toContain("StageBackgroundGallery()");
+        expect(ui).toContain("SaveStageBackground");
+        expect(ui).toContain("UseStageBackground");
+        expect(ui).toContain("DeleteStageBackground");
+        expect(ui).toContain("SetStageBackgroundOpacity");
+        expect(ui).toContain("无背景");
+        expect(ui).toContain("不改「外观界面」背景");
+        expect(ui).toContain("stage-bg-gallery");
+        // 不调用外观的写接口 / applyBackdrop。
+        for (const banned of ["Appearance(", "UseBackground", "ResetBackground", "SaveBackground", "applyBackdrop", "AppearanceGallery"]) {
+            expect(ui, banned).not.toContain(banned);
+        }
         for (const banned of ["l2d-bg-video", "l2d-bg-row", "l2d-bg-toggle", "l2d-bg-label", "l2d-bg-box"]) {
             expect(css, banned).not.toContain(banned);
         }
-        // 立绘页只提示去外观界面改，不再有第二套背景选择/浓淡/贴合控件。
-        expect(live2d).toContain("背景与「外观界面」同源");
-        for (const file of walk(join(srcRoot, "panel", "live2d-page"), [".ts"])) {
-            const text = readFileSync(file, "utf8");
-            expect(text).not.toMatch(/PickLive2DBackground|bgType|bgFit|bgOpacity|bgEnabled|live2d\/.*\/bg/);
-        }
     });
 
-    it("Go 侧旧背景写盘/读路径已删；外观图册接口仍保留，旧 bg 目录不再暴露", () => {
+    it("纯函数：无背景→none/0；有图→/stage-bg/<slug>/<name> 同源 URL，浓淡按设置（不套外观深色倍率）", async () => {
+        const {normalizeStageBackground, stageBackdropStyle, stageBackgroundCssVars, stageBackgroundUrl} =
+            await import("../src/live2d/stage-background");
+        expect(normalizeStageBackground(null)).toMatchObject({hasImage: false, image: "", opacity: 1, version: ""});
+        expect(normalizeStageBackground({hasImage: true, image: "", opacity: 0.2})).toMatchObject({hasImage: false, image: "", opacity: 0.3});
+        const state = normalizeStageBackground({started: true, hasImage: true, image: "stage-bg-1.png", opacity: 0.65, version: "v 1", images: 2});
+        expect(state).toMatchObject({hasImage: true, image: "stage-bg-1.png", opacity: 0.65, version: "v 1", images: 2});
+        expect(stageBackgroundUrl("xiaofeng", state)).toBe("/stage-bg/xiaofeng/stage-bg-1.png?v=v%201");
+        expect(stageBackgroundUrl("xiaofeng", {})).toBe("");
+        expect(stageBackdropStyle("xiaofeng", {})).toEqual({image: "none", opacity: 0});
+        expect(stageBackdropStyle("xiaofeng", state)).toEqual({image: 'url("/stage-bg/xiaofeng/stage-bg-1.png?v=v%201")', opacity: 0.65});
+        expect(stageBackgroundCssVars("xiaofeng", {})).toEqual({"--stage-bg-image": "none", "--stage-bg-opacity": "0"});
+        expect(stageBackgroundCssVars("xiaofeng", state)["--stage-bg-opacity"]).toBe("0.65");
+        // 旧外观背景 helper 不再存在；独立窗不再读 Appearance/RuntimeInfo。
+        const proto = readSrc("live2d/mirror-protocol.ts");
+        expect(proto).not.toContain("mirrorBackdrop");
+        expect(proto).not.toContain("Appearance");
+        const mirrorWin = readSrc("live2d/mirror-window.ts");
+        expect(mirrorWin).toContain("StageBackground()");
+        expect(mirrorWin).toContain("stageBackdropStyle");
+        expect(mirrorWin).not.toContain("AppService.Appearance");
+        expect(mirrorWin).not.toContain("RuntimeInfo");
+    });
+
+    it("Go 侧：舞台背景独立图库/配置/路由；旧 bg 路径与 PickLive2DBackground 仍不复存在；外观接口保留", () => {
+        const stageGo = readRoot("live2d_stage_bg.go");
+        // 独立目录与配置（不是 appearance 的 entity/appearance / appearance.json）。
+        expect(stageGo).toContain('stageBgDirName    = "live2d-bg"');
+        expect(stageGo).toContain('stageBgConfigName = "live2d_bg.json"');
+        expect(stageGo).toContain('stageBgRoute      = "/stage-bg/"');
+        expect(stageGo).toContain("decodeBackgroundDataURL");
+        expect(stageGo).toContain("clampOpacity");
+        expect(stageGo).toContain("maxGalleryImages");
+        // 复用校验但绝不写 appearance 的目录/配置。
+        expect(stageGo).not.toContain("appearanceDir(");
+        expect(stageGo).not.toContain("appearanceConfigPath(");
+        expect(stageGo).not.toContain("saveAppearance(");
+        expect(stageGo).not.toContain("loadAppearance(");
         const live2dGo = readRoot("live2d.go");
         expect(live2dGo).not.toContain("PickLive2DBackground");
         expect(live2dGo).not.toContain("maxBgVideoBytes");
@@ -182,7 +240,13 @@ describe("O-05 背景同源：外观图册是唯一来源，立绘页不再自�
         expect(appGo).toContain("handleBackground");
         const appSvc = readRoot("frontend/bindings/betteraibridge/appservice.ts");
         expect(appSvc).not.toContain("PickLive2DBackground");
-        // 外观背景仍由内核 /background 提供（唯一来源）。
+        // 新接口在绑定里；旧外观背景仍由内核 /background 提供（两条路互不替代）。
+        for (const fn of ["StageBackground", "StageBackgroundGallery", "SaveStageBackground", "UseStageBackground", "DeleteStageBackground", "SetStageBackgroundOpacity"]) {
+            expect(appSvc).toContain(`export function ${fn}(`);
+        }
         expect(readRoot("kernel.go")).toContain('mux.HandleFunc("/background", k.handleBackground)');
+        const mainGo = readRoot("main.go");
+        expect(mainGo).toContain("serveStageBackgroundFiles(svc.store.Root)");
+        expect(mainGo).toContain("if strings.HasPrefix(r.URL.Path, stageBgRoute)");
     });
 });

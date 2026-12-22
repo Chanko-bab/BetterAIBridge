@@ -63,6 +63,9 @@ export async function mountMirrorModel(opts: {
     onFirstFrame?: () => void;
 }): Promise<MirrorModelHandle> {
     const {app, canvas, model: rawModel} = await bootRenderer(opts.host, opts.modelURL);
+    // bootRenderer 只创建 canvas（主舞台由 shell.attach 挂）；独立窗自己负责挂进 host。
+    // 之前漏了这一行：模型其实在渲染，但 canvas 不在 DOM 里 → 真机只看到背景/灰窗。
+    opts.host.appendChild(canvas);
     const model = rawModel as unknown as MirrorModelLike;
     const session = openSession(rawModel as unknown as {internalModel: unknown});
     const core = session.internal.coreModel as unknown as CoreParamsLike;

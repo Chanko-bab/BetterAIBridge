@@ -25,6 +25,7 @@ import {mountTetherControls} from "./live2d-page/mount/tether";
 import {mountProfileSwitch} from "./live2d-page/mount/profile";
 import {mountBodyModeSwitch} from "./live2d-page/mount/body-mode";
 import {mountViewControls} from "./live2d-page/mount/view";
+import {mountStageBackground} from "./live2d-page/mount/stage-background";
 import {mountLive2DWindowControls} from "./live2d-page/mount/mirror-window";
 import {createWiringOverlay, WIRING_TEXT} from "./live2d-page/wiring-overlay";
 import {applyEmotionFeed} from "./live2d-page/emotion-feed";
@@ -69,6 +70,7 @@ export function createLive2DPage(ctx: PanelCtx) {
     let mirrorOpen = false;
     let mirrorPublisher: MirrorPublisher | null = null;
     let mirrorControlsDispose: (() => void) | null = null;
+    let stageBgDispose: (() => void) | null = null;
     let mirrorPump: number | null = null;
     const live2dSlug = () => new URLSearchParams(location.search).get("slug") || "";
 
@@ -190,7 +192,14 @@ export function createLive2DPage(ctx: PanelCtx) {
     // 独立窗开着 → 把主舞台每帧最终参数经 BroadcastChannel 发出去；关掉就摘 sink，零额外开销。
     const syncMirrorPublishing = () => {
         if (mirrorOpen && live2dStage && live2dStage.isReady) {
-            mirrorPublisher ??= createMirrorPublisher(live2dSlug());
+            // 可靠 IPC：交给 Go 中转（存储最新帧 + 广播 live2d:frame），不再用 BroadcastChannel。
+            mirrorPublisher ??= createMirrorPublisher({
+                slug: live2dSlug(),
+                publishFrame: (payload) => AppService.PublishLive2DFrame(live2dSlug(), payload),
+                onError: (message) => {
+                    void AppService.ReportLive2DMirror(live2dSlug(), message).catch(() => undefined);
+                },
+            });
             mirrorPublisher.attach(live2dStage);
             // 主窗口隐藏/最小化/被完全遮挡时 rAF 会停；独立窗仍开就约 30fps 探测并兜底推进同一个运行时。
             if (mirrorPump === null) {
@@ -266,6 +275,8 @@ export function createLive2DPage(ctx: PanelCtx) {
         live2dParked = true;
         mirrorControlsDispose?.();
         mirrorControlsDispose = null;
+        stageBgDispose?.();
+        stageBgDispose = null;
         if (mirrorOpen && live2dStage) {
             // 独立窗仍开：唯一 BodyRuntime/渲染器与喂情绪、动作轮询保持运行（只撤页面级 UI）。
             // 画布虽随旧 DOM 脱离文档，Pixi ticker 仍继续推进；回立绘页时由 attachLive2D 重新挂回新舞台。
@@ -524,6 +535,10 @@ export function createLive2DPage(ctx: PanelCtx) {
         });
         mirrorControlsDispose = () => mirrorControls.dispose();
         void mountViewControls({side, target, token, getStage: () => live2dStage, isCurrent});
+        // 舞台背景（独立于外观页）：显示三行之后；加载时把舞台自己的 CSS 变量写到 .live2d-page。
+        stageBgDispose?.();
+        const stageBg = mountStageBackground({side, target});
+        stageBgDispose = () => stageBg.dispose();
         void attachLive2D(stage, target, info, token);
         startActionPoll(target, token);
     };
@@ -534,6 +549,8 @@ export function createLive2DPage(ctx: PanelCtx) {
         live2dParked = false;
         mirrorControlsDispose?.();
         mirrorControlsDispose = null;
+        stageBgDispose?.();
+        stageBgDispose = null;
         // 重绘：先清掉上一轮的接线遮罩/定时器与可能残留的接线/标定模态，避免永远藏着立绘。
         wiringOverlay.dispose();
         closeCalibModals();
@@ -599,13 +616,12 @@ export function createLive2DPage(ctx: PanelCtx) {
         const preview = info.preview
             ? `<img class="l2d-preview" src="${live2dPreviewSrc(target, info.preview)}" alt="立绘预览" />`
             : `<p class="l2d-stage-note">这个模型没有可预览的贴图。</p>`;
-        // 背景同源（O-05）：.l2d-bg 用 CSS 变量读外观页写入的 --bg-image / --bg-opacity，不再有独立图册/写盘。
+        // 舞台背景独立于外观页：.l2d-bg 只读本页「舞台背景」写入的 --stage-bg-* 变量；无背景时透明。
         stage.innerHTML = `<div class="l2d-bg" aria-hidden="true"></div>${preview}<p class="l2d-stage-cap">站立 · 待机</p>
             <div class="l2d-wiring-overlay" role="status" aria-live="polite" hidden><p class="l2d-wiring-text">${WIRING_TEXT}</p></div>`;
         side.innerHTML = `
             <div class="l2d-side-head">立绘信息</div>
             <div class="l2d-info">${rows}</div>
-            <p class="l2d-tip l2d-bg-tip">背景与「外观界面」同源：图册、浓淡都在那里设置。</p>
             ${info.warning ? `<p class="l2d-warn">${esc(info.warning)}</p>` : ""}
             <div class="l2d-actions">
                 <div class="l2d-actions-row">
