@@ -28,8 +28,6 @@ var (
 	overlayCallProc    = overlayUser32.NewProc("CallWindowProcW")
 	overlaySetPos      = overlayUser32.NewProc("SetWindowPos")
 	overlayGetKeyState = overlayUser32.NewProc("GetKeyState")
-	overlayGetAsyncKey = overlayUser32.NewProc("GetAsyncKeyState")
-	overlaySetLayered  = overlayUser32.NewProc("SetLayeredWindowAttributes")
 
 	overlayProcMu   sync.Mutex
 	overlayPrevProc = map[uintptr]uintptr{}
@@ -56,22 +54,6 @@ var (
 func overlayAltDown() bool {
 	v, _, _ := overlayGetKeyState.Call(overlayVKMenu)
 	return v&0x8000 != 0
-}
-
-// live2DAltDown uses the async state so the background poll can see Alt even
-// while the overlay is click-through and no window has keyboard focus.
-func live2DAltDown() bool {
-	v, _, _ := overlayGetAsyncKey.Call(overlayVKMenu)
-	return v&0x8000 != 0
-}
-
-// refreshLive2DLayeredWindow keeps the layered click-through window visible
-// after toggling WS_EX_TRANSPARENT / LAYERED (Wails' own bounds refresh does the same).
-func refreshLive2DLayeredWindow(hwnd uintptr) {
-	if hwnd == 0 {
-		return
-	}
-	_, _, _ = overlaySetLayered.Call(hwnd, 0, 255, 2) // LWA_ALPHA
 }
 
 // installLive2DOverlayWindow installs the Alt+left-only WM_MOUSEACTIVATE guard,

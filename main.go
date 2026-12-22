@@ -750,9 +750,6 @@ func runAgent(st *Store, slug string) error {
 			Frameless:       true,
 			DisableResize:   true,
 			AlwaysOnTop:     true,
-			// 默认整窗鼠标穿透；按住 Alt 时由窗口循环临时关闭穿透（Alt+左键拖动、
-			// Alt+滚轮缩放）。普通点击/右键/滚轮都落到下层窗口，不会“选中”叠层。
-			IgnoreMouseEvents: true,
 			// 无边框默认会在获得焦点时画 Win11 圆角/Aero 阴影边（“点一下就变灰”）；
 			// 独立窗要纯透明无边框，装饰全关。
 			Windows: application.WindowsWindow{
@@ -764,44 +761,32 @@ func runAgent(st *Store, slug string) error {
 		})
 		w.SetPosition(winState.X, winState.Y)
 		// 叠层窗口：只有 Alt+左键才允许激活/选中；其他点击不让窗口变灰。
+		// 注意：Wails/WebView2 目前无法同时逐像素透明与整窗鼠标穿透
+		// （启用 WS_EX_LAYERED+TRANSPARENT 会把透明背景变成不透明白底），
+		// 所以这里保留透明合成，只做“不激活/不选中”，不做整窗穿透。
 		// 同时周期性重申 topmost（普通置顶不接管 Win+D/其它 topmost 的遮挡）。
 		var overlayHWND uintptr
 		application.InvokeSync(func() {
 			overlayHWND = uintptr(w.NativeWindow())
 			installLive2DOverlayWindow(overlayHWND)
-			refreshLive2DLayeredWindow(overlayHWND)
 		})
 		w.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
 			application.InvokeSync(func() {
 				if h := uintptr(w.NativeWindow()); h != 0 {
 					overlayHWND = h
 					installLive2DOverlayWindow(h)
-					refreshLive2DLayeredWindow(h)
 				}
 			})
 		})
 		topmostStop := make(chan struct{})
 		var topmostStopOnce sync.Once
-		altWasDown := live2DAltDown()
-		w.SetIgnoreMouseEvents(!altWasDown)
 		go func() {
-			altTicker := time.NewTicker(20 * time.Millisecond)
 			topTicker := time.NewTicker(1200 * time.Millisecond)
-			defer altTicker.Stop()
 			defer topTicker.Stop()
 			for {
 				select {
 				case <-topmostStop:
 					return
-				case <-altTicker.C:
-					down := live2DAltDown()
-					if down == altWasDown {
-						continue
-					}
-					altWasDown = down
-					// Alt 按住才接收鼠标；松开立即恢复整窗穿透。
-					w.SetIgnoreMouseEvents(!down)
-					refreshLive2DLayeredWindow(overlayHWND)
 				case <-topTicker.C:
 					if h := overlayHWND; h != 0 {
 						keepLive2DWindowTopmost(h)
