@@ -9,6 +9,10 @@ import {calibKey, closeCalibModals, live2dModelName, loadSavedTable} from "./sto
 
 export type WiringModalDeps = {
     stage: () => Live2DStageHandle | null;
+    /** 接线模态真正打开时通知页面（进入“接入中”遮罩）。 */
+    onOpen?: () => void;
+    /** 接线模态结束（成功 / 失败 / 取消）时通知页面（约 1 秒后撤遮罩）。 */
+    onClose?: () => void;
 };
 
 export function openWiringModal(info: Live2DModelInfo, deps: WiringModalDeps): void {
@@ -16,8 +20,12 @@ export function openWiringModal(info: Live2DModelInfo, deps: WiringModalDeps): v
     const stage = deps.stage();
     if (!stage || !stage.isReady) {
         toast("先等立绘加载完再接线");
+        // 若旧接线模态刚被 closeCalibModals 静默收掉，这里补一次结束，避免遮罩停在“接线中”。
+        deps.onClose?.();
         return;
     }
+    // 进入手动接线就隐藏立绘并显示“接入中...”（打开即开始；下面的预提取失败也按结束处理）。
+    deps.onOpen?.();
     const device = stage.probe;
     const meta = { slug: live2dModelName(info), modelHash: info.model3 };
     const savedTable = loadSavedTable(info);
@@ -29,6 +37,7 @@ export function openWiringModal(info: Live2DModelInfo, deps: WiringModalDeps): v
             seed = runPreExtract(device, meta);
         } catch (err) {
             toast(`预提取失败：${String(err)}`);
+            deps.onClose?.();
             return;
         }
     }
@@ -56,7 +65,13 @@ export function openWiringModal(info: Live2DModelInfo, deps: WiringModalDeps): v
     /** 上一次「生成探测包」落盘的目录（AI 回合要读它）+ 当时的 manifest。 */
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop";
-    const close = () => backdrop.remove();
+    let closed = false;
+    const close = () => {
+        if (closed) return;
+        closed = true;
+        backdrop.remove();
+        deps.onClose?.();
+    };
     const when = savedTable?.generatedAt ? new Date(savedTable.generatedAt).toLocaleString() : "";
     const seedNote = savedTable ? `上次应用：${esc(when)}` : "尚无标定，下面是预提取建议（未实测）";
 

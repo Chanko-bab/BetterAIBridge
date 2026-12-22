@@ -9,6 +9,10 @@ export type CalibModalDeps = {
     stage: () => Live2DStageHandle | null;
     openWiring: (info: Live2DModelInfo) => void;
     openCalib: (info: Live2DModelInfo, opts?: {fresh?: boolean; withAI?: boolean}) => void;
+    /** 由“自动接线 / 重新标定”等接线流程打开时通知页面（进入“接入中”遮罩）；查看标定不传。 */
+    onOpen?: () => void;
+    /** 该标定模态关闭（完成 / 取消 / 失败后退出）时通知页面（约 1 秒后撤遮罩）。 */
+    onClose?: () => void;
 };
 
 /** 一次标定弹窗的共享状态；`ai` 跟着弹窗走，重渲染结果页也不丢已生成的探测包。 */

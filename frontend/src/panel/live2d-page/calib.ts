@@ -21,8 +21,12 @@ export function openCalibModal(
     const stage = deps.stage();
     if (!stage || !stage.isReady) {
         toast("先等立绘加载完再标定");
+        // 若旧接线模态刚被 closeCalibModals 静默收掉，这里补一次结束，避免遮罩停在“接线中”。
+        deps.onClose?.();
         return;
     }
+    // 进入接线流程就隐藏立绘并显示“接入中...”（查看标定不注入回调，不在此列）。
+    deps.onOpen?.();
     const device = stage.probe;
     const meta = { slug: live2dModelName(info), modelHash: info.model3 };
     let table: ProbeTable;
@@ -30,6 +34,8 @@ export function openCalibModal(
         table = runPreExtract(device, meta);
     } catch (err) {
         toast(`预提取失败：${String(err)}`);
+        // 进入后很快失败：同样走“结束 → 约 1 秒后恢复”，不能把立绘一直藏着。
+        deps.onClose?.();
         return;
     }
     const okRows = table.rows.filter((r) => r.status === "ok" || r.status === "alias");
@@ -54,7 +60,13 @@ export function openCalibModal(
             </div>
         </div>`;
     document.body.appendChild(backdrop);
-    const close = () => backdrop.remove();
+    let closed = false;
+    const close = () => {
+        if (closed) return;
+        closed = true;
+        backdrop.remove();
+        deps.onClose?.();
+    };
     const prog = backdrop.querySelector<HTMLElement>(".calib-progress")!;
     const startBtn = backdrop.querySelector<HTMLButtonElement>("[data-calib-start]")!;
     const cancelBtn = backdrop.querySelector<HTMLButtonElement>("[data-calib-cancel]")!;
@@ -85,6 +97,8 @@ export function openCalibModal(
     }
 
     startBtn.addEventListener("click", async () => {
+        // 重试/开始深提取都算重新进入接线中（若还在 1 秒保留期，会取消恢复定时）。
+        deps.onOpen?.();
         startBtn.disabled = true;
         cancelBtn.disabled = true;
         prog.hidden = false;
@@ -111,6 +125,8 @@ export function openCalibModal(
             prog.innerHTML = `<div class="calib-err">深提取失败：${esc(String(err))}</div>`;
             startBtn.disabled = false;
             cancelBtn.disabled = false;
+            // 深提取失败 = 这次接线结束：1 秒后恢复立绘；错误面板仍在，可重试或取消。
+            deps.onClose?.();
         }
     });
 }

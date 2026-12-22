@@ -1,4 +1,4 @@
-﻿import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import {
@@ -9,10 +9,6 @@ import {
 } from "../src/emotion-visual/body";
 import { applyBodyCommand } from "../src/emotion-visual/body/bridge";
 import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
-import {
-    applyDebugLegacySpirit,
-    speechPreviewButtonState,
-} from "../src/emotion-visual/debug/body-debug";
 
 function fakeHost(): RuntimeHost {
     return { hasParam: () => true, writeParam: () => undefined };
@@ -408,7 +404,7 @@ describe("F7 独显中动作请求优先报 solo", () => {
     });
 });
 
-describe("F6/F8 调试面板：独立说话预览槽与旧风格神直接强切", () => {
+describe("F6/F8 底层兼容：独立说话预览槽与旧风格神强切入口（调试 UI 已删，能力保留）", () => {
     it("F6 快照暴露独立 tts/preview 槽；TTS 活跃时仍可只开关预览槽，嘴型随 TTS 优先", () => {
         const { body } = makeBody();
         expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
@@ -416,28 +412,19 @@ describe("F6/F8 调试面板：独立说话预览槽与旧风格神直接强切"
         expect(body.setSpeechActive(true)).toBe(true);
         expect(body.snapshot().speechSlots).toEqual({ tts: false, preview: true });
         expect(body.snapshot().speechSource).toBe("preview");
-        const preview = speechPreviewButtonState(body.snapshot());
-        expect(preview).toMatchObject({ previewing: true, nextActive: false });
-        expect(preview.label).toContain("停止预览说话");
 
         expect(body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
         expect(body.snapshot().speechSlots).toEqual({ tts: true, preview: true });
         expect(body.snapshot().speechSource).toBe("tts");
         expect(body.snapshot().mouthOwner).toBe("tts");
-        const both = speechPreviewButtonState(body.snapshot());
         // TTS 活跃时预览槽仍开：再点按钮应只关预览槽。
-        expect(both).toMatchObject({ previewing: true, nextActive: false });
-        expect(both.note).toContain("TTS");
-        expect(body.setSpeechActive(both.nextActive)).toBe(true);
+        expect(body.setSpeechActive(false)).toBe(true);
         expect(body.snapshot().speechSlots).toEqual({ tts: true, preview: false });
         expect(body.snapshot().speechSource).toBe("tts");
         expect(body.snapshot().mouthOwner).toBe("tts");
 
-        const ttsOnly = speechPreviewButtonState(body.snapshot());
         // TTS 活跃且预览关：按钮仍显示可开启预览，不被 TTS 掩盖。
-        expect(ttsOnly).toMatchObject({ previewing: false, nextActive: true });
-        expect(ttsOnly.label).toContain("预览说话");
-        expect(body.setSpeechActive(ttsOnly.nextActive)).toBe(true);
+        expect(body.setSpeechActive(true)).toBe(true);
         expect(body.snapshot().speechSlots).toEqual({ tts: true, preview: true });
         expect(body.snapshot().speechSource).toBe("tts");
 
@@ -451,19 +438,23 @@ describe("F6/F8 调试面板：独立说话预览槽与旧风格神直接强切"
         expect(body.snapshot().mouthOwner).not.toBe("preview");
     });
 
-    it("F8 旧风格库按钮始终直接强切：清前景、落座目标风格、清队列并清脸", () => {
+    it("F8 旧风格库兼容入口仍在（Bridge 风格神分支）：清前景、落座目标风格、清队列", () => {
         const { body } = makeBody();
+        const stage = { body: () => body, setDynamicsProfile: () => undefined } as unknown as Parameters<typeof applyBodyCommand>[0];
         expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
         expect(body.setFace("soft_smile")).toBe(true);
         expect(body.enterLibraryAction("small_nod", { ...DEBUG_ACTION_OPTIONS })).toBe(true);
         expect(body.requestEmotionSpirit("calm", { priority: 0 })).toBe(true);
         expect(body.debugState().pendingQueue.length).toBe(1);
-        expect(applyDebugLegacySpirit(body, "arrogant")).toBe(true);
+        // 旧调试按钮/抽屉已删除；Bridge 的旧风格库兼容入口不清，仍走 BodyRuntime.setSpirit 强切。
+        expect(applyBodyCommand(stage, { kind: "spirit", id: "arrogant", priority: 0 })).toEqual({ ok: true });
         expect(body.snapshot().libraryForm).toBeNull();
         expect(body.snapshot().emotionSpirit ?? null).toBeNull();
         expect(body.snapshot().spirit).toBe("arrogant");
-        expect(body.snapshot().face).toBeNull();
         expect(body.snapshot().formless).toBe(false);
         expect(body.debugState().pendingQueue).toEqual([]);
+        // 底层仍保留全局脸 API（旧调试入口删了，不删兼容能力）。
+        expect(body.setFace(null)).toBe(true);
+        expect(body.snapshot().face).toBeNull();
     });
 });

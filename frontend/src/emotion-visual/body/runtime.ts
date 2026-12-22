@@ -1804,6 +1804,35 @@ export class BodyRuntime {
         this.apply();
         return true;
     }
+    /**
+     * 「全部归正」：清掉当前前景形 / 换神过渡 / 独显 / 脸与情绪选择，回到中性静止基线。
+     * 不依赖调试抽屉的暂停/手动接管；自动选神若已开启，则把手动覆盖的基线留到下一次策略评估再记，
+     * 这样自动运行的下一帧不会立刻把旧情绪神写回来，只有情绪策略真正选出不同的神时才重新接管。
+     */
+    resetToRest(): boolean {
+        const neutralId = this.spirits.has("neutral") ? "neutral" : this.catalog.spirits[0]?.id;
+        const spirit = neutralId ? this.spirits.get(neutralId) : undefined;
+        if (!spirit) return false;
+        const resolved = spirit.cases?.length ? resolveCase(spirit) : null;
+        if (spirit.cases?.length && !resolved) return false;
+        this.clearActiveMotion();
+        // 旧姿态/表情 cases 的过渡轨道可能还挂在直接输出层；归正时一并清掉，避免旧偏移盖住静止值。
+        this.caseRuntime.clear();
+        this.resetEmotionState();
+        this.spiritId = spirit.id;
+        // 基底优先级回到自动选神同一档（2）：否则之后自动请求（priority 2）会被“当前基底优先级更高”拒绝。
+        this.spiritPriority = 2;
+        this.faceId = null;
+        this.activeCases = resolved ? [resolved] : [];
+        if (!resolved) this.caseRuntime.clear();
+        if (this.autoSpiritEnabled) {
+            this.manualOverride = true;
+            this.policyBaseline = null;
+        }
+        this.mountDefaultDynamicForm(this.spiritPriority);
+        this.apply();
+        return true;
+    }
     /** 直接选择情绪神默认态（UI/调试）；旧 setSpirit 仍为风格库语义。 */
     setEmotionSpirit(idOrAlias: string, options: BodyRequestOptions = {}): boolean {
         const emotion = this.emotions.get(idOrAlias);

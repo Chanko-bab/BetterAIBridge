@@ -30,18 +30,19 @@ export function renderSavedCalib(ctx: CalibCtx, saved: ProbeTable): void {
         </div>`;
     backdrop.querySelector("[data-calib-done]")?.addEventListener("click", close);
     backdrop.querySelector("[data-calib-wiring]")?.addEventListener("click", () => {
-        backdrop.remove();
+        // 先按正常关闭收尾（通知页面结束当前接线），再进入接线；新接线会取消 1 秒恢复定时。
+        close();
         deps.openWiring(info);
     });
     backdrop.querySelector("[data-calib-redo]")?.addEventListener("click", () => {
-        backdrop.remove();
+        close();
         deps.openCalib(info, { fresh: true, withAI: true });
     });
     backdrop.querySelector("[data-calib-clear]")?.addEventListener("click", () => {
         // 不做二次确认：确认条会挂在侧栏、被 Modal 挡住看不见；标定可随时重测。
         clearCalib(info, stage);
         toast("标定已清除");
-        backdrop.remove();
+        close();
     });
     (window as unknown as { __babCalib?: ProbeTable }).__babCalib = saved;
 }

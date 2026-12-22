@@ -1,5 +1,6 @@
 /**
  * 立绘页：模型挂载、标定表、动作/表情/背景/几何绑定与空闲自动动作。
+ * 正式提线四动作（手动接线 / 自动接线 / 查看标定 / 全部归正）、三档常驻开关与接线中遮罩也在这里编排。
  *
  * 边界：只管这一页的编排与生命周期（park 收摊），不碰渲染细节（全在 live2d/）、
  * 不碰标定算法（在 tether/）与弹窗实现（在 live2d-page/）。
@@ -12,18 +13,21 @@ import {Events} from "@wailsio/runtime";
 import {ActionScheduler, type SchedulerAction} from "./action-scheduler";
 import {mountLive2DStage, type Live2DStageHandle, type StageAction, type ExpressionSpec} from "../live2d-stage";
 import {BodyBridge, type BodyCommand} from "../emotion-visual/body/bridge";
-import {DEBUG_EMOTION_KEYS, type DebugEmotionValues} from "../emotion-visual/body/debug-emotion";
 import {runPreExtract, runDeepExtract} from "../emotion-visual/tether/probeRunner";
 import {toCalib} from "../emotion-visual/tether/probe";
 import type {ActionSpec, Live2DModelInfo} from "../../bindings/betteraibridge/models";
 import {esc, toast} from "./core";
 import type {PanelCtx} from "./shell";
-import {calibKey, clearCalib, loadCalib, loadSavedTable, live2dModelName} from "./live2d-page/storage";
+import {calibKey, clearCalib, closeCalibModals, loadCalib, loadSavedTable, live2dModelName} from "./live2d-page/storage";
 import {openCalibModal} from "./live2d-page/calib";
 import {openWiringModal} from "./live2d-page/wiring";
 import {mountBackgroundBox} from "./live2d-page/mount/background";
-import {mountTetherSliders} from "./live2d-page/mount/tether";
+import {mountTetherControls} from "./live2d-page/mount/tether";
+import {mountProfileSwitch} from "./live2d-page/mount/profile";
 import {mountViewControls} from "./live2d-page/mount/view";
+import {createWiringOverlay, WIRING_TEXT} from "./live2d-page/wiring-overlay";
+import {applyEmotionFeed} from "./live2d-page/emotion-feed";
+import {syncStoredProfile} from "./live2d-page/profile";
 import {onVoicePlaybackChange} from "./voice";
 import {syncVoicePlaybackToStage} from "./voice-stage-sync";
 import type {MouthCue} from "../live2d/mouth-timeline";
@@ -46,8 +50,6 @@ export function createLive2DPage(ctx: PanelCtx) {
     const {body} = ctx;
     let live2dStage: Live2DStageHandle | null = null;
     let live2dStageKey = "";
-    /** 几何拖动 → 参数调试 Drawer 的回调；舞台可能晚于侧栏创建，故存一份在模块级，ready 时补注册 */
-    let tetherDofHook: ((lineId: string, dofKey: string, value: number) => void) | null = null;
     let live2dScheduler: ActionScheduler | null = null;
     let live2dBodyBridge: BodyBridge | null = null;
     let live2dActionPoll: number | null = null;
@@ -58,8 +60,19 @@ export function createLive2DPage(ctx: PanelCtx) {
     let live2dVoiceUnsub: (() => void) | null = null;
     let live2dEmotionPoll: number | null = null;
     let live2dEmotionPolling = false;
-    let live2dEmotionFeedPaused = false;
     const live2dSlug = () => new URLSearchParams(location.search).get("slug") || "";
+
+    // 接线中遮罩：隐藏立绘 + 居中字幕；结束（成功/失败/取消）后再保留约 1 秒。
+    // DOM 操作集中在这个回调里；重绘/离开页面由 dispose() 清定时并恢复。
+    const wiringOverlay = createWiringOverlay({
+        onChange: (active) => {
+            const stage = body.querySelector<HTMLElement>(".l2d-stage");
+            if (!stage) return;
+            stage.classList.toggle("is-wiring", active);
+            const overlay = stage.querySelector<HTMLElement>(".l2d-wiring-overlay");
+            if (overlay) overlay.hidden = !active;
+        },
+    });
 
     const live2dBytes = (n: number) => {
         if (!n) return "—";
@@ -133,25 +146,15 @@ export function createLive2DPage(ctx: PanelCtx) {
     };
 
     const feedEmotionsOnce = async () => {
-        if (live2dEmotionPolling || live2dEmotionFeedPaused || document.visibilityState === "hidden") return;
+        if (live2dEmotionPolling || document.visibilityState === "hidden") return;
         const stage = live2dStage;
         if (!stage || !stage.isReady) return;
         live2dEmotionPolling = true;
         try {
             const state = await AppService.EmotionState();
-            const values = (state as { values?: Record<string, unknown> } | null)?.values;
-            if (!values || live2dStage !== stage || live2dEmotionFeedPaused) return;
-            const next = {} as DebugEmotionValues;
-            for (const key of DEBUG_EMOTION_KEYS) {
-                const raw = Number(values[key]);
-                if (!Number.isFinite(raw)) return;
-                next[key] = raw;
-            }
-            const body = stage.body();
-            if (!live2dEmotionFeedPaused) body.setAutoSpirit(true);
-            const brain = (state as { brainEval?: { seq?: number; changes?: Record<string, number> } } | null)?.brainEval;
-            if (brain) body.setBrainEval(Number(brain.seq) || 0, brain.changes ?? null);
-            body.setEmotions(next);
+            if (live2dStage !== stage) return;
+            // 自动选神只在尚未开启时启用；每拍重复 setAutoSpirit(true) 会清掉「全部归正」的手动覆盖。
+            applyEmotionFeed(stage.body(), state);
         } catch {
             // 内核尚未就绪或状态暂不可读时静默跳过，下一拍再试。
         } finally {
@@ -160,7 +163,7 @@ export function createLive2DPage(ctx: PanelCtx) {
     };
 
     const syncEmotionFeed = () => {
-        const should = !!live2dStage && !live2dEmotionFeedPaused && document.visibilityState !== "hidden";
+        const should = !!live2dStage && document.visibilityState !== "hidden";
         if (should && live2dEmotionPoll === null) {
             live2dEmotionPoll = window.setInterval(() => { void feedEmotionsOnce(); }, 100);
             void feedEmotionsOnce();
@@ -172,6 +175,7 @@ export function createLive2DPage(ctx: PanelCtx) {
     document.addEventListener("visibilitychange", syncEmotionFeed);
 
     const discardLive2D = () => {
+        wiringOverlay.dispose();
         stopActionPoll();
         stopEmotionFeed();
         if (live2dVoiceUnsub) {
@@ -195,6 +199,9 @@ export function createLive2DPage(ctx: PanelCtx) {
     };
 
     const parkLive2D = () => {
+        // 离开页面：立即撤遮罩、清未到期定时，并收掉可能还挂在 body 上的接线/标定模态。
+        wiringOverlay.dispose();
+        closeCalibModals();
         stopActionPoll();
         stopEmotionFeed();
         live2dScheduler?.reset();
@@ -298,8 +305,9 @@ export function createLive2DPage(ctx: PanelCtx) {
             }
             live2dStage = handle;
             (window as unknown as { __babLive2DStage?: Live2DStageHandle }).__babLive2DStage = handle;
-            if (tetherDofHook) handle.onTetherDof(tetherDofHook);
             live2dStageKey = key;
+            // 正式三档：把存档档位（没有则默认档）同步到身体/动态拟真运行时，再让桥上报初始快照。
+            syncStoredProfile(handle, target);
             startBodyBridge(handle);
             syncEmotionFeed();
             // 已标定过的模型：直接对接（分段仿射），不用每次重测。
@@ -362,11 +370,24 @@ export function createLive2DPage(ctx: PanelCtx) {
     };
 
 
-    const openCalib = (info: Live2DModelInfo, opts: {fresh?: boolean; withAI?: boolean} = {}): void =>
-        openCalibModal(info, opts, {stage: () => live2dStage, openWiring: (i) => openWiring(i), openCalib: (i, o) => openCalib(i, o)});
+    // 接线生命周期：模态真正打开 → 进入“接入中”；模态关闭（成功/失败/取消）→ 约 1 秒后恢复。
+    // 查看标定不注入这两个回调，所以不算接线；若在查看标定里点“改一行 / 重新标定”，
+    // 会经下面的 openWiring / openCalib 包装重新带上回调。
+    const wiringLifecycle = {
+        onOpen: () => wiringOverlay.begin(),
+        onClose: () => wiringOverlay.end(),
+    };
 
     const openWiring = (info: Live2DModelInfo): void =>
-        openWiringModal(info, {stage: () => live2dStage});
+        openWiringModal(info, {stage: () => live2dStage, ...wiringLifecycle});
+
+    const openCalib = (info: Live2DModelInfo, opts: {fresh?: boolean; withAI?: boolean} = {}): void =>
+        openCalibModal(info, opts, {
+            stage: () => live2dStage,
+            openWiring: (i) => openWiring(i),
+            openCalib: (i, o) => openCalib(i, o),
+            ...(opts.fresh ? wiringLifecycle : {}),
+        });
 
 
 
@@ -418,18 +439,16 @@ export function createLive2DPage(ctx: PanelCtx) {
         // 操作台重排（2026-12-10）：动作、表情、概率性、微动、全部重置属旧设计，已下线，不再挂载。
         // 侧栏三块各自成模块，状态用 getStage() / isCurrent() 显式注入，不再直读闭包。
         const isCurrent = (t: number) => t === live2dPageToken;
-        void mountViewControls({side, target, token, getStage: () => live2dStage, isCurrent});
-        mountTetherSliders({
+        // 三档常驻开关与提线四动作（手动接线 / 自动接线 / 查看标定 / 全部归正）。
+        mountProfileSwitch({side, target, getStage: () => live2dStage});
+        mountTetherControls({
             side,
             getStage: () => live2dStage,
-            setDofHook: (h) => { tetherDofHook = h; },
-            onPreviewChange: (active) => {
-                live2dEmotionFeedPaused = active;
-                if (active) live2dBodyBridge?.suspend();
-                else live2dBodyBridge?.resume();
-                syncEmotionFeed();
-            },
+            onManualWiring: () => openWiring(info),
+            onAutoWiring: () => openCalib(info, {fresh: true, withAI: true}),
+            onViewCalib: () => openCalib(info),
         });
+        void mountViewControls({side, target, token, getStage: () => live2dStage, isCurrent});
         void mountBackgroundBox({side, target, stageEl: stage, token, isCurrent});
         void attachLive2D(stage, target, info, token);
         startActionPoll(target, token);
@@ -438,10 +457,13 @@ export function createLive2DPage(ctx: PanelCtx) {
     const renderLive2DPage = async () => {
         const target = live2dSlug();
         const token = ++live2dPageToken;
+        // 重绘：先清掉上一轮的接线遮罩/定时器与可能残留的接线/标定模态，避免永远藏着立绘。
+        wiringOverlay.dispose();
+        closeCalibModals();
         body.innerHTML = `
             <section class="live2d-page">
                 <div class="l2d-stage"><p class="l2d-empty">正在读立绘…</p></div>
-                <aside class="l2d-side"><div class="l2d-side-head">立绘</div></aside>
+                <aside class="l2d-side"><div class="l2d-side-head">立绘信息</div></aside>
             </section>`;
         let info: Live2DModelInfo | null = null;
         try {
@@ -483,7 +505,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 }
             });
             side.innerHTML = `
-                <div class="l2d-side-head">立绘</div>
+                <div class="l2d-side-head">立绘信息</div>
                 <div class="l2d-info"><p class="l2d-info-empty">导入后这里会显示模型信息、体积与嘴型参数。</p></div>
                 <p class="l2d-tip">模型版权归作者所有。启动器不内置任何立绘，也不重新分发模型文件。</p>
                 <div class="l2d-actions"><button class="btn" data-l2d-import2>导入模型包</button></div>`;
@@ -496,27 +518,19 @@ export function createLive2DPage(ctx: PanelCtx) {
         const preview = info.preview
             ? `<img class="l2d-preview" src="${live2dPreviewSrc(target, info.preview)}" alt="立绘预览" />`
             : `<p class="l2d-stage-note">这个模型没有可预览的贴图。</p>`;
-        stage.innerHTML = `${preview}<p class="l2d-stage-cap">站立 · 待机</p>`;
+        stage.innerHTML = `${preview}<p class="l2d-stage-cap">站立 · 待机</p>
+            <div class="l2d-wiring-overlay" role="status" aria-live="polite" hidden><p class="l2d-wiring-text">${WIRING_TEXT}</p></div>`;
         side.innerHTML = `
-            <div class="l2d-side-head">立绘</div>
+            <div class="l2d-side-head">立绘信息</div>
             <div class="l2d-info">${rows}</div>
             ${info.warning ? `<p class="l2d-warn">${esc(info.warning)}</p>` : ""}
             <div class="l2d-actions">
-                <div class="l2d-actions-row">
-                    <button class="btn" data-l2d-wiring>手动接线</button>
-                    <button class="btn" data-l2d-calib>自动探测</button>
-                    <button class="btn" data-l2d-calib-view>查看标定</button>
-                </div>
                 <div class="l2d-actions-row">
                     <button class="btn" data-l2d-import>替换</button>
                     <button class="btn danger" data-l2d-remove>移除</button>
                     <button class="btn" data-l2d-open>打开文件夹</button>
                 </div>
             </div>`;
-        side.querySelector("[data-l2d-wiring]")?.addEventListener("click", () => openWiring(info));
-        side.querySelector("[data-l2d-calib]")?.addEventListener("click", () => openCalib(info, { fresh: true, withAI: true }));
-        // 只读回显：有存档显示已存标定（可重新标定/清除），没有存档就落到预提取草稿。
-        side.querySelector("[data-l2d-calib-view]")?.addEventListener("click", () => openCalib(info));
         side.querySelector("[data-l2d-open]")?.addEventListener("click", () => { void AppService.OpenLive2DFolder(target).catch((err) => toast(String(err))); });
         side.querySelector("[data-l2d-import]")?.addEventListener("click", async () => {
             const ok = await askLive2D(`替换「${live2dModelName(info)}」？旧模型文件会被删掉。`, "替换");
