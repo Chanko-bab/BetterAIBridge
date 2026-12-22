@@ -189,7 +189,7 @@ func newSceneTestKernelWith(t *testing.T, initialScene string, onRequest func(k 
 		}
 		// Small auxiliary model calls (recall gate, etc.) also hit this test
 		// server; capture only main-chat requests (the system guide is unique).
-		if strings.Contains(sys, "# 系统与你同在") {
+		if strings.Contains(sys, "# 你所在的系统") {
 			cap.mu.Lock()
 			idx := len(cap.systems)
 			cap.systems = append(cap.systems, sys)
