@@ -404,6 +404,67 @@ func (m *MemoryTimeline) Stats() map[string]any {
 	}
 }
 
+// MemStats maps the timeline to the existing settings/nanny stat shape.
+func (m *MemoryTimeline) MemStats() MemStats {
+	if m == nil {
+		return MemStats{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out MemStats
+	for _, name := range memoryTimelineOrder {
+		items := m.state.Layers[name]
+		if len(items) == 0 {
+			continue
+		}
+		out.Files++
+		out.Lines += len(items)
+		for _, it := range items {
+			out.Bytes += int64(len(it.Text))
+			day := strings.TrimSpace(it.At)
+			if len(day) >= 10 {
+				day = day[:10]
+			}
+			if day != "" && (out.OldestDay == "" || day < out.OldestDay) {
+				out.OldestDay = day
+			}
+			if day != "" && (out.NewestDay == "" || day > out.NewestDay) {
+				out.NewestDay = day
+			}
+		}
+	}
+	return out
+}
+
+// Markdown is the export view of every layer. It is the same data the prompt
+// reads for the first three sections plus the recall-only older layers.
+func (m *MemoryTimeline) Markdown(owner string) string {
+	title := memoryExportTitle(owner)
+	if m == nil {
+		return title + "\n\n（还没有可导出的内容。）\n"
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var b strings.Builder
+	b.WriteString(title)
+	b.WriteString("\n")
+	for _, name := range memoryTimelineOrder {
+		items := m.state.Layers[name]
+		if len(items) == 0 {
+			continue
+		}
+		b.WriteString("\n## ")
+		b.WriteString(name)
+		b.WriteString("\n")
+		for _, it := range items {
+			b.WriteString("- ")
+			b.WriteString(strings.TrimSpace(it.Text))
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
 // MemoryRecallHit is one older-layer item returned to the recall window.
 type MemoryRecallHit struct {
 	Layer string

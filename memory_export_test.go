@@ -24,15 +24,15 @@ func TestExportMineMarkdownUsesCurrentAgentName(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err := NewMemLayers(st.AgentDir(a.Slug)).MineAppend([]MineEntry{
-		{ID: "m1", Date: "2026年12月20日", Importance: 3, Text: "想养一只猫"},
-	}, now); err != nil {
-		t.Fatal(err)
-	}
 	k, err := NewKernel(st, a.Slug)
 	if err != nil {
 		t.Fatal(err)
 	}
+	k.memTimeline.mu.Lock()
+	k.memTimeline.state.Layers[MemoryYearAgo] = []MemoryTimelineItem{{
+		ID: "m1", At: now.AddDate(-1, 0, 0).Format("2006-01-02 15:04"), Text: "想养一只猫",
+	}}
+	k.memTimeline.mu.Unlock()
 	svc := &AppService{store: st, mode: "agent", slug: a.Slug, kernel: k}
 	path, err := svc.ExportMineMarkdown()
 	if err != nil {

@@ -141,7 +141,7 @@ export const showSettingsDetail = async (ctx: PanelCtx, reload: () => void): Pro
                     <span>${fmtBytes(Number(stats.bytes || 0))}</span>
                     <span>${esc(String(stats.oldestDay || "—"))} → ${esc(String(stats.newestDay || "—"))}</span>
                 </p>
-                <p class="detail-sub">${digest ? "摘要由小脑整理，原文只追加、不覆盖。" : "记忆满 450 KB 后小脑会整理一次。"}</p>
+                <p class="detail-sub">${digest ? "记忆按时间层压缩；越早越短，更早的只能通过回忆查。" : "记忆按时间层压缩；写入记忆的事件满额后才会进这里。"}</p>
             </section>
 
             ${debugSection()}

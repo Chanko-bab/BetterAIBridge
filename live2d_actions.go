@@ -286,20 +286,26 @@ func takePendingActions(slug string) []ActionSpec {
 	return out
 }
 
-// AppendActionMemory 由动作采样调用：只进记忆文件，不写 hub，所以信息统筹日志里看不到。
+// AppendActionMemory 由动作采样调用：走唯一的信息统筹事件路径。之后它和
+// 其他写入记忆事件一样，只有退出上下文后才进入记忆的今天层。
 func (k *Kernel) AppendActionMemory(text string) error {
-	if k == nil || k.mem == nil {
-		return nil
-	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil
 	}
-	actor := strings.TrimSpace(k.agent.SelfName)
-	if actor == "" {
-		actor = "我"
+	if k == nil || k.hub == nil {
+		return errors.New("信息统筹未就绪")
 	}
-	return k.mem.Append(time.Now(), ProjectBAB, FuncBrain, actor, text)
+	_, ok := k.record(HubEvent{
+		At: time.Now().Format("2006-01-02 15:04"), Project: k.sceneName(),
+		Function: FuncBody, Actor: ActorAgent, Text: text, Intent: IntentHint,
+		Knowledge: KnowledgeInteroception, Importance: 2,
+		Visibility: VisibilityAgent, Memory: MemoryWrite, Source: "action-memory",
+	})
+	if !ok {
+		return errors.New("动作记忆写入信息统筹失败")
+	}
+	return nil
 }
 
 // ---- 内部 ----

@@ -919,12 +919,12 @@ func (k *Kernel) SplitMineMemory(limit int) (int, error) {
 	return k.memLayers.SplitMineBackfill(time.Now(), limit)
 }
 
-// MineMarkdown 是 [我的记忆] 的导出文本。
+// MineMarkdown is the export text of all timeline layers.
 func (k *Kernel) MineMarkdown() string {
-	if k.memLayers == nil {
+	if k.memTimeline == nil {
 		return memoryExportTitle(k.name) + "\n\n（还没有可导出的内容。）\n"
 	}
-	return k.memLayers.MineMarkdown(time.Now(), k.name)
+	return k.memTimeline.Markdown(k.name)
 }
 
 // FoldMemoryNow captures new grey write events and runs the single

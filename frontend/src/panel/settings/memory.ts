@@ -8,10 +8,8 @@ type MemoryStatsView = {
     stats: { files: number; bytes: number; lines: number; oldestDay: string; newestDay: string };
     digest: string;
     layers?: {
-        windowLines: number; windowChars: number; dailyFiles: number; mineEntries: number;
-        flushes: number; mineFolds: number; failures: number;
+        layers?: Record<string, number>;
         recallAttempts?: number; recallHits?: number; recallRule?: number; recallModel?: number; recallClarify?: number;
-        lastRotation?: string; lastAt?: string; enabled?: boolean; useModel?: boolean;
     };
 };
 
@@ -53,11 +51,14 @@ const loadMemory = async (): Promise<void> => {
             ["大小", fmtBytes(Number(s.bytes || 0))],
             ["范围", s.oldestDay ? `${s.oldestDay} → ${s.newestDay}` : "还没有记忆"],
         ];
+        const counts = l.layers || {};
+        const older = ["一月前", "几月前", "一年前", "几年前", "很久以前"]
+            .reduce((n, name) => n + Number(counts[name] || 0), 0);
         const layerCards: [string, string, string][] = [
-            ["在读日志", `${l.windowLines ?? 0} 条`, `${l.windowChars ?? 0} 字`],
-            ["日志摘要", `${l.dailyFiles ?? 0} 天`, "前天 · 昨天 · 今天"],
-            ["我的记忆", `${l.mineEntries ?? 0} 条`, "只增不删"],
-            ["上次整理", l.lastRotation || "还没滚动过", l.enabled === false ? "压缩已关" : "每天 00:00"],
+            ["今天", `${counts["今天"] ?? 0} 条`, "直接读"],
+            ["最近", `${counts["最近"] ?? 0} 条`, "今天之前的 7 天"],
+            ["前不久", `${counts["前不久"] ?? 0} 条`, "更早、不到 30 天"],
+            ["一月前及更早", `${older} 条`, "只有回忆能查"],
         ];
         stats.innerHTML =
             `<div class="kv-grid">${rows.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>` +

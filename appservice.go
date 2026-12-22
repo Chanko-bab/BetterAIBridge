@@ -502,12 +502,17 @@ func (s *AppService) MemoryStats() map[string]any {
 		return map[string]any{"started": false}
 	}
 	dir := s.store.AgentDir(s.slug)
-	mem := NewMemStore(dir)
+	stats := MemStats{}
+	digest := ""
+	if tl := s.kernel.memTimeline; tl != nil {
+		stats = tl.MemStats()
+		digest = tl.PromptBlock(time.Now())
+	}
 	return map[string]any{
 		"started": true,
 		"dir":     filepath.Join(dir, "entity", "memory"),
-		"stats":   mem.Stats(),
-		"digest":  mem.LatestDigest(600),
+		"stats":   stats,
+		"digest":  digest,
 		"layers":  s.kernel.MemoryLayers(),
 	}
 }
@@ -542,7 +547,10 @@ func (s *AppService) SetScene(slug, name string) (SceneState, error) {
 // MemoryDigest is just the newest summary; Settings shows it without pulling
 // the whole memory dir into the page.
 func (s *AppService) MemoryDigest() string {
-	return NewMemStore(s.store.AgentDir(s.slug)).LatestDigest(600)
+	if s.kernel == nil || s.kernel.memTimeline == nil {
+		return ""
+	}
+	return s.kernel.memTimeline.PromptBlock(time.Now())
 }
 
 // DigestMemoryNow runs the small brain once, on demand. It calls the model, so
@@ -558,7 +566,7 @@ func (s *AppService) DigestMemoryNow() (SmallBrainResult, error) {
 	if n == 0 {
 		return SmallBrainResult{Skipped: true, Reason: "还没有新的流水"}, nil
 	}
-	return SmallBrainResult{Digest: fmt.Sprintf("已压成 %d 行", n), Bytes: int64(n), Files: []string{"daily"}}, nil
+	return SmallBrainResult{Digest: fmt.Sprintf("已处理 %d 条", n), Bytes: int64(n), Files: []string{"timeline"}}, nil
 }
 
 // ReloadKernel re-reads llm.json and persona.md so edits made outside the panel
