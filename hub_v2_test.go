@@ -161,22 +161,24 @@ func TestKernelChatHubFieldsAndMemory(t *testing.T) {
 
 func TestRecallWritesSummaryNotVerbatim(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
-	// 昨天的一条记忆，供 recall 读取。
-	yesterday := time.Now().AddDate(0, 0, -1)
-	if err := k.mem.Append(yesterday, ProjectBAB, FuncChat, ActorUser, "我昨天说想去看海"); err != nil {
-		t.Fatal(err)
-	}
-	reply, err := k.Chat(context.Background(), "你还记得昨天吗")
+	k.memTimeline.mu.Lock()
+	k.memTimeline.state.Layers[MemoryYearAgo] = []MemoryTimelineItem{{
+		ID: "old-see", At: "2025-12-01 10:00", Text: "[2025-12-01 10:00][BAB][对话][阿辰]：我们说好回去看海",
+	}}
+	k.memTimeline.mu.Unlock()
+	res, err := k.DispatchWindow(RecallFunctionWindow(), WindowMessage{Text: "看海"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	finishReplyForTest(t, k, reply)
-	joined := k.hub.PromptHistory(10)
-	if !strings.Contains(joined, "[BAB][回想][我]：") {
-		t.Fatalf("没有写回忆行：%s", joined)
+	if res.ResultID == "" {
+		t.Fatalf("recall result = %+v", res)
 	}
-	if !strings.Contains(joined, "关于") {
-		t.Fatalf("回忆行没有总结前缀：%s", joined)
+	joined := k.hub.PromptHistory(10)
+	if !strings.Contains(joined, "[BAB][回想][我]：看海") || !strings.Contains(joined, "[BAB][回想][结果]：") {
+		t.Fatalf("没有写回想请求/结果：%s", joined)
+	}
+	if !strings.Contains(joined, "我们说好回去看海") {
+		t.Fatalf("回想结果没有旧事：%s", joined)
 	}
 	// 回忆行不能是本地回复的原文。
 	for _, e := range k.hub.Recent(20) {

@@ -510,15 +510,9 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	var timeExtra []string
 	lastSeen := lastSeenAt(k.agentDir)
 	touchSeen(k.agentDir, now)
-	// Recall reads the memory as it was before this turn, so the current
-	// message cannot leak into its own recall window.
-	// 两层闸门：先规则，只有「有时间/实体、又是问句」才请小脑看。
-	plan := PlanRecall(text)
-	if plan.Kind == "maybe" {
-		plan = k.classifyRecall(ctx, text, plan)
-	}
-	recall := ""
-	label := "最近三天"
+	// Chat no longer inspects the prose or auto-injects old raw/mine memory.
+	// Older memories and the notebook are queried through the recall tool.
+	label := ""
 	// One gate for both hub and memory: a chat turn is always memory material,
 	// the text is copied verbatim. The id is kept so the reply can cite it.
 	userEventID, _, _ := k.recordRef(HubEvent{
@@ -548,59 +542,17 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	if k.memTimeline != nil {
 		summary = k.memTimeline.PromptBlock(now)
 	}
-	var mine string
-	if plan.Kind == "direct" {
-		if plan.When != "" {
-			if win, ok := DetectRecall(text, now); ok {
-				// 只有本回合读这一段；常驻提示词仍只带最新摘要。
-				recall = localizeEventText(k.agent, k.mem.RangeText(win.From, win.To, 40, recallBudgetRunes))
-				label = win.Label
-			}
-		}
-		if q := recallQuery(plan); q != "" {
-			block, hits := k.memLayers.MineSearch(q, now)
-			mine = block
-			k.memLayers.NoteRecall(plan.From, len(hits) > 0)
-			if len(hits) > 0 {
-				ids := make([]string, 0, len(hits))
-				for _, h := range hits {
-					ids = append(ids, h.ID)
-				}
-				k.memLayers.MarkMineUsed(ids, now)
-				// 翻过旧事就记一笔：这是它自己想起来的事，不是用户说的。
-				k.record(HubEvent{
-					At: now.Format("2006-01-02 15:04"), Function: FuncRecall, Actor: ActorAgent,
-					Text: MineRecallNote(hits), Knowledge: KnowledgeInteroception,
-					Memory: MemorySkip, Source: "recall",
-				})
-			}
-		}
-	}
-	if plan.Kind == "clarify" {
-		line := PickRecallClarifyLine()
-		k.memLayers.NoteRecall("clarify", false)
-		k.record(HubEvent{
-			At: now.Format("2006-01-02 15:04"), Function: FuncBrain, Actor: ActorAgent,
-			Text: recallClarifyNotice(), Knowledge: KnowledgeInteroception,
-			Memory: MemorySkip, Source: "recall",
-		})
-		segments := splitReply(line)
-		id := k.startReply(segments, FuncChat, label, now)
-		k.persistMessage(userMessage)
-		k.maybeDigest()
-		return ChatReply{Text: line, Mode: "local", MessageID: id, Segments: segments}, nil
-	}
 	// 身体事件现在和别的功能一样进入信息统筹活动集合（默认最多 2 条）。
 	// BodyContext 只保留给状态快照/调试，不再单独注入第二份身体层。
 	bodyContext := ""
 	// 关系网只注入当前回复对象这一层；没有卡就是空串，整层丢弃。
 	objectLayer := (&Store{Root: k.dataRoot}).RelationLayer(k.slug, "user:owner", agent.UserNickname)
-	prompt := BuildPromptWithObjectAndBody(agent, persona, "", mood, recall, "", "", hints, live, summary, mine, metAt, timeExtra, "", objectLayer, bodyContext, now)
+	prompt := BuildPromptWithObjectAndBody(agent, persona, "", mood, "", "", "", hints, live, summary, "", metAt, timeExtra, "", objectLayer, bodyContext, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
 	emoIn, subIn := k.emotion.DriveInputs(now)
 	if hint, driveID := k.drives.TakeHint(now, emoIn, subIn, lastSeen); hint != "" {
-		prompt = BuildPromptWithObjectAndBody(agent, persona, "", mood, recall, "", hint, hints, live, summary, mine, metAt, timeExtra, "", objectLayer, bodyContext, now)
+		prompt = BuildPromptWithObjectAndBody(agent, persona, "", mood, "", "", hint, hints, live, summary, "", metAt, timeExtra, "", objectLayer, bodyContext, now)
 		k.record(HubEvent{
 			At: now.Format("2006-01-02 15:04"), Function: FuncEmotion, Actor: ActorAgent, Intent: IntentHint,
 			Text: hint, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -615,9 +567,6 @@ func (k *Kernel) Chat(ctx context.Context, text string) (ChatReply, error) {
 	k.applySceneConditionToPrompt(&prompt, sceneCondition)
 	k.applyBodyConditionToPrompt(&prompt)
 	replyFunc := FuncChat
-	if plan.Kind == "direct" && (recall != "" || mine != "") {
-		replyFunc = FuncRecall
-	}
 	k.persistMessage(userMessage)
 
 	if strings.TrimSpace(cfg.APIKey) == "" {
@@ -996,30 +945,10 @@ func (k *Kernel) DigestMemory(ctx context.Context) (SmallBrainResult, error) {
 	return k.small.Run(ctx)
 }
 
-// maybeDigest starts a background digest once the memory has crossed the
-// threshold. Fire-and-forget on purpose: a reply must never wait for it.
+// Old 450k SmallBrain daily digest is retired. Time layers are compressed only
+// by MemoryTimeline.Reconcile; call sites stay harmless.
 func (k *Kernel) maybeDigest() {
-	if k.small == nil {
-		return
-	}
-	if ok, _ := k.small.ShouldRun(); !ok {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		defer cancel()
-		res, err := k.small.Run(ctx)
-		if err != nil || res.Skipped {
-			return
-		}
-		k.record(HubEvent{
-			Function: FuncBrain, Actor: ActorAgent, Knowledge: KnowledgeCapability,
-			// A person remembers "I tidied up my memory", not the byte counts.
-			// The numbers stay in the small-brain ledger for diagnosis.
-			Text:       "（我把最近这段记忆理了理）",
-			Importance: 1, Memory: MemorySkip, Source: "smallbrain",
-		})
-	}()
+	_ = k
 }
 
 func (k *Kernel) appendAssistant(text string) {

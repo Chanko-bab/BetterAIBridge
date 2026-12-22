@@ -12,18 +12,20 @@ import (
 // a function window through tools; no [查询]/[身体] text label is parsed from
 // the prose.
 const (
-	toolNameQuery = "query"
-	toolNameBody  = "body"
+	toolNameQuery  = "query"
+	toolNameBody   = "body"
+	toolNameRecall = "recall"
 )
 
 // agentToolOutcome counts which function windows a model turn used. It decides
 // the ChatReply mode for tool-only turns.
 type agentToolOutcome struct {
-	QueryCalls int
-	BodyCalls  int
+	QueryCalls  int
+	BodyCalls   int
+	RecallCalls int
 }
 
-func (o agentToolOutcome) executed() int { return o.QueryCalls + o.BodyCalls }
+func (o agentToolOutcome) executed() int { return o.QueryCalls + o.BodyCalls + o.RecallCalls }
 
 func (o agentToolOutcome) replyMode() string {
 	switch {
@@ -31,6 +33,8 @@ func (o agentToolOutcome) replyMode() string {
 		return "tool/query"
 	case o.BodyCalls > 0:
 		return "tool/body"
+	case o.RecallCalls > 0:
+		return "tool/recall"
 	default:
 		return "tool"
 	}
@@ -98,14 +102,55 @@ func bodyToolDefinition(actions []BodyActionInfo) map[string]any {
 	}
 }
 
+func recallToolDefinition() map[string]any {
+	return map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name": toolNameRecall,
+			"description": "在回想窗口中翻更早的记忆（一月前及更早）和记事本里重要的事。" +
+				"只在这里提交你想回想什么；系统会把请求与结果记回信息统筹，正文不需要写功能标签。",
+			"parameters": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"question": map[string]any{
+						"type":        "string",
+						"description": "想回想的事，例如：春节一起做了什么？以前答应过我的事。",
+					},
+				},
+				"required": []string{"question"},
+			},
+		},
+	}
+}
+
 // agentToolDefs is the OpenAI-compatible tools list for one main-chat call.
 // query is always available; body is offered only in active mode.
 func (k *Kernel) agentToolDefs() []map[string]any {
-	tools := []map[string]any{queryToolDefinition()}
+	tools := []map[string]any{queryToolDefinition(), recallToolDefinition()}
 	if k.BodyMode() == BodyModeActive {
 		tools = append(tools, bodyToolDefinition(k.ActiveBodyActions()))
 	}
 	return tools
+}
+
+// runRecallTool submits the question into the recall window. Like query, the
+// result is recorded into the information hub and is visible from the next
+// turn; there is no second model call in this turn.
+func (k *Kernel) runRecallTool(call chatFunctionCall, now time.Time) error {
+	var args struct {
+		Question string `json:"question"`
+	}
+	if err := decodeToolCallArgs(call.Arguments, &args); err != nil {
+		return fmt.Errorf("回想工具参数无效：%w", err)
+	}
+	question := strings.TrimSpace(args.Question)
+	if question == "" {
+		return errors.New("回想工具缺少 question")
+	}
+	if _, err := k.DispatchWindow(RecallFunctionWindow(), WindowMessage{Text: question}, now); err != nil {
+		return fmt.Errorf("回想窗口执行失败：%w", err)
+	}
+	return nil
 }
 
 // applyBodyConditionToPrompt prepares an active-mode turn through the prompt
@@ -207,6 +252,14 @@ func (k *Kernel) runAgentToolCalls(calls []chatFunctionCall, now time.Time) (age
 				continue
 			}
 			out.BodyCalls++
+		case toolNameRecall:
+			if err := k.runRecallTool(call, now); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			out.RecallCalls++
 		default:
 			if firstErr == nil {
 				firstErr = fmt.Errorf("未知工具：%s", strings.TrimSpace(call.Name))

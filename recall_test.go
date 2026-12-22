@@ -1,11 +1,6 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -139,42 +134,21 @@ func TestBuildPromptAddsRecallLayer(t *testing.T) {
 }
 
 func TestKernelRecallTurnRecordsRecallFunction(t *testing.T) {
-	var body string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		body = string(raw)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"choices": []map[string]any{{"message": map[string]string{"role": "assistant", "content": "我想起来了，你那天说过。［笑］"}}},
-		})
-	}))
-	defer srv.Close()
-
-	st, err := openStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	k := newTestKernel(t, "阿辰")
+	k.memTimeline.mu.Lock()
+	k.memTimeline.state.Layers[MemoryYearsAgo] = []MemoryTimelineItem{{
+		ID: "old-sea", At: "2024-11-01 12:00", Text: "[2024-11-01 12:00][BAB][对话][阿辰]：我们说好周末去看海",
+	}}
+	k.memTimeline.mu.Unlock()
+	res, err := k.DispatchWindow(RecallFunctionWindow(), WindowMessage{Text: "看海"}, time.Now())
+	if err != nil || res.ResultID == "" {
+		t.Fatalf("recall dispatch = %+v err=%v", res, err)
 	}
-	ag, err := st.CreateWithProfile(Agent{Name: "小兰", Style: "温柔共情", UserNickname: "阿辰"}, "你是小兰。", "sk-test", srv.URL+"/v1", "demo")
-	if err != nil {
-		t.Fatal(err)
+	hub := k.hub.PromptHistory(10)
+	if !strings.Contains(hub, "][BAB][回想][") {
+		t.Fatalf("hub 里没有回忆事件：%s", hub)
 	}
-	k, err := NewKernel(st, ag.Slug)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prev := time.Now().AddDate(0, 0, -1)
-	yesterday := time.Date(prev.Year(), prev.Month(), prev.Day(), 12, 0, 0, 0, prev.Location())
-	if err := k.mem.Append(yesterday, ProjectBAB, FuncChat, ActorUser, "我们说好周末去看海"); err != nil {
-		t.Fatal(err)
-	}
-	reply, err := k.Chat(context.Background(), "你还记得昨天说好的事吗")
-	if err != nil {
-		t.Fatal(err)
-	}
-	finishReplyForTest(t, k, reply)
-	if !strings.Contains(body, "# 我想起来了") || !strings.Contains(body, "我们说好周末去看海") {
-		t.Fatalf("请求里没有回忆层：%s", body)
-	}
-	if !strings.Contains(k.hub.PromptHistory(10), "][BAB][回想][") {
-		t.Fatalf("hub 里没有回忆事件：%s", k.hub.PromptHistory(10))
+	if live := k.liveContext(k.agent, time.Now()); !strings.Contains(live, "][BAB][回想][结果]：") || !strings.Contains(live, "看海") {
+		t.Fatalf("回想结果没进活动上下文：%s", live)
 	}
 }

@@ -404,6 +404,68 @@ func (m *MemoryTimeline) Stats() map[string]any {
 	}
 }
 
+// MemoryRecallHit is one older-layer item returned to the recall window.
+type MemoryRecallHit struct {
+	Layer string
+	At    string
+	Text  string
+}
+
+// RecallOlder searches only the layers the agent cannot read directly
+// (一月前 and older). The first three layers stay in the prompt itself.
+func (m *MemoryTimeline) RecallOlder(question string, limit int) []MemoryRecallHit {
+	if m == nil {
+		return nil
+	}
+	if limit <= 0 {
+		limit = 4
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	terms := mineTerms(question)
+	type hit struct {
+		item  MemoryRecallHit
+		score int
+	}
+	var hits []hit
+	for _, layer := range memoryTimelineOrder[3:] {
+		for _, it := range m.state.Layers[layer] {
+			text := strings.ToLower(it.Text)
+			score := 0
+			for _, term := range terms {
+				if strings.Contains(text, strings.ToLower(term)) {
+					score++
+				}
+			}
+			if score == 0 {
+				continue
+			}
+			hits = append(hits, hit{item: MemoryRecallHit{Layer: layer, At: it.At, Text: it.Text}, score: score})
+		}
+	}
+	if len(hits) == 0 && len(terms) == 0 {
+		for _, layer := range memoryTimelineOrder[3:] {
+			for _, it := range m.state.Layers[layer] {
+				hits = append(hits, hit{item: MemoryRecallHit{Layer: layer, At: it.At, Text: it.Text}})
+			}
+		}
+	}
+	sort.SliceStable(hits, func(a, b int) bool {
+		if hits[a].score != hits[b].score {
+			return hits[a].score > hits[b].score
+		}
+		return hits[a].item.At > hits[b].item.At
+	})
+	if len(hits) > limit {
+		hits = hits[:limit]
+	}
+	out := make([]MemoryRecallHit, 0, len(hits))
+	for _, h := range hits {
+		out = append(out, h.item)
+	}
+	return out
+}
+
 func (m *MemoryTimeline) saveLocked() {
 	b, err := json.MarshalIndent(m.state, "", "  ")
 	if err != nil {

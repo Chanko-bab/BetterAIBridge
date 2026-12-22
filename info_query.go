@@ -111,6 +111,8 @@ func (k *Kernel) DispatchWindow(window FunctionWindow, msg WindowMessage, now ti
 	switch function {
 	case FuncTool:
 		return k.dispatchQueryWindow(msg, now)
+	case FuncRecall:
+		return k.dispatchRecallWindow(msg, now)
 	default:
 		return res, fmt.Errorf("功能窗口已登记但还没有执行器：%s", function)
 	}
