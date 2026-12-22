@@ -20,6 +20,7 @@ import { createSpace } from "./live2d/space";
 import { createTether } from "./live2d/tether";
 import { createVoice } from "./live2d/voice";
 import { resolveMouthWrite } from "./emotion-visual/body/speech-layer";
+import { readCoreParams, type CoreParamsLike } from "./live2d/params-snapshot";
 import type { MouthCue } from "./live2d/mouth-timeline";
 import type {
     Live2DStageHandle,
@@ -163,17 +164,37 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
     // 层只在 1) 推进一次，2) 不推进、不重复缓动/弹簧；探测期两层都让给 probe。
     let frameWrites: Array<[number, number]> = [];
     let frameActive = true;
+    // 独立窗镜像：只有有人接（sink != null）才采参数，约 30fps；没人接时零额外开销。
+    let displaySink: ((params: number[]) => void) | null = null;
+    let displayLastAt = -Infinity;
+    // 主窗口隐藏/最小化时 rAF 会停：独立窗仍开则用镜像定时器手动推进同一 internal.update。
+    let lastRealFrameAt = 0;
+    let lastManualPumpAt = 0;
+    let manualPump = false;
     const frame = createFrame({
         onBeforeUpdate: (callback) => {
             const rawUpdate = internal.update.bind(internal);
             (internal as unknown as { update(dt: number, now: number): void }).update = (dt, now) => {
                 // 只有真实推进的帧（dt>0、非探测）才走两层；probe 的 0 秒复位帧必须保持纯设置。
-                frameActive = !probe.on() && dt > 0;
-                if (frameActive) callback();
+                const writing = !probe.on() && dt > 0;
+                frameActive = writing;
+                if (writing) callback();
                 try {
                     rawUpdate(dt, now);
                 } finally {
                     frameActive = true;
+                }
+                // 最终显示参数快照：update/物理/嘴型都算完后的所有模型参数，供独立窗原样镜像。
+                if (writing && displaySink) {
+                    const t = performance.now();
+                    if (!manualPump) lastRealFrameAt = t;
+                    if (t - displayLastAt >= 30) {
+                        displayLastAt = t;
+                        const params = readCoreParams(internal.coreModel as unknown as CoreParamsLike);
+                        if (params.length > 0) displaySink(params);
+                    }
+                } else if (writing && !manualPump) {
+                    lastRealFrameAt = performance.now();
                 }
             };
         },
@@ -292,6 +313,36 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             // 提线面板的「空闲动作」总开关：控制动态层的常驻驱动（呼吸/眨眼/视线/重心）
             tether.setDriversEnabled(view.idleMotion);
             shell.resize();
+        },
+        setDisplayFrameSink(sink: ((params: number[]) => void) | null) {
+            if (shell.isDisposed()) {
+                displaySink = null;
+                return;
+            }
+            displaySink = sink;
+            displayLastAt = -Infinity;
+        },
+        currentView() {
+            return {...view};
+        },
+        pumpMirrorWhileStalled() {
+            if (shell.isDisposed() || probe.on()) return;
+            const now = performance.now();
+            // 真实 ticker 还在跑（<80ms 内有帧）：不插手，避免一帧推进两次。
+            if (now - lastRealFrameAt < 80) return;
+            let dt = now - lastManualPumpAt;
+            if (!Number.isFinite(dt) || dt <= 0) dt = 16;
+            dt = Math.max(8, Math.min(50, dt));
+            lastManualPumpAt = now;
+            manualPump = true;
+            try {
+                // 同一个 internal.update：会走 advance/物理/reapply 与上面的镜像快照，唯一运行时不变。
+                (internal as unknown as {update(dt: number, now: number): void}).update(dt, now);
+            } catch {
+                // 兜底推进失败不能打断定时器/影响主窗口恢复
+            } finally {
+                manualPump = false;
+            }
         },
         async playAction(action: StageAction, ms?: number) {
             if (shell.isDisposed()) return false;
@@ -437,6 +488,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         dispose() {
             if (shell.isDisposed()) return;
+            displaySink = null;
             probe.end();
             frame.stop();
             shell.dispose();

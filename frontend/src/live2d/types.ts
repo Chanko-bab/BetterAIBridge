@@ -85,6 +85,19 @@ export interface Live2DStageHandle {
      */
     setVoiceAnalyser(analyser: AnalyserNode | null, playing: boolean, cue?: MouthCue | null): void;
     applyView(view: ViewSettings): void;
+    /**
+     * 独立立绘窗镜像（O-09）：每帧 update 之后把「最终参数快照」交给 sink（null 取消）。
+     * 只是把唯一运行时的一帧结果广播出去，不改变本舞台的模拟/渲染。
+     */
+    setDisplayFrameSink(sink: ((params: number[]) => void) | null): void;
+    /** 当前显示设置（大小/左右/上下/微动）；镜像端据此排布，不参与模拟。 */
+    currentView(): ViewSettings;
+    /**
+     * 独立窗开着但主窗口被隐藏/最小化/被完全遮挡、rAF 停摆时的兜底推进：
+     * 若真实帧已停超过阈值，就用同一个 internal.update 手动推进这一帧（唯一运行时不变，
+     * 不新建任何东西）；真实帧正常时它是空操作。由 live2d.ts 的镜像定时器调用。
+     */
+    pumpMirrorWhileStalled(): void;
     /** 播一个动作，播完（或 stopAction 打断）后 resolve */
     playAction(action: StageAction, ms?: number): Promise<boolean>;
     /** 打断正在播的动作与程序化轨迹 */

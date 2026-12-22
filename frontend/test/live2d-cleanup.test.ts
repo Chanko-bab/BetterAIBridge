@@ -374,6 +374,8 @@ describe("立绘页旧调试 UI 清理 / 入口重命名 / 接线遮罩接线（
         expect(live2d.match(/wiringOverlay\.dispose\(\)/g)?.length).toBeGreaterThanOrEqual(3);
         expect(live2d).toContain("closeCalibModals()");
         expect(live2d).toContain("wiringOverlay.dispose();\n        closeCalibModals();");
-        expect(live2d).toContain("wiringOverlay.dispose();\n        stopActionPoll();");
+        // O-09：独立窗仍开时 park 只撤页面级 UI，保留唯一运行时；真正收摊在 releaseParkedRuntime/关闭分支。
+        expect(live2d).toContain("if (mirrorOpen && live2dStage)");
+        expect(live2d).toMatch(/stopActionPoll\(\);\s*stopEmotionFeed\(\);\s*live2dScheduler\?\.reset\(\);\s*live2dStage\?\.detach\(\);/);
     });
 });

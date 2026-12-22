@@ -5,14 +5,15 @@ export const RACES = ["正常人类", "亚兽人", "兽人", "精灵", "妖族",
 
 export const params = new URLSearchParams(location.search);
 export const rawMode = params.get("mode");
-export const mode: "selector" | "agent" | "create" | "detail" | "downloads" | "nanny" | "system-settings" =
+export const mode: "selector" | "agent" | "create" | "detail" | "downloads" | "nanny" | "system-settings" | "live2d-mirror" =
     rawMode === "agent" ? "agent"
         : rawMode === "create" ? "create"
             : rawMode === "detail" ? "detail"
                 : rawMode === "downloads" ? "downloads"
                     : rawMode === "nanny" ? "nanny"
                         : rawMode === "system-settings" ? "system-settings"
-                            : "selector";
+                            : rawMode === "live2d-mirror" ? "live2d-mirror"
+                                : "selector";
 export const initialSlug = params.get("slug") || "";
 export const initialName = params.get("name") || "";
 export const initialPage: PageKey = ["chat", "relations", "notes", "folder", "live2d", "mods", "settings", "appearance", "logs"].includes(params.get("page") || "")

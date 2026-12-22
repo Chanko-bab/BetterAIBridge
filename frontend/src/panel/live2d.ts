@@ -24,9 +24,11 @@ import {openWiringModal} from "./live2d-page/wiring";
 import {mountTetherControls} from "./live2d-page/mount/tether";
 import {mountProfileSwitch} from "./live2d-page/mount/profile";
 import {mountViewControls} from "./live2d-page/mount/view";
+import {mountLive2DWindowControls} from "./live2d-page/mount/mirror-window";
 import {createWiringOverlay, WIRING_TEXT} from "./live2d-page/wiring-overlay";
 import {applyEmotionFeed} from "./live2d-page/emotion-feed";
 import {syncStoredProfile} from "./live2d-page/profile";
+import {createMirrorPublisher, type MirrorPublisher} from "./live2d-page/mirror-publisher";
 import {readViewSettings} from "../live2d/view-settings";
 import {onVoicePlaybackChange} from "./voice";
 import {syncVoicePlaybackToStage} from "./voice-stage-sync";
@@ -60,6 +62,13 @@ export function createLive2DPage(ctx: PanelCtx) {
     let live2dVoiceUnsub: (() => void) | null = null;
     let live2dEmotionPoll: number | null = null;
     let live2dEmotionPolling = false;
+    /** 离开立绘页后停在 park 态；独立窗仍开时唯一运行时/轮询不真正停下。 */
+    let live2dParked = false;
+    /** 独立透明立绘窗是否打开（Go 的 live2d:window 事件 / 初始状态查询同步）。 */
+    let mirrorOpen = false;
+    let mirrorPublisher: MirrorPublisher | null = null;
+    let mirrorControlsDispose: (() => void) | null = null;
+    let mirrorPump: number | null = null;
     const live2dSlug = () => new URLSearchParams(location.search).get("slug") || "";
 
     // 接线中遮罩：隐藏立绘 + 居中字幕；结束（成功/失败/取消）后再保留约 1 秒。
@@ -163,7 +172,9 @@ export function createLive2DPage(ctx: PanelCtx) {
     };
 
     const syncEmotionFeed = () => {
-        const should = !!live2dStage && document.visibilityState !== "hidden";
+        // 独立窗开着时主窗口可能隐藏到托盘/最小化：情绪喂入继续（配合定时器兜底推进唯一运行时），
+        // 这样独立窗里的角色仍会跟随情绪/待机；普通离开页面且没有独立窗时保持原行为。
+        const should = !!live2dStage && (document.visibilityState !== "hidden" || mirrorOpen);
         if (should && live2dEmotionPoll === null) {
             live2dEmotionPoll = window.setInterval(() => { void feedEmotionsOnce(); }, 100);
             void feedEmotionsOnce();
@@ -174,8 +185,57 @@ export function createLive2DPage(ctx: PanelCtx) {
 
     document.addEventListener("visibilitychange", syncEmotionFeed);
 
+    // ---- 独立透明立绘窗（O-09）：唯一运行时只在这里，独立窗只吃最终参数帧 ----
+    // 独立窗开着 → 把主舞台每帧最终参数经 BroadcastChannel 发出去；关掉就摘 sink，零额外开销。
+    const syncMirrorPublishing = () => {
+        if (mirrorOpen && live2dStage && live2dStage.isReady) {
+            mirrorPublisher ??= createMirrorPublisher(live2dSlug());
+            mirrorPublisher.attach(live2dStage);
+            // 主窗口隐藏/最小化/被完全遮挡时 rAF 会停；独立窗仍开就约 30fps 探测并兜底推进同一个运行时。
+            if (mirrorPump === null) {
+                mirrorPump = window.setInterval(() => {
+                    if (mirrorOpen && live2dStage) live2dStage.pumpMirrorWhileStalled?.();
+                }, 33);
+            }
+        } else {
+            mirrorPublisher?.detach();
+            if (mirrorPump !== null) {
+                window.clearInterval(mirrorPump);
+                mirrorPump = null;
+            }
+        }
+    };
+    // 离开页面且独立窗已关：才真正收摊（停轮询、卸舞台）。独立窗还开时保持运行时继续供帧。
+    const releaseParkedRuntime = () => {
+        if (!live2dParked || mirrorOpen) return;
+        stopActionPoll();
+        stopEmotionFeed();
+        live2dScheduler?.reset();
+        live2dStage?.detach();
+    };
+    const setMirrorOpen = (open: boolean) => {
+        mirrorOpen = open;
+        syncMirrorPublishing();
+        syncEmotionFeed();
+        if (!open) releaseParkedRuntime();
+    };
+    // Go 开/关/调尺寸/重置位置都会广播 live2d:window；主页面据此更新窗口设置并驱动发布端。
+    Events.On("live2d:window", (ev: {data?: unknown}) => {
+        const data = ev?.data as {open?: unknown} | null | undefined;
+        if (data && typeof data.open === "boolean") setMirrorOpen(data.open);
+    });
+    const refreshMirrorState = async () => {
+        try {
+            const st = await AppService.Live2DWindowState() as {open?: unknown} | null;
+            setMirrorOpen(st?.open === true);
+        } catch {
+            // 读不到窗口状态时保持当前判断，不挡立绘页
+        }
+    };
+
     const discardLive2D = () => {
         wiringOverlay.dispose();
+        mirrorPublisher?.detach();
         stopActionPoll();
         stopEmotionFeed();
         if (live2dVoiceUnsub) {
@@ -202,6 +262,14 @@ export function createLive2DPage(ctx: PanelCtx) {
         // 离开页面：立即撤遮罩、清未到期定时，并收掉可能还挂在 body 上的接线/标定模态。
         wiringOverlay.dispose();
         closeCalibModals();
+        live2dParked = true;
+        mirrorControlsDispose?.();
+        mirrorControlsDispose = null;
+        if (mirrorOpen && live2dStage) {
+            // 独立窗仍开：唯一 BodyRuntime/渲染器与喂情绪、动作轮询保持运行（只撤页面级 UI）。
+            // 画布虽随旧 DOM 脱离文档，Pixi ticker 仍继续推进；回立绘页时由 attachLive2D 重新挂回新舞台。
+            return;
+        }
         stopActionPoll();
         stopEmotionFeed();
         live2dScheduler?.reset();
@@ -272,6 +340,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 stage.classList.add("is-live");
                 if (!live2dBodyBridge) startBodyBridge(live2dStage);
                 syncEmotionFeed();
+                syncMirrorPublishing();
                 return;
             }
             discardLive2D();
@@ -310,6 +379,7 @@ export function createLive2DPage(ctx: PanelCtx) {
             syncStoredProfile(handle, target);
             startBodyBridge(handle);
             syncEmotionFeed();
+            syncMirrorPublishing();
             // 已标定过的模型：直接对接（分段仿射），不用每次重测。
             const savedCalib = loadCalib(info);
             if (Object.keys(savedCalib).length) handle.setCalib(savedCalib);
@@ -325,6 +395,8 @@ export function createLive2DPage(ctx: PanelCtx) {
             stage.classList.remove("is-live", "is-loading");
             if (caption) caption.textContent = "模型没能加载，先显示静态预览";
             (window as unknown as { __babLive2DError?: string }).__babLive2DError = err instanceof Error ? `${err.message}\n${err.stack || ""}` : String(err);
+            // 模型加载失败：别让独立窗空挂着一个旧/坏模型。
+            if (mirrorOpen) void AppService.CloseLive2DWindow().catch(() => undefined);
         }
     };
 
@@ -440,6 +512,14 @@ export function createLive2DPage(ctx: PanelCtx) {
             onAutoWiring: () => openCalib(info, {fresh: true, withAI: true}),
             onViewCalib: () => openCalib(info),
         });
+        // 窗口设置：底部三按钮下方；独立窗打开时才展开尺寸/位置控件。
+        mirrorControlsDispose?.();
+        const mirrorControls = mountLive2DWindowControls({
+            side,
+            target,
+            onState: (open) => setMirrorOpen(open),
+        });
+        mirrorControlsDispose = () => mirrorControls.dispose();
         void mountViewControls({side, target, token, getStage: () => live2dStage, isCurrent});
         void attachLive2D(stage, target, info, token);
         startActionPoll(target, token);
@@ -448,9 +528,13 @@ export function createLive2DPage(ctx: PanelCtx) {
     const renderLive2DPage = async () => {
         const target = live2dSlug();
         const token = ++live2dPageToken;
+        live2dParked = false;
+        mirrorControlsDispose?.();
+        mirrorControlsDispose = null;
         // 重绘：先清掉上一轮的接线遮罩/定时器与可能残留的接线/标定模态，避免永远藏着立绘。
         wiringOverlay.dispose();
         closeCalibModals();
+        void refreshMirrorState();
         body.innerHTML = `
             <section class="live2d-page">
                 <div class="l2d-stage"><p class="l2d-empty">正在读立绘…</p></div>
@@ -489,6 +573,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 try {
                     await AppService.ImportLive2DFile(target, picked);
                     toast("立绘已就绪");
+                    void AppService.CloseLive2DWindow().catch(() => undefined);
                     sessionStorage.setItem("bab.reopenLive2d", "1");
                     window.setTimeout(() => location.reload(), 700);
                 } catch (err) {
@@ -501,6 +586,8 @@ export function createLive2DPage(ctx: PanelCtx) {
                 <p class="l2d-tip">模型版权归作者所有。启动器不内置任何立绘，也不重新分发模型文件。</p>
                 <div class="l2d-actions"><button class="btn" data-l2d-import2>导入模型包</button></div>`;
             side.querySelector("[data-l2d-import2]")?.addEventListener("click", () => stage.querySelector<HTMLElement>("[data-l2d-import]")?.click());
+            // 模型没了，独立窗也不该继续挂着旧模型。
+            void AppService.CloseLive2DWindow().catch(() => undefined);
             discardLive2D();
             return;
         }
@@ -536,6 +623,7 @@ export function createLive2DPage(ctx: PanelCtx) {
             try {
                 await AppService.ImportLive2DFile(target, picked);
                 toast("立绘已就绪");
+                void AppService.CloseLive2DWindow().catch(() => undefined);
                 sessionStorage.setItem("bab.reopenLive2d", "1");
                 window.setTimeout(() => location.reload(), 700);
             } catch (err) {
@@ -549,6 +637,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 await AppService.RemoveLive2D(target);
                 // 模型没了，它的标定持久化也不该留着（同名模型再导入会被旧表顶掉）。
                 clearCalib(info, live2dStage);
+                void AppService.CloseLive2DWindow().catch(() => undefined);
                 toast("已移除立绘");
                 if (live2dPageToken === token) void renderLive2DPage();
             } catch (err) {

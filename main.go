@@ -190,8 +190,15 @@ func newApplication(svc *AppService, webviewDir string) *application.App {
 	}
 	// Dev-only WebView2 CDP hook: BAB_CDP_PORT=9222 exposes the page for UI smoke tests.
 	// It is opt-in so a normal build never opens a debugging port.
+	// O-09：主窗口隐藏/最小化/被遮挡时独立立绘窗仍要靠主窗口里唯一运行时喂帧，
+	// 所以不要让 Chromium 把后台定时器/渲染进程节流掉（定时器兜底推进依赖它）。
+	windows.AdditionalBrowserArgs = []string{
+		"--disable-background-timer-throttling",
+		"--disable-backgrounding-occluded-windows",
+		"--disable-renderer-backgrounding",
+	}
 	if port := os.Getenv("BAB_CDP_PORT"); port != "" {
-		windows.AdditionalBrowserArgs = []string{"--remote-debugging-port=" + port}
+		windows.AdditionalBrowserArgs = append(windows.AdditionalBrowserArgs, "--remote-debugging-port="+port)
 	}
 	return application.New(application.Options{
 		Name:        "BetterAIBridge",
@@ -656,6 +663,180 @@ func runAgent(st *Store, slug string) error {
 			debugLog(st, "nanny window: closing hook")
 			nannyWin = nil
 		})
+		return nil
+	}
+
+	// ---- 独立透明立绘小窗（O-09）----
+	// 唯一权威 BodyRuntime 仍在主立绘页；小窗只经 BroadcastChannel 吃最终参数帧并画出来。
+	// 窗口无边框、整窗透明、禁用边缘缩放；大小/位置按智能体存 entity/config/live2d_window.json。
+	var live2dWinMu sync.Mutex
+	var live2dWin *application.WebviewWindow
+	live2dAreas := func() []live2DWorkArea {
+		areas := []live2DWorkArea{}
+		add := func(s *application.Screen) {
+			if s == nil || s.WorkArea.Width <= 0 || s.WorkArea.Height <= 0 {
+				return
+			}
+			areas = append(areas, live2DWorkArea{X: s.WorkArea.X, Y: s.WorkArea.Y, Width: s.WorkArea.Width, Height: s.WorkArea.Height})
+		}
+		primary := app.Screen.GetPrimary()
+		add(primary)
+		for _, s := range app.Screen.GetAll() {
+			if s == nil || (primary != nil && s.ID == primary.ID) {
+				continue
+			}
+			add(s)
+		}
+		return areas
+	}
+	live2dState := func(open bool) map[string]any {
+		return live2DWindowStateMap(open, effectiveLive2DWindowRect(loadLive2DWindowState(agentDir), live2dAreas()))
+	}
+	live2dOpen := func() bool {
+		live2dWinMu.Lock()
+		defer live2dWinMu.Unlock()
+		return live2dWin != nil
+	}
+	emitLive2DWindow := func(open bool) {
+		if quitting.Load() {
+			return
+		}
+		app.Event.Emit("live2d:window", live2dState(open))
+	}
+	svc.live2DWindowInfo = func() map[string]any { return live2dState(live2dOpen()) }
+	svc.openLive2D = func() error {
+		if live2dOpen() {
+			live2dWinMu.Lock()
+			w := live2dWin
+			live2dWinMu.Unlock()
+			if w != nil {
+				w.Show().Focus()
+			}
+			return nil
+		}
+		info, err := svc.Live2DStatus(slug)
+		if err != nil {
+			return err
+		}
+		if !info.Installed {
+			return fmt.Errorf("先在立绘页导入模型，再打开独立窗口")
+		}
+		winState := effectiveLive2DWindowRect(loadLive2DWindowState(agentDir), live2dAreas())
+		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Title:            "独立立绘 · " + agent.Name,
+			Width:            winState.Width,
+			Height:           winState.Height,
+			Frameless:        true,
+			DisableResize:    true,
+			BackgroundType:   application.BackgroundTypeTransparent,
+			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+			URL:              "/?mode=live2d-mirror&slug=" + url.QueryEscape(slug),
+		})
+		w.SetPosition(winState.X, winState.Y)
+		live2dWinMu.Lock()
+		live2dWin = w
+		live2dWinMu.Unlock()
+		_ = saveLive2DWindowState(agentDir, winState)
+		debugLog(st, "live2d window: open %dx%d at %d,%d", winState.Width, winState.Height, winState.X, winState.Y)
+		var saveTimer *time.Timer
+		saveNow := func() {
+			if !live2dOpen() {
+				return
+			}
+			width, height := w.Size()
+			x, y := w.Position()
+			cur := loadLive2DWindowState(agentDir)
+			if width > 0 && height > 0 {
+				cur.Width, cur.Height = width, height
+			}
+			if x != 0 || y != 0 {
+				cur.X, cur.Y = x, y
+			}
+			cur = effectiveLive2DWindowRect(cur, live2dAreas())
+			_ = saveLive2DWindowState(agentDir, cur)
+		}
+		scheduleSave := func() {
+			if saveTimer != nil {
+				saveTimer.Stop()
+			}
+			saveTimer = time.AfterFunc(600*time.Millisecond, saveNow)
+		}
+		w.OnWindowEvent(events.Common.WindowDidMove, func(*application.WindowEvent) { scheduleSave() })
+		w.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) { scheduleSave() })
+		w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+			if saveTimer != nil {
+				saveTimer.Stop()
+			}
+			// 退出主程序（app.Quit 统一收窗）时不再去读正在销毁的窗口；移动/调尺寸时已存过。
+			if !quitting.Load() {
+				saveNow()
+			}
+			live2dWinMu.Lock()
+			if live2dWin == w {
+				live2dWin = nil
+			}
+			live2dWinMu.Unlock()
+			debugLog(st, "live2d window: closing hook")
+			emitLive2DWindow(false)
+		})
+		emitLive2DWindow(true)
+		return nil
+	}
+	svc.closeLive2D = func() error {
+		live2dWinMu.Lock()
+		w := live2dWin
+		live2dWinMu.Unlock()
+		if w != nil {
+			w.Close()
+		}
+		return nil
+	}
+	svc.setLive2DWindowSize = func(width, height int) error {
+		raw := loadLive2DWindowState(agentDir)
+		raw.Width, raw.Height = clampLive2DWindowSize(width, height)
+		winState := effectiveLive2DWindowRect(raw, live2dAreas())
+		live2dWinMu.Lock()
+		w := live2dWin
+		live2dWinMu.Unlock()
+		if w != nil {
+			w.SetSize(winState.Width, winState.Height)
+			w.SetPosition(winState.X, winState.Y)
+		}
+		_ = saveLive2DWindowState(agentDir, winState)
+		emitLive2DWindow(w != nil)
+		return nil
+	}
+	svc.saveLive2DWindowRect = func(x, y int) error {
+		raw := loadLive2DWindowState(agentDir)
+		live2dWinMu.Lock()
+		w := live2dWin
+		live2dWinMu.Unlock()
+		if w != nil {
+			if width, height := w.Size(); width > 0 && height > 0 {
+				raw.Width, raw.Height = clampLive2DWindowSize(width, height)
+			}
+		}
+		raw.X, raw.Y = clampLive2DWindowRect(x, y, raw.Width, raw.Height, live2dAreas())
+		if w != nil {
+			if curX, curY := w.Position(); curX != raw.X || curY != raw.Y {
+				w.SetPosition(raw.X, raw.Y)
+			}
+		}
+		_ = saveLive2DWindowState(agentDir, raw)
+		emitLive2DWindow(w != nil)
+		return nil
+	}
+	svc.resetLive2DWindowPos = func() error {
+		raw := loadLive2DWindowState(agentDir)
+		raw.X, raw.Y = defaultLive2DWindowRect(raw.Width, raw.Height, live2dAreas())
+		live2dWinMu.Lock()
+		w := live2dWin
+		live2dWinMu.Unlock()
+		if w != nil {
+			w.SetPosition(raw.X, raw.Y)
+		}
+		_ = saveLive2DWindowState(agentDir, raw)
+		emitLive2DWindow(w != nil)
 		return nil
 	}
 

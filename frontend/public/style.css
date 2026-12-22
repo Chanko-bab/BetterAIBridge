@@ -2839,3 +2839,93 @@ body[data-theme="dark"] .paper .style-profile .sp-summary { color: #2c333c; }
 .paper select:focus-visible { outline: none; }
 .paper .paper-chip:focus-visible,
 .paper .mini-btn:focus-visible { outline: 1px solid #2f3b4a; outline-offset: 2px; }
+
+/* ── 独立窗口设置（O-09）：[替换][移除][打开文件夹] 下方；独立窗打开时才展开 ── */
+.l2d-window-box {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed rgba(120, 140, 170, .22);
+}
+.l2d-window-head { margin-bottom: 8px; }
+.l2d-window-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.l2d-window-row .btn { flex: 1; padding: 8px 6px; font-size: 11.5px; white-space: nowrap; }
+.l2d-window-status { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.l2d-window-settings { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.l2d-window-settings[hidden] { display: none; }
+.l2d-window-size { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+.l2d-window-size label { display: inline-flex; align-items: center; gap: 4px; }
+.l2d-window-size input {
+    width: 54px; padding: 4px 4px; font-size: 11.5px; text-align: right;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--bg-base); color: var(--ink);
+}
+.l2d-window-size .btn { padding: 5px 8px; font-size: 11.5px; flex: 0 0 auto; }
+.l2d-window-presets { display: flex; gap: 6px; }
+.l2d-window-presets .btn { flex: 1; padding: 6px 4px; font-size: 11.5px; }
+.l2d-window-row .btn.danger { flex: 0 1 auto; }
+
+/* ── 独立透明立绘窗（O-09）：整窗默认全透明；有外观背景时由 JS 画 .l2d-mirror-bg ── */
+body.live2d-mirror-body::before,
+body.live2d-mirror-body::after { display: none !important; }
+/* JS 还没跑到 mirror-window 时的早期保护（index.html 按 mode 给 <html> 加类）：开窗即透明。 */
+html.live2d-mirror-doc,
+html.live2d-mirror-doc body { background: transparent !important; }
+html.live2d-mirror-doc body::before,
+html.live2d-mirror-doc body::after { display: none !important; }
+body.live2d-mirror-body #app { background: transparent; }
+.l2d-mirror {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: transparent;
+    user-select: none;
+    touch-action: none;
+    cursor: default;
+}
+.l2d-mirror.is-dragging { cursor: grabbing; }
+.l2d-mirror-bg {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background-size: cover;
+    background-position: center center;
+    background-repeat: no-repeat;
+    pointer-events: none;
+}
+.l2d-mirror-host { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.l2d-mirror-host canvas { display: block; width: 100%; height: 100%; }
+.l2d-mirror-msg {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: rgba(20, 26, 38, .72);
+    color: #fff;
+    font-size: 12px;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.l2d-mirror-msg[hidden] { display: none; }
+.l2d-mirror-close {
+    position: absolute;
+    right: 8px;
+    top: 8px;
+    z-index: 3;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, .38);
+    background: rgba(20, 26, 38, .52);
+    color: #fff;
+    font-size: 16px;
+    line-height: 1;
+    opacity: 0;
+    transition: opacity .15s ease, background .15s ease;
+    cursor: pointer;
+}
+.l2d-mirror:hover .l2d-mirror-close,
+.l2d-mirror-close:focus-visible { opacity: .9; }
+.l2d-mirror-close:hover { background: rgba(184, 58, 68, .88); opacity: 1; }

@@ -7,6 +7,14 @@
     <!-- Live2D Cubism Core 必须早于模块脚本：引擎在模块求值时就会抓一次全局对象。 -->
     <script src="/vendor/live2dcubismcore.min.js"></script>
     <link rel="stylesheet" href="/style.css"/>
+    <!-- O-09：独立透明立绘窗要在 JS 启动前就关掉默认 bab-bg，避免开窗瞬间闪一下背景。 -->
+    <script>
+        try {
+            if (new URLSearchParams(location.search).get("mode") === "live2d-mirror") {
+                document.documentElement.classList.add("live2d-mirror-doc");
+            }
+        } catch (e) {}
+    </script>
 </head>
 <body>
 <div id="app"></div>

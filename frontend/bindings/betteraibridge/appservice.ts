@@ -926,6 +926,49 @@ export function OpenNannyWindow(): $CancellablePromise<void> {
     return $Call.ByID(2245737526);
 }
 
+/**
+ * OpenLive2DWindow 打开独立透明立绘小窗（同一时间只开一个；已开则提到前面）。
+ * 小窗只是主立绘页唯一运行时的显示镜像，不新建 BodyRuntime。
+ */
+export function OpenLive2DWindow(): $CancellablePromise<void> {
+    return $Call.ByID(1046661778);
+}
+
+/**
+ * CloseLive2DWindow 只关独立小窗；主程序、主控制面板和立绘页都不受影响。
+ */
+export function CloseLive2DWindow(): $CancellablePromise<void> {
+    return $Call.ByID(4101226878);
+}
+
+/**
+ * Live2DWindowState 返回独立小窗当前状态（是否打开、保存/生效中的大小与位置）。
+ */
+export function Live2DWindowState(): $CancellablePromise<{ [_ in string]?: any } | null> {
+    return $Call.ByID(1064040879);
+}
+
+/**
+ * SetLive2DWindowSize 调整独立小窗尺寸（与立绘「大小/左右/上下」模型缩放无关）并持久化。
+ */
+export function SetLive2DWindowSize(width: number, height: number): $CancellablePromise<void> {
+    return $Call.ByID(1798616003, width, height);
+}
+
+/**
+ * SaveLive2DWindowRect 在独立窗 Alt+拖动结束时保存位置（后端会再次夹到屏幕工作区内）。
+ */
+export function SaveLive2DWindowRect(x: number, y: number): $CancellablePromise<void> {
+    return $Call.ByID(2110431477, x, y);
+}
+
+/**
+ * ResetLive2DWindowPosition 把独立小窗放回主屏右下角默认位置。
+ */
+export function ResetLive2DWindowPosition(): $CancellablePromise<void> {
+    return $Call.ByID(1547015398);
+}
+
 export function OpenRootDir(): $CancellablePromise<void> {
     return $Call.ByID(2986330653);
 }

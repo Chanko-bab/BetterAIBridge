@@ -46,6 +46,13 @@ type AppService struct {
 	closeDetail func() error
 	openPacks   func() error
 	openNanny   func() error
+	// 独立立绘窗口（O-09）：透明小窗、按智能体存大小/位置；只由立绘页驱动。
+	openLive2D           func() error
+	closeLive2D          func() error
+	live2DWindowInfo     func() map[string]any
+	setLive2DWindowSize  func(width, height int) error
+	saveLive2DWindowRect func(x, y int) error
+	resetLive2DWindowPos func() error
 	// openSystemSettings opens the BAB-wide settings window (not an agent's).
 	openSystemSettings func() error
 	// emitNanny pushes warn/bad facts to the open panel; nil in windows that
@@ -130,6 +137,56 @@ func (s *AppService) OpenSystemSettingsWindow() error {
 		return fmt.Errorf("当前窗口不能打开 BAB 设置")
 	}
 	return s.openSystemSettings()
+}
+
+// OpenLive2DWindow 打开独立透明立绘小窗（同一时间只开一个；已开则提到前面）。
+// 小窗只是主立绘页唯一运行时的显示镜像，不新建 BodyRuntime。
+func (s *AppService) OpenLive2DWindow() error {
+	if s.openLive2D == nil {
+		return fmt.Errorf("当前窗口不能打开独立立绘窗口")
+	}
+	return s.openLive2D()
+}
+
+// CloseLive2DWindow 只关独立小窗；主程序、主控制面板和立绘页都不受影响。
+func (s *AppService) CloseLive2DWindow() error {
+	if s.closeLive2D == nil {
+		return nil
+	}
+	return s.closeLive2D()
+}
+
+// Live2DWindowState 返回独立小窗当前状态（是否打开、保存/生效中的大小与位置）。
+func (s *AppService) Live2DWindowState() map[string]any {
+	if s.live2DWindowInfo == nil {
+		st := live2DWindowState{Width: defaultLive2DWindowWidth, Height: defaultLive2DWindowHeight}
+		return live2DWindowStateMap(false, st)
+	}
+	return s.live2DWindowInfo()
+}
+
+// SetLive2DWindowSize 调整独立小窗尺寸（与立绘「大小/左右/上下」模型缩放无关）并持久化。
+func (s *AppService) SetLive2DWindowSize(width, height int) error {
+	if s.setLive2DWindowSize == nil {
+		return fmt.Errorf("当前窗口不能调整独立立绘窗口")
+	}
+	return s.setLive2DWindowSize(width, height)
+}
+
+// SaveLive2DWindowRect 在独立窗 Alt+拖动结束时保存位置（后端会再次夹到屏幕工作区内）。
+func (s *AppService) SaveLive2DWindowRect(x, y int) error {
+	if s.saveLive2DWindowRect == nil {
+		return nil
+	}
+	return s.saveLive2DWindowRect(x, y)
+}
+
+// ResetLive2DWindowPosition 把独立小窗放回主屏右下角默认位置。
+func (s *AppService) ResetLive2DWindowPosition() error {
+	if s.resetLive2DWindowPos == nil {
+		return fmt.Errorf("当前窗口不能调整独立立绘窗口")
+	}
+	return s.resetLive2DWindowPos()
 }
 
 func (s *AppService) CloseDetailWindow() error {

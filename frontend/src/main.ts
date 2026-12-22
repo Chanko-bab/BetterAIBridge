@@ -10,6 +10,7 @@ import {renderCreate} from "./selector/create";
 import {renderDetail} from "./selector/detail";
 import {archiveSize} from "./selector/archive";
 import {addSystemSettingsEntry, renderSystemSettings} from "./selector/system-settings";
+import {renderLive2DMirrorWindow} from "./live2d/mirror-window";
 
 const app = document.getElementById("app")!;
 
@@ -26,6 +27,8 @@ async function boot() {
         await renderNanny();
     } else if (mode === "system-settings") {
         await renderSystemSettings();
+    } else if (mode === "live2d-mirror") {
+        await renderLive2DMirrorWindow();
     } else {
         renderSelector();
         addSystemSettingsEntry();
