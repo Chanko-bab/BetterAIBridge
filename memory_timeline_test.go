@@ -155,3 +155,50 @@ func TestMemoryTimelineCaptureGoesOnlyToToday(t *testing.T) {
 		t.Fatalf("second capture = %d, want 0", again)
 	}
 }
+
+// Full path: greyed chat events enter 今天; a full 今天 layer calls the brain
+// branch once and puts the compressed segment into 最近, without a second path.
+func TestKernelMemoryTickCompressesOverflowIntoRecent(t *testing.T) {
+	k, cap := newToolTestKernel(t, chatTextResponse("- 她把两件小事收成了一句"))
+	k.memTimeline.mu.Lock()
+	k.memTimeline.capacity[MemoryToday] = 1
+	k.memTimeline.mu.Unlock()
+	if err := k.info.SetLocalRule(FuncChat, true, 1); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	for i, text := range []string{"第一件事", "第二件事", "第三件事"} {
+		if _, ok, _ := k.recordRef(HubEvent{
+			At:       at.Add(time.Duration(i) * time.Minute).Format("2006-01-02 15:04"),
+			Function: FuncChat, Actor: ActorUser, Text: text, Memory: MemoryWrite,
+		}); !ok {
+			t.Fatalf("record %d failed", i)
+		}
+	}
+	n, err := k.tickMemory(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("compressed = %d, want 1", n)
+	}
+	if cap.count() != 1 {
+		t.Fatalf("brain calls = %d, want 1", cap.count())
+	}
+	if got := k.memTimeline.state.Layers[MemoryToday]; len(got) != 1 || !strings.Contains(got[0].Text, "第二件事") {
+		t.Fatalf("today = %+v", got)
+	}
+	recent := k.memTimeline.state.Layers[MemoryRecent]
+	if len(recent) != 1 || !strings.Contains(recent[0].Text, "她把两件小事收成了一句") {
+		t.Fatalf("recent = %+v", recent)
+	}
+	p := k.memTimeline.PromptBlock(at)
+	for _, want := range []string{"## 今天", "第二件事", "## 最近", "她把两件小事收成了一句"} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("prompt block missing %q:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "第一件事") {
+		t.Fatalf("compressed source leaked into prompt:\n%s", p)
+	}
+}
