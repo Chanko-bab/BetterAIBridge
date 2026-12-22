@@ -392,8 +392,8 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         const at = mainGo.indexOf('"/?mode=live2d-mirror&slug="');
         expect(at).toBeGreaterThan(0);
         const block = mainGo.slice(Math.max(0, at - 900), at);
-        expect(block).toContain("Frameless:        true");
-        expect(block).toContain("DisableResize:    true");
+        expect(block).toContain("Frameless:       true");
+        expect(block).toContain("DisableResize:   true");
         expect(block).toContain("BackgroundTypeTransparent");
         const hookAt = mainGo.indexOf('debugLog(st, "live2d window: closing hook")');
         expect(hookAt).toBeGreaterThan(0);
@@ -481,7 +481,7 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         // 真实窗位置/透明交给原生窗口选项；独立窗不再铺 appearance 背景或默认 bab-bg。
         const at = mainGo.indexOf('"/?mode=live2d-mirror&slug="');
         const block = mainGo.slice(Math.max(0, at - 1000), at);
-        expect(block).toContain("InitialPosition:  application.WindowXY");
+        expect(block).toContain("InitialPosition: application.WindowXY");
         expect(block).toContain("BackgroundColour: application.NewRGBA(0, 0, 0, 0)");
         expect(block).toContain("MinWidth:  minLive2DWindowWidth");
         expect(block).toContain("MaxHeight: maxLive2DWindowHeight");

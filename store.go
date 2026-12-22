@@ -81,6 +81,10 @@ type AgentView struct {
 	Running    bool   `json:"running"`
 	DataRoot   string `json:"dataRoot,omitempty"`
 	AvatarData string `json:"avatarData,omitempty"`
+	// Persona 是 persona.md 原文，只给详情「智能体档案」页使用；列表不依赖它。
+	Persona string `json:"persona,omitempty"`
+	// Presence 是运行中的在线状态（online / busy），供卡片右键与托盘状态同款显示。
+	Presence string `json:"presence,omitempty"`
 	// NeedsSetup/SetupFields/Mandatory 来自 entity/config/setup.json，
 	// 让选择器在打开前还能提醒用户补全导入时留白的字段。
 	NeedsSetup  bool     `json:"needsSetup,omitempty"`

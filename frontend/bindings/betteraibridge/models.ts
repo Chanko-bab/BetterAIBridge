@@ -138,6 +138,16 @@ export class AgentView {
     "avatarData"?: string;
 
     /**
+     * Persona 是 persona.md 原文，只给详情「智能体档案」页使用；列表不依赖它。
+     */
+    "persona"?: string;
+
+    /**
+     * Presence 是运行中的在线状态（online / busy），供卡片右键与托盘状态同款显示。
+     */
+    "presence"?: string;
+
+    /**
      * NeedsSetup/SetupFields/Mandatory 来自 entity/config/setup.json，
      * 让选择器在打开前还能提醒用户补全导入时留白的字段。
      */
@@ -167,10 +177,10 @@ export class AgentView {
      * Creates a new AgentView instance from a string or object.
      */
     static createFrom($$source: any = {}): AgentView {
-        const $$createField28_0 = $$createType0;
+        const $$createField30_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("setupFields" in $$parsedSource) {
-            $$parsedSource["setupFields"] = $$createField28_0($$parsedSource["setupFields"]);
+            $$parsedSource["setupFields"] = $$createField30_0($$parsedSource["setupFields"]);
         }
         return new AgentView($$parsedSource as Partial<AgentView>);
     }
@@ -1678,7 +1688,7 @@ export class HubEvent {
 
     /**
      * Format 2 marks the four-slot information-hub line with a single
-     * [YYYY-MM-DD HH:MM] timestamp and the 本地/模组-ID module slot. Rows
+     * [YYYY-MM-DD HH:MM] timestamp and the BAB-or-scene/module-ID module slot. Rows
      * without it are legacy five-slot rows and keep rendering the old way.
      */
     "format"?: number;

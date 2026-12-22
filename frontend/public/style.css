@@ -3015,3 +3015,85 @@ body[data-theme="dark"] .l2d-body-mode-error { color: #f2a7a7; }
 
 /* 独立窗提示（首帧超时/加载失败）允许换行，别溢出 460px 小窗 */
 .l2d-mirror-msg { white-space: normal; max-width: 86%; text-align: center; line-height: 1.6; }
+
+/* ==== 2026-12-22 BAB 主页：说明帷幕 / 设置同页 / 卡片与托盘同款右键 ==== */
+.selector-shell > .winbar { z-index: 30; }
+.selector-shell .selector-main { z-index: 1; transition: opacity .24s ease; }
+.selector-shell.is-settings .selector-main { opacity: 0; pointer-events: none; }
+.selector-shell .selector-footer { z-index: 6; }
+.selector-shell .selector-settings-view {
+    position: absolute; left: 0; right: 0; top: 44px; bottom: 46px; z-index: 3;
+    display: flex; align-items: center; justify-content: center;
+    padding: 8px 36px 20px; overflow-y: auto;
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .24s ease, visibility 0s linear .24s;
+}
+.selector-shell.is-settings .selector-settings-view {
+    opacity: 1; visibility: visible; pointer-events: auto;
+    transition: opacity .26s ease, visibility 0s;
+}
+.selector-settings-host { width: 100%; display: flex; justify-content: center; }
+.selector-settings-panel {
+    width: min(520px, 100%);
+    padding: 22px 26px 16px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+}
+.selector-settings-panel .card { background: transparent; border: 0; box-shadow: none; padding: 0; }
+.selector-settings-panel .dlg-foot { margin: 12px 0 0; }
+.selector-shell #system-settings-btn[aria-pressed="true"] { color: var(--blue); }
+.selector-shell.is-help-open #help-top { color: var(--blue); }
+
+/* 说明帷幕：只从标题栏下方落下，盖住主区与页脚；标题栏留在上面可再次点击。 */
+.selector-curtain {
+    position: absolute; left: 0; right: 0; top: 44px; bottom: 0; z-index: 20;
+    overflow: hidden; border-radius: 0 0 13px 13px;
+    background: linear-gradient(180deg, #f7f9fd, #eef3fa);
+    box-shadow: 0 18px 42px rgba(24, 42, 72, .16);
+    visibility: hidden; pointer-events: none;
+    transform: translateY(-104%);
+    transition: transform .42s cubic-bezier(.2, .82, .24, 1), visibility 0s linear .42s;
+}
+.selector-shell.is-help-open .selector-curtain {
+    visibility: visible; pointer-events: auto; transform: translateY(0);
+    transition: transform .42s cubic-bezier(.2, .82, .24, 1), visibility 0s;
+}
+.selector-curtain-scroll {
+    height: 100%; overflow-y: auto; overflow-x: hidden;
+    overscroll-behavior: contain; scrollbar-width: thin;
+    scrollbar-color: rgba(110, 120, 140, .42) transparent;
+    padding: 30px 46px 72px;
+}
+.selector-curtain-scroll::-webkit-scrollbar { width: 9px; }
+.selector-curtain-scroll::-webkit-scrollbar-thumb { background: rgba(110, 120, 140, .38); border-radius: 999px; }
+/* 目前是空白占位：撑出滚动区域，正文以后往里放。 */
+.selector-curtain-placeholder { min-height: calc(100vh + 180px); }
+body[data-theme="dark"] .selector-curtain {
+    background: linear-gradient(180deg, #3a4657, #1c2838);
+}
+body[data-theme="dark"] .selector-settings-panel { background: rgba(28, 38, 52, .94); }
+
+/* 卡片右键：与托盘同菜单（详情 / 打开控制面板 / 状态 / 数据目录 / 存档 / 删除 / 退出）。 */
+.ctx-menu .ctx-head {
+    display: flex; align-items: baseline; gap: 8px;
+    padding: 7px 10px 5px; font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.ctx-menu .ctx-head span { margin-left: auto; color: var(--muted); font-size: 10.5px; font-weight: 400; }
+.ctx-menu .ctx-sep { height: 1px; margin: 4px 5px; background: var(--line); }
+.ctx-menu .ctx-sub { position: relative; }
+.ctx-menu .ctx-sub > button { display: flex; align-items: center; justify-content: space-between; }
+.ctx-menu .ctx-arrow { color: var(--muted); font-size: 11px; }
+.ctx-menu .ctx-submenu {
+    display: none; position: absolute; left: calc(100% - 2px); top: -5px; z-index: 2;
+    min-width: 96px; padding: 5px; background: #fff;
+    border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 12px 34px rgba(31, 55, 95, .18);
+}
+.ctx-menu .ctx-sub:hover .ctx-submenu,
+.ctx-menu .ctx-sub.sub-open .ctx-submenu { display: block; }
+.ctx-menu .ctx-sub.disabled .ctx-submenu { display: none !important; }
+body[data-theme="dark"] .ctx-menu,
+body[data-theme="dark"] .ctx-menu .ctx-submenu { background: #1d2838; }
+body[data-theme="dark"] .ctx-menu button:hover:not(:disabled) { background: rgba(86, 132, 202, .22); }

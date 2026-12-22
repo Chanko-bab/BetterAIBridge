@@ -9,7 +9,7 @@ import {renderSelector} from "./selector/cards";
 import {renderCreate} from "./selector/create";
 import {renderDetail} from "./selector/detail";
 import {archiveSize} from "./selector/archive";
-import {addSystemSettingsEntry, renderSystemSettings} from "./selector/system-settings";
+import {renderSystemSettings} from "./selector/system-settings";
 import {renderLive2DMirrorWindow} from "./live2d/mirror-window";
 
 const app = document.getElementById("app")!;
@@ -31,7 +31,6 @@ async function boot() {
         await renderLive2DMirrorWindow();
     } else {
         renderSelector();
-        addSystemSettingsEntry();
     }
 }
 

@@ -16,6 +16,8 @@ export type AgentView = {
     isNew: boolean;
     lastUsed?: string;
     running: boolean;
+    presence?: string;
+    persona?: string;
     autoStart?: boolean;
     dataRoot?: string;
     needsSetup?: boolean;

@@ -1,4 +1,4 @@
-/** 选择器：BAB 整系统设置小窗（第一版只有「开机自启 BAB」）。 */
+/** 选择器：BAB 整系统设置（第一版只有「开机自启 BAB」）。同页切换与旧独立窗共用这一份内容。 */
 import {AppService} from "../../bindings/betteraibridge";
 import {esc, toast} from "../panel/core";
 import {bindWindowButtons, titlebarMarkup} from "../panel/chrome";
@@ -40,58 +40,24 @@ export function babStartupAction(st: BabStartupStatus, busy = false): BabStartup
     return {button, primary: !st.enabled && !busy, disabled: busy, lines};
 }
 
-/**
- * 选择器底部的「设置」入口。
- * cards.ts 由另一项改动负责，所以这里在 renderSelector() 之后把按钮注入到
- * 「导入存档」前；卡片刷新只重建卡片网格、不动页脚，按钮不会随刷新消失。
- */
-export function addSystemSettingsEntry(): void {
-    const actions = document.querySelector<HTMLElement>(".selector-foot-actions");
-    const importBtn = document.getElementById("import-btn");
-    if (!actions || !importBtn || document.getElementById("system-settings-btn")) return;
-    const btn = document.createElement("button");
-    btn.className = "text-btn";
-    btn.id = "system-settings-btn";
-    btn.textContent = "设置";
-    btn.title = "BAB 系统设置";
-    actions.insertBefore(btn, importBtn);
-    btn.addEventListener("click", async () => {
-        btn.disabled = true;
-        try {
-            await AppService.OpenSystemSettingsWindow();
-        } catch (err) {
-            toast(`打不开 BAB 设置：${String(err)}`);
-        } finally {
-            btn.disabled = false;
-        }
-    });
-}
-
-export async function renderSystemSettings(): Promise<void> {
-    const app = document.getElementById("app")!;
-    app.innerHTML = `
-        <div class="dlg-shell">
-            ${titlebarMarkup("BAB 设置")}
-            <div class="dlg-body">
-                <div class="card">
-                    <h2 class="card-title">启动</h2>
-                    <div class="settings-row">
-                        <div>
-                            <div class="settings-label">开机自启 BAB</div>
-                            <div class="settings-hint">登录 Windows 后自动打开 BAB 选择器。只写入当前用户的启动项，不需要管理员权限，也不影响这台电脑上的其他用户。</div>
-                        </div>
-                        <button class="btn" id="bab-autostart-btn" style="flex:0 0 auto;white-space:nowrap" disabled>读取中…</button>
-                    </div>
-                    <p class="card-text" id="bab-autostart-status">读取中…</p>
-                </div>
-                <p class="muted dlg-foot">这里是 BAB 整机设置，其它系统设置以后会放在这里；每个智能体自己的设置仍在它控制面板的「设置」里，例如「自启」。</p>
+const settingsInnerMarkup = `
+    <div class="card">
+        <h2 class="card-title">启动</h2>
+        <div class="settings-row">
+            <div>
+                <div class="settings-label">开机自启 BAB</div>
+                <div class="settings-hint">登录 Windows 后自动打开 BAB 选择器。只写入当前用户的启动项，不需要管理员权限，也不影响这台电脑上的其他用户。</div>
             </div>
+            <button class="btn" id="bab-autostart-btn" style="flex:0 0 auto;white-space:nowrap" disabled>读取中…</button>
         </div>
-    `;
-    bindWindowButtons();
+        <p class="card-text" id="bab-autostart-status">读取中…</p>
+    </div>
+    <p class="muted dlg-foot">这里是 BAB 整机设置，其它系统设置以后会放在这里；每个智能体自己的设置仍在它控制面板的「设置」里，例如「自启」。</p>
+`;
 
-    const btn = document.getElementById("bab-autostart-btn") as HTMLButtonElement;
-    const status = document.getElementById("bab-autostart-status")!;
+async function bindStartupSettings(root: ParentNode): Promise<void> {
+    const btn = root.querySelector<HTMLButtonElement>("#bab-autostart-btn")!;
+    const status = root.querySelector<HTMLElement>("#bab-autostart-status")!;
     let current: BabStartupStatus | null = null;
     let busy = false;
 
@@ -146,4 +112,23 @@ export async function renderSystemSettings(): Promise<void> {
     });
 
     await load();
+}
+
+/** 把设置内容装进选择器主页的中间层；不再打开独立窗口。 */
+export async function mountInlineSystemSettings(host: HTMLElement): Promise<void> {
+    host.innerHTML = `<div class="selector-settings-panel">${settingsInnerMarkup}</div>`;
+    await bindStartupSettings(host);
+}
+
+/** 旧的独立设置窗口路由仍保留兼容；选择器主页现在走 mountInlineSystemSettings。 */
+export async function renderSystemSettings(): Promise<void> {
+    const app = document.getElementById("app")!;
+    app.innerHTML = `
+        <div class="dlg-shell">
+            ${titlebarMarkup("BAB 设置")}
+            <div class="dlg-body">${settingsInnerMarkup}</div>
+        </div>
+    `;
+    bindWindowButtons();
+    await bindStartupSettings(app);
 }

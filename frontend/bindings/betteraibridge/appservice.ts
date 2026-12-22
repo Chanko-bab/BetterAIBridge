@@ -1104,6 +1104,14 @@ export function PublishLive2DFrame(slug: string, payload: string): $CancellableP
     return $Call.ByID(4077618582, slug, payload);
 }
 
+/**
+ * QuitAgent asks a running agent to exit gracefully through the same quit path
+ * as the tray 「退出」 item. It waits briefly so the selector can refresh.
+ */
+export function QuitAgent(slug: string): $CancellablePromise<void> {
+    return $Call.ByID(1583550106, slug);
+}
+
 export function QuitControl(): $CancellablePromise<void> {
     return $Call.ByID(2932567978);
 }
@@ -1384,6 +1392,14 @@ export function SetAgentAutoStart(slug: string, enabled: boolean): $CancellableP
     return $Call.ByID(948183008, slug, enabled).then(($result: any) => {
         return $$createType13($result);
     });
+}
+
+/**
+ * SetAgentPresence asks a running agent to switch its own presence state using
+ * the same manual "tray" source as the tray radio (so forced modes still win).
+ */
+export function SetAgentPresence(slug: string, state: string): $CancellablePromise<void> {
+    return $Call.ByID(4146379662, slug, state);
 }
 
 export function SetAvatar(slug: string, dataURL: string): $CancellablePromise<$models.AgentView> {

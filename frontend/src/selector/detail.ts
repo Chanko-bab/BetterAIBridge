@@ -1,9 +1,10 @@
-/** 选择器：智能体详情窗（只读事实 + 打开面板）。 */
+/** 选择器：智能体档案确认页（与创建第 3 步同一张只读档案纸）。 */
 import {AppService} from "../../bindings/betteraibridge";
 import type {AgentView} from "../panel/types";
 import {esc, toast} from "../panel/core";
-import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "../panel/chrome";
+import {bindWindowButtons, titlebarMarkup} from "../panel/chrome";
 import {initialSlug} from "./context";
+import {parsePersonaSections} from "./create-paper";
 
 const app = document.getElementById("app")!;
 
@@ -18,28 +19,58 @@ export async function renderDetail() {
         app.innerHTML = `<div class="detail-shell"><div class="detail-card"><h1>找不到这个智能体</h1><p class="muted">${esc(initialSlug)}</p></div></div>`;
         return;
     }
-    const created = agent.lastUsed ? agent.lastUsed.slice(0, 10) : "—";
+    const persona = (agent.persona || "").trim();
+    const parts = parsePersonaSections(persona);
+    const hasParts = Boolean(parts.who || parts.personality || parts.relation || parts.profile);
+    const field = (label: string, value: string): string =>
+        `<div class="archive-field"><span class="archive-field-k">${esc(label)}：</span><span class="archive-field-v">${esc(value || "")}</span></div>`;
+    const cell = (label: string, text: string): string =>
+        `<div class="archive-cell"><div class="archive-cell-label">${esc(label)}</div>${text ? `<div class="archive-text">${esc(text)}</div>` : ""}</div>`;
+    const photo = agent.avatarData
+        ? `<div class="archive-photo has-image"><img src="${agent.avatarData}" alt=""/></div>`
+        : `<div class="archive-photo"><span>头像</span></div>`;
+    const fallback = !hasParts
+        ? `<section class="archive-sec"><h2 class="archive-sec-title">人格原文</h2><div class="archive-text">${esc(persona || "（还没有人格原文）")}</div></section>`
+        : "";
     app.innerHTML = `
-        <div class="detail-shell">
-            ${titlebarMarkup("智能体详情")}
-            <div class="detail-card">
-                ${avatarMarkup(agent, "detail-avatar")}
-                <div class="detail-kicker">AGENT</div>
-                <h1 class="detail-title">${esc(agent.name)}</h1>
-                <div class="detail-slug">${esc(agent.slug)}</div>
-                <div class="detail-rows">
-                    <div class="detail-row"><span>状态</span><b>${agent.running ? "正在运行" : "未运行"}</b></div>
-                    ${agent.personality ? `<div class="detail-row"><span>性格</span><b>${esc(agent.personality)}</b></div>` : ""}
-                    ${agent.relation ? `<div class="detail-row"><span>关系</span><b>${esc(agent.relation)}</b></div>` : ""}
-                    ${agent.race ? `<div class="detail-row"><span>种族</span><b>${esc(agent.race)}</b></div>` : ""}
-                    ${agent.identity ? `<div class="detail-row"><span>身份</span><b>${esc(agent.identity)}</b></div>` : ""}
-                    ${agent.age ? `<div class="detail-row"><span>年龄</span><b>${esc(agent.age)}</b></div>` : ""}
-                    ${agent.height ? `<div class="detail-row"><span>身高</span><b>${esc(agent.height)}</b></div>` : ""}
-                    ${agent.weight ? `<div class="detail-row"><span>体重</span><b>${esc(agent.weight)}</b></div>` : ""}
-                    <div class="detail-row"><span>创建日期</span><b>${esc(created)}</b></div>
-                    <div class="detail-row"><span>数据目录</span><b class="detail-path">${esc(agent.dataRoot || "")}</b></div>
+        <div class="create-shell paper-shell detail-archive-shell">
+            ${titlebarMarkup("智能体档案")}
+            <div class="paper-stage">
+                <div class="paper">
+                    <div class="paper-scroll archive-scroll">
+                        <div class="archive">
+                            <header class="paper-head archive-head"><h1 class="paper-title">智能体档案</h1></header>
+                            <div class="archive-top">
+                                ${photo}
+                                <div class="archive-fields">
+                                    ${field("姓名", agent.name || "")}
+                                    ${field("性别", agent.gender || "")}
+                                    ${field("种族", agent.race || "")}
+                                    ${field("身份", agent.identity || "")}
+                                </div>
+                            </div>
+                            <section class="archive-sec">
+                                <h2 class="archive-sec-title">人设</h2>
+                                <div class="archive-grid">
+                                    ${cell("我是谁", parts.who)}
+                                    ${cell("我的性格", parts.personality)}
+                                </div>
+                            </section>
+                            <section class="archive-sec">
+                                <h2 class="archive-sec-title">资料</h2>
+                                <div class="archive-grid">
+                                    ${cell("我和对方的关系", parts.relation)}
+                                    ${cell("我的资料", parts.profile)}
+                                </div>
+                            </section>
+                            ${fallback}
+                        </div>
+                    </div>
+                    <div class="paper-foot">
+                        <span></span>
+                        <button class="paper-btn" id="detail-close">关闭</button>
+                    </div>
                 </div>
-                <button class="btn" id="detail-close">关闭</button>
             </div>
         </div>
     `;
@@ -52,6 +83,3 @@ export async function renderDetail() {
         }
     });
 }
-
-
-

@@ -1,25 +1,36 @@
 /** 选择器：智能体卡片网格、右键菜单、卸载与导入入口。 */
 import {AppService} from "../../bindings/betteraibridge";
 import type {AgentView, ArchiveInfo, ImportReport, ImportResult} from "../panel/types";
-import {toast} from "../panel/core";
+import {esc, toast} from "../panel/core";
 import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "../panel/chrome";
 import {showArchiveBatchSetup, showArchiveExport, showArchiveImport, showArchiveProgress, showArchiveSetup} from "./archive";
+import {mountInlineSystemSettings} from "./system-settings";
 
 const app = document.getElementById("app")!;
 
 export function renderSelector() {
     app.innerHTML = `
-        <div class="selector-shell">
+        <div class="selector-shell" id="selector-shell">
             ${titlebarMarkup(
                 "",
                 "",
-                `<button class="winlink" id="about-top">关于</button>`,
+                `<button class="winlink" id="about-top">关于</button><button class="winlink" id="help-top" aria-expanded="false">说明</button>`,
             )}
 
-            <main class="selector-main">
+            <div class="selector-curtain" id="help-curtain" aria-hidden="true">
+                <div class="selector-curtain-scroll" id="help-scroll" tabindex="0">
+                    <div class="selector-curtain-placeholder" aria-label="说明内容占位"></div>
+                </div>
+            </div>
+
+            <main class="selector-main" id="selector-home">
                 <div class="selector-heading">选择或创建智能体</div>
                 <div class="agent-row" id="agent-grid"></div>
             </main>
+
+            <section class="selector-settings-view" id="selector-settings-view" aria-hidden="true">
+                <div class="selector-settings-host" id="selector-settings-host"></div>
+            </section>
 
             <footer class="selector-footer">
                 <div class="selector-version">
@@ -27,6 +38,7 @@ export function renderSelector() {
                     <button class="text-btn" id="check-update">检查更新</button>
                 </div>
                 <div class="selector-foot-actions">
+                    <button class="text-btn" id="system-settings-btn" aria-pressed="false" title="BAB 系统设置">设置</button>
                     <button class="text-btn" id="import-btn">导入存档</button>
                     <button class="text-btn danger-link" id="about-btn">卸载整个 BAB</button>
                 </div>
@@ -35,6 +47,45 @@ export function renderSelector() {
     `;
 
     bindWindowButtons();
+    const shell = document.getElementById("selector-shell")!;
+    const home = document.getElementById("selector-home")!;
+    const settingsView = document.getElementById("selector-settings-view")!;
+    const settingsHost = document.getElementById("selector-settings-host")!;
+    const settingsBtn = document.getElementById("system-settings-btn") as HTMLButtonElement;
+    const helpBtn = document.getElementById("help-top") as HTMLButtonElement;
+    const curtain = document.getElementById("help-curtain")!;
+    const helpScroll = document.getElementById("help-scroll")!;
+    let settingsOpen = false;
+    let settingsLoaded = false;
+    let helpOpen = false;
+    const setHelp = (open: boolean): void => {
+        helpOpen = open;
+        shell.classList.toggle("is-help-open", open);
+        helpBtn.setAttribute("aria-expanded", String(open));
+        curtain.setAttribute("aria-hidden", String(!open));
+        if (open) helpScroll.scrollTop = 0;
+    };
+    helpBtn.addEventListener("click", () => setHelp(!helpOpen));
+    document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && helpOpen) setHelp(false);
+    });
+    settingsBtn.addEventListener("click", async () => {
+        if (helpOpen) return;
+        settingsOpen = !settingsOpen;
+        shell.classList.toggle("is-settings", settingsOpen);
+        settingsBtn.setAttribute("aria-pressed", String(settingsOpen));
+        home.setAttribute("aria-hidden", String(settingsOpen));
+        settingsView.setAttribute("aria-hidden", String(!settingsOpen));
+        if (settingsOpen && !settingsLoaded) {
+            settingsLoaded = true;
+            try {
+                await mountInlineSystemSettings(settingsHost);
+            } catch (err) {
+                settingsLoaded = false;
+                toast(`读取 BAB 设置失败：${String(err)}`);
+            }
+        }
+    });
     void AppService.RuntimeInfo()
         .then((info) => {
             const el = document.querySelector<HTMLElement>("[data-app-version]");
@@ -282,15 +333,73 @@ function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promis
     menu.className = "ctx-menu";
     menu.style.left = `${x}px`;
     menu.style.top = `${y}px`;
+    const online = a.presence === "online";
+    const busy = a.presence === "busy";
     menu.innerHTML = `
+        <div class="ctx-head">${esc(a.name || "")}<span>${a.running ? "正在运行" : "未运行"}</span></div>
         <button data-action="detail">详情</button>
+        <button data-action="open">打开控制面板</button>
+        <div class="ctx-sep"></div>
+        <div class="ctx-sub ${a.running ? "" : "disabled"}">
+            <button data-action="status" ${a.running ? "" : "disabled"}>状态 <span class="ctx-arrow">▸</span></button>
+            <div class="ctx-submenu">
+                <button data-action="presence-online" ${a.running ? "" : "disabled"}>${online ? "✓ " : ""}在线</button>
+                <button data-action="presence-busy" ${a.running ? "" : "disabled"}>${busy ? "✓ " : ""}忙碌</button>
+            </div>
+        </div>
+        <div class="ctx-sep"></div>
+        <button data-action="data-dir">打开数据目录</button>
         <button data-action="archive">存档</button>
         <button data-action="delete">删除</button>
+        <div class="ctx-sep"></div>
+        <button data-action="quit" ${a.running ? "" : "disabled"}>退出「${esc(a.name || "")}」</button>
     `;
     menu.querySelector<HTMLButtonElement>('[data-action="detail"]')!.addEventListener("click", async () => {
         menu.remove();
         try {
             await AppService.OpenDetailWindow(a.slug);
+        } catch (err) {
+            toast(String(err));
+        }
+    });
+    menu.querySelector<HTMLButtonElement>('[data-action="open"]')!.addEventListener("click", async () => {
+        menu.remove();
+        try {
+            const result = await AppService.LaunchAgent(a.slug);
+            toast(result === "focused" ? `「${a.name}」已经在运行，已叫到前面` : `正在打开「${a.name}」…`);
+            await refresh();
+        } catch (err) {
+            toast(String(err));
+        }
+    });
+    const statusBtn = menu.querySelector<HTMLButtonElement>('[data-action="status"]')!;
+    statusBtn.addEventListener("click", (ev) => {
+        if (statusBtn.disabled) return;
+        ev.stopPropagation();
+        menu.querySelector(".ctx-sub")?.classList.toggle("sub-open");
+    });
+    const setPresence = async (state: "online" | "busy"): Promise<void> => {
+        menu.remove();
+        try {
+            await AppService.SetAgentPresence(a.slug, state);
+            toast(`「${a.name}」已设为${state === "online" ? "在线" : "忙碌"}`);
+            await refresh();
+        } catch (err) {
+            toast(String(err));
+        }
+    };
+    menu.querySelector<HTMLButtonElement>('[data-action="presence-online"]')!.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void setPresence("online");
+    });
+    menu.querySelector<HTMLButtonElement>('[data-action="presence-busy"]')!.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        void setPresence("busy");
+    });
+    menu.querySelector<HTMLButtonElement>('[data-action="data-dir"]')!.addEventListener("click", async () => {
+        menu.remove();
+        try {
+            await AppService.OpenDataDir(a.slug);
         } catch (err) {
             toast(String(err));
         }
@@ -311,8 +420,12 @@ function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promis
     });
     menu.querySelector<HTMLButtonElement>('[data-action="delete"]')!.addEventListener("click", async () => {
         menu.remove();
-        if (!window.confirm(`删除「${a.name}」？\n文件会移到回收站，数据不再出现在启动器里。`)) return;
+        const prompt = a.running
+            ? `「${a.name}」正在运行，要先退出再删除吗？\n退出后文件会移到回收站，数据不再出现在启动器里。`
+            : `删除「${a.name}」？\n文件会移到回收站，数据不再出现在启动器里。`;
+        if (!window.confirm(prompt)) return;
         try {
+            if (a.running) await AppService.QuitAgent(a.slug);
             await AppService.DeleteAgent(a.slug);
             toast(`已删除「${a.name}」`);
             await refresh();
@@ -320,7 +433,23 @@ function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promis
             toast(String(err));
         }
     });
+    menu.querySelector<HTMLButtonElement>('[data-action="quit"]')!.addEventListener("click", async () => {
+        menu.remove();
+        try {
+            await AppService.QuitAgent(a.slug);
+            toast(`正在退出「${a.name}」…`);
+            await refresh();
+        } catch (err) {
+            toast(String(err));
+        }
+    });
     document.body.appendChild(menu);
+    // 菜单不出窗：靠右下角时往回挪。
+    const rect = menu.getBoundingClientRect();
+    const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+    menu.style.left = `${Math.min(x, maxX)}px`;
+    menu.style.top = `${Math.min(y, maxY)}px`;
     const close = () => menu.remove();
     window.setTimeout(() => {
         document.addEventListener("click", close, {once: true});

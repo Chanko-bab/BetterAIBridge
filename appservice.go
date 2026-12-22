@@ -201,11 +201,19 @@ func (s *AppService) CloseDetailWindow() error {
 
 func (s *AppService) agentView(a Agent) AgentView {
 	fields, mandatory := s.store.SetupState(a.Slug)
+	running := s.store.Running(a.Slug)
+	persona, _ := os.ReadFile(filepath.Join(s.store.AgentDir(a.Slug), "entity", "persona", "persona.md"))
+	presence := ""
+	if running {
+		presence = loadPresence(s.store.AgentDir(a.Slug)).State
+	}
 	return AgentView{
 		Agent:       a,
-		Running:     s.store.Running(a.Slug),
+		Running:     running,
 		DataRoot:    s.store.Root,
 		AvatarData:  s.store.AvatarDataURL(a),
+		Persona:     strings.TrimSpace(string(persona)),
+		Presence:    presence,
 		NeedsSetup:  len(fields) > 0,
 		SetupFields: fields,
 		Mandatory:   mandatory,

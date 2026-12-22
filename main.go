@@ -277,6 +277,45 @@ func createWindowSize(workWidth, workHeight int) (int, int) {
 	return w, h
 }
 
+// openAgentArchiveWindow opens the read-only 「智能体档案」 confirmation page
+// (the same paper layout as creation step 3) for an existing agent. Both the
+// selector and an agent's own tray use it, so the 详情 menu is identical.
+func openAgentArchiveWindow(app *application.App, st *Store, slug string, hold **application.WebviewWindow) error {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		return fmt.Errorf("slug 为空")
+	}
+	if _, err := st.Get(slug); err != nil {
+		return err
+	}
+	if *hold != nil {
+		old := *hold
+		*hold = nil
+		old.Close()
+	}
+	workW, workH := 0, 0
+	if scr := app.Screen.GetPrimary(); scr != nil {
+		workW, workH = scr.WorkArea.Width, scr.WorkArea.Height
+	}
+	winW, winH := createWindowSize(workW, workH)
+	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "智能体档案",
+		Width:            winW,
+		Height:           winH,
+		Frameless:        true,
+		DisableResize:    true,
+		BackgroundType:   application.BackgroundTypeTransparent,
+		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+		URL:              "/?mode=detail&slug=" + url.QueryEscape(slug),
+	})
+	*hold = w
+	w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+		debugLog(st, "archive detail window: closing hook")
+		*hold = nil
+	})
+	return nil
+}
+
 func runSelector(st *Store, autoAgents bool) error {
 	debugLog(st, "selector: start pid=%d version=%s", os.Getpid(), appVersion)
 	writeSelectorPID(st.Root)
@@ -371,34 +410,7 @@ func runSelector(st *Store, autoAgents bool) error {
 
 	var detailWin *application.WebviewWindow
 	svc.openDetail = func(slug string) error {
-		slug = strings.TrimSpace(slug)
-		if slug == "" {
-			return fmt.Errorf("slug 为空")
-		}
-		if _, err := st.Get(slug); err != nil {
-			return err
-		}
-		if detailWin != nil {
-			old := detailWin
-			detailWin = nil
-			old.Close()
-		}
-		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Title:            "智能体详情",
-			Width:            480,
-			Height:           420,
-			Frameless:        true,
-			DisableResize:    true,
-			BackgroundType:   application.BackgroundTypeTransparent,
-			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
-			URL:              "/?mode=detail&slug=" + url.QueryEscape(slug),
-		})
-		detailWin = w
-		w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
-			debugLog(st, "detail window: closing hook")
-			detailWin = nil
-		})
-		return nil
+		return openAgentArchiveWindow(app, st, slug, &detailWin)
 	}
 	svc.closeDetail = func() error {
 		if detailWin != nil {
@@ -527,6 +539,7 @@ func runAgent(st *Store, slug string) error {
 		return err
 	}
 	defer st.ClearRunning(slug)
+	st.ClearControl(slug)
 
 	// 情绪参数：数据根下没有文件就用默认值；有就把提示写进 debug.log。
 	if warns, e := LoadEmotionParams(filepath.Join(st.Root, "emotion_params.json")); e != nil {
@@ -567,6 +580,8 @@ func runAgent(st *Store, slug string) error {
 	var quitting atomic.Bool
 	// 托盘「退出」是彻底退出：不应该再把选择器叫回来。
 	var quitFromTray atomic.Bool
+	// 托盘「删除」先走同一套退出流程，进程收尾后再移入回收站。
+	var deleteOnExit atomic.Bool
 	// 反思：说完话两分钟没回音，小脑可以给自己留一句内心话。它只在进程里
 	// 跑一个 20 秒的检查，没 Key、不在线或刚说过都不消耗额度。
 	agentDir := st.AgentDir(slug)
@@ -583,6 +598,23 @@ func runAgent(st *Store, slug string) error {
 	// hook below flips it to busy when the window goes to the tray.
 	_ = svc.setPresence(PresenceOnline, "boot")
 	app := newApplication(svc, filepath.Join(st.Root, "webview", "agent"))
+	var archiveDetailWin *application.WebviewWindow
+	svc.openDetail = func(target string) error {
+		// Tray 「详情」 and selector 详情 share the same archive confirmation page.
+		target = strings.TrimSpace(target)
+		if target == "" {
+			target = slug
+		}
+		return openAgentArchiveWindow(app, st, target, &archiveDetailWin)
+	}
+	svc.closeDetail = func() error {
+		if archiveDetailWin != nil {
+			w := archiveDetailWin
+			archiveDetailWin = nil
+			w.Close()
+		}
+		return nil
+	}
 	// 阶段 4：身体指令（神/形/脸/表情/动作）经 Wails 事件推给渲染器。
 	kernel.SetBodyEmitter(func(cmd BodyCommand) {
 		app.Event.Emit("body:command", cmd)
@@ -1079,6 +1111,11 @@ func runAgent(st *Store, slug string) error {
 		model := kernel.ConfigView().Model
 		menu.AddSectionHeader(fmt.Sprintf("内核 %d · %s", port, model))
 	}
+	menu.Add("详情").OnClick(func(*application.Context) {
+		if svc.openDetail != nil {
+			_ = svc.openDetail(slug)
+		}
+	})
 	menu.Add("打开控制面板").OnClick(func(*application.Context) { showPanel() })
 	menu.AddSeparator()
 	status := menu.AddSubmenu("状态")
@@ -1105,6 +1142,32 @@ func runAgent(st *Store, slug string) error {
 	menu.AddSeparator()
 	menu.Add("打开数据目录").OnClick(func(*application.Context) {
 		_ = exec.Command("explorer.exe", st.AgentDir(agent.Slug)).Start()
+	})
+	menu.Add("存档").OnClick(func(*application.Context) {
+		go func() {
+			// Same default scope as the selector archive dialog: no key, no observation,
+			// keep core/chat/assets. Richer choices stay in the selector dialog.
+			path, err := svc.ExportAgentArchive(slug, false, false, []string{"core", "chat", "assets"})
+			if err != nil {
+				app.Dialog.Error().SetTitle("存档失败").SetMessage(err.Error()).Show()
+				return
+			}
+			app.Dialog.Info().SetTitle("已存档").SetMessage("已导出到：\n" + path).Show()
+		}()
+	})
+	menu.Add("删除「" + agent.Name + "」").OnClick(func(*application.Context) {
+		q := app.Dialog.Question().
+			SetTitle("删除智能体").
+			SetMessage("删除「" + agent.Name + "」？\n文件会移到回收站，数据不再出现在启动器里。")
+		cancel := q.AddButton("取消").SetAsCancel()
+		del := q.AddButton("删除")
+		del.OnClick(func() {
+			deleteOnExit.Store(true)
+			quitFromTray.Store(true)
+			svc.quit()
+		})
+		q.SetDefaultButton(cancel)
+		q.Show()
 	})
 	menu.AddSeparator()
 	menu.Add("退出「" + agent.Name + "」").OnClick(func(*application.Context) {
@@ -1157,11 +1220,28 @@ func runAgent(st *Store, slug string) error {
 			if st.ConsumeShow(slug) {
 				showPanel()
 			}
+			if state, ok := st.TakeControl(slug, "presence"); ok {
+				if state == PresenceOnline || state == PresenceBusy {
+					trayPresence(state)
+				}
+			}
+			if _, ok := st.TakeControl(slug, "quit"); ok {
+				quitFromTray.Store(true)
+				svc.quit()
+				return
+			}
 		}
 	}()
 
-	if err := app.Run(); err != nil {
-		return fmt.Errorf("agent %s: %w", slug, err)
+	runErr := app.Run()
+	if deleteOnExit.Load() {
+		st.ClearRunning(slug)
+		if derr := st.DeleteAgent(slug); derr != nil {
+			debugLog(st, "tray delete: %v", derr)
+		}
+	}
+	if runErr != nil {
+		return fmt.Errorf("agent %s: %w", slug, runErr)
 	}
 	return nil
 }
