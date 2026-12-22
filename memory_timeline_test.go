@@ -146,6 +146,44 @@ func TestMemoryTimelineFailureKeepsSource(t *testing.T) {
 	}
 }
 
+func TestMemoryTimelinePromptDoesNotBlockDuringCompression(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.Local)
+	m := newMemoryTimeline(t.TempDir(), Agent{Name: "小兰"})
+	m.fresh = false
+	m.capacity[MemoryToday] = 1
+	m.state.Layers[MemoryToday] = []MemoryTimelineItem{
+		memItem("a", "2026-12-22 10:00", "一"),
+		memItem("b", "2026-12-22 10:01", "二"),
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	m.compress = func(ctx context.Context, dir string, agent Agent, items []MemoryTimelineItem, target string, now time.Time) (string, error) {
+		close(started)
+		<-release
+		return "压短", nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.Reconcile(context.Background(), now)
+		done <- err
+	}()
+	<-started
+	promptDone := make(chan string, 1)
+	go func() { promptDone <- m.PromptBlock(now) }()
+	select {
+	case got := <-promptDone:
+		if !strings.Contains(got, "二") {
+			t.Fatalf("prompt during compression = %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("PromptBlock blocked while compression waited on the model")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMemoryTimelineCaptureGoesOnlyToToday(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
 	timeline := newMemoryTimeline(k.agentDir, k.agent)

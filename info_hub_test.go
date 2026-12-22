@@ -1119,6 +1119,18 @@ func TestInfoBucketUsesMemoryWorthyGate(t *testing.T) {
 	}
 }
 
+// 模组功能可以也叫“对话”；来源前缀优先，不能把它并进内置功能的同一位置。
+func TestModuleFunctionWithBuiltinNameKeepsOwnScope(t *testing.T) {
+	mod := HubEvent{Project: "qq-bot", Function: FuncChat, Source: "pbab:qq-bot", Text: "模组消息"}
+	if got := infoModuleScope(mod); got != "qq-bot" {
+		t.Fatalf("module scope = %q, want qq-bot", got)
+	}
+	local := HubEvent{Project: ProjectBAB, Function: FuncChat, Source: "chat", Text: "本地消息"}
+	if got := infoModuleScope(local); got != LocalModuleName {
+		t.Fatalf("local scope = %q", got)
+	}
+}
+
 func TestInterimLocalGrayEntriesReadAsBAB(t *testing.T) {
 	dir := t.TempDir()
 	leaf := filepath.Join(dir, "entity", "info", "logs", "写入记忆", "本地", "对话", "2026-12-22.jsonl")

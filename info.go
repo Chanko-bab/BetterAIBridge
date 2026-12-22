@@ -182,6 +182,12 @@ func infoModuleName(project string) string {
 // are always the same local scope, even when the display value is a scene
 // name; module functions keep their module id.
 func infoModuleScope(e HubEvent) string {
+	// Module events always carry their module source. Check that first so a
+	// module function may also be named 对话/查询 without being folded into the
+	// built-in scope.
+	if strings.HasPrefix(strings.TrimSpace(e.Source), "pbab:") {
+		return infoModuleName(e.Project)
+	}
 	if _, ok := functionSpecFor(infoFunctionName(e)); ok {
 		return LocalModuleName
 	}

@@ -56,14 +56,15 @@ type memoryTimelineCompress func(ctx context.Context, agentDir string, agent Age
 // MemoryTimeline stores the time layers in one small JSON file, so there is
 // one state machine rather than a daily/mine/summary chain.
 type MemoryTimeline struct {
-	mu         sync.Mutex
-	agentDir   string
-	agent      Agent
-	capacity   map[string]int
-	state      memoryTimelineState
-	fresh      bool
-	compressed int64
-	compress   memoryTimelineCompress
+	mu          sync.Mutex
+	reconcileMu sync.Mutex
+	agentDir    string
+	agent       Agent
+	capacity    map[string]int
+	state       memoryTimelineState
+	fresh       bool
+	compressed  int64
+	compress    memoryTimelineCompress
 }
 
 func newMemoryTimeline(agentDir string, agent Agent) *MemoryTimeline {
@@ -243,107 +244,116 @@ func (m *MemoryTimeline) Reconcile(ctx context.Context, now time.Time) (int, err
 	if m == nil {
 		return 0, nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.fresh = false
+	// Only one reconcile may run at once, but the state lock is released while
+	// the brain call is in flight: PromptBlock/Capture must not stall for up to
+	// the model timeout.
+	m.reconcileMu.Lock()
+	defer m.reconcileMu.Unlock()
 	changed := 0
 	for pass := 0; pass < 64; pass++ {
-		progress := false
-		for i, name := range memoryTimelineOrder {
-			items := append([]MemoryTimelineItem(nil), m.state.Layers[name]...)
-			if len(items) == 0 {
-				continue
-			}
-			sort.SliceStable(items, func(a, b int) bool {
-				if items[a].At != items[b].At {
-					return items[a].At < items[b].At
-				}
-				return items[a].ID < items[b].ID
-			})
-			m.state.Layers[name] = items
-
-			cut, targetIdx := 0, -1
-			for cut < len(items) {
-				ti := memoryLayerIndex(memoryLayerFor(items[cut].At, now))
-				if ti > i {
-					cut++
-					if ti > targetIdx {
-						targetIdx = ti
-					}
-				} else {
-					break
-				}
-			}
-			if cut > 0 && targetIdx >= 0 {
-				if err := m.compressAndMoveLocked(ctx, now, name, targetIdx, cut); err != nil {
-					return changed, err
-				}
-				changed += cut
-				progress = true
-				break
-			}
-
-			cap := m.capacity[name]
-			if cap > 0 && len(items) > cap {
-				if i == len(memoryTimelineOrder)-1 {
-					if err := m.compressAndMoveLocked(ctx, now, name, i, len(items)); err != nil {
-						return changed, err
-					}
-					changed += len(items)
-				} else {
-					excess := len(items) - cap
-					if err := m.compressAndMoveLocked(ctx, now, name, i+1, excess); err != nil {
-						return changed, err
-					}
-					changed += excess
-				}
-				progress = true
-				break
-			}
-		}
-		if !progress {
+		m.mu.Lock()
+		m.fresh = false
+		action := m.nextCompactionLocked(now)
+		m.mu.Unlock()
+		if action == nil {
 			break
 		}
-	}
-	if changed > 0 {
-		m.saveLocked()
+		text, err := m.compress(ctx, m.agentDir, m.agent, action.part, memoryTimelineOrder[action.targetIdx], now)
+		if err != nil {
+			return changed, err
+		}
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return changed, fmt.Errorf("记忆压缩为空")
+		}
+		m.mu.Lock()
+		applied := m.applyCompactionLocked(action, text, now)
+		m.mu.Unlock()
+		if !applied {
+			return changed, fmt.Errorf("记忆压缩期间源已变化")
+		}
+		changed += action.count
 	}
 	return changed, nil
 }
 
-func (m *MemoryTimeline) compressAndMoveLocked(ctx context.Context, now time.Time, from string, targetIdx, count int) error {
-	items := m.state.Layers[from]
-	if count <= 0 || count > len(items) {
-		return fmt.Errorf("记忆压缩段不合法：%d/%d", count, len(items))
+type memoryCompaction struct {
+	from      string
+	targetIdx int
+	count     int
+	part      []MemoryTimelineItem
+}
+
+func (m *MemoryTimeline) nextCompactionLocked(now time.Time) *memoryCompaction {
+	for i, name := range memoryTimelineOrder {
+		items := append([]MemoryTimelineItem(nil), m.state.Layers[name]...)
+		if len(items) == 0 {
+			continue
+		}
+		sort.SliceStable(items, func(a, b int) bool {
+			if items[a].At != items[b].At {
+				return items[a].At < items[b].At
+			}
+			return items[a].ID < items[b].ID
+		})
+		m.state.Layers[name] = items
+		cut, targetIdx := 0, -1
+		for cut < len(items) {
+			ti := memoryLayerIndex(memoryLayerFor(items[cut].At, now))
+			if ti > i {
+				cut++
+				if ti > targetIdx {
+					targetIdx = ti
+				}
+			} else {
+				break
+			}
+		}
+		if cut > 0 && targetIdx >= 0 {
+			return &memoryCompaction{from: name, targetIdx: targetIdx, count: cut, part: append([]MemoryTimelineItem(nil), items[:cut]...)}
+		}
+		cap := m.capacity[name]
+		if cap > 0 && len(items) > cap {
+			count := len(items) - cap
+			target := i + 1
+			if i == len(memoryTimelineOrder)-1 {
+				count = len(items)
+				target = i
+			}
+			return &memoryCompaction{from: name, targetIdx: target, count: count, part: append([]MemoryTimelineItem(nil), items[:count]...)}
+		}
 	}
-	part := append([]MemoryTimelineItem(nil), items[:count]...)
-	target := memoryTimelineOrder[targetIdx]
-	text, err := m.compress(ctx, m.agentDir, m.agent, part, target, now)
-	if err != nil {
-		return err
+	return nil
+}
+
+func (m *MemoryTimeline) applyCompactionLocked(action *memoryCompaction, text string, now time.Time) bool {
+	items := m.state.Layers[action.from]
+	if action.count <= 0 || len(items) < action.count {
+		return false
 	}
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return fmt.Errorf("记忆压缩为空")
+	for i := 0; i < action.count; i++ {
+		if items[i].ID != action.part[i].ID {
+			return false
+		}
 	}
 	m.compressed++
 	item := MemoryTimelineItem{
 		ID:   fmt.Sprintf("c-%d-%d", now.UnixNano(), m.compressed),
-		At:   part[0].At,
+		At:   action.part[0].At,
 		Text: text,
 	}
-	remaining := append([]MemoryTimelineItem(nil), items[count:]...)
-	if targetIdx == memoryLayerIndex(from) && len(remaining) == 0 {
-		m.state.Layers[from] = []MemoryTimelineItem{item}
-	} else if targetIdx == memoryLayerIndex(from) {
-		m.state.Layers[from] = append([]MemoryTimelineItem{item}, remaining...)
+	remaining := append([]MemoryTimelineItem(nil), items[action.count:]...)
+	if action.targetIdx == memoryLayerIndex(action.from) {
+		m.state.Layers[action.from] = append([]MemoryTimelineItem{item}, remaining...)
 	} else {
-		m.state.Layers[from] = remaining
+		m.state.Layers[action.from] = remaining
+		target := memoryTimelineOrder[action.targetIdx]
 		m.state.Layers[target] = append(m.state.Layers[target], item)
 		m.sortLayerLocked(target)
 	}
-	m.sortLayerLocked(from)
-	return nil
+	m.sortLayerLocked(action.from)
+	m.saveLocked()
+	return true
 }
 
 func (m *MemoryTimeline) sortLayerLocked(name string) {
