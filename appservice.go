@@ -42,6 +42,8 @@ type AppService struct {
 	quit        func()
 	openCreate  func() error
 	closeCreate func() error
+	openImport  func(path string) error
+	closeImport func() error
 	openDetail  func(slug string) error
 	closeDetail func() error
 	openPacks   func() error
@@ -100,6 +102,26 @@ func (s *AppService) CloseCreateWindow() error {
 		return nil
 	}
 	err := s.closeCreate()
+	if s.onFocusSelector != nil {
+		s.onFocusSelector()
+	}
+	return err
+}
+
+// OpenImportWindow opens the paper-style archive import wizard as a sibling of
+// the selector (same window dimensions as create). The selector stays alive.
+func (s *AppService) OpenImportWindow(path string) error {
+	if s.openImport == nil {
+		return fmt.Errorf("当前窗口不能导入存档")
+	}
+	return s.openImport(strings.TrimSpace(path))
+}
+
+func (s *AppService) CloseImportWindow() error {
+	if s.closeImport == nil {
+		return nil
+	}
+	err := s.closeImport()
 	if s.onFocusSelector != nil {
 		s.onFocusSelector()
 	}

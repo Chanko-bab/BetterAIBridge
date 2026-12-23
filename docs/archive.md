@@ -4,7 +4,7 @@
 
 ## 1. 放在哪
 
-- 默认目录：`%USERPROFILE%\Documents\BetterAIBridge 存档`（没有「文档」就退回用户主目录；再失败退回 `<数据根>/archives`）。
+- 默认目录：`C:\BetterAIBridge 存档`（C 盘根目录不可写时退回 `%USERPROFILE%\Documents\BetterAIBridge 存档` / 用户主目录；再失败退回 `<数据根>/archives`）。导出弹窗显示实际完整路径。
 - 文件名：`存档-<名字>-<YYYYMMDD-HHMM>.babpak`，名字里的 `\ / : * ? " < > |` 与控制字符会被去掉。
 - 环境变量 `BAB_ARCHIVE_DIR` 只给测试/便携场景改目录用，普通用户不用管。
 
@@ -21,10 +21,11 @@ entity/state/chat.jsonl
 entity/memory/…
 entity/relation/…   entity/notes/…
 entity/brain/…  entity/drives/…  entity/emotion/…  entity/appearance/…
+files/…（智能体文件夹）
 ```
 
-只带系统数据：人格、配置、记忆、关系网、记事本、情绪、立绘背景、聊天窗口。
-**不带**：`modules/`（模组与模组数据）、`files/`（智能体文件夹）、`entity/config/window.json`（本机窗口偏好）。
+存档是**备份一份**：带人格、配置、记忆、关系网、记事本、情绪、立绘背景、聊天窗口，以及 `files/`（智能体文件夹）。导出只是复制，原目录不动、不删、不移；导入也会解到新智能体，不覆盖原智能体。
+**不带**：`modules/`（模组与模组数据）、`entity/config/window.json`（本机窗口偏好）。旧包若没有 `files/`，导入后文件夹为空。
 
 旧包如果在智能体根目录下带过一份 `manifest.json`，会在 zip 里形成第二份 manifest，预检读到旧名字；新导出已只写一份，遇到这种旧包重新导出一份即可。
 
@@ -80,7 +81,7 @@ entity/brain/…  entity/drives/…  entity/emotion/…  entity/appearance/…
 
 ## 4.5 体积预算与截断
 
-- 导出按四组收文件：`core`（人格/配置/记忆/关系/记事/状态/情绪/立绘背景）、`chat`（`entity/state/chat.jsonl`）、`observation`（`message_hub.jsonl`、`braineval.jsonl`、`memory/mine.jsonl`、`self/versions/`）、`assets`（头像/立绘素材）。默认 `core+chat`，全选常用于迁移。
+- 导出按四组收文件：`core`（人格/配置/记忆/关系/记事/状态/情绪/立绘背景）、`chat`（`entity/state/chat.jsonl`）、`observation`（`message_hub.jsonl`、`braineval.jsonl`、`memory/mine.jsonl`、`self/versions/`）、`assets`（头像、立绘素材与 `files/` 智能体文件夹）。选择器导出弹窗固定 `core+chat+assets`，只问是否携带 API Key；`observation` 不在默认备份内。
 - `manifest.section_bytes` 记录每组未压缩字节，导入预检直接展示；实测一个小体量智能体约 core 80 KB、chat 10 KB、observation 180 KB、assets 1 MB。
 - 截断只改包内副本，不动本机：
   - `message_hub.jsonl` 只留最近 7 天；

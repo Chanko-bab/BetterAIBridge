@@ -7,6 +7,7 @@ import {mountAgentPanel} from "./panel/router";
 import {initialName, initialPage, initialSlug, mode} from "./selector/context";
 import {renderSelector} from "./selector/cards";
 import {renderCreate} from "./selector/create";
+import {renderImportArchive} from "./selector/import-archive";
 import {renderDetail} from "./selector/detail";
 import {archiveSize} from "./selector/archive";
 import {renderSystemSettings} from "./selector/system-settings";
@@ -19,6 +20,8 @@ async function boot() {
         await renderAgent();
     } else if (mode === "create") {
         renderCreate();
+    } else if (mode === "import") {
+        await renderImportArchive();
     } else if (mode === "detail") {
         await renderDetail();
     } else if (mode === "downloads") {

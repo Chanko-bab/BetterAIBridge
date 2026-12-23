@@ -16,14 +16,15 @@ export function archiveSize(n: number): string {
     return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
-// 导出前问一句：要不要带 Key、要不要做成可分发模板。
-export type ArchiveExportChoice = {includeKey: boolean; asTemplate: boolean; groups: string[]};
+// 导出只问两件事：放在哪（固定目录，显示完整路径）和要不要带 API Key。
+export type ArchiveExportChoice = {includeKey: boolean};
 
 export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice | null> {
     return new Promise((resolve) => {
         const overlay = document.createElement("div");
         overlay.className = "detail-overlay";
         document.body.appendChild(overlay);
+        let dir = "C:\\BetterAIBridge 存档";
         let settled = false;
         const finish = (value: ArchiveExportChoice | null) => {
             if (settled) return;
@@ -37,8 +38,8 @@ export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice
                 <div class="detail-sheet-head">
                     <div>
                         <h2>导出存档 · ${esc(agent.name)}</h2>
-                        <p class="detail-sub">只打系统数据：人格、配置、记忆、关系网、记事本、情绪、立绘背景和最近聊天。</p>
-                        <p class="detail-sub ax-warn">不含模组与模组数据，也不含智能体文件夹里的用户文件。</p>
+                        <p class="detail-sub">存档会复制到下面这个文件夹（不存在时会自动创建）；原目录不动、不删、不移：</p>
+                        <p class="ax-location"><code class="ax-location-path">${esc(dir)}</code></p>
                     </div>
                     <button class="btn ghost" id="ax-close">关闭</button>
                 </div>
@@ -46,37 +47,25 @@ export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice
                     <input type="checkbox" id="ax-key">
                     <span>包含 API Key</span>
                 </label>
-                <p class="detail-sub ax-warn">默认不带。带上后换电脑不用重填，但拿到存档的人也能用这份额度。</p>
-                <label class="ax-check">
-                    <input type="checkbox" id="ax-template">
-                    <span>导出为模板（可分发）</span>
-                </label>
-                <p class="detail-sub ax-warn">模板会清空名字、昵称、称呼与关系，并强制剥离 Key；导入的人要先补全。人格至少 20 字。</p>
+                <p class="detail-sub ax-warn">默认不带；带上后换电脑不用重填，但拿到存档的人也能用这份额度。</p>
                 <div class="ms-foot">
-                    <span class="ms-note">聊天记录只带最近 14 天（至少 200 条、最多 2000 条）。</span>
+                    <span class="ms-note">导出完成后会显示完整文件路径。</span>
                     <button class="btn" id="ax-ok">导出</button>
                 </div>
             </div>`;
+        void AppService.ArchiveExportDir().then((p) => {
+            const target = overlay.querySelector<HTMLElement>(".ax-location-path");
+            if (target && p) target.textContent = String(p);
+            if (p) dir = String(p);
+        }).catch(() => undefined);
         requestAnimationFrame(() => overlay.classList.add("show"));
         const keyBox = overlay.querySelector("#ax-key") as HTMLInputElement;
-        const tplBox = overlay.querySelector("#ax-template") as HTMLInputElement;
-        const foot = overlay.querySelector(".ms-foot")!;
-        foot.insertAdjacentHTML("beforebegin", `<label class="ax-check"><input type="checkbox" id="ax-assets" checked><span>包含头像与立绘素材</span></label><label class="ax-check"><input type="checkbox" id="ax-observation"><span>包含观测数据（聊天镜像、脑评；体积大）</span></label>`);
-        const assetsBox = overlay.querySelector("#ax-assets") as HTMLInputElement;
-        const obsBox = overlay.querySelector("#ax-observation") as HTMLInputElement;
-        tplBox.addEventListener("change", () => {
-            keyBox.disabled = tplBox.checked;
-            if (tplBox.checked) keyBox.checked = false;
-        });
         overlay.addEventListener("click", (event) => {
             if (event.target === overlay) finish(null);
         });
         overlay.querySelector("#ax-close")!.addEventListener("click", () => finish(null));
         overlay.querySelector("#ax-ok")!.addEventListener("click", () => {
-            const groups = ["core", "chat"];
-            if (obsBox.checked) groups.push("observation");
-            if (assetsBox.checked) groups.push("assets");
-            finish({includeKey: keyBox.checked, asTemplate: tplBox.checked, groups});
+            finish({includeKey: keyBox.checked});
         });
     });
 }

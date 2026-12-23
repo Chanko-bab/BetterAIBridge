@@ -1,9 +1,9 @@
 /** 选择器：智能体卡片网格、右键菜单、卸载与导入入口。 */
 import {AppService} from "../../bindings/betteraibridge";
-import type {AgentView, ArchiveInfo, ImportReport, ImportResult} from "../panel/types";
+import type {AgentView, ImportReport} from "../panel/types";
 import {esc, toast} from "../panel/core";
 import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "../panel/chrome";
-import {showArchiveBatchSetup, showArchiveExport, showArchiveImport, showArchiveProgress, showArchiveSetup} from "./archive";
+import {showArchiveExport, showArchiveProgress, showArchiveSetup} from "./archive";
 import {mountInlineSystemSettings} from "./system-settings";
 
 const app = document.getElementById("app")!;
@@ -58,7 +58,15 @@ export function renderSelector() {
     let settingsOpen = false;
     let settingsLoaded = false;
     let helpOpen = false;
+    const setSettings = (open: boolean): void => {
+        settingsOpen = open;
+        shell.classList.toggle("is-settings", open);
+        settingsBtn.setAttribute("aria-pressed", String(open));
+        home.setAttribute("aria-hidden", String(open));
+        settingsView.setAttribute("aria-hidden", String(!open));
+    };
     const setHelp = (open: boolean): void => {
+        if (open && settingsOpen) setSettings(false);
         helpOpen = open;
         shell.classList.toggle("is-help-open", open);
         helpBtn.setAttribute("aria-expanded", String(open));
@@ -70,12 +78,9 @@ export function renderSelector() {
         if (ev.key === "Escape" && helpOpen) setHelp(false);
     });
     settingsBtn.addEventListener("click", async () => {
-        if (helpOpen) return;
-        settingsOpen = !settingsOpen;
-        shell.classList.toggle("is-settings", settingsOpen);
-        settingsBtn.setAttribute("aria-pressed", String(settingsOpen));
-        home.setAttribute("aria-hidden", String(settingsOpen));
-        settingsView.setAttribute("aria-hidden", String(!settingsOpen));
+        if (helpOpen) setHelp(false);
+        const open = !settingsOpen;
+        setSettings(open);
         if (settingsOpen && !settingsLoaded) {
             settingsLoaded = true;
             try {
@@ -128,32 +133,9 @@ export function renderSelector() {
     const importBtn = document.getElementById("import-btn")!;
     importBtn.addEventListener("click", async () => {
         try {
-            const infos = await AppService.PickArchiveBatch() as unknown as ArchiveInfo[];
-            if (!infos || infos.length === 0) return;
-            if (infos.length === 1) {
-                if (!(await showArchiveImport(infos[0]))) return;
-            }
-            const progress = showArchiveProgress(infos.length > 1 ? `正在导入 ${infos.length} 个存档` : "正在导入");
-            let results: ImportResult[] = [];
-            try {
-                results = await AppService.ImportArchives(infos.map((i) => i.path)) as unknown as ImportResult[];
-                progress.done(true);
-                const pending = results.filter((r) => r.report.needsSetup);
-                if (pending.length > 0) {
-                    // 模板包必须补全；普通包可稍后。
-                    await showArchiveBatchSetup(pending);
-                }
-                await refresh();
-                if (results.length === 1) {
-                    const r = results[0];
-                    toast(`已导入「${r.agent.name}」：记忆 ${r.report.memoryLines} 行、聊天 ${r.report.chatLines} 条`);
-                } else {
-                    toast(`已导入 ${results.length} 个智能体`);
-                }
-            } catch (err) {
-                progress.done(false);
-                toast(String(err));
-            }
+            const info = await AppService.PickArchive() as unknown as {path?: string} | null;
+            if (!info || !info.path) return;
+            await AppService.OpenImportWindow(info.path);
         } catch (err) {
             toast(String(err));
         }
@@ -410,9 +392,10 @@ function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promis
         if (choice === null) return;
         const progress = showArchiveProgress("正在打包");
         try {
-            const path = await AppService.ExportAgentArchive(a.slug, choice.includeKey, choice.asTemplate, choice.groups);
+            // 存档 = 完整备份：系统数据 + 聊天 + 立绘素材 + 智能体文件夹；默认不带观测数据。
+            const path = await AppService.ExportAgentArchive(a.slug, choice.includeKey, false, ["core", "chat", "assets"]);
             progress.done(true);
-            toast(choice.asTemplate ? `已导出模板：${path}` : `已存档到 ${path}`);
+            toast(`已存档到 ${path}`);
         } catch (err) {
             progress.done(false);
             toast(String(err));

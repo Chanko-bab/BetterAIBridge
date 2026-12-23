@@ -382,6 +382,49 @@ func runSelector(st *Store, autoAgents bool) error {
 		}
 		return nil
 	}
+
+	var importWin *application.WebviewWindow
+	svc.openImport = func(path string) error {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			return fmt.Errorf("没有选择存档")
+		}
+		debugLog(st, "openImport: enter existing=%v", importWin != nil)
+		if importWin != nil {
+			importWin.Show().Focus()
+			return nil
+		}
+		workW, workH := 0, 0
+		if scr := app.Screen.GetPrimary(); scr != nil {
+			workW, workH = scr.WorkArea.Width, scr.WorkArea.Height
+		}
+		winW, winH := createWindowSize(workW, workH)
+		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Title:            "导入存档",
+			Width:            winW,
+			Height:           winH,
+			Frameless:        true,
+			DisableResize:    true,
+			BackgroundType:   application.BackgroundTypeTransparent,
+			BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+			URL:              "/?mode=import&path=" + url.QueryEscape(path),
+		})
+		importWin = w
+		debugLog(st, "openImport: created %p", w)
+		w.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+			debugLog(st, "import window: closing hook")
+			importWin = nil
+		})
+		return nil
+	}
+	svc.closeImport = func() error {
+		if importWin != nil {
+			w := importWin
+			importWin = nil
+			w.Close()
+		}
+		return nil
+	}
 	svc.pickZip = func() (string, error) {
 		return app.Dialog.OpenFile().
 			AddFilter("Live2D 模型包", "*.zip").

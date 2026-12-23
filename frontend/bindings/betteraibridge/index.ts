@@ -14,6 +14,8 @@ export {
     Appearance,
     AppearanceImage,
     ArchiveChatStat,
+    ArchiveDirStat,
+    ArchiveDraft,
     ArchiveInfo,
     ArchiveMemoryStat,
     ArchiveProfilePatch,

@@ -3016,64 +3016,107 @@ body[data-theme="dark"] .l2d-body-mode-error { color: #f2a7a7; }
 /* 独立窗提示（首帧超时/加载失败）允许换行，别溢出 460px 小窗 */
 .l2d-mirror-msg { white-space: normal; max-width: 86%; text-align: center; line-height: 1.6; }
 
-/* ==== 2026-12-22 BAB 主页：说明帷幕 / 设置同页 / 卡片与托盘同款右键 ==== */
+/* ==== 2026-12-23 纸面导入：第 2 页信息、修改确认、导出位置 ==== */
+.paper-label-note { margin-left: 6px; color: #948e82; font-size: 10.5px; font-style: normal; font-weight: 400; letter-spacing: 0; }
+.paper-readonly-value {
+    margin: 0; padding: 7px 10px; min-height: 34px;
+    border: 1px solid #d8d4ca; background: #f7f5ef; color: #4b4a46;
+    font-size: 13px; line-height: 1.7;
+}
+.import-meta { border-top: 1px solid #c9cfd8; }
+.import-meta-row {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 24px;
+    padding: 7px 2px; border-bottom: 1px solid #d8dde4; font-size: 12.5px; line-height: 1.65;
+}
+.import-meta-row span { flex: 0 0 auto; color: #746f66; letter-spacing: .04em; }
+.import-meta-row b { min-width: 0; color: #20262e; font-weight: 600; text-align: right; overflow-wrap: anywhere; user-select: text; }
+.import-dirs { border-top: 1px solid #c9cfd8; font-size: 12px; }
+.import-dir-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) 78px 88px; gap: 12px; align-items: baseline;
+    padding: 6px 2px; border-bottom: 1px solid #e0e4e9; color: #2d343d;
+}
+.import-dir-row > span:first-child { overflow-wrap: anywhere; }
+.import-dir-row > span:nth-child(2), .import-dir-row > span:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+.import-dir-row.head { color: #8b8579; font-size: 10.5px; letter-spacing: .08em; border-bottom-color: #c9cfd8; }
+.import-dir-row.head > span:nth-child(2), .import-dir-row.head > span:nth-child(3) { text-align: right; }
+.ic-modal { width: min(520px, calc(100vw - 48px)); }
+.ic-modal .ms-foot { flex-direction: column; align-items: stretch; gap: 12px; }
+.ic-modal .ms-foot > span:last-child { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.ic-modal .ms-foot .btn { flex: 0 0 auto; white-space: nowrap; }
+.ax-location { margin: 8px 0 0; padding: 8px 11px; background: #f6f3ec; border: 1px solid #e4dccb; border-radius: 5px; }
+.ax-location-path { color: #4d3f2e; font-family: Consolas, monospace; font-size: 12px; word-break: break-all; user-select: text; }
+
+/* ==== 2026-12-23 BAB 主页：白色内容页（说明帷幕 / 设置）/ 卡片与托盘同款右键 ==== */
 .selector-shell > .winbar { z-index: 30; }
-.selector-shell .selector-main { z-index: 1; transition: opacity .24s ease; }
+.selector-shell .selector-main { z-index: 1; transition: opacity .5s ease; }
 .selector-shell.is-settings .selector-main { opacity: 0; pointer-events: none; }
 .selector-shell .selector-footer { z-index: 6; }
+.selector-shell .selector-settings-view,
+.selector-curtain {
+    position: absolute; left: 14px; right: 14px; top: 44px; bottom: 38px;
+    border-radius: 12px; overflow: hidden; background: #fff;
+    box-shadow: 0 10px 30px rgba(24, 42, 72, .10);
+}
 .selector-shell .selector-settings-view {
-    position: absolute; left: 0; right: 0; top: 44px; bottom: 46px; z-index: 3;
-    display: flex; align-items: center; justify-content: center;
-    padding: 8px 36px 20px; overflow-y: auto;
+    z-index: 3; display: flex; align-items: stretch; justify-content: stretch;
     opacity: 0; visibility: hidden; pointer-events: none;
-    transition: opacity .24s ease, visibility 0s linear .24s;
+    transition: opacity .5s ease, visibility 0s linear .5s;
 }
 .selector-shell.is-settings .selector-settings-view {
     opacity: 1; visibility: visible; pointer-events: auto;
-    transition: opacity .26s ease, visibility 0s;
+    transition: opacity .5s ease, visibility 0s;
 }
-.selector-settings-host { width: 100%; display: flex; justify-content: center; }
-.selector-settings-panel {
-    width: min(520px, 100%);
-    padding: 22px 26px 16px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    box-shadow: var(--shadow);
+.selector-settings-host { width: 100%; height: 100%; overflow-y: auto; }
+.selector-settings-pane { min-height: 100%; box-sizing: border-box; padding: 26px 34px 28px; background: #fff; }
+.selector-settings-title { margin: 0 0 16px; color: var(--ink); font-size: 20px; font-weight: 700; letter-spacing: .04em; }
+.selector-settings-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 4px 0 16px; }
+.selector-settings-copy { min-width: 0; }
+.selector-settings-label { color: var(--ink); font-size: 14px; font-weight: 600; }
+.selector-settings-hint { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.7; max-width: 560px; }
+.selector-settings-status { margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.85; overflow-wrap: anywhere; }
+.selector-settings-status code { color: #42536d; font-family: Consolas, monospace; font-size: 11.5px; word-break: break-all; }
+.selector-settings-fix { margin-left: 4px; color: var(--blue); }
+.selector-settings-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+.ui-switch {
+    position: relative; flex: 0 0 auto; width: 46px; height: 26px; padding: 3px;
+    border: 1px solid #c6d0df; border-radius: 999px; background: #e7edf6;
+    cursor: pointer; transition: background .2s ease, border-color .2s ease;
 }
-.selector-settings-panel .card { background: transparent; border: 0; box-shadow: none; padding: 0; }
-.selector-settings-panel .dlg-foot { margin: 12px 0 0; }
+.ui-switch-knob {
+    display: block; width: 18px; height: 18px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(20, 40, 70, .25);
+    transition: transform .2s ease;
+}
+.ui-switch.on { background: var(--blue); border-color: var(--blue); }
+.ui-switch.on .ui-switch-knob { transform: translateX(20px); }
+.ui-switch:disabled { cursor: default; opacity: .55; }
 .selector-shell #system-settings-btn[aria-pressed="true"] { color: var(--blue); }
 .selector-shell.is-help-open #help-top { color: var(--blue); }
 
-/* 说明帷幕：只从标题栏下方落下，盖住主区与页脚；标题栏留在上面可再次点击。 */
+/* 说明帷幕：白底内容页，只占标题栏下、页脚上；页脚与标题栏都留在上面。 */
 .selector-curtain {
-    position: absolute; left: 0; right: 0; top: 44px; bottom: 0; z-index: 20;
-    overflow: hidden; border-radius: 0 0 13px 13px;
-    background: linear-gradient(180deg, #f7f9fd, #eef3fa);
-    box-shadow: 0 18px 42px rgba(24, 42, 72, .16);
+    z-index: 20;
     visibility: hidden; pointer-events: none;
-    transform: translateY(-104%);
-    transition: transform .42s cubic-bezier(.2, .82, .24, 1), visibility 0s linear .42s;
+    transform: translateY(-103%);
+    transition: transform .5s cubic-bezier(.2, .82, .24, 1), visibility 0s linear .5s;
 }
 .selector-shell.is-help-open .selector-curtain {
     visibility: visible; pointer-events: auto; transform: translateY(0);
-    transition: transform .42s cubic-bezier(.2, .82, .24, 1), visibility 0s;
+    transition: transform .5s cubic-bezier(.2, .82, .24, 1), visibility 0s;
 }
 .selector-curtain-scroll {
     height: 100%; overflow-y: auto; overflow-x: hidden;
     overscroll-behavior: contain; scrollbar-width: thin;
     scrollbar-color: rgba(110, 120, 140, .42) transparent;
-    padding: 30px 46px 72px;
+    padding: 30px 42px 72px;
 }
 .selector-curtain-scroll::-webkit-scrollbar { width: 9px; }
 .selector-curtain-scroll::-webkit-scrollbar-thumb { background: rgba(110, 120, 140, .38); border-radius: 999px; }
 /* 目前是空白占位：撑出滚动区域，正文以后往里放。 */
 .selector-curtain-placeholder { min-height: calc(100vh + 180px); }
-body[data-theme="dark"] .selector-curtain {
-    background: linear-gradient(180deg, #3a4657, #1c2838);
-}
-body[data-theme="dark"] .selector-settings-panel { background: rgba(28, 38, 52, .94); }
+body[data-theme="dark"] .selector-settings-view,
+body[data-theme="dark"] .selector-curtain { background: #202b3b; }
+body[data-theme="dark"] .selector-settings-pane { background: #202b3b; }
 
 /* 卡片右键：与托盘同菜单（详情 / 打开控制面板 / 状态 / 数据目录 / 存档 / 删除 / 退出）。 */
 .ctx-menu .ctx-head {

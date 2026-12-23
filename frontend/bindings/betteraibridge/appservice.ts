@@ -82,6 +82,13 @@ export function ApproveModuleFunction(id: string, instance: string, approve: boo
 }
 
 /**
+ * ArchiveExportDir 返回真实导出目录，供导出弹窗把完整路径写给用户。
+ */
+export function ArchiveExportDir(): $CancellablePromise<string> {
+    return $Call.ByID(413746765);
+}
+
+/**
  * ArchiveProgress 返回当前导出/导入进度，前端轮询用。
  */
 export function ArchiveProgress(): $CancellablePromise<$models.ArchiveProgress> {
@@ -200,6 +207,10 @@ export function CloseCreateWindow(): $CancellablePromise<void> {
 
 export function CloseDetailWindow(): $CancellablePromise<void> {
     return $Call.ByID(179839879);
+}
+
+export function CloseImportWindow(): $CancellablePromise<void> {
+    return $Call.ByID(4157033347);
 }
 
 /**
@@ -533,6 +544,16 @@ export function ImportArchive(path: string): $CancellablePromise<$models.ImportR
 export function ImportArchiveDialog(): $CancellablePromise<$models.AgentView> {
     return $Call.ByID(4128992243).then(($result: any) => {
         return $$createType13($result);
+    });
+}
+
+/**
+ * ImportArchiveWithDraft 导入存档，并在用户于纸面向导里改过字段时只应用改动过的键。
+ * patch 的键是 camelCase（name/gender/race/.../apiKey/avatarData 等）；空 patch 等于普通导入。
+ */
+export function ImportArchiveWithDraft(path: string, patch: { [_ in string]?: string }): $CancellablePromise<$models.ImportResult> {
+    return $Call.ByID(675736650, path, patch).then(($result: any) => {
+        return $$createType35($result);
     });
 }
 
@@ -959,6 +980,14 @@ export function OpenDetailWindow(slug: string): $CancellablePromise<void> {
  */
 export function OpenDownloadsWindow(): $CancellablePromise<void> {
     return $Call.ByID(363132283);
+}
+
+/**
+ * OpenImportWindow opens the paper-style archive import wizard as a sibling of
+ * the selector (same window dimensions as create). The selector stays alive.
+ */
+export function OpenImportWindow(path: string): $CancellablePromise<void> {
+    return $Call.ByID(2236115951, path);
 }
 
 export function OpenLive2DFolder(slug: string): $CancellablePromise<void> {

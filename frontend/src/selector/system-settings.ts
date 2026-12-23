@@ -1,4 +1,4 @@
-/** 选择器：BAB 整系统设置（第一版只有「开机自启 BAB」）。同页切换与旧独立窗共用这一份内容。 */
+/** 选择器：BAB 整系统设置（白底内容页；第一版只有「开机自启 BAB」）。 */
 import {AppService} from "../../bindings/betteraibridge";
 import {esc, toast} from "../panel/core";
 import {bindWindowButtons, titlebarMarkup} from "../panel/chrome";
@@ -41,18 +41,21 @@ export function babStartupAction(st: BabStartupStatus, busy = false): BabStartup
 }
 
 const settingsInnerMarkup = `
-    <div class="card">
-        <h2 class="card-title">启动</h2>
-        <div class="settings-row">
-            <div>
-                <div class="settings-label">开机自启 BAB</div>
-                <div class="settings-hint">登录 Windows 后自动打开 BAB 选择器。只写入当前用户的启动项，不需要管理员权限，也不影响这台电脑上的其他用户。</div>
+    <div class="selector-settings-pane">
+        <header class="selector-settings-head">
+            <h2 class="selector-settings-title">BAB 设置</h2>
+        </header>
+        <div class="selector-settings-row">
+            <div class="selector-settings-copy">
+                <div class="selector-settings-label">开机自启 BAB</div>
+                <div class="selector-settings-hint">登录 Windows 后自动打开 BAB 选择器。只写入当前用户的启动项，不需要管理员权限，也不影响这台电脑上的其他用户。</div>
             </div>
-            <button class="btn" id="bab-autostart-btn" style="flex:0 0 auto;white-space:nowrap" disabled>读取中…</button>
+            <button type="button" class="ui-switch" id="bab-autostart-btn" role="switch" aria-checked="false" aria-label="开机自启 BAB" disabled><span class="ui-switch-knob"></span></button>
         </div>
-        <p class="card-text" id="bab-autostart-status">读取中…</p>
+        <p class="selector-settings-status" id="bab-autostart-status">读取中…</p>
+        <div class="selector-settings-divider"></div>
+        <p class="selector-settings-note">这里是 BAB 整机设置，其它系统设置以后会放在这里；每个智能体自己的设置仍在它控制面板的「设置」里，例如「自启」。</p>
     </div>
-    <p class="muted dlg-foot">这里是 BAB 整机设置，其它系统设置以后会放在这里；每个智能体自己的设置仍在它控制面板的「设置」里，例如「自启」。</p>
 `;
 
 async function bindStartupSettings(root: ParentNode): Promise<void> {
@@ -65,24 +68,28 @@ async function bindStartupSettings(root: ParentNode): Promise<void> {
         current = st;
         if (!st) {
             btn.disabled = true;
-            btn.textContent = "读取失败";
-            btn.classList.remove("primary");
+            btn.classList.remove("on");
+            btn.setAttribute("aria-checked", "false");
+            btn.setAttribute("aria-label", "开机自启状态读取失败");
             status.innerHTML = esc(note || "读取开机自启状态失败。");
             return;
         }
         if (!st.supported) {
             btn.disabled = true;
-            btn.textContent = "不可用";
-            btn.classList.remove("primary");
+            btn.classList.remove("on");
+            btn.setAttribute("aria-checked", "false");
+            btn.setAttribute("aria-label", "当前系统不支持开机自启");
             status.textContent = st.detail || "当前系统不支持开机自启设置。";
             return;
         }
         const action = babStartupAction(st, busy);
         btn.disabled = action.disabled;
-        btn.textContent = action.button;
-        btn.classList.toggle("primary", action.primary);
+        btn.classList.toggle("on", !!st.enabled);
+        btn.setAttribute("aria-checked", String(!!st.enabled));
+        btn.setAttribute("aria-label", action.button);
         const lines = action.lines.map((line) => line.code ? `<code>${esc(line.text)}</code>` : esc(line.text));
         if (note) lines.push(esc(note));
+        if (st.stale && !busy) lines.push(`<button type="button" class="text-btn selector-settings-fix" id="bab-autostart-fix">改为当前程序</button>`);
         status.innerHTML = lines.join("<br/>");
     };
 
@@ -94,12 +101,12 @@ async function bindStartupSettings(root: ParentNode): Promise<void> {
         }
     };
 
-    btn.addEventListener("click", async () => {
+    const toggle = async (nextEnabled: boolean): Promise<void> => {
         if (busy || !current || !current.supported) return;
         busy = true;
         paint(current);
         try {
-            const next = await AppService.SetBabStartup(!current.enabled) as unknown as BabStartupStatus;
+            const next = await AppService.SetBabStartup(nextEnabled) as unknown as BabStartupStatus;
             busy = false;
             paint(next, next.enabled ? "已开启。" : "已关闭。");
             toast(next.enabled ? "已开启开机自启 BAB" : "已关闭开机自启 BAB");
@@ -109,14 +116,24 @@ async function bindStartupSettings(root: ParentNode): Promise<void> {
             // 操作失败后重新查询：页面只反映系统里的实际状态。
             await load("刚才的操作没有成功，下面仍是系统里的实际状态。");
         }
+    };
+
+    btn.addEventListener("click", () => {
+        if (busy || !current || !current.supported) return;
+        void toggle(!current.enabled);
+    });
+    status.addEventListener("click", (ev) => {
+        if ((ev.target as HTMLElement | null)?.closest("#bab-autostart-fix")) {
+            void toggle(true);
+        }
     });
 
     await load();
 }
 
-/** 把设置内容装进选择器主页的中间层；不再打开独立窗口。 */
+/** 把设置详情铺进选择器主页的白色内容区；不再打开独立窗口。 */
 export async function mountInlineSystemSettings(host: HTMLElement): Promise<void> {
-    host.innerHTML = `<div class="selector-settings-panel">${settingsInnerMarkup}</div>`;
+    host.innerHTML = settingsInnerMarkup;
     await bindStartupSettings(host);
 }
 

@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"testing"
 	"time"
 	"unicode/utf8"
 )
@@ -113,6 +114,8 @@ type ArchiveInfo struct {
 	NeedsSetup bool     `json:"needsSetup,omitempty"`
 	Mandatory  bool     `json:"mandatory,omitempty"`
 	Missing    []string `json:"missing,omitempty"`
+	// Draft 供纸面导入向导预填；API Key 不在这里（只看 HasKey）。
+	Draft *ArchiveDraft `json:"draft,omitempty"`
 }
 
 // ArchiveProgress 通过回调推给 UI（每处理一个文件一次）。
@@ -164,14 +167,24 @@ type archiveChatLine struct {
 
 // ---------- 目录与命名 ----------
 
-// archiveDir 返回存档默认目录：Documents\BetterAIBridge 存档；取不到文档目录
-// 时退回数据根下的 archives/。
+// archiveDir 返回存档默认目录：C:\BetterAIBridge 存档。取不到 C 盘根目录时
+// 退回 Documents\BetterAIBridge 存档 / 数据根下的 archives/；BAB_ARCHIVE_DIR
+// 只给测试与便携场景用。
 func (s *Store) archiveDir() string {
-	// 存档目录默认落在「文档」下；BAB_ARCHIVE_DIR 只给测试与便携场景用。
 	if dir := strings.TrimSpace(os.Getenv("BAB_ARCHIVE_DIR")); dir != "" {
 		if mkErr := os.MkdirAll(dir, 0o755); mkErr == nil {
 			return dir
 		}
+	}
+	if testing.Testing() {
+		dir := filepath.Join(os.TempDir(), "BetterAIBridge 存档")
+		if mkErr := os.MkdirAll(dir, 0o755); mkErr == nil {
+			return dir
+		}
+	}
+	dir := `C:\BetterAIBridge 存档`
+	if mkErr := os.MkdirAll(dir, 0o755); mkErr == nil {
+		return dir
 	}
 	home, err := os.UserHomeDir()
 	if err == nil && strings.TrimSpace(home) != "" {
@@ -179,12 +192,12 @@ func (s *Store) archiveDir() string {
 		if st, statErr := os.Stat(base); statErr != nil || !st.IsDir() {
 			base = home
 		}
-		dir := filepath.Join(base, "BetterAIBridge 存档")
+		dir = filepath.Join(base, "BetterAIBridge 存档")
 		if mkErr := os.MkdirAll(dir, 0o755); mkErr == nil {
 			return dir
 		}
 	}
-	dir := filepath.Join(s.Root, "archives")
+	dir = filepath.Join(s.Root, "archives")
 	_ = os.MkdirAll(dir, 0o755)
 	return dir
 }
@@ -438,9 +451,8 @@ func (s *Store) collectExportEntries(agentDir string, opts ArchiveExportOptions,
 					// 所以永远不进存档。
 					return filepath.SkipDir
 				case "files":
-					// 文件夹是用户自己放东西的地方，属于用户资产而不是系统数据；
-					// 存档只带系统数据，避免把几十 GB 的素材拖进包。
-					return filepath.SkipDir
+					// 存档是完整备份：文件夹也随包复制一份；原目录不动、不删、不移。
+					return nil
 				default:
 					return filepath.SkipDir
 				}
@@ -576,7 +588,8 @@ func archiveSectionOf(rel string) string {
 		return "observation"
 	case rel == "avatar",
 		strings.HasPrefix(rel, "entity/persona/face."),
-		strings.HasPrefix(rel, "entity/live2d/"):
+		strings.HasPrefix(rel, "entity/live2d/"),
+		strings.HasPrefix(rel, "files/"):
 		return "assets"
 	default:
 		return "core"
@@ -909,6 +922,9 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 	var llmBytes []byte
 	var agentBytes []byte
 	memDays := map[string]bool{}
+	var avatarBytes, relationBytes, sceneBytes []byte
+	noteCount := 0
+	dirStats := map[string]*ArchiveDirStat{}
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() {
 			continue
@@ -916,6 +932,14 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 		info.Files++
 		info.Unpacked += int64(f.UncompressedSize64)
 		name := filepath.ToSlash(f.Name)
+		bucket := archiveDirBucket(name)
+		ds := dirStats[bucket]
+		if ds == nil {
+			ds = &ArchiveDirStat{Path: bucket}
+			dirStats[bucket] = ds
+		}
+		ds.Files++
+		ds.Bytes += int64(f.UncompressedSize64)
 		switch {
 		case name == "manifest.json":
 			if rc, err := f.Open(); err == nil {
@@ -932,6 +956,7 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 			name == "entity/config/face.png",
 			name == "entity/face.png":
 			info.HasAvatar = true
+			avatarBytes, _ = readZipEntry(f, 3<<20)
 		case name == "entity/persona/persona.md":
 			hasPersona = true
 			personaBytes, _ = readZipEntry(f, 4<<20)
@@ -941,6 +966,25 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 			sessionsBytes, _ = readZipEntry(f, 128<<20)
 		case name == "entity/config/llm.json":
 			llmBytes, _ = readZipEntry(f, 4<<20)
+		case name == "entity/relation/objects.json":
+			relationBytes, _ = readZipEntry(f, 32<<20)
+		case name == "entity/state/scene.json":
+			sceneBytes, _ = readZipEntry(f, 1<<20)
+		case strings.HasPrefix(name, "entity/notes/diary-") && strings.HasSuffix(strings.ToLower(name), ".jsonl"):
+			if raw, rerr := readZipEntry(f, 64<<20); rerr == nil {
+				noteCount += archiveNotebookCount(raw)
+			}
+		case name == "entity/memory/timeline.json":
+			if raw, rerr := readZipEntry(f, 32<<20); rerr == nil {
+				if n := archiveMemoryTimelineCount(raw); n > 0 {
+					if info.Memory == nil {
+						info.Memory = &ArchiveMemoryStat{}
+					}
+					if n > info.Memory.Lines {
+						info.Memory.Lines = n
+					}
+				}
+			}
 		case strings.HasPrefix(name, "entity/memory/"):
 			lower := strings.ToLower(name)
 			rel := strings.TrimPrefix(name, "entity/memory/")
@@ -1025,6 +1069,7 @@ func (s *Store) InspectArchive(path string) (ArchiveInfo, error) {
 	if info.Unpacked > archiveWarnBytes {
 		info.Warning = fmt.Sprintf("解压后约 %s，导入要占同样多的磁盘空间", archiveHumanBytes(info.Unpacked))
 	}
+	info.Draft = archiveDraftFromRaw(&info, agentBytes, personaBytes, llmBytes, avatarBytes, relationBytes, sceneBytes, noteCount, sortedArchiveDirs(dirStats))
 	return info, nil
 }
 
@@ -1145,8 +1190,11 @@ func (s *Store) importArchiveV2(path string, opts ArchiveImportOptions, progress
 	}
 	a.Personality = meta.Personality
 	a.Relation = meta.Relation
+	a.UserNickname = meta.UserNickname
 	a.UserTitle = meta.UserTitle
 	a.Gender = meta.Gender
+	a.Race = meta.Race
+	a.Identity = meta.Identity
 	a.SelfName = meta.SelfName
 	// 说话特征随 v2 包的 agent.json 一起走；旧包没有这个键，读出来是空，
 	// 以后导入预填/再次生成时走旧的 种族·身份 回退。
@@ -1154,9 +1202,13 @@ func (s *Store) importArchiveV2(path string, opts ArchiveImportOptions, progress
 	a.Age = meta.Age
 	a.Height = meta.Height
 	a.Weight = meta.Weight
+	a.Likes = meta.Likes
+	a.Supplement = meta.Supplement
 	a.Avatar = meta.Avatar
 	a.Style = meta.Style
 	a.CustomStyle = meta.CustomStyle
+	a.Voice = meta.Voice
+	a.Created = meta.Created
 	a.IsNew = true
 	report.Name = a.Name
 	report.Slug = a.Slug
@@ -2071,10 +2123,10 @@ func legacySessionsStat(raw []byte) *ArchiveChatStat {
 
 // ---------- 解包 ----------
 
-// pruneImportedEntries 只留 v2 白名单（agent.json / avatar / entity/），
-// 防止旧包或手工改过的包把模组、文件夹等非系统数据灌进智能体目录。
+// pruneImportedEntries 只留 v2 白名单（agent.json / avatar / entity/ / files/），
+// 防止旧包或手工改过的包把模组等非本智能体数据灌进智能体目录。
 func pruneImportedEntries(root string) {
-	keep := map[string]bool{"agent.json": true, "avatar": true, "entity": true}
+	keep := map[string]bool{"agent.json": true, "avatar": true, "entity": true, "files": true}
 	ents, err := os.ReadDir(root)
 	if err != nil {
 		return
