@@ -117,6 +117,9 @@ func (s *Store) moduleEventGate(moduleID, instanceID string) (ModuleManifest, Fu
 	default:
 		return m, FunctionInstance{}, errUnboundNoHub
 	}
+	if !b.Enabled {
+		return m, FunctionInstance{}, fmt.Errorf("模组未启用：先在模组页启用，再使用功能")
+	}
 	instances, err := s.loadFunctionInstances(moduleID)
 	if err != nil {
 		return m, FunctionInstance{}, err

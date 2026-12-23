@@ -261,9 +261,6 @@ button { cursor: pointer; }
 
 .pab-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: default; transition: border-color .15s, transform .15s; }
 .pab-row:hover { border-color: var(--accent, #5b8def); }
-.pab-row-unbound { align-items: flex-start; min-height: 104px; padding: 18px 16px; }
-.pab-unbound-note { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
-.pab-unbound-gate { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: #f1f3f6; color: #5b6b7b; font-size: 11px; }
 .pab-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .pab-list > .pab-row + .pab-row { margin-top: 0; }
 .pab-row-name { font-size: 13px; font-weight: 600; color: var(--ink); }

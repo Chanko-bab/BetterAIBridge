@@ -47,16 +47,32 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
     }
 
     ctx.title.textContent = m.name || m.id;
-    const runText = m.running ? "运行中" : "未启动";
+    const runText = !m.enabled ? "未启用" : m.running ? "已启用 · 运行中" : "已启用 · 未启动";
     ctx.desc.textContent = `v${m.version || "?"} · ${modeText(m)} · ${runText}`;
 
     const reload = (): Promise<void> => renderModulePage(ctx, moduleId);
-    // 绑定/选中/采用即使用者成立；页面只控制进程：启动/停止。
+    // 模组页负责真正的「启用/停用」与「启动/停止」：启用才生效，启动才跑进程。
     ctx.pageActions.innerHTML = `
-        ${m.running
-            ? `<button class="btn ghost" id="mod-stop">停止</button>`
-            : `<button class="btn primary" id="mod-start">启动</button>`}
+        <button class="btn ${m.enabled ? "ghost" : "primary"}" id="mod-enable">${m.enabled ? "停用" : "启用"}</button>
+        ${m.enabled
+            ? (m.running
+                ? `<button class="btn ghost" id="mod-stop">停止</button>`
+                : `<button class="btn ghost" id="mod-start">启动</button>`)
+            : ""}
         <button class="btn ghost" id="mod-test" title="按 P2 验收脚本调用 health / detail / run">测试调用</button>`;
+    ctx.pageActions.querySelector<HTMLButtonElement>("#mod-enable")?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        try {
+            await AppService.SetModuleEnabled(m.id, !m.enabled);
+            toast(!m.enabled ? "已启用；需要运行请再点“启动”" : "已停用（进程已停）");
+            window.dispatchEvent(new CustomEvent("bab:modules-changed"));
+            await reload();
+        } catch (err) {
+            btn.disabled = false;
+            toast(String(err));
+        }
+    });
     ctx.pageActions.querySelector<HTMLButtonElement>("#mod-start")?.addEventListener("click", async (ev) => {
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;

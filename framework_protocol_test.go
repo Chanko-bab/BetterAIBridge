@@ -196,8 +196,11 @@ func TestEnableAndStartSeparated(t *testing.T) {
 	if !st.loadBindings()["sep-bound"].Enabled {
 		t.Fatal("停止只停进程，不应把启用关掉")
 	}
-	// 不再有“启用才可启动”的层：停止后可直接再次启动。
-	if v, err := st.StartModule("sep-bound", a.Slug); err != nil || !v.Running {
-		t.Fatalf("stop 后应可直接再次启动：%+v %v", v, err)
+	// 停用后不能启动；启动前必须在模组页启用（启停开关在模组页，不在 PBAB）。
+	if err := st.SetModuleEnabled("sep-bound", false, a.Slug); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.StartModule("sep-bound", a.Slug); err == nil || !strings.Contains(err.Error(), "还没启用") {
+		t.Fatalf("未启用不应能启动：%v", err)
 	}
 }

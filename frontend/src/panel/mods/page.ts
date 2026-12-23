@@ -62,32 +62,19 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
         const isGate = !!m.isGate || cls === "gate";
         const mine = !!m.boundToMe;
         const boundToSomeone = !!m.boundTo;
-        const hasUsers = isGate
-            ? (m.gateViews || []).some((g) => (g.adopted || []).length > 0)
-            : (isBound ? boundToSomeone : (isShared && (m.members || []).length > 0));
         const actions = [
             isBound && !boundToSomeone ? `<button class="btn ghost" data-bind="${esc(m.id)}" data-testid="module-bind-${esc(m.id)}">绑定</button>` : "",
             isBound && boundToSomeone ? `<button class="btn ghost" data-unbind="${esc(m.id)}" data-testid="module-unbind-${esc(m.id)}">解绑</button>` : "",
-            // 绑定/选中/采用即使用者成立；这里只控制进程：启动/停止。
-            hasUsers ? (m.running
-                ? `<button class="btn ghost" data-stop="${esc(m.id)}" data-testid="module-stop-${esc(m.id)}">停止</button>`
-                : `<button class="btn ghost" data-start="${esc(m.id)}" data-testid="module-start-${esc(m.id)}">启动</button>`) : "",
             isShared ? `<button class="btn ghost" data-select="${esc(m.id)}" data-members="${esc((m.members || []).join(","))}" data-testid="module-select-${esc(m.id)}">${(m.members || []).length ? "换选" : "选中"}</button>` : "",
             // 门模组：「换选」= 哪些智能体改用这套新机制。
             isGate ? `<button class="btn ghost" data-gate-select="${esc(m.id)}" data-testid="gate-adopt-open-${esc(m.id)}">换选</button>` : "",
             `<button class="btn ghost danger-text" data-remove="${esc(m.id)}" data-testid="module-uninstall-${esc(m.id)}">卸载</button>`,
         ].filter(Boolean).join("");
-        // PBAB 不放门模组设置/详情：设置只在门模组自己的模组页；这里只留状态摘要。
-        const gateBody = isGate
-            ? `<p class="pab-unbound-note">门模组：PBAB 换选它的使用者（谁走新门）；被选中的使用者在中菜单看到模组页。PBAB 管启动/停止、换选与卸载，设置只在模组页。</p>
-               <span class="pab-unbound-gate" data-gate-badge="${esc(m.id)}">门：加载中…</span>`
-            : "";
-        // 不按行跳页：误触概率高，且只有绑定/共用/共处模组有模组页。
+        // PBAB 只做装卸与绑选；所有行只保留名字+元信息，行高保持一致。启用/启动在模组页。
         return `<div class="card pab-row${isGate ? " pab-row-unbound" : ""}" data-testid="module-card-${esc(m.id)}" data-module-id="${esc(m.id)}">
             <div class="pab-row-main">
                 <span class="pab-row-name">${esc(m.name || m.id)}</span>
-                <span class="pab-row-meta">${esc(m.id)} · v${esc(m.version || "?")} · ${esc(classText(m))} · ${m.running ? "运行中" : "未启动"}</span>
-                ${gateBody}
+                <span class="pab-row-meta">${esc(m.id)} · v${esc(m.version || "?")} · ${esc(classText(m))}</span>
             </div>
             <span class="badge ${mine || (isShared && (m.members || []).length) ? "green" : "muted"}">${bindText(m)}</span>
             <span class="menu-dot${m.running ? " on" : ""}" title="${m.running ? "运行中" : "未运行"}"></span>
@@ -157,21 +144,6 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
             toast("已绑定给当前智能体");
         });
     });
-    // 门模组：启动只拉进程；停止只停进程，仍保持启用。
-    ctx.body.querySelectorAll<HTMLButtonElement>("[data-start]").forEach((btn) => {
-        const id = btn.dataset.start || "";
-        run(btn, async () => {
-            await AppService.StartModule(id);
-            toast("已启动");
-        });
-    });
-    ctx.body.querySelectorAll<HTMLButtonElement>("[data-stop]").forEach((btn) => {
-        const id = btn.dataset.stop || "";
-        run(btn, async () => {
-            await AppService.StopModule(id);
-            toast("已停止；仍保持启用");
-        });
-    });
     ctx.body.querySelectorAll<HTMLButtonElement>("[data-unbind]").forEach((btn) => {
         const id = btn.dataset.unbind || "";
         run(btn, async () => {
@@ -187,29 +159,6 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
             if (!m) return;
             void openGateSelect(btn, m, () => void reload());
         });
-    });
-    // 门 badge：异步补「门：tts · 全员默认 / 已选 N 个」。
-    const gateBadgeText = (gs: GateView[]): string => {
-        if (!gs.length) return "门：未声明";
-        const names = gs
-            .map((g) => {
-                const base = `${g.name}（${g.slot === "system" ? "系统门" : "占位门"}）`;
-                return g.occupied && g.ownerRunning ? `${base} 由「${g.owner}」提供` : base;
-            })
-            .join("、");
-        const adopted = new Set(gs.flatMap((g) => g.adopted || [])).size;
-        return `门：${names} · ${adopted ? `已选 ${adopted} 个` : "全员默认"}`;
-    };
-    ctx.body.querySelectorAll<HTMLElement>("[data-gate-badge]").forEach((badge) => {
-        const id = badge.dataset.gateBadge || "";
-        void (async () => {
-            try {
-                const gs = (await AppService.ModuleGates(id)) as unknown as GateView[];
-                badge.textContent = gateBadgeText(gs);
-            } catch (err) {
-                badge.textContent = "门：读取失败";
-            }
-        })();
     });
     // 门总览：只读表格，列出每扇门的形状、占用者、采用者与其他声明者。
     void (async () => {

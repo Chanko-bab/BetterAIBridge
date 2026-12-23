@@ -42,8 +42,7 @@ func TestVisibleFunctionsByClass(t *testing.T) {
 	seedVisibleModule(t, st, "shared", "shared-common", ModuleBinding{Members: []string{"a", "b"}, Enabled: true})
 	seedVisibleModule(t, st, "room", "shared-coexist", ModuleBinding{Members: []string{"a", "b", "c"}, Enabled: true})
 	seedVisibleModule(t, st, "net", "unbound", ModuleBinding{Enabled: true})
-	// 绑定给别的使用者（不是 a）；启用层已取消，用户关系决定可见性。
-	seedVisibleModule(t, st, "off", "bound", ModuleBinding{Agent: "z", Enabled: false})
+	seedVisibleModule(t, st, "off", "bound", ModuleBinding{Agent: "a", Enabled: false})
 
 	keys := func(slug string) []string {
 		rows, err := svc.VisibleFunctions(slug)
