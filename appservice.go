@@ -1219,21 +1219,46 @@ func (s *AppService) StartModule(id string) (ModuleView, error) {
 	if m, err := s.store.getModule(id); err == nil && m.Class() == ClassUnbound && len(m.Gates) > 0 {
 		allowNoAgent = true
 	}
-	if s.slug == "" && !allowNoAgent {
+	target := s.startSlugFor(id)
+	if target == "" && !allowNoAgent {
 		return ModuleView{}, fmt.Errorf("当前没有智能体")
 	}
-	v, err := s.store.StartModule(id, s.slug)
+	v, err := s.store.StartModule(id, target)
 	s.NotifyNanny()
 	return v, err
 }
 
+// startSlugFor 决定传给 Store.StartModule 的归属/成员 slug：
+// 绑定类用 owner，共享类用当前成员（当前智能体不是成员时取第一个成员），
+// 这样 PBAB 页也可以替绑定给别的智能体/成员的已启用模块点「启动」。
+func (s *AppService) startSlugFor(id string) string {
+	target := s.slug
+	m, err := s.store.getModule(id)
+	if err != nil {
+		return target
+	}
+	b := s.store.loadBindings()[id]
+	switch m.Class() {
+	case ClassBound:
+		if strings.TrimSpace(b.Agent) != "" {
+			target = b.Agent
+		}
+	case ClassSharedCommon, ClassSharedCoexist:
+		if !containsSlug(b.Members, target) && len(b.Members) > 0 {
+			target = b.Members[0]
+		}
+	}
+	return target
+}
+
 // RestartModule 是设置保存后「重启才生效」的落点：先停（没在跑也当成功）再启。
 func (s *AppService) RestartModule(id string) (ModuleView, error) {
-	if s.slug == "" {
+	target := s.startSlugFor(id)
+	if target == "" {
 		return ModuleView{}, fmt.Errorf("当前没有智能体")
 	}
 	_ = s.store.StopModule(id)
-	v, err := s.store.StartModule(id, s.slug)
+	v, err := s.store.StartModule(id, target)
 	if err == nil {
 		s.NotifyNanny()
 	}

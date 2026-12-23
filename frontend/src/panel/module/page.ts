@@ -16,6 +16,13 @@ import type {PanelCtx} from "../shell";
 import type {ModuleCallResult, ModuleSlotView, ModuleView} from "../types";
 
 const modeText = (view: ModuleView): string => {
+    if (view.isGate) return "门模组（采用者/全员按门路由）";
+    switch ((view.class || "").toLowerCase()) {
+        case "bound": return "主人绑定";
+        case "shared-common": return "成员共用（各看各的）";
+        case "shared-coexist": return "成员共处（含在场）";
+        case "unbound": return "非绑定";
+    }
     const mode = (view.mode || "exclusive").toLowerCase();
     if (mode === "shared") return "全绑定（共享）";
     if (mode === "service") return "服务（无绑定）";

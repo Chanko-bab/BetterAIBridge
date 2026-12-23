@@ -55,6 +55,13 @@ const clsText = (m: ModuleView): string => {
 };
 
 const modeText = (m: ModuleView): string => {
+    if (m.isGate) return "门模组（采用者/全员按门路由）";
+    switch ((m.class || "").toLowerCase()) {
+        case "bound": return "主人绑定";
+        case "shared-common": return "成员共用（各看各的）";
+        case "shared-coexist": return "成员共处（含在场）";
+        case "unbound": return "非绑定";
+    }
     const mode = (m.mode || "exclusive").toLowerCase();
     if (mode === "shared") return "全绑定（共享）";
     if (mode === "service") return "服务（无绑定）";

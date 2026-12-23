@@ -59,12 +59,13 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
         const isGate = !!m.isGate || cls === "gate";
         const mine = !!m.boundToMe;
         const boundToSomeone = !!m.boundTo;
+        const canEnable = isGate || (isBound && boundToSomeone) || (isShared && (m.members || []).length > 0);
         const actions = [
             isBound && !boundToSomeone ? `<button class="btn ghost" data-bind="${esc(m.id)}" data-testid="module-bind-${esc(m.id)}">绑定</button>` : "",
             isBound && boundToSomeone ? `<button class="btn ghost" data-unbind="${esc(m.id)}" data-testid="module-unbind-${esc(m.id)}">解绑</button>` : "",
-            // 门模组：启用 = 接入体系并占门；启动 = 真正拉起进程。两者分开。
-            isGate ? `<button class="btn ghost" data-enable="${esc(m.id)}" data-enabled="${m.enabled ? "1" : "0"}" data-testid="module-toggle-${esc(m.id)}">${m.enabled ? "停用" : "启用"}</button>` : "",
-            isGate && m.enabled ? (m.running
+            // 所有类都分开：启用 = 接入体系（菜单/绑定/占门生效），不拉进程；启动 = 真正拉起进程。
+            canEnable ? `<button class="btn ghost" data-enable="${esc(m.id)}" data-enabled="${m.enabled ? "1" : "0"}" data-testid="module-toggle-${esc(m.id)}">${m.enabled ? "停用" : "启用"}</button>` : "",
+            m.enabled ? (m.running
                 ? `<button class="btn ghost" data-stop="${esc(m.id)}" data-testid="module-stop-${esc(m.id)}">停止</button>`
                 : `<button class="btn ghost" data-start="${esc(m.id)}" data-testid="module-start-${esc(m.id)}">启动</button>`) : "",
             isShared ? `<button class="btn ghost" data-select="${esc(m.id)}" data-members="${esc((m.members || []).join(","))}" data-testid="module-select-${esc(m.id)}">${(m.members || []).length ? "换选" : "选中"}</button>` : "",
@@ -81,7 +82,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
         return `<div class="card pab-row${isGate ? " pab-row-unbound" : ""}" data-testid="module-card-${esc(m.id)}" data-module-id="${esc(m.id)}">
             <div class="pab-row-main">
                 <span class="pab-row-name">${esc(m.name || m.id)}</span>
-                <span class="pab-row-meta">${esc(m.id)} · v${esc(m.version || "?")} · ${esc(classText(m))}</span>
+                <span class="pab-row-meta">${esc(m.id)} · v${esc(m.version || "?")} · ${esc(classText(m))} · ${m.enabled ? (m.running ? "已启用 · 运行中" : "已启用 · 未启动") : "未启用"}</span>
                 ${gateBody}
             </div>
             <span class="badge ${mine || (isShared && (m.members || []).length) ? "green" : "muted"}">${bindText(m)}</span>
