@@ -4,7 +4,7 @@
 import {AppService} from "../../../bindings/betteraibridge";
 import {toast} from "../core";
 import {comboMatches} from "../keys";
-import {VOICE_BARS, paintVoiceWave, playVoiceBase64, showVoiceWave, stopVoicePlayback} from "../voice";
+import {VOICE_BARS, paintVoiceWave, playVoiceBase64, setSpeechExpected, showVoiceWave, stopVoicePlayback} from "../voice";
 
 export type VoiceCfg = {
     enabled: boolean; readAloud: boolean; pttKey?: string;
@@ -248,4 +248,4 @@ export const createChatVoice = (getInput: () => HTMLTextAreaElement | null): Cha
     };
 };
 
-export {playVoiceBase64};
+export {playVoiceBase64, setSpeechExpected};

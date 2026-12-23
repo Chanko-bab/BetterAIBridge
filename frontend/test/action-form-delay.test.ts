@@ -76,6 +76,23 @@ describe("动作形延迟 1–3 秒", () => {
         }
     });
 
+    it("朗读开启/有 TTS 时延迟为 0：动作形实时执行，由说话通道让位（不按随机秒）", async () => {
+        vi.useFakeTimers();
+        const {stage, body} = fakeStage();
+        const bridge = new BodyBridge({
+            stage,
+            baseURL: () => "",
+            pollMs: 999999,
+            actionFormDelay: () => 0,
+        });
+        try {
+            expect(await bridge.handleCommand({kind: "action", id: "small_nod", priority: 0, source: "active"})).toBe(true);
+            expect(body.snapshot().libraryForm?.templateId).toBe("small_nod");
+        } finally {
+            bridge.stop();
+        }
+    });
+
     it("新动作形覆盖旧待播；清空会取消还没播的动作形", async () => {
         vi.useFakeTimers();
         const first = fakeStage();

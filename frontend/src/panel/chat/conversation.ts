@@ -5,7 +5,7 @@ import {AppService} from "../../../bindings/betteraibridge";
 import {errText, esc, toast} from "../core";
 import type {ChatAttachmentView, ChatFileDraft, ChatFileReply, ChatMessage, HistoryTurn, ChatReply} from "../types";
 import type {ChatVoice} from "./voice";
-import {playVoiceBase64} from "./voice";
+import {playVoiceBase64, setSpeechExpected} from "./voice";
 import {sendChatWithFiles, type ChatAttachmentStore} from "./files";
 import {attachmentChipsHtml, attachmentWarningsHtml, parseChatContent} from "./attachments";
 import {replySegmentsForHistory} from "./segments";
@@ -82,6 +82,7 @@ export const createConversation = (
         activeReply = state;
         const cfg = voice.cfg();
         const ttsOn = !!(cfg?.readAloud && cfg?.ttsReady);
+        setSpeechExpected(ttsOn);
         let voiceOff = !ttsOn;
         let warned = false;
         const prefetch = new Map<number, Promise<{ audio: string; mime: string } | null>>();
@@ -120,6 +121,7 @@ export const createConversation = (
                     toast("朗读失败，本轮改为文字输出");
                     voice.stopPlayback();
                 }
+                setSpeechExpected(false);
                 voiceOff = true;
                 messages[idx].pending = false;
                 messages[idx].text = seg;
@@ -131,6 +133,7 @@ export const createConversation = (
             }
             if (state.cancelled) break;
         }
+        setSpeechExpected(false);
         if (activeReply === state) activeReply = null;
         if (!state.cancelled && state.id) {
             void AppService.FinishReply(state.id, state.sent, false).catch(() => {});

@@ -32,7 +32,8 @@ import {applyEmotionFeed} from "./live2d-page/emotion-feed";
 import {syncStoredProfile} from "./live2d-page/profile";
 import {createMirrorPublisher, type MirrorPublisher} from "./live2d-page/mirror-publisher";
 import {readViewSettings} from "../live2d/view-settings";
-import {onVoicePlaybackChange} from "./voice";
+import {isSpeechExpected, onVoicePlaybackChange} from "./voice";
+import {actionFormDelayMs} from "../emotion-visual/body/action-delay";
 import {syncVoicePlaybackToStage} from "./voice-stage-sync";
 import type {MouthCue} from "../live2d/mouth-timeline";
 
@@ -328,6 +329,9 @@ export function createLive2DPage(ctx: PanelCtx) {
                 return port ? `http://127.0.0.1:${port}` : "";
             },
             onError: (err) => console.debug("[live2d][body-bridge]", err),
+            // 朗读开着且有 TTS 时：动作形实时执行，靠说话通道让位（只留嘴线）解决冲突；
+            // 只有没开朗读 / 朗读失效时，才回退到随机 1–3 秒起势。
+            actionFormDelay: () => (isSpeechExpected() || live2dVoicePlaying ? 0 : actionFormDelayMs()),
         });
         live2dBodyBridge = bridge;
         activeBodyBridge = bridge;
@@ -507,8 +511,17 @@ export function createLive2DPage(ctx: PanelCtx) {
         if (!live2dScheduler) {
             live2dScheduler = new ActionScheduler({
                 play: async (action) => {
-                    if (!live2dStage) return false;
-                    return live2dStage.playAction(action as unknown as StageAction);
+                    const stageNow = live2dStage;
+                    if (!stageNow) return false;
+                    // 旧回复动作的 Cubism motion 不经过 BodyRuntime 形库；这里补上一个外部前景标记，
+                    // 让说话身体叠加在动作期间让位（只留嘴线），动作结束自动回说话。
+                    const external = action.kind === "motion";
+                    if (external) stageNow.body().beginExternalForeground();
+                    try {
+                        return await stageNow.playAction(action as unknown as StageAction);
+                    } finally {
+                        if (external) stageNow.body().endExternalForeground();
+                    }
                 },
                 setBusy: (busy) => AppService.SetActionBusy(target, busy).catch(() => undefined),
                 record: async (action, ms, completed) => {

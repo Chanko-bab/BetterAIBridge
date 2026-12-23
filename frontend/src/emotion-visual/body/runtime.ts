@@ -224,6 +224,8 @@ export class BodyRuntime {
     private soloLayer: BodyDimension | null = null;
     private soloSavedForm: ActiveForm | null = null;
     private libraryForeground: LibraryForegroundState | null = null;
+    /** 旧回复动作（Cubism motion）等外部前景的计数：它们不走 libraryForeground，但同属“动作形为主”。 */
+    private externalForegroundCount = 0;
     /** 统一待执行队列：动作/legacy 形与基底换神/低态共用，按 (priority, seq) 升序出队。 */
     private intentQueue: PendingIntent[] = [];
     private nextIntentSeq = 0;
@@ -825,8 +827,22 @@ export class BodyRuntime {
     }
     /** 是否正在播放前景形（library 动作或 legacy 显式形）；动态形不算。 */
     private hasForegroundForm(): boolean {
-        return this.libraryForeground !== null
+        return this.externalForegroundCount > 0
+            || this.libraryForeground !== null
             || (this.activeForm !== null && !isDynamicForm(this.activeForm.form));
+    }
+    /**
+     * 旧动作路径（<<act>> → Stage.playAction 的 Cubism motion）进入/离开前景。
+     * 它们不经过 BodyRuntime.enterLibraryAction，但必须按同一规则：动作形期间说话形只留嘴线，
+     * 动作结束后说话身体叠加自动淡入恢复。
+     */
+    beginExternalForeground(): void {
+        this.externalForegroundCount += 1;
+        this.apply();
+    }
+    endExternalForeground(): void {
+        if (this.externalForegroundCount > 0) this.externalForegroundCount -= 1;
+        this.apply();
     }
     /** 推进说话身体增益；只影响 11 条身体提线，嘴型与 speechSource 不受影响。 */
     private syncSpeechChannels(dtMs: number): void {

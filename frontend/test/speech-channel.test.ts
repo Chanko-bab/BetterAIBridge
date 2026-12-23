@@ -161,6 +161,24 @@ describe("说话 × 前景动作（speechBodyGain）", () => {
         expect(gainOf(a)).toBe(1);
     });
 
+    it("旧回复动作（外部 motion 前景）同样以动作为主：说话身体暂停、只留嘴线，动作结束自动回说话", () => {
+        const {body, rt} = speakingBody();
+        expect(body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        advance(body, rt, 224);
+        expect(gainOf(body)).toBe(1);
+
+        body.beginExternalForeground();
+        advance(body, rt, 140);
+        expect(gainOf(body)).toBe(0);
+        expect(body.mouthOwner()).toBe("tts");
+        expect(body.snapshot()).toMatchObject({speechActive: true, speechSource: "tts"});
+
+        body.endExternalForeground();
+        advance(body, rt, 240);
+        expect(gainOf(body)).toBe(1);
+        expect(body.mouthOwner()).toBe("tts");
+    });
+
     it("静态核对（独显下位神）暂停说话身体叠加；取消后重新淡入", () => {
         const { body, rt } = speakingBody();
         body.setSpeechAudio(fakeAnalyser(0.4), true);

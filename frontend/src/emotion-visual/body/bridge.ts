@@ -423,6 +423,8 @@ export class BodyBridge {
         // 动作形指令统一随机延迟 1–3 秒再播：先让说话形起势，避免“动作形→说话形→动作形”。
         // 延迟期间其它指令（说话/换神/表情/清空）照常立即执行；清空类动作会撤掉待播动作形。
         if (isDelayedActionFormCommand(cmd)) {
+            const delayMs = this.actionFormDelay();
+            if (!(delayMs > 0)) return this.runCommand(cmd);
             this.clearPendingAction();
             this.pendingAction = cmd;
             this.pendingActionTimer = setTimeout(() => {
@@ -431,7 +433,7 @@ export class BodyBridge {
                 this.pendingAction = null;
                 if (!queued || this.stopped || this.suspended) return;
                 void this.runCommand(queued);
-            }, this.actionFormDelay());
+            }, delayMs);
             return true;
         }
         if (this.isActionClearCommand(cmd)) this.clearPendingAction();

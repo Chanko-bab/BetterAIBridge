@@ -24,6 +24,10 @@ let voicePlaying = false;
 let voiceAnalyser: AnalyserNode | null = null;
 let voiceCue: MouthCue | null = null;
 let voicePlayId = 0;
+/** 当前这轮回复是否预期有 TTS（朗读开启且 TTS 可用）；仅用于动作形时机回退。 */
+let speechExpected = false;
+export const setSpeechExpected = (on: boolean): void => { speechExpected = on; };
+export const isSpeechExpected = (): boolean => speechExpected;
 const publishedSpeech: { playing: boolean; analyser: AnalyserNode | null; cueId: string | null } = {
     playing: false,
     analyser: null,
