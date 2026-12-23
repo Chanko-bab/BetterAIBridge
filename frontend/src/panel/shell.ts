@@ -6,6 +6,7 @@ import {AppService} from "../../bindings/betteraibridge";
 import type {Live2DStageHandle} from "../live2d-stage";
 import {avatarMarkup, bindWindowButtons, paintBrand as paintBrandText, titlebarMarkup} from "./chrome";
 import {esc} from "./core";
+import {installWindowScale} from "./window-scale";
 import type {AgentView, ChatMessage, NavTarget, PageKey, RuntimeInfo} from "./types";
 
 // 控制面板外壳：标题栏、侧栏、主区域骨架 + 主题/字号/背景。
@@ -47,6 +48,11 @@ export type ShellInput = {
 
 export function buildShell(input: ShellInput): PanelCtx {
     const {app, agent, runtime, initialName, initialSlug, nav} = input;
+
+    // 控制面板以「全屏 1920×1080 排版」为唯一设计基准，窗口尺寸变化时整张画布等比缩放；
+    // 不再把侧栏/保姆栏固定小尺寸、把中间页拉宽。
+    document.documentElement.classList.add("panel-window");
+    installWindowScale();
 
     // 控制面板随窗口拉伸：菜单栏贴左，菜单页（主内容）吃掉右侧剩余宽度。
     // 拖动尺寸期间只关过渡/动画/阴影，避免整窗重排时卡顿（不缩放整张画布）。

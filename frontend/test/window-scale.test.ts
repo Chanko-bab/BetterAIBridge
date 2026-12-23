@@ -1,0 +1,16 @@
+import {describe, expect, it} from "vitest";
+import {PANEL_DESIGN_HEIGHT, PANEL_DESIGN_WIDTH, panelWindowScale} from "../src/panel/window-scale";
+
+describe("全屏基准窗口等比缩放", () => {
+    it("设计基准为全屏 1920×1080", () => {
+        expect([PANEL_DESIGN_WIDTH, PANEL_DESIGN_HEIGHT]).toEqual([1920, 1080]);
+    });
+
+    it("全屏 1:1；不同窗口尺寸按同一比例缩放不重排", () => {
+        expect(panelWindowScale(1920, 1080)).toBe(1);
+        expect(panelWindowScale(1180, 780)).toBeCloseTo(1180 / 1920, 8);
+        expect(panelWindowScale(1440, 900)).toBeCloseTo(1440 / 1920, 8);
+        expect(panelWindowScale(2560, 1440)).toBeCloseTo(2560 / 1920, 8);
+        expect(panelWindowScale(0, 0)).toBe(1);
+    });
+});

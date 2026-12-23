@@ -29,20 +29,21 @@ const num = (name: string): number => {
 };
 
 describe("菜单栏贴左 / 菜单页向右拉伸", () => {
-    it("面板沿用全窗口 flex/grid 布局，不再有 panel-window 固定画布或 transform 缩放", () => {
-        expect(css).not.toContain("html.panel-window");
-        expect(css).not.toContain("--panel-design-width");
-        expect(css).not.toContain("--panel-design-height");
-        expect(css).not.toContain("--window-scale");
-        expect(css).not.toContain("--content-left");
-        expect(shellSrc).not.toContain("panel-window");
-        expect(shellSrc).not.toContain("installWindowScale");
-        // 基础规则：#app 填满视口（按字号档换算），菜单栏 / 菜单页的 grid 取满宽。
-        expect(css).toMatch(/#app\s*\{[^}]*width:\s*calc\(100vw\s*\/\s*var\(--ui-zoom\)\)/);
-        expect(css).toMatch(/#app\s*\{[^}]*height:\s*calc\(100vh\s*\/\s*var\(--ui-zoom\)\)/);
+    it("面板以全屏 1920×1080 为唯一设计画布，窗口尺寸变化时整张画布等比缩放", () => {
+        // 2026-12-23 用户口径：以全屏目标排版为基准，禁止拖边改大小，其它比例从该基准等比缩放。
+        expect(css).toContain("html.panel-window");
+        expect(css).toContain("--panel-design-width: 1920px");
+        expect(css).toContain("--panel-design-height: 1080px");
+        expect(css).toContain("--window-scale");
+        expect(shellSrc).toContain("panel-window");
+        expect(shellSrc).toContain("installWindowScale");
+        expect(css).toMatch(/html\.panel-window #app\s*\{[^}]*width:\s*var\(--panel-design-width\)[^}]*height:\s*var\(--panel-design-height\)[^}]*transform:\s*scale\(calc\(var\(--window-scale, 1\) \* var\(--ui-zoom, 1\)\)\)/);
+        // 全屏基准：菜单栏 369；聊天页 916 + 栏距 24 + 保姆栏 563（+ 两侧 24 留白）。
+        expect(css).toMatch(/html\.panel-window\s*\{[^}]*--side-width:\s*369px/);
+        expect(css).toMatch(/html\.panel-window \.chat-stage\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) 563px/);
         expect(css).toMatch(/\.panel-shell\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column/);
         expect(ruleBodies(".panel-body").join("\n")).toMatch(/display:\s*grid/);
-        expect(ruleBodies(".panel-body").join("\n")).toMatch(/grid-template-columns:\s*196px minmax\(0,\s*1fr\)/);
+        expect(lastRule(".panel-body")).toMatch(/grid-template-columns:\s*var\(--side-width\)\s+minmax\(0,\s*1fr\)/);
     });
 
     it("外栏横跨整窗；菜单栏在左、菜单页向右吃满剩余宽度", () => {
@@ -54,8 +55,8 @@ describe("菜单栏贴左 / 菜单页向右拉伸", () => {
         // 外栏 / 菜单栏 / 菜单页三者不再做成整窗 grid 或 display:contents。
         expect(cssTail).not.toMatch(/\.panel-shell\s*\{[^}]*grid-template-columns/);
         expect(cssTail).not.toContain(".panel-body { display: contents; }");
-        // 不把整张画布居中：没有 body 的 flex center / align-items center 规则。
-        expect(cssTail).not.toMatch(/html\.panel-window\s+body/);
+        // 画布按窗口系数居中；窗口尺寸只缩放不重排。
+        expect(cssTail).toMatch(/html\.panel-window\s+body\s*\{[^}]*align-items:\s*center/);
     });
 
     it("拖动时仍停过渡/动画/阴影（shell.ts 的 180ms is-resizing 收尾）", () => {
@@ -157,7 +158,7 @@ describe("统一栏距 token 与两栏结构保持", () => {
     });
 
     it("24px 栏距在 1180 逻辑宽 / 120% 字号下仍不挤爆两栏与两列表单", () => {
-        const design = 1180;
+        const design = 1920;
         const side = num("--side-width");
         const gutter = num("--page-gutter");
         const gap = num("--gap-rail");
@@ -168,7 +169,7 @@ describe("统一栏距 token 与两栏结构保持", () => {
         const chatGrid = ruleBodies(".chat-stage").filter((body) => /grid-template-columns:\s*minmax/.test(body)).pop() || "";
         const chatRail = Number((chatGrid.match(/minmax\(0,\s*1fr\)\s+(\d+)px/) || [])[1]);
         expect(live2dRail).toBe(300);
-        expect(chatRail).toBe(300);
+        expect(chatRail).toBe(563);
         expect(mainInner - gap - live2dRail).toBeGreaterThan(300);
         expect(mainInner - gap - chatRail).toBeGreaterThan(300);
         expect((mainInner - gap) / 2).toBeGreaterThan(300);

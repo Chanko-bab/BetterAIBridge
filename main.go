@@ -984,11 +984,9 @@ func runAgent(st *Store, slug string) error {
 		Width:     ws.Width,
 		Height:    ws.Height,
 		Frameless: true,
-		// 尺寸可调：拖大拖小记在这个智能体自己的 window.json 里。
-		// 下限 960×620，免得缩到三栏挤成一团。
-		MinWidth:         minWindowWidth,
-		MinHeight:        minWindowHeight,
-		DisableResize:    false,
+		// 面板按全屏 1920×1080 基准等比缩放；禁止拖边改窗口大小，仍可贴顶最大化。
+		// 仅记录位置/最大化后的尺寸，不再提供自由拖动改尺寸。
+		DisableResize:    true,
 		BackgroundType:   application.BackgroundTypeTransparent,
 		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
 		// 按住说话要用麦克风：直接允许，不弹 WebView2 的权限条。

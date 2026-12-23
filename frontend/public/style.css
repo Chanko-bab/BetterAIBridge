@@ -3233,3 +3233,64 @@ body[data-theme="dark"] .ctx-menu button:hover:not(:disabled) { background: rgba
     .menu-middle { margin-top: 8px; padding-top: 8px; }
     .menu-lower { padding-top: 8px; }
 }
+
+/* ==========================================================================
+   2026-12-23 全屏基准等比缩放（用户口径）
+   --------------------------------------------------------------------------
+   设计基准 = 全屏（1920×1080）时的目标排版：
+     菜单栏 369px；页内容（聊天页红框）916px；页下栏（保姆栏）563px；栏距/留白 24px。
+   窗口尺寸/比例变化时整张 1920×1080 画布等比缩放并居中，内部不重排、不再拉宽页。
+   面板窗口禁止拖边改尺寸（main.go DisableResize）；全屏 1:1。
+   ========================================================================== */
+html.panel-window {
+    --side-width: 369px;
+    --panel-design-width: 1920px;
+    --panel-design-height: 1080px;
+    --window-scale: 1;
+}
+html.panel-window,
+html.panel-window body {
+    height: 100%;
+    overflow: hidden;
+}
+html.panel-window body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg, #f4f6fa);
+}
+html.panel-window #app {
+    zoom: 1;
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    width: var(--panel-design-width);
+    height: var(--panel-design-height);
+    margin-left: calc(var(--panel-design-width) / -2);
+    margin-top: calc(var(--panel-design-height) / -2);
+    transform: scale(calc(var(--window-scale, 1) * var(--ui-zoom, 1)));
+    transform-origin: center center;
+}
+/* 全屏基准里：聊天页 = 916px 页 + 24px 栏距 + 563px 保姆栏（+ 两侧 24px 留白）。 */
+html.panel-window .chat-stage {
+    grid-template-columns: minmax(0, 1fr) 563px;
+    gap: var(--gap-rail);
+}
+html.panel-window .chat-stage.nanny-collapsed {
+    grid-template-columns: minmax(0, 1fr) 46px;
+}
+/* body 下的浮层不随 #app transform；按同一窗口系数缩放，保持相对大小。 */
+html.panel-window body > .sel-pop {
+    transform: scale(var(--window-scale, 1));
+    transform-origin: top right;
+}
+html.panel-window body > .scene-pop {
+    transform: scale(var(--window-scale, 1));
+    transform-origin: top left;
+}
+html.panel-window body > .toast {
+    transform-origin: bottom right;
+}
+html.panel-window body > .toast.show {
+    transform: scale(var(--window-scale, 1));
+}
