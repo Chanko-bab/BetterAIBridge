@@ -12,10 +12,14 @@
   - 说话身体动作让位，**嘴线继续由 TTS/文本口型时间轴驱动**；动作形按自己的路径播放；
   - 动作结束/取消后，若 TTS 仍在播放，`speechBodyGain` 在约 220ms 内淡入回 1，自动回到说话形，不重启音频/说话通道。
 - 旧回复动作路径（`<<act:id>>` → `ActionScheduler` → `live2dStage.playAction()` 的 Cubism motion）不经过 `BodyRuntime` 形库；现在在 `live2d.ts` 的 `play` 包装里用 `beginExternalForeground()` / `endExternalForeground()` 标为外部前景，走同一套说话让位/恢复规则。
+- 旧 motion 的等待改为可被 `stop()`/新动作唤醒：停止或被顶掉时旧 `play` 立即 `resolve(false)`，`finally` 随即撤掉外部前景；说话身体不用等旧动作原时长走完才回来。
 - 已验证：`frontend/test/speech-channel.test.ts` 覆盖
   - 动作开始约 120ms 内说话身体淡出、期间头线不被说话带偏；
   - 动作自然 exit 后约 220ms 内说话身体淡入恢复；
   - 旧 motion 外部前景时 `speechBodyGain=0`、`mouthOwner=tts`、结束后恢复；
+  - 动作先起、TTS 在动作中才开始时，动作仍为主、说话只留嘴线，动作结束自动进说话；
+  - 取消动作后说话身体自动淡入；
+  - `motion-stop.test.ts`：`stop()`/新动作顶掉旧动作时旧 `play` 立即结束。
   - 独显/低态/无形/换神等硬暂停路径的既有测试。
 
 ## 2. 动作形时机

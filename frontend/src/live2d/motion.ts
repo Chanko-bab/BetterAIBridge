@@ -75,11 +75,24 @@ export function parseMotionId(id: string): { group: string; index: number } | nu
     return { group, index: Number(raw) };
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
 export function createMotion(deps: MotionDeps): Motion {
     let seq = 0;
     let playing = 0;
+    let wake: (() => void) | null = null;
+
+    /** 可被 stop()/新动作唤醒的等待：停止后旧的 play 立即 resolve(false)，不拖到原时长结束。 */
+    const wait = (ms: number): Promise<void> => new Promise((resolve) => {
+        let done = false;
+        const finish = (): void => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (wake === finish) wake = null;
+            resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        wake = finish;
+    });
 
     const durationOf = (group: string, index: number): number => {
         try {
@@ -107,6 +120,9 @@ export function createMotion(deps: MotionDeps): Motion {
     const stop = (): void => {
         seq += 1;
         stopAll();
+        const current = wake;
+        wake = null;
+        current?.();
     };
 
     const play = async (action: MotionAction, ms?: number): Promise<boolean> => {
@@ -119,11 +135,16 @@ export function createMotion(deps: MotionDeps): Motion {
         playing += 1;
         try {
             void deps.model.motion(group, index, deps.engine.MotionPriority.FORCE);
-            await sleep(duration);
+            await wait(duration);
+            // 被 stop/新动作打断：立即返回（外部前景在 play 包装的 finally 里同步撤掉）。
+            if (mine !== seq) return false;
             // 被新动作打断（seq 变了）就不要停别人的动作
-            if (mine === seq) stopAll();
-            if (action.park && action.park > 0) await sleep(action.park);
-            return mine === seq;
+            stopAll();
+            if (action.park && action.park > 0) {
+                await wait(action.park);
+                if (mine !== seq) return false;
+            }
+            return true;
         } finally {
             playing = Math.max(0, playing - 1);
         }

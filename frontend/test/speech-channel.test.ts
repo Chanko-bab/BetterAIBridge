@@ -179,6 +179,52 @@ describe("说话 × 前景动作（speechBodyGain）", () => {
         expect(body.mouthOwner()).toBe("tts");
     });
 
+    it("动作先起、TTS 在动作中开始：动作仍为主，说话只留嘴线；动作结束自动进入说话", () => {
+        const {body, rt} = speakingBody();
+        expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
+        advance(body, rt, 100);
+        expect(body.snapshot().libraryForm).not.toBeNull();
+
+        // 动作已经在前景；这时音频才起播。说话不能抢成身体主表演，只能走嘴线。
+        expect(body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        advance(body, rt, 160);
+        expect(gainOf(body)).toBe(0);
+        expect(body.mouthOwner()).toBe("tts");
+        expect(body.snapshot()).toMatchObject({speechActive: true, speechSource: "tts"});
+        expect(body.snapshot().libraryForm).not.toBeNull();
+
+        let guard = 0;
+        while (body.snapshot().libraryForm !== null && guard < 400) {
+            advance(body, rt, 16);
+            guard += 1;
+        }
+        expect(body.snapshot().libraryForm).toBeNull();
+        advance(body, rt, 240);
+        expect(gainOf(body)).toBe(1);
+        expect(body.mouthOwner()).toBe("tts");
+        expect(body.snapshot().speechActive).toBe(true);
+    });
+
+    it("说话中取消动作：取消/退出结束后说话身体自动淡入回来", () => {
+        const {body, rt} = speakingBody();
+        expect(body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        advance(body, rt, 224);
+        expect(gainOf(body)).toBe(1);
+        expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
+        advance(body, rt, 160);
+        expect(gainOf(body)).toBe(0);
+        expect(body.cancelLibraryForeground()).toBe(true);
+        let guard = 0;
+        while (body.snapshot().libraryForm !== null && guard < 400) {
+            advance(body, rt, 16);
+            guard += 1;
+        }
+        expect(body.snapshot().libraryForm).toBeNull();
+        advance(body, rt, 240);
+        expect(gainOf(body)).toBe(1);
+        expect(body.mouthOwner()).toBe("tts");
+    });
+
     it("静态核对（独显下位神）暂停说话身体叠加；取消后重新淡入", () => {
         const { body, rt } = speakingBody();
         body.setSpeechAudio(fakeAnalyser(0.4), true);
