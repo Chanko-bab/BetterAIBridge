@@ -101,6 +101,10 @@ func bodyToolDefinition(actions []BodyActionInfo) map[string]any {
 		"type":        "string",
 		"description": "要做的目标动作。",
 	}
+	atProp := map[string]any{
+		"type":        "string",
+		"description": "可选：回复正文里读到哪个连续的字/词时再做这个动作（必须从你这次回复的原句里原样摘一个词，如「点点头」）。不填则语音一开始就做。",
+	}
 	if len(ids) > 0 {
 		actionProp["enum"] = ids
 	}
@@ -115,7 +119,7 @@ func bodyToolDefinition(actions []BodyActionInfo) map[string]any {
 			"description": description,
 			"parameters": map[string]any{
 				"type":       "object",
-				"properties": map[string]any{"action": actionProp},
+				"properties": map[string]any{"action": actionProp, "at": atProp},
 				"required":   []string{"action"},
 			},
 		},
@@ -253,16 +257,17 @@ func (k *Kernel) runQueryTool(call chatFunctionCall, now time.Time) error {
 func (k *Kernel) runBodyTool(call chatFunctionCall, now time.Time) error {
 	var args struct {
 		Action string `json:"action"`
+		At     string `json:"at"`
 	}
 	if err := decodeToolCallArgs(call.Arguments, &args); err != nil {
 		return fmt.Errorf("身体工具参数无效：%w", err)
 	}
-	return k.deliverBodyReply(args.Action, "body-tool", now)
+	return k.deliverBodyReply(args.Action, "body-tool", now, args.At)
 }
 
 // deliverBodyReply is the shared [身体] reply handler (old body tool and the
 // generic reply tool both route here). Only active mode accepts target actions.
-func (k *Kernel) deliverBodyReply(action, source string, now time.Time) error {
+func (k *Kernel) deliverBodyReply(action, source string, now time.Time, at ...string) error {
 	action = strings.TrimSpace(action)
 	if action == "" {
 		return errors.New("身体回复缺少动作名")
@@ -270,7 +275,11 @@ func (k *Kernel) deliverBodyReply(action, source string, now time.Time) error {
 	if k.BodyMode() != BodyModeActive {
 		return errors.New("当前不是主动机，不能回复 [身体]")
 	}
-	if _, err := k.RunBodyAction(action); err != nil {
+	cue := ""
+	if len(at) > 0 {
+		cue = strings.TrimSpace(at[0])
+	}
+	if _, err := k.RunBodyActionWithCue(action, cue); err != nil {
 		return fmt.Errorf("身体动作执行失败：%w", err)
 	}
 	id, ok := k.recordAgentOutbound(HubEvent{

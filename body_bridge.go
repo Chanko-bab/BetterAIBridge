@@ -70,6 +70,8 @@ type BodyCommand struct {
 	ID       string `json:"id"`
 	Priority int    `json:"priority"`
 	Source   string `json:"source"`
+	// At 可选：回复正文中读到哪个字/词时做这个动作（仅 kind=action 的字位触发用）。
+	At string `json:"at,omitempty"`
 }
 
 var (

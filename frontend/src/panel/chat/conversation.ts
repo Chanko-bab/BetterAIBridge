@@ -5,7 +5,7 @@ import {AppService} from "../../../bindings/betteraibridge";
 import {errText, esc, toast} from "../core";
 import type {ChatAttachmentView, ChatFileDraft, ChatFileReply, ChatMessage, HistoryTurn, ChatReply} from "../types";
 import type {ChatVoice} from "./voice";
-import {playVoiceBase64, setSpeechExpected} from "./voice";
+import {clearSpeechFailed, markSpeechFailed, playVoiceBase64, setSpeechExpected} from "./voice";
 import {sendChatWithFiles, type ChatAttachmentStore} from "./files";
 import {attachmentChipsHtml, attachmentWarningsHtml, parseChatContent} from "./attachments";
 import {replySegmentsForHistory} from "./segments";
@@ -82,6 +82,7 @@ export const createConversation = (
         activeReply = state;
         const cfg = voice.cfg();
         const ttsOn = !!(cfg?.readAloud && cfg?.ttsReady);
+        clearSpeechFailed();
         setSpeechExpected(ttsOn);
         let voiceOff = !ttsOn;
         let warned = false;
@@ -118,6 +119,7 @@ export const createConversation = (
             } else {
                 if (ttsOn && !warned) {
                     warned = true;
+                    markSpeechFailed();
                     toast("朗读失败，本轮改为文字输出");
                     voice.stopPlayback();
                 }
@@ -158,6 +160,16 @@ export const createConversation = (
         const my = ++turnSeq;
         awaiting = true;
         paint();
+        // 动作形门控需要在本轮生成开始前就知道“这轮会不会朗读”；不能等 speak() 才设置。
+        try {
+            if (!voice.cfg()) await voice.load();
+            const preCfg = voice.cfg();
+            clearSpeechFailed();
+            setSpeechExpected(!!(preCfg?.readAloud && preCfg?.ttsReady));
+        } catch {
+            clearSpeechFailed();
+            setSpeechExpected(false);
+        }
         let reply: ChatReply | ChatFileReply;
         try {
             if (sentDrafts.length > 0) {
@@ -167,6 +179,7 @@ export const createConversation = (
             }
         } catch (err) {
             awaiting = false;
+            setSpeechExpected(false);
             if (my !== turnSeq) return; // 已被新消息打断，错误不显示
             const raw = errText(err);
             // 后端在内核回合开始前就拒绝了（句柄过期 / 文件被移走 / 清单放不下）：
@@ -188,6 +201,7 @@ export const createConversation = (
         awaiting = false;
         if (my !== turnSeq) {
             // 生成阶段就被打断：她还没开口，什么都不该落盘。
+            setSpeechExpected(false);
             if (reply.messageId) void AppService.FinishReply(reply.messageId, 0, true).catch(() => {});
             return;
         }

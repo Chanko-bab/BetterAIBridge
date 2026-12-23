@@ -22,21 +22,28 @@
   - `motion-stop.test.ts`：`stop()`/新动作顶掉旧动作时旧 `play` 立即结束。
   - 独显/低态/无形/换神等硬暂停路径的既有测试。
 
-## 2. 动作形时机
+## 2. 动作形时机：音频门控 + 触发词
 
-- **朗读开启且 TTS 可用/播放中**：动作形**实时执行**（不随机等秒），由上面的说话通道让位解决“动作与说话冲突”。
-  - `conversation.ts` 在每轮回复开始时 `setSpeechExpected(ttsOn)`，TTS 失败或本轮结束时清零；
-  - `live2d.ts` 给 `BodyBridge` 注入：`isSpeechExpected() || live2dVoicePlaying ? 0 : actionFormDelayMs()`；
-  - `bridge.ts` 里 `actionFormDelay() = 0` 时直接执行。
-- **没开朗读 / 朗读失效**：回退到随机 **1000–3000ms** 后再播动作形（`action-delay.ts`）；同一时间只保留最新一条待播动作形，清空/切页/停用会撤掉。
-- 旧的 `<<act>>` 队列仍受 `ActionScheduler` 忙/轮询约束；本次只补了它作为外部前景时的说话让位/恢复，没有改它的入队与轮询。
+- 新路径（body 工具动作）：`ActionCueGate`（`frontend/src/emotion-visual/body/action-cue-gate.ts`）统一管时机：
+  - `conversation.ts` 在 `runTurn()` 开始发请求前就按朗读配置设置 `speechExpected`，body 工具动作命令到达时门控已知道本轮会不会朗读；
+  - 有朗读：命令先挂起，**音频起播前绝不执行**；音频 `playing` 后按 `at` 触发词在当前 TTS 段文本中定位字符，用 `mouthStartMsForChar()`（`mouth-timeline.ts`，已补 char 下标）换算目标时间，`audio.currentTime*1000 >= targetMs` 才执行；
+  - 无 `at`：音频起播后立即执行（仍不早于音频）；
+  - `at` 当前段找不到：等下一段 cue；音频结束仍未找到 → 作废，不补到无声期；
+  - 音频结束/打断：待播作废，并取消音频期间的动作形（新形库 `cancelLibraryForeground` + 旧 motion `stopAction`），不留到无声期；
+  - 没开朗读 / TTS 失败（`isSpeechFailed()`）：新模型动作回退随机 **1000–3000ms**（`action-delay.ts`）；`source="body-auto"` 的空闲自动动作保持原有即时行为。
+- body 工具 schema 已加可选 `at`（回复原句里的连续字/词）；`BodyCommand` 透传 `at`。
+- 旧的 `<<act>>` 回复动作队列仍是旧路（1.5 秒轮询、无字位锚点）：它没有被纳入 `ActionCueGate`；只保留外部前景让位与音频结束时 `stopAction`。**它尚不满足“音频门控+字位触发”。**
 
-## 3. 尚未做
+## 3. 尚未做 / 已知边界
 
-- **“说到某个字才触发”**没有实现：目前两条动作路径都只有动作 id，没有触发词/字位锚点；`MouthToken` 也没有字符 index 到音频时间的映射；TTS 状态未暴露逐帧播放时间。朗读开启时动作是**立即**起势（随后与说话共存），不是等说到某个字。
-- 后续若要做字位实时触发，需要：在动作指令里带触发词/段内字符偏移；`mouth-timeline` 提供字符→时间映射；TTS 暴露播放进度；TTS 未开/失败时才用随机 1–3 秒回退。这属于协议/功能改动，不在本次 BUG 修复内。
+- 旧 `<<act>>` 路径没有接入音频门控与字位触发（仍按 ActionScheduler 轮询；仅执行音频结束取消与外部前景让位）。
+- `at` 目前取当前 TTS 段的**第一次**匹配；重复词/跨段锚点的选择规则还没有更细的配置。
+- 音频时长非法时退到“音频起点”执行，而不是字位时间。
+- 音频结束时新形库动作走 `cancelLibraryForeground()` 的优雅退出，exit 过渡仍可能延续一小段；若要求瞬间硬切需再改。
+- 说话形与动作形共存的让位/恢复（`speechBodyGain`）已存在，旧 motion 的外部前景也已接入。
 
 ## 4. 测试
 
+- `frontend/test/action-cue-gate.test.ts`：命令早到不播、音频起播后到锚点字才执行、无锚点不早于音频、音频结束作废、音频结束取消动作、无朗读回退、TTS 失败回退、清空/auto。
 - `frontend/test/action-form-delay.test.ts`：随机范围、无 TTS 时延迟/覆盖/清空、延迟为 0 时立即执行。
 - `frontend/test/speech-channel.test.ts`：说话 × 前景动作淡出/恢复、旧 motion 外部前景。

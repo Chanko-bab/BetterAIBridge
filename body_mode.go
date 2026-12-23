@@ -401,6 +401,11 @@ func (k *Kernel) BodyConditionPrompt() string {
 // action model and never writes [身体][我] itself (the runtime tool layer owns
 // that record); the actual shape event is still reported later by BodyReport.
 func (k *Kernel) RunBodyAction(action string) (string, error) {
+	return k.RunBodyActionWithCue(action, "")
+}
+
+// RunBodyActionWithCue 是身体动作的统一入口；at 为可选触发词（回复正文中读到它时再播）。
+func (k *Kernel) RunBodyActionWithCue(action, at string) (string, error) {
 	if k == nil {
 		return "", errors.New("身体还没接入")
 	}
@@ -425,7 +430,7 @@ func (k *Kernel) RunBodyAction(action string) (string, error) {
 	if d != nil {
 		d.cancelHoldLocked()
 	}
-	if dispatched, _ := k.DispatchBodyCommand(BodyCommand{Kind: "action", ID: b.ShapeID, Priority: 0, Source: "active"}); !dispatched {
+	if dispatched, _ := k.DispatchBodyCommand(BodyCommand{Kind: "action", ID: b.ShapeID, Priority: 0, Source: "active", At: strings.TrimSpace(at)}); !dispatched {
 		return "", errors.New("这个身体动作现在无法执行")
 	}
 	return "已提交身体动作：" + b.Info.Action, nil

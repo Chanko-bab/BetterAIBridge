@@ -32,12 +32,13 @@ import {applyEmotionFeed} from "./live2d-page/emotion-feed";
 import {syncStoredProfile} from "./live2d-page/profile";
 import {createMirrorPublisher, type MirrorPublisher} from "./live2d-page/mirror-publisher";
 import {readViewSettings} from "../live2d/view-settings";
-import {isSpeechExpected, onVoicePlaybackChange} from "./voice";
-import {actionFormDelayMs} from "../emotion-visual/body/action-delay";
+import {getVoicePlaybackClock, isSpeechExpected, isSpeechFailed, onVoicePlaybackChange} from "./voice";
+import {ActionCueGate, type CueGateCommand} from "../emotion-visual/body/action-cue-gate";
 import {syncVoicePlaybackToStage} from "./voice-stage-sync";
 import type {MouthCue} from "../live2d/mouth-timeline";
 
 let activeBodyBridge: BodyBridge | null = null;
+let activeActionGate: ActionCueGate | null = null;
 let bodyCommandBound = false;
 const ensureBodyCommandListener = () => {
     if (bodyCommandBound) return;
@@ -45,7 +46,14 @@ const ensureBodyCommandListener = () => {
     Events.On("body:command", (ev: {data?: unknown}) => {
         const cmd = ev?.data as BodyCommand | undefined;
         if (!cmd || !activeBodyBridge) return;
-        void activeBodyBridge.handleCommand(cmd);
+        const kind = String(cmd.kind || "").toLowerCase().trim();
+        const id = String(cmd.id || "").toLowerCase().trim();
+        const clear = (kind === "action" || kind === "form") && (id === "none" || id === "off" || id === "cancel");
+        if (activeActionGate && (kind === "action" || clear)) {
+            activeActionGate.submit(cmd as CueGateCommand);
+        } else {
+            void activeBodyBridge.handleCommand(cmd);
+        }
     });
 };
 
@@ -257,6 +265,8 @@ export function createLive2DPage(ctx: PanelCtx) {
             const bridge = live2dBodyBridge;
             live2dBodyBridge = null;
             if (activeBodyBridge === bridge) activeBodyBridge = null;
+            activeActionGate?.stop();
+            activeActionGate = null;
             bridge.stop();
         }
         // 只重置调度器，不要置空：动作条挂载时刚创建，置空会让按钮彻底失效。
@@ -306,6 +316,8 @@ export function createLive2DPage(ctx: PanelCtx) {
 
     const startBodyBridge = (handle: Live2DStageHandle) => {
         live2dBodyBridge?.stop();
+        activeActionGate?.stop();
+        activeActionGate = null;
         if (live2dVoiceUnsub) live2dVoiceUnsub();
         live2dVoiceUnsub = onVoicePlaybackChange((playing, state) => {
             live2dVoicePlaying = playing;
@@ -329,12 +341,21 @@ export function createLive2DPage(ctx: PanelCtx) {
                 return port ? `http://127.0.0.1:${port}` : "";
             },
             onError: (err) => console.debug("[live2d][body-bridge]", err),
-            // 朗读开着且有 TTS 时：动作形实时执行，靠说话通道让位（只留嘴线）解决冲突；
-            // 只有没开朗读 / 朗读失效时，才回退到随机 1–3 秒起势。
-            actionFormDelay: () => (isSpeechExpected() || live2dVoicePlaying ? 0 : actionFormDelayMs()),
+            // 时机统一交给 ActionCueGate：音频期间按锚点/音频窗口执行，无朗读/失效才随机回退。
+            actionFormDelay: () => 0,
         });
         live2dBodyBridge = bridge;
         activeBodyBridge = bridge;
+        activeActionGate = new ActionCueGate({
+            execute: (cmd) => bridge.handleCommand(cmd as unknown as BodyCommand),
+            cancelActive: () => {
+                handle.body().cancelLibraryForeground();
+                handle.stopAction();
+            },
+            isSpeechExpected,
+            isSpeechFailed,
+            getClock: () => getVoicePlaybackClock(),
+        });
         bridge.start();
     };
 

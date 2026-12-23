@@ -32,6 +32,9 @@ export interface MouthToken {
     shape: number;
     /** 仅 pause（tail 不填） */
     pause?: PauseKind;
+    /** 该 open token 对应的字符区间（Array.from(cleanedText) 下标，左闭右开）；pause/tail 不填。 */
+    charStart?: number;
+    charEnd?: number;
 }
 
 export interface MouthTimeline {
@@ -90,7 +93,7 @@ const RE_SPACE = /^\s$/u;
 const RE_VOWEL = /[aeiouy]/;
 const RE_MARKS_GLOBAL = /\p{M}+/gu;
 
-type RawToken = Pick<MouthToken, "kind" | "weight" | "shape" | "pause">;
+type RawToken = Pick<MouthToken, "kind" | "weight" | "shape" | "pause" | "charStart" | "charEnd">;
 type PendingPause = { pause: PauseKind; weight: number };
 
 const isAsciiDigit = (ch: string): boolean => ch.length === 1 && ch >= "0" && ch <= "9";
@@ -125,14 +128,18 @@ export function buildMouthTimeline(text: string, durationMs: number): MouthTimel
         pending = null;
     };
 
-    const addOpen = (weight: number, shape: number): void => {
+    const addOpen = (weight: number, shape: number, charStart?: number, charEnd?: number): void => {
         if (hasOpen) emitPendingPause();
         else pending = null; // 前导标点/空白不占时间，丢弃
-        raw.push({ kind: "open", weight, shape });
+        raw.push({
+            kind: "open", weight, shape,
+            ...(charStart !== undefined ? {charStart} : {}),
+            ...(charEnd !== undefined ? {charEnd} : {}),
+        });
         hasOpen = true;
     };
 
-    const emitLatinWord = (word: string): void => {
+    const emitLatinWord = (word: string, charStart: number, charEnd: number): void => {
         const normalized = word.normalize("NFD").toLowerCase().replace(RE_MARKS_GLOBAL, "");
         let found = false;
         let at = 0;
@@ -154,11 +161,11 @@ export function buildMouthTimeline(text: string, durationMs: number): MouthTimel
             }
             const count = end - at;
             const weight = maxWeight + R.syllableExtraWeight * Math.min(R.maxExtraVowels, count - 1);
-            addOpen(weight, maxShape);
+            addOpen(weight, maxShape, charStart, charEnd);
             found = true;
             at = end;
         }
-        if (!found) addOpen(R.consonantOnlyWeight, R.consonantOnlyShape);
+        if (!found) addOpen(R.consonantOnlyWeight, R.consonantOnlyShape, charStart, charEnd);
     };
 
     let i = 0;
@@ -173,13 +180,14 @@ export function buildMouthTimeline(text: string, durationMs: number): MouthTimel
 
         // 数字：ASCII 每位一个 open。
         if (isAsciiDigit(ch)) {
-            addOpen(R.digitWeight, R.digitShape);
+            addOpen(R.digitWeight, R.digitShape, i, i + 1);
             i += 1;
             continue;
         }
 
         // 拉丁词：连续 Latin 字母，允许词内撇号（不产生 token），按元音组近似音节。
         if (RE_LATIN.test(ch)) {
+            const wordStart = i;
             let word = "";
             while (i < chars.length) {
                 const c = chars[i];
@@ -195,13 +203,13 @@ export function buildMouthTimeline(text: string, durationMs: number): MouthTimel
                 }
                 break;
             }
-            emitLatinWord(word);
+            emitLatinWord(word, wordStart, i);
             continue;
         }
 
         // 中文 / 日文假名 / 韩文：每字一个 open。
         if (RE_CJK.test(ch)) {
-            addOpen(R.cjkWeight, R.cjkShape);
+            addOpen(R.cjkWeight, R.cjkShape, i, i + 1);
             i += 1;
             continue;
         }
@@ -285,7 +293,7 @@ export function buildMouthTimeline(text: string, durationMs: number): MouthTimel
 
         // 未被以上归类的字母（西里尔、希腊、阿拉伯等）：每码点一个 open。
         if (RE_LETTER.test(ch)) {
-            addOpen(R.otherLetterWeight, R.otherLetterShape);
+            addOpen(R.otherLetterWeight, R.otherLetterShape, i, i + 1);
             i += 1;
             continue;
         }
@@ -321,6 +329,25 @@ export function buildMouthTimeline(text: string, durationMs: number): MouthTimel
     }
 
     return { durationMs, tokens };
+}
+
+/**
+ * 字位 → 音频时间：锚点第 idx 个字符（Array.from(清洗后正文) 下标）在文本口型时间轴上的 startMs。
+ * 若锚点落在标点/空白（不产生 open token），取其后第一个可读字符；越界返回 null。
+ */
+export function mouthStartMsForChar(text: string, durationMs: number, charIndex: number): number | null {
+    if (!Number.isFinite(charIndex) || charIndex < 0) return null;
+    const timeline = buildMouthTimeline(text, durationMs);
+    if (!timeline) return null;
+    const idx = Math.floor(charIndex);
+    let nextStart: number | null = null;
+    for (const token of timeline.tokens) {
+        if (token.kind !== "open" || token.charStart === undefined) continue;
+        const end = token.charEnd ?? token.charStart + 1;
+        if (idx >= token.charStart && idx < end) return token.startMs;
+        if (token.charStart >= idx && nextStart === null) nextStart = token.startMs;
+    }
+    return nextStart;
 }
 
 /** 采样 atMs 时刻的 gate/phase；越界与非有限值一律 closed。边界时刻归后一个 token。 */

@@ -26,8 +26,12 @@ let voiceCue: MouthCue | null = null;
 let voicePlayId = 0;
 /** 当前这轮回复是否预期有 TTS（朗读开启且 TTS 可用）；仅用于动作形时机回退。 */
 let speechExpected = false;
+let speechFailed = false;
 export const setSpeechExpected = (on: boolean): void => { speechExpected = on; };
 export const isSpeechExpected = (): boolean => speechExpected;
+export const clearSpeechFailed = (): void => { speechFailed = false; };
+export const markSpeechFailed = (): void => { speechFailed = true; };
+export const isSpeechFailed = (): boolean => speechFailed;
 const publishedSpeech: { playing: boolean; analyser: AnalyserNode | null; cueId: string | null } = {
     playing: false,
     analyser: null,
@@ -65,6 +69,16 @@ const setVoicePlaying = (playing: boolean) => {
 export const getVoiceAnalyser = (): AnalyserNode | null => (voicePlaying ? voiceAnalyser : null);
 /** 当前完整播放态快照；未播放时 analyser 与 cue 一律为 null。 */
 export const getVoicePlaybackState = (): VoicePlaybackState => currentPlaybackState();
+/** 动作字位门控用的播放时钟：真实音频位置（ms）与当前 cue；未播放时为 0/null。 */
+export const getVoicePlaybackClock = (): {playing: boolean; cue: MouthCue | null; currentTimeMs: number} => {
+    const playing = voicePlaying && !!voiceAudio;
+    const t = voiceAudio ? voiceAudio.currentTime : 0;
+    return {
+        playing,
+        cue: playing ? voiceCue : null,
+        currentTimeMs: playing && Number.isFinite(t) && t > 0 ? t * 1000 : 0,
+    };
+};
 /** 旧聊天 speaking 兜底入口保留为空实现；说话层只认真实 TTS 播放态。 */
 export const setChatSpeakingFallback = (_active: boolean) => { /* 不再参与播放态发布 */ };
 /** 订阅真实语音播放态；回调会立即收到当前状态。 */
