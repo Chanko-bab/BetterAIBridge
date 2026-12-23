@@ -4,15 +4,10 @@
     /* 2026-12-23 布局刻度（见文末「布局三件」）：
        --gap-rail 是全产品统一栏距（主栏、卡片、表单列）；选择页卡行/创建页纸面两栏本来就是 24px。
        --page-gutter 是控制面板主内容左右留白；--side-width 是全局导航宽（不是内容栏）。
-       --content-left 是主内容左边界，也是标题栏品牌区的左墙。 */
+       菜单栏贴窗口左侧，菜单页（主内容）吃掉右侧剩余宽度；场景标签在菜单栏顶部。 */
     --gap-rail: 24px;
     --page-gutter: 24px;
     --side-width: 196px;
-    --content-left: calc(var(--side-width) + var(--page-gutter));
-    /* 控制面板的等比设计画布 = 标准窗预设 1180×780；非控制面板窗口不设 --window-scale（默认 1）。 */
-    --panel-design-width: 1180px;
-    --panel-design-height: 780px;
-    --window-scale: 1;
     --bg: #f2f5fa;
     --bg-base: #f4f6fa;
     --bg-image: url("./bab-bg.jpg");
@@ -3154,43 +3149,33 @@ body[data-theme="dark"] .ctx-menu .ctx-submenu { background: #1d2838; }
 body[data-theme="dark"] .ctx-menu button:hover:not(:disabled) { background: rgba(86, 132, 202, .22); }
 
 /* ==========================================================================
-   2026-12-23 布局三件（task-40）：品牌对齐 / 统一栏距 / 窗口等比缩放
+   2026-12-23 布局修订（task-40 后按用户纠偏）
    --------------------------------------------------------------------------
-   1) 标题栏品牌区对齐（量化口径）
-      墙 = 主内容左边界 = 侧栏 var(--side-width)=196px + 主区左留白 var(--page-gutter)=24px
-           = 220px（设计画布坐标，见 :root 的 --content-left）。
-      标题栏虽横跨整窗，但面板的品牌文字从这面墙开始向右排：品牌左缘 x=220 与页面标题、
-      首张卡片、聊天/立绘内容左缘重合，不允许任何负偏移越到墙左边。默认 BAB（BetterAIBridge）
-      与任意自定义场景名都只改文字，不改这面墙。与选择页卡行同一条排法：内容从墙起、只向右排；
-      选择页卡行 42px 边界 + 2px 内边距、间距 24px、safe center 的规则保持原样。
-      标题槽仍然绝对居中于 50%（画布居中 = 窗口居中），窗口按钮仍贴右，互不侵占。
-   2) 全产品统一栏距：--gap-rail: 24px。选择页卡行与创建页纸面两栏本来就 24px，统一到它，
-      聊天/立绘/设置/外观/日志/PBAB/详情与纸面表单的主栏、卡片、表单列全部改用同一 token。
-      立绘页内容仍只有「舞台栏 .l2d-stage + 操控栏 .l2d-side」两栏；最外层 196px 全局导航
-      （.panel-side）是导航不是内容栏。
-   3) 窗口等比缩放：控制面板是唯一可手动缩放的主窗。它固定按 1180×780（标准窗预设）设计画布排版；
-      窗口尺寸变化时只改 #app 的等比 transform（窗口适配系数 × 字号档），不改变各栏比例、
-      不触发断点重排。窗口比画布更扁/更高时画布居中、余量露出窗口背景。
-      拖动期间 body.is-resizing 停过渡/动画，且只让 compositor 缩放画布（见 shell.ts / window-scale.ts）。
+   1) 菜单栏（.panel-side）贴窗口左侧并贯穿全高；菜单页（.panel-main）向右拉伸
+      填满剩余宽度，不做整窗居中/固定画布缩放。
+   2) 场景标签在菜单栏顶部（.menu-scene），位于左上红框（侧栏顶栏）内，不在主内容页，
+      也不在标题栏左墙。
+      默认 BAB 显示产品名，自定义场景显示场景名；超长只在菜单栏内省略。
+   3) 全产品统一栏距 --gap-rail: 24px；主内容左右留白 --page-gutter: 24px。
+   4) 拖动窗口期间 body.is-resizing 停过渡/动画/阴影（shell.ts 180ms 收尾）。
    ========================================================================== */
 
-/* ---- 1. 标题栏品牌区：左缘锚定主内容左边界（墙），长场景名只在墙内截断 ---- */
-.panel-shell > .winbar {
-    padding-left: var(--content-left);
-    gap: var(--gap-rail);
+/* ---- 菜单栏顶部场景标签 ---- */
+.menu-scene {
+    display: flex; align-items: center;
+    min-width: 0; max-width: 100%;
+    padding: 0 12px;
 }
-.panel-shell > .winbar .winbar-left { flex: 1 1 auto; min-width: 0; }
+.menu-scene .winbar-brand {
+    flex: 1 1 auto; min-width: 0; max-width: 100%;
+    display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.panel-shell > .winbar { gap: var(--gap-rail); }
+.panel-shell > .winbar .winbar-left { flex: 0 0 auto; min-width: 0; }
 .panel-shell > .winbar .winbar-actions { flex: 0 0 auto; }
-.panel-shell > .winbar .winbar-brand {
-    display: block;
-    min-width: 0;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
 
-/* ---- 2. 统一栏距 ---- */
-/* 主区左右留白 24px：主内容左边界 = 196 + 24 = 220px，与品牌左墙同一条线。 */
+/* ---- 统一栏距 ---- */
+/* 主区左右留白 24px；菜单栏固定在左侧 196px，主内容吃掉其余宽度。 */
 .panel-main { padding: 20px var(--page-gutter) 24px; }
 .panel-main.chat-mode { padding: 14px var(--page-gutter) 18px; }
 .panel-head { gap: var(--gap-rail); }
@@ -3220,56 +3205,33 @@ body[data-theme="dark"] .ctx-menu button:hover:not(:disabled) { background: rgba
 }
 .wizard-fields.two { column-gap: var(--gap-rail); row-gap: 10px; }
 
-/* ---- 3. 控制面板：1180×780 设计画布 + 整窗等比缩放 ---- */
-html.panel-window body {
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-}
-html.panel-window #app {
-    /* 画布用 transform 缩放（不是 zoom）：内部布局永远是 1180×780 设计尺寸，拖窗口不重排。 */
-    zoom: 1;
-    flex: 0 0 auto;
-    position: relative;
-    width: calc(var(--panel-design-width) / var(--ui-zoom, 1));
-    height: calc(var(--panel-design-height) / var(--ui-zoom, 1));
+/* ---- 菜单栏贴左并贯穿全高；标题栏只在右侧菜单页上方；菜单页向右拉伸 ---- */
+.panel-shell {
+    display: grid;
+    grid-template-columns: var(--side-width) minmax(0, 1fr);
+    grid-template-rows: 44px minmax(0, 1fr);
+    height: 100vh;
     min-height: 0;
-    transform: scale(calc(var(--window-scale, 1) * var(--ui-zoom, 1)));
-    transform-origin: center center;
 }
-html.panel-window .panel-shell { height: 100%; }
-/* 拖动改尺寸期间：只让合成器缩放整张画布；松手撤掉 will-change，让文字按最终比例重新栅格化。 */
-body.is-resizing #app { will-change: transform; }
+.panel-body { display: contents; }
+.panel-shell > .winbar { grid-column: 2; grid-row: 1; }
+.panel-side {
+    grid-column: 1; grid-row: 1 / span 2;
+    min-height: 0; overflow-y: auto; scrollbar-width: thin;
+}
+.panel-main {
+    grid-column: 2; grid-row: 2;
+    min-height: 0; min-width: 0;
+}
 
-/* 挂在 body / html 下、不随 #app transform 的浮层：按同一 --window-scale 缩放，保持视觉一致。
-   - 居中弹层：绕中心缩放；- toast：贴右下，绕右下缩放；
-   - 场景历史气泡：绕左上缩放（其位置由 getBoundingClientRect 的视口坐标算，缩放后仍准确）；
-   - PBAB 选择/设置 popover：JS 按视口坐标夹在窗口内，绕右上缩放，右缘仍贴触发按钮。 */
-html.panel-window body > .modal-backdrop > .modal {
-    transform: scale(var(--window-scale, 1));
-    max-height: calc((100vh - 40px) / var(--window-scale, 1));
-    overflow-y: auto;
-}
-html.panel-window body > .detail-overlay > .detail-sheet {
-    transform: translateY(8px) scale(calc(.99 * var(--window-scale, 1)));
-    /* 覆盖层本身不随画布缩放（padding 32px 仍是窗口像素）；把上限换算回设计像素，宽屏放大时不顶出窗口。 */
-    max-height: calc((100vh - 64px) / var(--window-scale, 1));
-}
-html.panel-window body > .detail-overlay.show > .detail-sheet {
-    transform: scale(var(--window-scale, 1));
-}
-html.panel-window body > .toast {
-    transform-origin: bottom right;
-}
-html.panel-window body > .toast.show { transform: scale(var(--window-scale, 1)); }
-html.panel-window body > .toast:not(.show) { transform: translateY(6px) scale(var(--window-scale, 1)); }
-html.panel-window > .scene-pop {
-    transform: scale(var(--window-scale, 1));
-    transform-origin: top left;
-}
-html.panel-window body > .sel-pop {
-    transform: scale(var(--window-scale, 1));
-    transform-origin: top right;
+/* 紧凑窗（960×620 等）：不缩放整窗，改为收紧菜单栏节奏，保证全部入口一眼可见；
+   极窄高度仍可滚动，不把「外观界面 / 日志 / 退出」裁掉。 */
+@media (max-height: 720px) {
+    .panel-side { padding: 12px 14px 10px; }
+    .menu-scene { margin-bottom: 2px; }
+    .menu-upper { gap: 10px; }
+    .panel-avatar { width: 64px; height: 64px; margin-bottom: 6px; font-size: 24px; }
+    .panel-side .nav-item { padding: 7px 12px; }
+    .menu-middle { margin-top: 8px; padding-top: 8px; }
+    .menu-lower { padding-top: 8px; }
 }

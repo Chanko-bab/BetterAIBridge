@@ -7,7 +7,6 @@ import type {Live2DStageHandle} from "../live2d-stage";
 import {avatarMarkup, bindWindowButtons, paintBrand as paintBrandText, titlebarMarkup} from "./chrome";
 import {esc} from "./core";
 import type {AgentView, ChatMessage, NavTarget, PageKey, RuntimeInfo} from "./types";
-import {installWindowScale} from "./window-scale";
 
 // 控制面板外壳：标题栏、侧栏、主区域骨架 + 主题/字号/背景。
 // 页面代码通过 PanelCtx 读这些共享对象，页面之间不再穿过 main.ts 的闭包。
@@ -49,11 +48,14 @@ export type ShellInput = {
 export function buildShell(input: ShellInput): PanelCtx {
     const {app, agent, runtime, initialName, initialSlug, nav} = input;
 
-    // 控制面板是唯一可手动缩放的窗口：固定按 1180×780 设计画布排版，窗口尺寸变化只改
-    // #app 的等比 transform（见 window-scale.ts / style.css 文末「窗口等比缩放」）。
-    // 先挂 class 再算首帧系数，避免首帧按旧的 100vw/100vh 规则闪一下。
-    document.documentElement.classList.add("panel-window");
-    installWindowScale();
+    // 控制面板随窗口拉伸：菜单栏贴左，菜单页（主内容）吃掉右侧剩余宽度。
+    // 拖动尺寸期间只关过渡/动画/阴影，避免整窗重排时卡顿（不缩放整张画布）。
+    let resizeTimer = 0;
+    window.addEventListener("resize", () => {
+        document.body.classList.add("is-resizing");
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => document.body.classList.remove("is-resizing"), 180);
+    });
 
     let backdropGhost: HTMLDivElement | null = null;
     const ghostBackdrop = () => {
@@ -137,9 +139,12 @@ export function buildShell(input: ShellInput): PanelCtx {
 
     app.innerHTML = `
         <div class="panel-shell">
-            ${titlebarMarkup("", "", '<span class="winbar-brand">BetterAIBridge</span>')}
+            ${titlebarMarkup("", "", "")}
             <div class="panel-body">
                 <aside class="panel-side menu-bar">
+                    <div class="menu-scene">
+                        <span class="winbar-brand">BetterAIBridge</span>
+                    </div>
                     <div class="menu-upper">
                         <div class="panel-agent">
                             ${avatarMarkup({name, avatarData: agent?.avatarData}, "panel-avatar")}

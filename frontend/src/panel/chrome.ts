@@ -35,8 +35,8 @@ export function titlebarMarkup(title: string, subtitle = "", leftHtml = ""): str
 
 /**
  * 设置标题栏品牌文字（BAB 显示产品名，自定义场景显示场景名），并同步 title 属性。
- * 面板标题栏的品牌左缘锚定主内容左墙（见 style.css「标题栏品牌区」），
- * 超长场景名只在墙内省略号截断，悬停 title 仍能看到全名。
+ * 面板里这个「场景」标签挂在左侧菜单栏顶部（不是主内容页/标题栏左墙），
+ * 超长场景名在菜单栏内省略号截断，悬停 title 仍能看到全名。
  */
 export function paintBrand(brand: HTMLElement | null, label: string): void {
     if (!brand) return;
