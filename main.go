@@ -435,12 +435,14 @@ func runSelector(st *Store, autoAgents bool) error {
 		return app.Dialog.OpenFile().
 			AddFilter("BAB 智能体存档", "*.babpak;*.zip").
 			SetTitle("选择智能体存档").
+			SetDirectory(st.archiveDir()).
 			PromptForSingleSelection()
 	}
 	svc.pickArchives = func() ([]string, error) {
 		d := app.Dialog.OpenFile()
 		d.AddFilter("BAB 智能体存档", "*.babpak;*.zip")
 		d.SetTitle("选择智能体存档（可多选）")
+		d.SetDirectory(st.archiveDir())
 		return d.PromptForMultipleSelection()
 	}
 	svc.pickPackFolder = func() (string, error) {
