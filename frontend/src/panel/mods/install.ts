@@ -78,7 +78,7 @@ export const showModuleInstall = async (
                 ${warns}
                 ${gateWarns}
                 ${!reqs.length && !issues && !warns && !gateWarns && !deps.length ? `<div class="empty-state">没有发现需要检查的依赖。</div>` : ""}
-                <p class="mod-note">装完是“已安装、未启用”。绑定类回 PBAB 页点「绑定」；共享类点「选中」勾选智能体。${deps.length ? "下载依赖时安装按钮会暂停，失败会给出缓存目录，可手动放文件后重试。" : ""}</p>
+                <p class="mod-note">装完是“已安装、未启用”。绑定类回 PBAB 页点「绑定」，共用/共处类点「选中」勾选使用者，门模组点「换选」；随后到该模组的模组页点「启用」才会拉起进程。${deps.length ? "下载依赖时安装按钮会暂停，失败会给出缓存目录，可手动放文件后重试。" : ""}</p>
             </div>
             <div class="ms-foot">
                 <span class="ms-note">${check.ok ? "检查通过，可以安装。" : "有阻塞项，先解决再安装。"}</span>

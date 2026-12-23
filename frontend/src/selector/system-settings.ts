@@ -54,7 +54,7 @@ const settingsInnerMarkup = `
         </div>
         <p class="selector-settings-status" id="bab-autostart-status">读取中…</p>
         <div class="selector-settings-divider"></div>
-        <p class="selector-settings-note">这里是 BAB 整机设置，其它系统设置以后会放在这里；每个智能体自己的设置仍在它控制面板的「设置」里，例如「自启」。</p>
+        <p class="selector-settings-note">这里是 BAB 整机设置；每个智能体自己的设置仍在它控制面板的「设置」里，例如「自启」。</p>
     </div>
 `;
 

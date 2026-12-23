@@ -1,6 +1,5 @@
 // 模组页（动态页）：某个「已绑定」PBAB 自己的信息、配置与日志。
 // 装卸与绑定只发生在 PBAB 页；这一页只服务这个模组本身。
-// 功能区界面待定，先留占位说明，不擅自排版。
 
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, toast} from "../core";
