@@ -1,21 +1,27 @@
 /**
  * 面板窗口等比缩放（2026-12-23 恢复）。
  *
- * 设计基准 = 全屏时的目标排版 1920×1080：
- *   菜单栏 369px + 页内容（聊天等）按宽屏页宽 ~916px + 页下栏（保姆栏）563px。
- * 窗口尺寸变化时不再重排各栏，而是整张画布按
- *   scale = min(窗口宽 / 1920, 窗口高 / 1080)
- * 等比缩放并居中；字号档（--ui-zoom）作为第二因子再乘上去。
- * 主面板禁止拖边改尺寸；全屏（贴顶最大化）时为 1:1。
+ * 设计基准 = 全屏目标图的逻辑版式 1280×720：
+ *   - 逻辑版式沿用标准/宽屏页：菜单栏 131、页内容约 901、保姆栏 200；
+ *   - 全屏物理尺寸 1920×1080 时整体内容放大 1.5 倍（1280×1.5=1920），
+ *     所以菜单栏/保姆栏的物理宽度仍是 196/300，内容字号/头像/控件放大；
+ *   - 页内容逻辑宽约 901（≈宽屏页 916 的同一量级），不再把栏宽撑大。
+ * 窗口物理尺寸变化时整张画布按
+ *   scale = min(窗口宽 / 1920, 窗口高 / 1080) × 1.5
+ * 等比缩放并居中；字号档（--ui-zoom）作为附加因子。
+ * 主面板禁止拖边改尺寸；全屏（贴顶最大化）时为 1920×1080。
  */
-export const PANEL_DESIGN_WIDTH = 1920;
-export const PANEL_DESIGN_HEIGHT = 1080;
+export const PANEL_DESIGN_WIDTH = 1280;
+export const PANEL_DESIGN_HEIGHT = 720;
+export const PANEL_FULLSCREEN_ZOOM = 1.5;
+export const PANEL_FULLSCREEN_WIDTH = 1920;
+export const PANEL_FULLSCREEN_HEIGHT = 1080;
 
 export function panelWindowScale(width: number, height: number): number {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
         return 1;
     }
-    return Math.min(width / PANEL_DESIGN_WIDTH, height / PANEL_DESIGN_HEIGHT);
+    return Math.min(width / PANEL_FULLSCREEN_WIDTH, height / PANEL_FULLSCREEN_HEIGHT);
 }
 
 type ScaleRoot = {style: {setProperty(name: string, value: string): void}};

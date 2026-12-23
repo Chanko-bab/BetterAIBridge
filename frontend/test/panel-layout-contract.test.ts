@@ -29,18 +29,19 @@ const num = (name: string): number => {
 };
 
 describe("菜单栏贴左 / 菜单页向右拉伸", () => {
-    it("面板以全屏 1920×1080 为唯一设计画布，窗口尺寸变化时整张画布等比缩放", () => {
+    it("面板以 1280×720 为逻辑画布，全屏 ×1.5 到 1920×1080，窗口尺寸变化时整张画布等比缩放", () => {
         // 2026-12-23 用户口径：以全屏目标排版为基准，禁止拖边改大小，其它比例从该基准等比缩放。
         expect(css).toContain("html.panel-window");
-        expect(css).toContain("--panel-design-width: 1920px");
-        expect(css).toContain("--panel-design-height: 1080px");
+        expect(css).toContain("--panel-design-width: 1280px");
+        expect(css).toContain("--panel-design-height: 720px");
+        expect(css).toContain("--fullscreen-zoom: 1.5");
         expect(css).toContain("--window-scale");
         expect(shellSrc).toContain("panel-window");
         expect(shellSrc).toContain("installWindowScale");
-        expect(css).toMatch(/html\.panel-window #app\s*\{[^}]*width:\s*var\(--panel-design-width\)[^}]*height:\s*var\(--panel-design-height\)[^}]*transform:\s*scale\(calc\(var\(--window-scale, 1\) \* var\(--ui-zoom, 1\)\)\)/);
-        // 全屏基准：菜单栏 369；聊天页 916 + 栏距 24 + 保姆栏 563（+ 两侧 24 留白）。
-        expect(css).toMatch(/html\.panel-window\s*\{[^}]*--side-width:\s*369px/);
-        expect(css).toMatch(/html\.panel-window \.chat-stage\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) 563px/);
+        expect(css).toMatch(/html\.panel-window #app\s*\{[^}]*width:\s*var\(--panel-design-width\)[^}]*height:\s*var\(--panel-design-height\)[^}]*transform:\s*scale\(calc\(var\(--window-scale, 1\) \* var\(--fullscreen-zoom, 1.5\) \* var\(--ui-zoom, 1\)\)\)/);
+        // 全屏物理栏宽：菜单栏 131×1.5≈196；聊天页吃满（约 1352）；保姆栏 200×1.5=300。
+        expect(css).toMatch(/html\.panel-window\s*\{[^}]*--side-width:\s*131px/);
+        expect(css).toMatch(/html\.panel-window \.chat-stage\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) 200px/);
         expect(css).toMatch(/\.panel-shell\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column/);
         expect(ruleBodies(".panel-body").join("\n")).toMatch(/display:\s*grid/);
         expect(lastRule(".panel-body")).toMatch(/grid-template-columns:\s*var\(--side-width\)\s+minmax\(0,\s*1fr\)/);
@@ -85,7 +86,7 @@ describe("场景标签在菜单栏上，不在菜单页 / 标题栏左墙", () =
         const left = lastRule(".panel-shell > .winbar .winbar-left");
         expect(left).toMatch(/flex:\s*0 0 var\(--side-width\)/);
         expect(left).toMatch(/width:\s*var\(--side-width\)/);
-        expect(left).toMatch(/justify-content:\s*safe center/);
+        expect(left).toMatch(/justify-content:\s*flex-start/);
         expect(left).toMatch(/overflow:\s*visible/);
         const brand = lastRule(".panel-shell > .winbar .winbar-brand");
         expect(brand).toMatch(/white-space:\s*nowrap/);
@@ -158,7 +159,7 @@ describe("统一栏距 token 与两栏结构保持", () => {
     });
 
     it("24px 栏距在 1180 逻辑宽 / 120% 字号下仍不挤爆两栏与两列表单", () => {
-        const design = 1920;
+        const design = 1280;
         const side = num("--side-width");
         const gutter = num("--page-gutter");
         const gap = num("--gap-rail");
@@ -169,7 +170,7 @@ describe("统一栏距 token 与两栏结构保持", () => {
         const chatGrid = ruleBodies(".chat-stage").filter((body) => /grid-template-columns:\s*minmax/.test(body)).pop() || "";
         const chatRail = Number((chatGrid.match(/minmax\(0,\s*1fr\)\s+(\d+)px/) || [])[1]);
         expect(live2dRail).toBe(300);
-        expect(chatRail).toBe(563);
+        expect(chatRail).toBe(200);
         expect(mainInner - gap - live2dRail).toBeGreaterThan(300);
         expect(mainInner - gap - chatRail).toBeGreaterThan(300);
         expect((mainInner - gap) / 2).toBeGreaterThan(300);

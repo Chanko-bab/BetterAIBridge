@@ -3235,17 +3235,23 @@ body[data-theme="dark"] .ctx-menu button:hover:not(:disabled) { background: rgba
 }
 
 /* ==========================================================================
-   2026-12-23 全屏基准等比缩放（用户口径）
+   2026-12-23 全屏目标图基准等比缩放（按目标 P 图纠偏）
    --------------------------------------------------------------------------
-   设计基准 = 全屏（1920×1080）时的目标排版：
-     菜单栏 369px；页内容（聊天页红框）916px；页下栏（保姆栏）563px；栏距/留白 24px。
-   窗口尺寸/比例变化时整张 1920×1080 画布等比缩放并居中，内部不重排、不再拉宽页。
-   面板窗口禁止拖边改尺寸（main.go DisableResize）；全屏 1:1。
+   设计画布 = 1280×720 逻辑版式，全屏 1920×1080 时整体 ×1.5：
+     - 物理栏宽保持：菜单栏 131×1.5≈196；保姆栏 200×1.5=300；聊天页 ~901×1.5≈1352；
+     - 放大的是内容（聊天标题/气泡/按钮、保姆栏标题与正文、头像、菜单字号）；
+     - 侧栏/顶栏内容按目标 P 图单独收小，避免放大到 1.5 后挤爆。
+   窗口物理尺寸变化时：整张 1280×720 画布按
+     min(窗口宽/1920, 窗口高/1080) × 1.5 等比缩放并居中。
+   面板窗口禁止拖边改尺寸（main.go DisableResize）。
    ========================================================================== */
 html.panel-window {
-    --side-width: 369px;
-    --panel-design-width: 1920px;
-    --panel-design-height: 1080px;
+    --side-width: 131px;
+    --gap-rail: 16px;
+    --page-gutter: 16px;
+    --panel-design-width: 1280px;
+    --panel-design-height: 720px;
+    --fullscreen-zoom: 1.5;
     --window-scale: 1;
 }
 html.panel-window,
@@ -3268,29 +3274,72 @@ html.panel-window #app {
     height: var(--panel-design-height);
     margin-left: calc(var(--panel-design-width) / -2);
     margin-top: calc(var(--panel-design-height) / -2);
-    transform: scale(calc(var(--window-scale, 1) * var(--ui-zoom, 1)));
+    transform: scale(calc(var(--window-scale, 1) * var(--fullscreen-zoom, 1.5) * var(--ui-zoom, 1)));
     transform-origin: center center;
 }
-/* 全屏基准里：聊天页 = 916px 页 + 24px 栏距 + 563px 保姆栏（+ 两侧 24px 留白）。 */
+/* 逻辑版式沿用宽屏页比例：聊天页吃满剩余，保姆栏 200 逻辑宽（全屏 300 物理）。 */
 html.panel-window .chat-stage {
-    grid-template-columns: minmax(0, 1fr) 563px;
+    grid-template-columns: minmax(0, 1fr) 200px;
     gap: var(--gap-rail);
 }
 html.panel-window .chat-stage.nanny-collapsed {
-    grid-template-columns: minmax(0, 1fr) 46px;
+    grid-template-columns: minmax(0, 1fr) 31px;
 }
+
+/* ---- 顶栏：保持目标图的薄顶栏，不随页面内容放大 ---- */
+html.panel-window .winbar {
+    height: 25px;
+    flex: 0 0 25px;
+    padding: 0 8px 0 12px;
+    gap: 8px;
+}
+html.panel-window .panel-shell > .winbar .winbar-left {
+    flex: 0 0 var(--side-width);
+    width: var(--side-width);
+    min-width: var(--side-width);
+    justify-content: flex-start;
+    padding-left: 8px;
+    overflow: visible;
+}
+html.panel-window .winbar-brand { font-size: 10px; }
+html.panel-window .winbtn { width: 22px; height: 18px; font-size: 10px; border-radius: 5px; }
+html.panel-window .winlink { font-size: 8px; }
+
+/* ---- 菜单栏：物理宽 196；头像约 106、菜单约 14~15px，对齐目标图 ---- */
+html.panel-window .panel-side {
+    padding: 8px 8px 10px;
+    gap: 8px;
+}
+html.panel-window .panel-avatar {
+    width: 71px;
+    height: 71px;
+    margin-bottom: 7px;
+    font-size: 24px;
+}
+html.panel-window .panel-name { font-size: 11px; }
+html.panel-window .menu-upper { gap: 12px; }
+html.panel-window .menu-middle { margin-top: 9px; padding-top: 8px; gap: 4px; }
+html.panel-window .menu-lower { padding-top: 8px; gap: 2px; }
+html.panel-window .menu-label { font-size: 8px; padding: 0 5px; }
+html.panel-window .nav-item {
+    font-size: 9.5px;
+    padding: 5px 5px;
+    border-radius: 6px;
+}
+html.panel-window .menu-dot { width: 5px; height: 5px; margin-right: 4px; }
+
 /* body 下的浮层不随 #app transform；按同一窗口系数缩放，保持相对大小。 */
 html.panel-window body > .sel-pop {
-    transform: scale(var(--window-scale, 1));
+    transform: scale(calc(var(--window-scale, 1) * var(--fullscreen-zoom, 1.5) * var(--ui-zoom, 1)));
     transform-origin: top right;
 }
 html.panel-window body > .scene-pop {
-    transform: scale(var(--window-scale, 1));
+    transform: scale(calc(var(--window-scale, 1) * var(--fullscreen-zoom, 1.5) * var(--ui-zoom, 1)));
     transform-origin: top left;
 }
 html.panel-window body > .toast {
     transform-origin: bottom right;
 }
 html.panel-window body > .toast.show {
-    transform: scale(var(--window-scale, 1));
+    transform: scale(calc(var(--window-scale, 1) * var(--fullscreen-zoom, 1.5) * var(--ui-zoom, 1)));
 }
