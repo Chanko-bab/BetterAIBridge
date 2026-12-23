@@ -22,7 +22,7 @@ describe("PAGES 顺序与快捷键", () => {
     it("leave 钩子只登记在有轮询/舞台/浮层收尾的页上，且都是合法页签", () => {
         const valid = new Set<PageKey>(PAGES.map(([key]) => key));
         const keys = Object.keys(PAGE_LEAVE) as PageKey[];
-        expect(new Set(keys)).toEqual(new Set<PageKey>(["chat", "live2d", "logs", "settings"]));
+        expect(new Set(keys)).toEqual(new Set<PageKey>(["chat", "live2d", "logs", "settings", "folder"]));
         keys.forEach((key) => expect(valid.has(key)).toBe(true));
         keys.forEach((key) => expect(typeof PAGE_LEAVE[key]).toBe("function"));
     });

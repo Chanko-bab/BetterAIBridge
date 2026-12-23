@@ -10,7 +10,7 @@ import {renderAppearancePage} from "./appearance";
 import {renderLogsPage, stopLogsPoll} from "./logs";
 import {renderRelationsPage} from "./relations";
 import {renderNotesPage} from "./notes";
-import {renderFolderPage} from "./folder";
+import {disposeFolderPage, renderFolderPage} from "./folder";
 import {parkLive2D, renderLive2DPage} from "./live2d";
 import {prefetchLive2D} from "../live2d-stage";
 import type {AgentView, NavTarget, PageKey, RuntimeInfo} from "./types";
@@ -58,6 +58,7 @@ export const PAGE_LEAVE: Partial<Record<PageKey, () => void>> = {
     live2d: parkLive2D,
     logs: stopLogsPoll,
     settings: disposeScenePop,
+    folder: disposeFolderPage,
 };
 
 export function mountAgentPanel(input: AgentMountInput): void {

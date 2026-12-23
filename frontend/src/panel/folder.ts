@@ -51,6 +51,15 @@ export type FolderV2Preview = {
     note?: string;
 };
 
+// 弹层挂在 document.body 上（不能留在页面节点里：.page-in 的 transform/animation
+// 会把 position:fixed 的包含块缩成内容区，导致遮罩只盖住列表那一块）。
+let activeFolderPortal: HTMLElement | null = null;
+let disposeFolderActive: (() => void) | null = null;
+
+export function disposeFolderPage(): void {
+    disposeFolderActive?.();
+}
+
 // ---------------------------------------------------------------------------
 // 后端调用（接口名供 Wails 绑定；未生成时走 Call.ByName 兜底）
 // ---------------------------------------------------------------------------
@@ -336,6 +345,7 @@ function ensureFolderCss(): void {
 // ---------------------------------------------------------------------------
 
 export const renderFolderPage = (ctx: PanelCtx): void => {
+    disposeFolderActive?.();
     const {body, pageActions} = ctx;
     ensureFolderCss();
 
@@ -410,8 +420,7 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
                 <div class="fv2-empty" id="fv-empty" hidden></div>
                 <div class="fv2-error" id="fv-error" hidden></div>
             </section>
-        </div>
-        <div class="fv2-modal-root" id="fv-modal-root"></div>`;
+        </div>`;
 
     const q = <T extends HTMLElement>(selector: string): T => {
         const el = body.querySelector<T>(selector);
@@ -433,7 +442,11 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
     const selbarEl = q<HTMLDivElement>("#fv-selbar");
     const selinfoEl = q<HTMLSpanElement>("#fv-selinfo");
     const trashCountEl = q<HTMLSpanElement>("#fv-trash-count");
-    const modalRoot = q<HTMLDivElement>("#fv-modal-root");
+    const modalRoot = document.createElement("div");
+    modalRoot.className = "fv2-modal-root";
+    modalRoot.id = "fv-modal-root";
+    document.body.appendChild(modalRoot);
+    activeFolderPortal = modalRoot;
 
     const refresh = async (): Promise<void> => {
         await load({fallbackOnError: false});
@@ -1138,6 +1151,15 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
         }
     };
     document.addEventListener("keydown", onDocumentKey);
+
+    disposeFolderActive = () => {
+        if (closeModalFn) closeModalFn();
+        document.removeEventListener("keydown", onDocumentKey);
+        window.clearTimeout(searchTimer);
+        if (modalRoot.isConnected) modalRoot.remove();
+        if (activeFolderPortal === modalRoot) activeFolderPortal = null;
+        disposeFolderActive = null;
+    };
 
     // 首次进入：根目录（或上次位置，失效则自动回退到根）。
     void load({fallbackOnError: true});

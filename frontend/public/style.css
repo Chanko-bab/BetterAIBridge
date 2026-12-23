@@ -1661,8 +1661,10 @@ body[data-theme="dark"] .wizard-error summary { color: #e88; }
     border-radius: 16px;
     background: var(--card);
     font-size: 13px;
-    /* 侧栏文字可以被选中/复制（之前全局 user-select:none，只□b 元素例外，看起来像「点不了」）□*/
-    user-select: text;
+    /* 操作台不是文本阅读区：禁掉整栏选中，避免点按钮/拖控件后整块文字被蓝选；
+       输入框与文本域仍由全局 input/textarea 规则允许选中输入。 */
+    user-select: none;
+    -webkit-user-select: none;
 }
 .l2d-side-head { font-weight: 600; font-size: 14px; margin-bottom: 10px; }
 .l2d-info { display: flex; flex-direction: column; gap: 6px; }
@@ -3196,6 +3198,9 @@ body[data-theme="dark"] .ctx-menu button:hover:not(:disabled) { background: rgba
 
 /* 卡片 / 卡片网格 / 列表：卡片与卡片、卡片网格都走同一个 24px。 */
 .card + .card { margin-top: var(--gap-rail); }
+/* 日志页「模组审计」卡在 #mod-audit-all 包装里，不是前一张卡的直接兄弟；
+   不补这一条会和上一张「功能与桥」卡贴在一起（栏距只剩 0）。 */
+#mod-audit-all > .card { margin-top: var(--gap-rail); }
 .card.mod-section { margin-bottom: 0; }
 .pab-list, .service-grid, .module-list, .detail-stack, .mem-cards,
 .gallery-grid, .mode-grid, .theme-grid, .window-grid, .audit-grid { gap: var(--gap-rail); }
