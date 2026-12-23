@@ -234,7 +234,7 @@ export function CloseLive2DWindow(): $CancellablePromise<void> {
  * sections inside that voice. There is no long-lived system prompt — each call
  * only sees the message it needs. Stage 1 is discarded on purpose; the voice
  * lives in the wording, not as a stored block.
- *
+ * 
  * For an existing persona that only needs the references touched by changed
  * identity fields corrected (e.g. after an archive import renamed the agent),
  * see CorrectPersona in persona_correct.go. That branch edits the old text and
@@ -285,7 +285,7 @@ export function ConversationReply(instance: string, text: string): $CancellableP
 /**
  * CorrectPersona 是保姆「修正人格」分支的对外入口（Wails/前端可绑定）。输入旧
  * 人格、改动清单和模型配置；返回修正稿与报告，不写任何智能体文件。
- *
+ * 
  * 只有输入错误（旧人格为空）才返回 error。模型调用失败或输出不合格时不报错：
  * 结果是 {Persona: 旧人格原文, Status: "fallback", Fallback: true, Warning: ...}。
  */
@@ -734,7 +734,8 @@ export function ImportantMemories(): $CancellablePromise<$models.ImportantMemory
 
 /**
  * InfoContextSettings lists the builtin functions' 信息统筹上下文 include/max
- * settings. Module functions are configured on their module pages, not here.
+ * settings. Module functions are configured on their module pages (same logic),
+ * not in the logs page.
  */
 export function InfoContextSettings(): $CancellablePromise<$models.InfoContextSetting[]> {
     return $Call.ByID(2719955008).then(($result: any) => {
@@ -986,6 +987,17 @@ export function ModuleGates(id: string): $CancellablePromise<$models.GateView[]>
 export function ModuleGateway(): $CancellablePromise<$models.GatewayInfo> {
     return $Call.ByID(3082250632).then(($result: any) => {
         return $$createType68($result);
+    });
+}
+
+/**
+ * ModuleInfoContextSettings lists one module's registered function instances as
+ * 信息统筹上下文 rows for the current agent — same include/max shape and logic
+ * as the builtin rows on the logs page, but scoped to this module's windows.
+ */
+export function ModuleInfoContextSettings(id: string): $CancellablePromise<$models.InfoContextSetting[]> {
+    return $Call.ByID(1035040700, id).then(($result: any) => {
+        return $$createType47($result);
     });
 }
 
@@ -1644,7 +1656,9 @@ export function SetLive2DWindowSize(width: number, height: number): $Cancellable
 }
 
 /**
- * SetModuleEnabled 是第 1 栏的启用开关。门/非绑定类没有模组页，启用即顺带把它跑起来。
+ * SetModuleEnabled 是「启用」开关：让模组接入体系（可绑定/选中/占门、菜单入口
+ * 生效），不代拉进程。要运行进程请另外调用 StartModule（「启动」）。
+ * 停用会先停进程并释放门占用；启用本身不会启动进程。
  */
 export function SetModuleEnabled(id: string, on: boolean): $CancellablePromise<void> {
     return $Call.ByID(1197917347, id, on);
@@ -1655,6 +1669,16 @@ export function SetModuleEnabled(id: string, on: boolean): $CancellablePromise<v
  */
 export function SetModuleFunctionPermission(id: string, instance: string, perm: string, on: boolean): $CancellablePromise<void> {
     return $Call.ByID(1303506573, id, instance, perm, on);
+}
+
+/**
+ * SetModuleInfoContext writes one module window's include/max via the same
+ * InfoStore.SetRule path as builtin context settings: persist, apply now, gray
+ * overflow, never revive old gray rows. The function key must belong to this
+ * module's registered function instances.
+ */
+export function SetModuleInfoContext(id: string, $function: string, include: boolean, max: number): $CancellablePromise<void> {
+    return $Call.ByID(1416242673, id, $function, include, max);
 }
 
 /**

@@ -10,6 +10,7 @@ import {mountModuleConversations} from "./conversations";
 import {mountModuleLog} from "./log";
 import {mountModuleSettings} from "./settings";
 import {mountFunctionArea} from "./functions";
+import {mountModuleContext} from "./context";
 import {buildModulePageHtml} from "./page_layout";
 import type {PanelCtx} from "../shell";
 import type {ModuleCallResult, ModuleSlotView, ModuleView} from "../types";
@@ -29,32 +30,35 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
         toast(String(err));
     }
     const m = modules.find((x) => x.id === moduleId);
-    // 中菜单栏是模组页入口：绑定给我的、或 PBAB 页「选中」里勾了我的（共享类）都能进。
+    // 中菜单栏是模组页入口：绑定给我的、共享类选中勾了我的、或我使用其门的门模组都能进。
     const memberOfTheirs = !!m && (m.members || []).includes(ctx.slug);
-    const usable = !!m && (!!m.boundToMe || memberOfTheirs);
+    const usable = !!m && (!!m.boundToMe || memberOfTheirs || !!m.gateUse);
     if (!m || !usable) {
-        toast("未绑定的 PBAB 没有自己的页，先去 PBAB 页绑定");
+        toast("当前智能体还不能进入这个模组页：绑定/选中/使用该门后，中菜单才会出现入口");
         ctx.navigate("mods");
         return;
     }
 
     ctx.title.textContent = m.name || m.id;
-    ctx.desc.textContent = `v${m.version || "?"} · ${modeText(m)} · ${m.running ? "运行中" : "未运行"}`;
+    const runText = !m.enabled ? "未启用" : m.running ? "已启用 · 运行中" : "已启用 · 未启动";
+    ctx.desc.textContent = `v${m.version || "?"} · ${modeText(m)} · ${runText}`;
 
     const reload = (): Promise<void> => renderModulePage(ctx, moduleId);
-    // 右上角单开关：启用 = 参与体系（未运行会顺手拉起）；停止只留给调试。
+    // 「启用」只管是否接入体系，不拉起进程；进程用单独的「启动」/「停止」。
     ctx.pageActions.innerHTML = `
         <button class="btn ${m.enabled ? "ghost" : "primary"}" id="mod-enable">${m.enabled ? "停用" : "启用"}</button>
-        ${m.running
-            ? `<button class="btn ghost" id="mod-stop">停止进程</button>`
-            : `<button class="btn ghost" id="mod-start">启动进程</button>`}
+        ${m.enabled
+            ? (m.running
+                ? `<button class="btn ghost" id="mod-stop">停止</button>`
+                : `<button class="btn ghost" id="mod-start">启动</button>`)
+            : ""}
         <button class="btn ghost" id="mod-test" title="按 P2 验收脚本调用 health / detail / run">测试调用</button>`;
     ctx.pageActions.querySelector<HTMLButtonElement>("#mod-enable")?.addEventListener("click", async (ev) => {
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;
         try {
             await AppService.SetModuleEnabled(m.id, !m.enabled);
-            toast(!m.enabled ? "已启用" : "已停用");
+            toast(!m.enabled ? "已启用；需要运行请再点“启动”" : "已停用（进程已停）");
             window.dispatchEvent(new CustomEvent("bab:modules-changed"));
             await reload();
         } catch (err) {
@@ -67,7 +71,7 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
         btn.disabled = true;
         try {
             await AppService.StartModule(m.id);
-            toast("PBAB 已启动");
+            toast("已启动");
             window.dispatchEvent(new CustomEvent("bab:modules-changed"));
             await reload();
         } catch (err) {
@@ -80,7 +84,7 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
         btn.disabled = true;
         try {
             await AppService.StopModule(m.id);
-            toast("PBAB 已停止");
+            toast("已停止；仍保持启用");
             window.dispatchEvent(new CustomEvent("bab:modules-changed"));
             await reload();
         } catch (err) {
@@ -163,6 +167,7 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
         });
     });
     await mount("mod-functions", (el) => mountFunctionArea(el, m.id, m, reload));
+    await mount("mod-context", (el) => mountModuleContext(el, m.id));
     await mount("mod-config", (el) => mountModuleSettings(el, m.id, reload));
     await mount("mod-log", (el) => mountModuleLog(el, m.id));
     await mount("mod-conversations", (el) => mountModuleConversations(el, m.id));

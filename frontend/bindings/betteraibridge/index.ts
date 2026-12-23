@@ -95,6 +95,7 @@ export {
     ModuleFunctionsView,
     ModuleLogView,
     ModuleMetricsView,
+    ModuleObject,
     ModuleOption,
     ModuleRequirement,
     ModuleRequires,

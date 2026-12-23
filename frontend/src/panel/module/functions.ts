@@ -58,6 +58,12 @@ const rowHtml = (row: ModuleFunctionRow): string => {
     const rejectedNote = row.status === "rejected"
         ? ` · 已连续被拒 ${row.rejectCount || 0} 次${row.retryAfter ? ` · 冷却到 ${hhmm(row.retryAfter)}` : ""}`
         : "";
+    const objects = (row.objects || []).map((o) => {
+        const bits = [o.display || o.id];
+        if (o.role) bits.push(`角色 ${o.role}`);
+        if (o.hostRef) bits.push(`宿主 ${o.hostRef}`);
+        return `<span class="mem-chip" title="${esc(o.id)}">${esc(bits.join(" · "))}</span>`;
+    }).join("");
     return `<div class="fn-row" data-row="${esc(row.id)}">
         <div class="fn-main">
             ${statusDot(row.status)}
@@ -65,6 +71,7 @@ const rowHtml = (row: ModuleFunctionRow): string => {
                 <div class="fn-name">${esc(row.name || declared.name || local)}
                     <span class="fn-local">${esc(localText)}</span></div>
                 <div class="fn-meta">${esc(statusText(row.status))}${caps ? ` · ${esc(caps)}` : ""}${esc(rejectedNote)}</div>
+                ${objects ? `<div class="fn-objects" data-testid="fn-objects-${esc(row.id)}">对象：${objects}</div>` : ""}
             </div>
         </div>
         <div class="fn-perms">

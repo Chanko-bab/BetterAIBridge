@@ -121,6 +121,11 @@ export type ModuleView = {
     mode: string;
     // class 是四类判别（bound / shared-common / shared-coexist / unbound）。
     class?: string;
+    // isGate 表示声明了门；普通 unbound 不再被当门。gateUse 表示当前智能体使用该门模组；
+    // gateViews 仅门模组填充，供模组页第一栏展示门详情。
+    isGate?: boolean;
+    gateUse?: boolean;
+    gateViews?: GateView[];
     dir: string;
     boundTo?: string;
     boundName?: string;
@@ -203,6 +208,8 @@ export type ModuleFunctionRow = {
     retryAfter?: string;
     permissions: FunctionPermission;
     declared: ModuleFunctionDecl;
+    // 功能实例下注册的对象（初始 + 后补）；显示名/角色/宿主身份由模组声明。
+    objects?: { id: string; display?: string; kind?: string; role?: string; hostRef?: string; attrs?: Record<string, unknown>; manages?: string[] }[];
 };
 
 export type ModuleFunctionsView = { enabled: boolean; instances: ModuleFunctionRow[] | null };

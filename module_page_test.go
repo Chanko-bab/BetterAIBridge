@@ -29,7 +29,7 @@ func TestResolvedPageSlotsDefault(t *testing.T) {
 func TestResolvedPageSlotsDeclaredOrder(t *testing.T) {
 	m := ModuleManifest{Page: []PageSlot{{Slot: "log"}, {Slot: "functions"}, {Slot: "config"}}}
 	got := resolvedPageSlots(m)
-	want := []string{"log", "functions", "config", "binding", "conversations", "actions", "audit", "rpc"}
+	want := []string{"log", "functions", "config", "binding", "context", "conversations", "actions", "audit", "rpc"}
 	if !pageSlotsEqual(got, want) {
 		t.Fatalf("声明顺序应在前、其余按默认补后：%v", got)
 	}

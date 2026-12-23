@@ -111,6 +111,9 @@ func TestStartModuleIdempotent(t *testing.T) {
 	if _, err := st.InstallModuleWith(dir, false, xiao.Slug, nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SetModuleEnabled("en-start", true, xiao.Slug); err != nil {
+		t.Fatal(err)
+	}
 	v1, err := st.StartModule("en-start", xiao.Slug)
 	if err != nil {
 		t.Fatal(err)
@@ -183,6 +186,9 @@ func TestModuleStartInjectsLauncherURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.InstallModuleWith(dir, false, xiao.Slug, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetModuleEnabled("env-demo", true, xiao.Slug); err != nil {
 		t.Fatal(err)
 	}
 	v, err := st.StartModule("env-demo", xiao.Slug)

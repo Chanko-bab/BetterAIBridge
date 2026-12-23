@@ -711,7 +711,8 @@ func (s *AppService) HubEvents(limit int) []map[string]any {
 }
 
 // InfoContextSettings lists the builtin functions' 信息统筹上下文 include/max
-// settings. Module functions are configured on their module pages, not here.
+// settings. Module functions are configured on their module pages (same logic),
+// not in the logs page.
 func (s *AppService) InfoContextSettings() []InfoContextSetting {
 	if s.kernel == nil || s.kernel.info == nil {
 		return nil
@@ -725,6 +726,74 @@ func (s *AppService) SetInfoContext(function string, include bool, max int) erro
 		return fmt.Errorf("内核还没启动")
 	}
 	return s.kernel.info.SetLocalRule(function, include, max)
+}
+
+// moduleContextKey 返回某功能实例在 InfoStore 里用的功能键。模块事件的
+// [功能] 槽是窗口名（moduleWindowLabel），context 规则按 模组名|窗口名 存；
+// 模组名取清单 Name（与 kernel 写入的 Project 一致）。
+func moduleContextKey(inst FunctionInstance) string {
+	return displayFunction(fallback(moduleWindowLabel(inst), inst.Kind))
+}
+
+// ModuleInfoContextSettings lists one module's registered function instances as
+// 信息统筹上下文 rows for the current agent — same include/max shape and logic
+// as the builtin rows on the logs page, but scoped to this module's windows.
+func (s *AppService) ModuleInfoContextSettings(id string) ([]InfoContextSetting, error) {
+	if s.kernel == nil || s.kernel.info == nil {
+		return nil, fmt.Errorf("内核还没启动")
+	}
+	m, err := s.store.getModule(id)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.store.loadFunctionInstances(id)
+	if err != nil {
+		return nil, err
+	}
+	scope := infoModuleName(m.Name)
+	out := make([]InfoContextSetting, 0, len(list))
+	for _, inst := range list {
+		if inst.Status == FunctionRemoved {
+			continue
+		}
+		key := moduleContextKey(inst)
+		rule := s.kernel.info.ruleLocked(scope, key)
+		out = append(out, InfoContextSetting{Function: key, DisplayName: moduleWindowLabel(inst), Include: rule.Include, Max: rule.Max})
+	}
+	return out, nil
+}
+
+// SetModuleInfoContext writes one module window's include/max via the same
+// InfoStore.SetRule path as builtin context settings: persist, apply now, gray
+// overflow, never revive old gray rows. The function key must belong to this
+// module's registered function instances.
+func (s *AppService) SetModuleInfoContext(id, function string, include bool, max int) error {
+	if s.kernel == nil || s.kernel.info == nil {
+		return fmt.Errorf("内核还没启动")
+	}
+	m, err := s.store.getModule(id)
+	if err != nil {
+		return err
+	}
+	list, err := s.store.loadFunctionInstances(id)
+	if err != nil {
+		return err
+	}
+	want := strings.TrimSpace(function)
+	allowed := false
+	for _, inst := range list {
+		if inst.Status == FunctionRemoved {
+			continue
+		}
+		if moduleContextKey(inst) == want {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return fmt.Errorf("这个模组没有注册该功能窗口：%s", want)
+	}
+	return s.kernel.info.SetRule(infoModuleName(m.Name), want, ContextRule{Include: include, Max: max})
 }
 
 // InfoGrayLog returns the gray entries (with rendered lines) in gray order.
@@ -1021,6 +1090,28 @@ func (s *AppService) ListModules() ([]ModuleView, error) {
 			mods[i].BoundName = bound
 		}
 	}
+	// 门模组：当前智能体是否“使用该门”，供中菜单/模组页访问判定；
+	// 同时把门详情放进模组页第一栏。普通 unbound 不参与。
+	for i := range mods {
+		if !mods[i].IsGate {
+			continue
+		}
+		if views, err := s.gateViews(mods[i].ID); err == nil {
+			mods[i].GateViews = views
+		}
+		if mods[i].Enabled && s.slug != "" {
+			for _, name := range gateClaimsOf(mods[i].ModuleManifest) {
+				spec, ok := GateSpecByName(name)
+				if !ok {
+					continue
+				}
+				if spec.Kind == GateMulti || spec.Slot == GatePlaceholder || gateAdopted(s.store.GateAdopters(name), s.slug) {
+					mods[i].GateUse = true
+					break
+				}
+			}
+		}
+	}
 	// 最近一条事件时间：菜单栏状态点用（运行中 + 10 分钟内有过事件 = 亮）。
 	if s.kernel != nil && s.kernel.hub != nil {
 		seen := map[string]bool{}
@@ -1123,7 +1214,12 @@ func (s *AppService) LeaveModule(id string) error {
 }
 
 func (s *AppService) StartModule(id string) (ModuleView, error) {
-	if s.slug == "" {
+	// 门模组是启动器级能力：启动器选择页（没有当前智能体）也能单独“启动”已启用的门模组。
+	allowNoAgent := false
+	if m, err := s.store.getModule(id); err == nil && m.Class() == ClassUnbound && len(m.Gates) > 0 {
+		allowNoAgent = true
+	}
+	if s.slug == "" && !allowNoAgent {
 		return ModuleView{}, fmt.Errorf("当前没有智能体")
 	}
 	v, err := s.store.StartModule(id, s.slug)

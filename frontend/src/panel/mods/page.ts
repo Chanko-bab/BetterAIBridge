@@ -1,13 +1,12 @@
 // PBAB 页：只管装卸与绑定。
 // 模组自己的信息、配置、日志、启停在「模组页」（中菜单栏的入口），不在这里出现。
-// 绑定类走「绑定/换选/解绑」；共享类走「选中」浮层（勾选启动器里的智能体）；非绑定类没有模组页，行内只留信息占位。
+// 绑定类走「绑定/解绑」；共享类走「选中」浮层；门模组走启用/启动/换选，设置与详情在门模组页。
 
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, toast} from "../core";
 import {showModuleInstall} from "./install";
 import {openSelectPopover} from "./select";
 import {openGateSelect} from "./gate_select";
-import {openGateSettings} from "./gate_settings";
 import {renderGateOverview} from "./gate_overview";
 import type {PanelCtx} from "../shell";
 import type {GateView, ModuleCheckView, ModuleView} from "../types";
@@ -22,6 +21,7 @@ const classText = (m: ModuleView): string => {
         case "shared-common": return "共用模组";
         case "shared-coexist": return "共处模组";
         case "unbound":
+            return m.isGate ? "门模组" : "非绑定模组";
         case "gate": return "门模组";
         default: return "未声明";
     }
@@ -33,26 +33,10 @@ const bindText = (m: ModuleView): string => {
         const n = (m.members || []).length;
         return n ? `已选中 ${n} 个` : "未选中";
     }
-    if (cls === "unbound" || cls === "gate") return "未选";
+    if (m.isGate || cls === "gate") return "门模组";
     if (m.boundToMe) return "已绑定";
     if (m.boundTo) return `已绑定「${esc(m.boundName || m.boundTo)}」`;
     return "游离";
-};
-
-// 门模组的「信息」栏（作者/版本/类/绑定方式/注册策略/安装目录），与模组页第一栏同字段。
-const gateInfoRows = (m: ModuleView): Array<[string, string]> => {
-    const mode = (m.mode || "exclusive").toLowerCase();
-    const modeText = mode === "shared" ? "全绑定（共享）" : mode === "service" ? "服务（无绑定）" : "独占绑定";
-    const rows: Array<[string, string]> = [
-        ["作者", m.author?.name || "未知"],
-        ["版本", `v${m.version || "?"}`],
-        ["类", classText(m)],
-        ["绑定方式", modeText],
-        ["注册策略", m.registration === "auto" ? "自动生效" : "等用户批准"],
-        ["安装目录", m.dir || ""],
-    ];
-    if (m.appRequired) rows.push(["要求启动器版本", `${m.appRequired}${m.appOk ? "" : "（不匹配）"}`]);
-    return rows;
 };
 
 export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
@@ -72,27 +56,25 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
         const cls = classOf(m);
         const isBound = cls === "bound" || cls === "";
         const isShared = cls === "shared-common" || cls === "shared-coexist";
-        const isGate = cls === "unbound" || cls === "gate";
+        const isGate = !!m.isGate || cls === "gate";
         const mine = !!m.boundToMe;
         const boundToSomeone = !!m.boundTo;
         const actions = [
             isBound && !boundToSomeone ? `<button class="btn ghost" data-bind="${esc(m.id)}" data-testid="module-bind-${esc(m.id)}">绑定</button>` : "",
             isBound && boundToSomeone ? `<button class="btn ghost" data-unbind="${esc(m.id)}" data-testid="module-unbind-${esc(m.id)}">解绑</button>` : "",
-            // 门/非绑定类没有模组页，就在行内启用/停用：门要启起来才会占用这扇门。
+            // 门模组：启用 = 接入体系并占门；启动 = 真正拉起进程。两者分开。
             isGate ? `<button class="btn ghost" data-enable="${esc(m.id)}" data-enabled="${m.enabled ? "1" : "0"}" data-testid="module-toggle-${esc(m.id)}">${m.enabled ? "停用" : "启用"}</button>` : "",
+            isGate && m.enabled ? (m.running
+                ? `<button class="btn ghost" data-stop="${esc(m.id)}" data-testid="module-stop-${esc(m.id)}">停止</button>`
+                : `<button class="btn ghost" data-start="${esc(m.id)}" data-testid="module-start-${esc(m.id)}">启动</button>`) : "",
             isShared ? `<button class="btn ghost" data-select="${esc(m.id)}" data-members="${esc((m.members || []).join(","))}" data-testid="module-select-${esc(m.id)}">${(m.members || []).length ? "换选" : "选中"}</button>` : "",
             // 门模组：「换选」= 哪些智能体改用这套新机制。
             isGate ? `<button class="btn ghost" data-gate-select="${esc(m.id)}" data-testid="gate-adopt-open-${esc(m.id)}">换选</button>` : "",
-            // 门模组没有模组页，设置以 Popover 挂在行上（字段来自 settings.schema.json）。
-            isGate ? `<button class="btn ghost" data-gate-settings="${esc(m.id)}" data-testid="gate-settings-${esc(m.id)}">设置</button>` : "",
             `<button class="btn ghost danger-text" data-remove="${esc(m.id)}" data-testid="module-uninstall-${esc(m.id)}">卸载</button>`,
         ].filter(Boolean).join("");
-        // 门模组没有模组页；它本来该在模组页第一栏「信息」里的内容，直接摊在这一行。
+        // PBAB 不放门模组设置/详情：设置只在门模组自己的模组页；这里只留状态摘要。
         const gateBody = isGate
-            ? `<p class="pab-unbound-note">门模组没有模组页，也不进中菜单栏。它把启动器的某处能力接过去；点「换选」决定哪些智能体走它。</p>
-               <dl class="mod-info pab-inline-info" data-testid="gate-info-${esc(m.id)}">
-                   ${gateInfoRows(m).map(([k, v]) => `<div class="mod-info-row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}
-               </dl>
+            ? `<p class="pab-unbound-note">门模组：启用后按采用者/全员在中菜单出现入口；点进模组页看门详情与设置。PBAB 只管启用、启动、换选与卸载。</p>
                <span class="pab-unbound-gate" data-gate-badge="${esc(m.id)}">门：加载中…</span>`
             : "";
         // 不按行跳页：误触概率高，且只有绑定/共用/共处模组有模组页。
@@ -176,7 +158,22 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
         const want = btn.dataset.enabled !== "1";
         run(btn, async () => {
             await AppService.SetModuleEnabled(id, want);
-            toast(want ? "已启用" : "已停用");
+            toast(want ? "已启用（未启动）；需要运行请点“启动”" : "已停用（进程已停）");
+        });
+    });
+    // 门模组：启动只拉进程；停止只停进程，仍保持启用。
+    ctx.body.querySelectorAll<HTMLButtonElement>("[data-start]").forEach((btn) => {
+        const id = btn.dataset.start || "";
+        run(btn, async () => {
+            await AppService.StartModule(id);
+            toast("已启动");
+        });
+    });
+    ctx.body.querySelectorAll<HTMLButtonElement>("[data-stop]").forEach((btn) => {
+        const id = btn.dataset.stop || "";
+        run(btn, async () => {
+            await AppService.StopModule(id);
+            toast("已停止；仍保持启用");
         });
     });
     ctx.body.querySelectorAll<HTMLButtonElement>("[data-unbind]").forEach((btn) => {
@@ -193,15 +190,6 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
             const m = modules.find((x) => x.id === (btn.dataset.gateSelect || ""));
             if (!m) return;
             void openGateSelect(btn, m, () => void reload());
-        });
-    });
-    // 门模组：行内「设置」浮层。
-    ctx.body.querySelectorAll<HTMLButtonElement>("[data-gate-settings]").forEach((btn) => {
-        btn.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            const m = modules.find((x) => x.id === (btn.dataset.gateSettings || ""));
-            if (!m) return;
-            void openGateSettings(btn, m, () => void reload());
         });
     });
     // 门 badge：异步补「门：tts · 全员默认 / 已选 N 个」。

@@ -177,6 +177,20 @@ func (s *Store) deliverModuleEvent(m ModuleManifest, inst FunctionInstance, b Mo
 	}
 	window := moduleWindowLabel(inst)
 	s.appendModuleEventRecord(m, id, req, actor, plan.Recipients)
+	objectID := strings.TrimSpace(req.Object)
+	objectDisplay, objectRole := "", ""
+	if o, ok := resolveModuleObject(inst, objectID); ok {
+		objectID = o.ID
+		objectDisplay = o.Display
+		if objectDisplay == "" {
+			objectDisplay = o.ID
+		}
+		objectRole = o.Role
+	}
+	aggObject := objectID
+	if objectDisplay != "" {
+		aggObject = objectDisplay
+	}
 
 	out := map[string]any{"ok": true, "id": id}
 	delivered := make([]string, 0, len(plan.Recipients))
@@ -186,7 +200,7 @@ func (s *Store) deliverModuleEvent(m ModuleManifest, inst FunctionInstance, b Mo
 		// 没记内核主人（老调用/单测直连）时按"本机就是唯一收件人"处理；正式启动总会记。
 		toKernel := s.KernelURL() != "" && ((local != "" && rcpt == local) || local == "")
 		if !toKernel {
-			if err := s.queueAgentEventRef(rcpt, m, id, function, req.Object); err != nil {
+			if err := s.queueAgentEventRef(rcpt, m, id, function, aggObject); err != nil {
 				s.logModuleEvent(m.ID, "REJECT", fmt.Sprintf("收件箱写入失败 %s：%v", rcpt, err))
 				continue
 			}
@@ -194,21 +208,23 @@ func (s *Store) deliverModuleEvent(m ModuleManifest, inst FunctionInstance, b Mo
 			continue
 		}
 		payload := kernelEventPayload{
-			Project:      m.Name,
-			Function:     window,
-			FunctionKind: function,
-			Actor:        actor,
-			Text:         strings.TrimSpace(req.Text),
-			Intent:       strings.TrimSpace(req.Intent),
-			References:   append(append([]string{}, req.Refs...), req.Mentions...),
-			Visibility:   visibility,
-			Importance:   importance,
-			Summary:      req.Summary,
-			Source:       "pbab:" + m.ID,
-			Memory:       perm.Memory,
-			Emotion:      perm.Emotion,
-			Object:       strings.TrimSpace(req.Object),
-			Member:       strings.TrimSpace(req.Member),
+			Project:       m.Name,
+			Function:      window,
+			FunctionKind:  function,
+			Actor:         actor,
+			Text:          strings.TrimSpace(req.Text),
+			Intent:        strings.TrimSpace(req.Intent),
+			References:    append(append([]string{}, req.Refs...), req.Mentions...),
+			Visibility:    visibility,
+			Importance:    importance,
+			Summary:       req.Summary,
+			Source:        "pbab:" + m.ID,
+			Memory:        perm.Memory,
+			Emotion:       perm.Emotion,
+			Object:        objectID,
+			Member:        strings.TrimSpace(req.Member),
+			ObjectDisplay: objectDisplay,
+			ObjectRole:    objectRole,
 		}
 		kout, err := s.postKernelEvent(payload)
 		if err != nil {

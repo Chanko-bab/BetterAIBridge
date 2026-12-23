@@ -137,6 +137,10 @@ func TestModuleDataDirCreatedOnStart(t *testing.T) {
 	if err := st.SetModuleMembers("shared-demo", []string{slug}); err != nil {
 		t.Fatal(err)
 	}
+	// 启用只接体系，不拉进程；启动是单独动作。
+	if err := st.SetModuleEnabled("shared-demo", true, slug); err != nil {
+		t.Fatal(err)
+	}
 	view, err := st.StartModule("shared-demo", slug)
 	if err != nil {
 		t.Fatal(err)

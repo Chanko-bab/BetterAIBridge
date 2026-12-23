@@ -15,9 +15,15 @@ import (
 // auto → 直接生效），不替模组决定名字以外的任何东西。
 
 type registerSuggestion struct {
-	Kind  string `json:"kind"`
-	Local string `json:"local"`
-	Name  string `json:"name"`
+	Kind         string           `json:"kind"`
+	Local        string           `json:"local"`
+	Name         string           `json:"name"`
+	Description  string           `json:"description,omitempty"`
+	AgentPrompt  string           `json:"agentPrompt,omitempty"`
+	Endpoint     string           `json:"endpoint,omitempty"`
+	Capabilities []string         `json:"capabilities,omitempty"`
+	Aggregate    *AggregatePolicy `json:"aggregate,omitempty"`
+	Objects      []ModuleObject   `json:"objects,omitempty"`
 }
 
 // applyRegisterSuggestions 解析 run 响应里的 register 数组并逐条注册。
@@ -40,16 +46,25 @@ func (s *Store) applyRegisterSuggestions(moduleID string, out map[string]any) []
 		if !ok {
 			continue
 		}
-		sug := registerSuggestion{
-			Kind:  strings.TrimSpace(asString(m["kind"])),
-			Local: strings.TrimSpace(asString(m["local"])),
-			Name:  strings.TrimSpace(asString(m["name"])),
-		}
+		// 先按旧三字段解析；若带完整声明/objects，则走动态注册（可后补新 kind）。
+		rawItem, _ := json.Marshal(m)
+		var sug registerSuggestion
+		_ = json.Unmarshal(rawItem, &sug)
+		sug.Kind = strings.TrimSpace(sug.Kind)
+		sug.Local = strings.TrimSpace(sug.Local)
+		sug.Name = strings.TrimSpace(sug.Name)
 		if sug.Kind == "" || sug.Local == "" {
 			s.logModuleEvent(moduleID, "REJECT", "register 建议缺 kind/local")
 			continue
 		}
-		inst, err := s.RegisterFunction(moduleID, sug.Kind, sug.Local, sug.Name)
+		var inst FunctionInstance
+		var err error
+		extra := sug.Description != "" || sug.AgentPrompt != "" || sug.Endpoint != "" || len(sug.Capabilities) > 0 || sug.Aggregate != nil || len(sug.Objects) > 0
+		if extra {
+			inst, err = s.RegisterFunctionDynamic(moduleID, ModuleFunction{Key: sug.Kind, Name: sug.Name, Description: sug.Description, AgentPrompt: sug.AgentPrompt, Endpoint: sug.Endpoint, Capabilities: sug.Capabilities, Aggregate: sug.Aggregate, Objects: sug.Objects}, sug.Local, sug.Name, sug.Objects)
+		} else {
+			inst, err = s.RegisterFunction(moduleID, sug.Kind, sug.Local, sug.Name)
+		}
 		if err != nil {
 			s.logModuleEvent(moduleID, "REJECT", "register 失败："+err.Error())
 			continue

@@ -4,7 +4,7 @@ import {esc} from "../core";
 import type {ModuleSlotView, ModuleView} from "../types";
 
 export const defaultPageSlots = [
-    "binding", "functions", "config", "log", "conversations", "actions", "audit", "rpc",
+    "binding", "functions", "context", "config", "log", "conversations", "actions", "audit", "rpc",
 ];
 
 const legacyHidden = new Set(["identity"]);
@@ -44,6 +44,7 @@ export interface PageSection {
 }
 
 const clsText = (m: ModuleView): string => {
+    if (m.isGate) return "门类";
     switch ((m.class || "").toLowerCase()) {
         case "bound": return "绑定类";
         case "shared-common": return "共用类";
@@ -66,13 +67,20 @@ export const identityHtml = (m: ModuleView): string => {
         ["作者", m.author?.name || "未知"],
         ["版本", `v${m.version || "?"}`],
         ["类", clsText(m)],
-        ["绑定方式", modeText(m)],
+    ["绑定方式", modeText(m)],
         ["注册策略", m.registration === "auto" ? "自动生效" : "等用户批准"],
         ["安装目录", m.dir || ""],
     ];
     if (m.appRequired) rows.push(["要求启动器版本", `${m.appRequired}${m.appOk ? "" : "（不匹配）"}`]);
     if (m.port) rows.push(["端口", String(m.port)]);
     if (m.running && m.pid) rows.push(["进程", `PID ${m.pid}`]);
+    for (const g of m.gateViews || []) {
+        const kind = g.kind === "multi" ? "多实现（当前单占有人）" : "单人独占";
+        const slot = g.slot === "placeholder" ? "占位门" : "系统门";
+        const owner = g.occupied ? `${g.owner || "?"}${g.ownerRunning ? "（运行中）" : "（未运行）"}` : "未占用";
+        const adopted = g.adopted && g.adopted.length ? g.adopted.join("、") : (g.slot === "placeholder" || g.kind === "multi" ? "全员（当前语义）" : "全员默认");
+        rows.push([`门 ${g.name}`, `${kind} · ${slot} · 占用：${owner} · 采用者：${adopted}`]);
+    }
     return `
         <div class="card mod-section" data-testid="slot-binding">
             <h3 class="card-title">信息</h3>
@@ -129,8 +137,9 @@ export const buildModulePageHtml = (
             sections.push({id: "binding", html: identityHtml(m)});
             continue;
         }
-        if (slot === "functions" || slot === "config" || slot === "log"
+        if (slot === "functions" || slot === "context" || slot === "config" || slot === "log"
             || slot === "conversations" || slot === "actions" || slot === "audit") {
+            if ((slot === "functions" || slot === "context") && m.isGate) continue; // 门模组不注册功能/对象，也没有功能上下文
             sections.push({id: slot, html: `<section id="mod-${slot}" data-testid="slot-${slot}"></section>`});
             continue;
         }

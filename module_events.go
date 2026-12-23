@@ -30,6 +30,10 @@ type moduleEventRequest struct {
 	Importance int      `json:"importance,omitempty"`
 	Summary    string   `json:"summary,omitempty"`
 	Actor      string   `json:"actor,omitempty"`
+	// ObjectDisplay/ObjectRole 是网关按功能实例注册对象解析出的显示名/角色；
+	// Object 仍是稳定对象 id（未注册时保留原值兜底）。
+	ObjectDisplay string `json:"objectDisplay,omitempty"`
+	ObjectRole    string `json:"objectRole,omitempty"`
 }
 
 // kernelEventPayload 是启动器 → 内核 /v1/modules/event 的请求体（字段已补齐）。
@@ -49,10 +53,12 @@ type kernelEventPayload struct {
 	Memory  bool `json:"memory,omitempty"`
 	Emotion bool `json:"emotion,omitempty"`
 	// P4 位置/对象（内核暂未读，先带上，避免以后再加一条通道）。
-	Object   string   `json:"object,omitempty"`
-	Member   string   `json:"member,omitempty"`
-	Mentions []string `json:"mentions,omitempty"`
-	ReplyTo  string   `json:"replyTo,omitempty"`
+	Object        string   `json:"object,omitempty"`
+	Member        string   `json:"member,omitempty"`
+	Mentions      []string `json:"mentions,omitempty"`
+	ReplyTo       string   `json:"replyTo,omitempty"`
+	ObjectDisplay string   `json:"objectDisplay,omitempty"`
+	ObjectRole    string   `json:"objectRole,omitempty"`
 }
 
 // moduleWindowLabel is the [功能] slot for one module conversation instance.
@@ -306,7 +312,14 @@ func (s *Store) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 				memberForBatch = delivered[0]
 			}
 		}
-		s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance, memberForBatch, replyTo, moduleWindowLabel(inst), strings.TrimSpace(req.Object))
+		aggObject := strings.TrimSpace(req.Object)
+		if o, ok := resolveModuleObject(inst, aggObject); ok {
+			aggObject = o.Display
+			if aggObject == "" {
+				aggObject = o.ID
+			}
+		}
+		s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance, memberForBatch, replyTo, moduleWindowLabel(inst), aggObject)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

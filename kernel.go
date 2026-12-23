@@ -1599,8 +1599,10 @@ type moduleEventBody struct {
 	Emotion bool `json:"emotion,omitempty"`
 	// Object is the person in the conversation window ([对象]); it belongs to
 	// that [功能] window and must not be flattened into a generic role label.
-	Object string `json:"object,omitempty"`
-	Member string `json:"member,omitempty"`
+	Object        string `json:"object,omitempty"`
+	Member        string `json:"member,omitempty"`
+	ObjectDisplay string `json:"objectDisplay,omitempty"`
+	ObjectRole    string `json:"objectRole,omitempty"`
 }
 
 // handleModuleEvent 写一条来自 PBAB 的事件。鉴权与准入在启动器网关做过了，
@@ -1651,7 +1653,9 @@ func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	object := strings.TrimSpace(body.Object)
 	actorLabel := actor
-	if object != "" && actor != ActorAgent && actor != ActorResult {
+	if strings.TrimSpace(body.ObjectDisplay) != "" && actor != ActorAgent && actor != ActorResult {
+		actorLabel = strings.TrimSpace(body.ObjectDisplay)
+	} else if object != "" && actor != ActorAgent && actor != ActorResult {
 		actorLabel = object
 	}
 	importance := body.Importance
@@ -1680,6 +1684,8 @@ func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 		Memory:     memory,
 		Summary:    strings.TrimSpace(body.Summary),
 		Source:     source,
+		ObjectID:   object,
+		ObjectRole: strings.TrimSpace(body.ObjectRole),
 	})
 	if !hubOK {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "写信息统筹失败"})
@@ -1722,16 +1728,19 @@ type moduleReplyEvent struct {
 
 // moduleReplyBody 是 /v1/modules/reply 的请求：一批事件 + 功能说明/提示词。
 type moduleReplyBody struct {
-	Project      string             `json:"project"`
-	Function     string             `json:"function"`
-	Window       string             `json:"window,omitempty"`
-	Capabilities []string           `json:"capabilities,omitempty"`
-	Instance     string             `json:"instance"`
-	Member       string             `json:"member,omitempty"` // P4-2：这一批的收件成员（共用/共处）
-	Description  string             `json:"description,omitempty"`
-	Prompt       string             `json:"prompt,omitempty"`
-	Source       string             `json:"source,omitempty"`
-	Events       []moduleReplyEvent `json:"events"`
+	Project      string   `json:"project"`
+	Function     string   `json:"function"`
+	Window       string   `json:"window,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Instance     string   `json:"instance"`
+	Member       string   `json:"member,omitempty"` // P4-2：这一批的收件成员（共用/共处）
+	Description  string   `json:"description,omitempty"`
+	Prompt       string   `json:"prompt,omitempty"`
+	// Identity 是模组注册对象生成的身份/角色层（自己、管理号、当前对象等）；
+	// 只进模组回复的 system，不属于宿主关系卡。
+	Identity string             `json:"identity,omitempty"`
+	Source   string             `json:"source,omitempty"`
+	Events   []moduleReplyEvent `json:"events"`
 }
 
 // moduleReplySystem 把「你正在哪个窗口、这里刚收到什么」拼进系统提示。
@@ -1842,6 +1851,9 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 	turn := agentTurnContext{CurrentTargetID: currentTargetID, Causes: []turnTrigger{cause}}
 	system := agentSystemBase(persona)
 	system = moduleReplySystem(system, project, window, body.Description, body.Prompt, body.Events)
+	if identity := strings.TrimSpace(body.Identity); identity != "" {
+		system += "\n\n# 你在模组里的身份\n" + identity
+	}
 	if k.info != nil {
 		if contextText, n := k.info.ContextText(agent); n > 0 && strings.TrimSpace(contextText) != "" {
 			system += "\n\n# 你的感知\n" + contextText

@@ -14,6 +14,89 @@ import (
 
 type ModuleClass string
 
+// ModuleObject 是功能窗口里的一个稳定对象（人、账号、智能体自己等）。
+// id 是模组内稳定引用；display 是给智能体/界面看的名字；hostRef 把模组侧身份
+// 映射回宿主身份（user:owner / agent:<slug> / member:<slug>）；role/attrs 由
+// 具体模组解释（如 QQ 管理号、群成员、联系人）。关系卡仍只由宿主维护。
+type ModuleObject struct {
+	ID      string         `json:"id"`
+	Display string         `json:"display,omitempty"`
+	Kind    string         `json:"kind,omitempty"`
+	Role    string         `json:"role,omitempty"`
+	HostRef string         `json:"hostRef,omitempty"`
+	Attrs   map[string]any `json:"attrs,omitempty"`
+	Manages []string       `json:"manages,omitempty"`
+}
+
+// normalizeModuleObjects 清理对象列表：去空 id、去重、补默认显示/类型。
+func normalizeModuleObjects(list []ModuleObject) []ModuleObject {
+	out := make([]ModuleObject, 0, len(list))
+	seen := map[string]bool{}
+	for _, o := range list {
+		o.ID = strings.TrimSpace(o.ID)
+		if o.ID == "" || seen[o.ID] {
+			continue
+		}
+		seen[o.ID] = true
+		o.Display = strings.TrimSpace(o.Display)
+		if o.Display == "" {
+			o.Display = o.ID
+		}
+		o.Kind = strings.TrimSpace(o.Kind)
+		if o.Kind == "" {
+			o.Kind = "object"
+		}
+		o.Role = strings.TrimSpace(o.Role)
+		o.HostRef = strings.TrimSpace(o.HostRef)
+		if len(o.Manages) > 0 {
+			cleaned := make([]string, 0, len(o.Manages))
+			for _, m := range o.Manages {
+				if m = strings.TrimSpace(m); m != "" {
+					cleaned = append(cleaned, m)
+				}
+			}
+			o.Manages = cleaned
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// mergeModuleObjects 把 incoming 按 id upsert 到 base；不改 base 的其它对象。
+func mergeModuleObjects(base, incoming []ModuleObject) []ModuleObject {
+	out := append([]ModuleObject(nil), normalizeModuleObjects(base)...)
+	for _, o := range normalizeModuleObjects(incoming) {
+		found := false
+		for i := range out {
+			if out[i].ID != o.ID {
+				continue
+			}
+			out[i] = o
+			found = true
+			break
+		}
+		if !found {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// removeModuleObjects 从 base 删除给定 id。
+func removeModuleObjects(base []ModuleObject, ids []string) []ModuleObject {
+	drop := map[string]bool{}
+	for _, id := range ids {
+		drop[strings.TrimSpace(id)] = true
+	}
+	out := make([]ModuleObject, 0, len(base))
+	for _, o := range base {
+		if !drop[o.ID] {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 const (
 	ClassBound         ModuleClass = "bound"          // 绑定：一个主人
 	ClassSharedCommon  ModuleClass = "shared-common"  // 共用：多成员、互不知道

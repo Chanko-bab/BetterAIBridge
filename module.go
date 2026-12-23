@@ -69,6 +69,9 @@ type ModuleFunction struct {
 	Capabilities []string `json:"capabilities,omitempty"`
 	// Aggregate 是该类型默认的聚合参数（实例可覆盖）。
 	Aggregate *AggregatePolicy `json:"aggregate,omitempty"`
+	// Objects 是该功能下的初始对象（可运行时再补）：稳定 id、显示名、类型/角色、
+	// 宿主身份映射与模组自定义属性。门模组不声明功能，因此也不声明对象。
+	Objects []ModuleObject `json:"objects,omitempty"`
 }
 
 // AggregatePolicy 是聚合窗口的默认值：静默窗口 + 单批上限。
@@ -91,7 +94,7 @@ type PageSlot struct {
 }
 
 // defaultPageSlots 是内置栏的固定默认顺序；第 1 栏 identity 不在此列，由启动器渲染。
-var defaultPageSlots = []string{"binding", "functions", "config", "log", "conversations", "actions", "audit", "rpc"}
+var defaultPageSlots = []string{"binding", "functions", "context", "config", "log", "conversations", "actions", "audit", "rpc"}
 
 // pageSlotKnown 判断 slot 是否是内置栏；view-* 由视图声明单独判断。
 func pageSlotKnown(slot string) bool {
@@ -240,19 +243,26 @@ func (m ModuleManifest) Mode() string {
 
 type ModuleView struct {
 	ModuleManifest
-	Mode        string   `json:"mode"`
-	Class       string   `json:"class"`
-	Dir         string   `json:"dir"`
-	BoundTo     string   `json:"boundTo,omitempty"`
-	BoundName   string   `json:"boundName,omitempty"`
-	BoundToMe   bool     `json:"boundToMe,omitempty"`
-	Enabled     bool     `json:"enabled,omitempty"`
-	Members     []string `json:"members,omitempty"`
-	Presence    []string `json:"presence,omitempty"`
-	Running     bool     `json:"running"`
-	PID         int      `json:"pid,omitempty"`
-	AppRequired string   `json:"appRequired,omitempty"`
-	AppOK       bool     `json:"appOk"`
+	Mode  string `json:"mode"`
+	Class string `json:"class"`
+	// IsGate 表示这个包声明了门（gates/provides）；普通 unbound 不算门。
+	IsGate bool `json:"isGate,omitempty"`
+	// GateUse 表示当前智能体“使用该门模组”：single+system 看 adopters，
+	// placeholder/multi 当前全员；仅门模组且已启用时由 AppService 计算。
+	GateUse bool `json:"gateUse,omitempty"`
+	// GateViews 仅门模组填充：门名/类型/占用/采用者，模组页第一栏展示。
+	GateViews   []GateView `json:"gateViews,omitempty"`
+	Dir         string     `json:"dir"`
+	BoundTo     string     `json:"boundTo,omitempty"`
+	BoundName   string     `json:"boundName,omitempty"`
+	BoundToMe   bool       `json:"boundToMe,omitempty"`
+	Enabled     bool       `json:"enabled,omitempty"`
+	Members     []string   `json:"members,omitempty"`
+	Presence    []string   `json:"presence,omitempty"`
+	Running     bool       `json:"running"`
+	PID         int        `json:"pid,omitempty"`
+	AppRequired string     `json:"appRequired,omitempty"`
+	AppOK       bool       `json:"appOk"`
 	// LastEventAt 是该模组最近一条信息统筹事件的时间（RFC3339），没有就是空。
 	// 菜单栏用它决定状态点亮不亮：运行中且 10 分钟内有事件才算“亮”。
 	LastEventAt string `json:"lastEventAt,omitempty"`
@@ -418,6 +428,7 @@ func (s *Store) ListModules() ([]ModuleView, error) {
 			continue
 		}
 		view := ModuleView{ModuleManifest: m, Mode: m.Mode(), Class: string(m.Class()), Dir: dir, BoundTo: bindings[m.ID].Agent, Enabled: bindings[m.ID].Enabled, Members: bindings[m.ID].Members}
+		view.IsGate = len(gateClaimsOf(m)) > 0
 		if m.Class() == ClassSharedCoexist {
 			view.Presence = s.readPresence(m.ID, bindings[m.ID].Members)
 		}
@@ -845,27 +856,34 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 	if err != nil {
 		return ModuleView{}, err
 	}
+	bind := s.loadBindings()[id]
+	if !bind.Enabled {
+		return ModuleView{}, errors.New("模组还没启用：先在 PBAB 页启用，再按“启动”拉起进程")
+	}
 	switch m.Class() {
 	case ClassBound:
-		if err := s.BindModule(id, slug); err != nil {
-			return ModuleView{}, err
+		if strings.TrimSpace(bind.Agent) == "" {
+			return ModuleView{}, errors.New("绑定类要先在 PBAB 页绑定一个智能体，再启动")
+		}
+		if strings.TrimSpace(slug) != "" && bind.Agent != slug {
+			return ModuleView{}, fmt.Errorf("「%s」绑定给 %s，不能在 %s 下启动；绑定请在 PBAB 页改", m.Name, bind.Agent, slug)
 		}
 	case ClassSharedCommon, ClassSharedCoexist:
 		if slug == "" {
-			return ModuleView{}, errors.New("共享类要先在 PBAB 页选中智能体再启动")
+			return ModuleView{}, errors.New("共享类要由被选中的成员启动；先在 PBAB 页选中智能体")
 		}
-		members := s.loadBindings()[id].Members
+		members := bind.Members
 		if !containsSlug(members, slug) {
-			return ModuleView{}, fmt.Errorf("「%s」没被选中给 %s，先在 PBAB 页勾选", m.Name, slug)
+			return ModuleView{}, fmt.Errorf("「%s」没被选中给 %s，先在 PBAB 页勾选再启动", m.Name, slug)
 		}
 	case ClassUnbound:
-		// 声明了门的非绑定类（门模组）必须能跑，否则没人接门调用；纯登记类仍不启动。
+		// 声明了门的非绑定类（门模组）必须能跑；纯登记类仍不启动。
 		if len(m.Gates) == 0 {
 			return ModuleView{}, errors.New("非绑定类不启动进程，只登记到能力页")
 		}
 	}
 	if pid, ok := s.moduleRunningPID(m.ID); ok {
-		return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id].Agent, Enabled: s.loadBindings()[id].Enabled, Running: true, PID: pid}, nil
+		return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: bind.Agent, Enabled: bind.Enabled, Running: true, PID: pid}, nil
 	}
 	if check := checkModuleDir(s.ModuleDir(m.ID)); !check.OK {
 		return ModuleView{}, fmt.Errorf("模组不能启动：%s", check.summary())

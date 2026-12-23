@@ -132,6 +132,12 @@ func TestStartStopModule(t *testing.T) {
 	if _, err := st.InstallModule(dir, false); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.BindModule("demo-run", slug); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetModuleEnabled("demo-run", true, slug); err != nil {
+		t.Fatal(err)
+	}
 	view, err := st.StartModule("demo-run", slug)
 	if err != nil {
 		t.Fatal(err)

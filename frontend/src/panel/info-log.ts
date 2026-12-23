@@ -21,10 +21,10 @@ export const normalizeMaxInput = (raw: string): {ok: true; max: number} | {ok: f
     return {ok: true, max};
 };
 
-export const renderContextRowsHtml = (settings: InfoContextSettingView[]): string => {
+export const renderContextRowsHtml = (settings: InfoContextSettingView[], emptyText = "没有可设置的内置功能（内核可能尚未启动）。"): string => {
     const rows = Array.isArray(settings) ? settings : [];
     if (!rows.length) {
-        return `<p class="muted">没有可设置的内置功能（内核可能尚未启动）。</p>`;
+        return `<p class="muted">${esc(emptyText)}</p>`;
     }
     return rows.map((s, i) => {
         const name = s.displayName || s.function || "";

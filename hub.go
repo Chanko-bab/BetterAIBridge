@@ -157,6 +157,9 @@ type HubEvent struct {
 	// means hubCooldownWindow; it is not persisted.
 	Cool   time.Duration `json:"-"`
 	Source string        `json:"source,omitempty"`
+	// ObjectID/ObjectRole 是模组功能注册对象后的稳定引用与角色（显示名仍走 Actor 槽）。
+	ObjectID   string `json:"objectId,omitempty"`
+	ObjectRole string `json:"objectRole,omitempty"`
 	// Format 2 marks the four-slot information-hub line with a single
 	// [YYYY-MM-DD HH:MM] timestamp and the BAB-or-scene/module-ID module slot. Rows
 	// without it are legacy five-slot rows and keep rendering the old way.

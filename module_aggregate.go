@@ -272,6 +272,9 @@ func (s *Store) callModuleReply(b *aggBatch, events []aggEvent) (string, string,
 	if b.key.Member != "" {
 		body["member"] = b.key.Member
 	}
+	if identity := s.instanceIdentityBlock(b.key.Module, b.key.Instance); identity != "" {
+		body["identity"] = identity
+	}
 	raw, _ := json.Marshal(body)
 	target := strings.TrimSuffix(s.KernelURL(), "/") + "/v1/modules/reply"
 	req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(raw))

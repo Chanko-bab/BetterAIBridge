@@ -51,9 +51,15 @@ func (s *Store) gatewayMux() *http.ServeMux {
 			return
 		}
 		var req struct {
-			Kind  string `json:"kind"`
-			Local string `json:"local"`
-			Name  string `json:"name"`
+			Kind         string           `json:"kind"`
+			Local        string           `json:"local"`
+			Name         string           `json:"name"`
+			Description  string           `json:"description,omitempty"`
+			AgentPrompt  string           `json:"agentPrompt,omitempty"`
+			Endpoint     string           `json:"endpoint,omitempty"`
+			Capabilities []string         `json:"capabilities,omitempty"`
+			Aggregate    *AggregatePolicy `json:"aggregate,omitempty"`
+			Objects      []ModuleObject   `json:"objects,omitempty"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是 JSON"})
@@ -64,7 +70,34 @@ func (s *Store) gatewayMux() *http.ServeMux {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺少 " + moduleHeader})
 			return
 		}
-		inst, err := s.RegisterFunction(id, req.Kind, req.Local, req.Name)
+		decl := ModuleFunction{Key: req.Kind, Name: req.Name, Description: req.Description, AgentPrompt: req.AgentPrompt, Endpoint: req.Endpoint, Capabilities: req.Capabilities, Aggregate: req.Aggregate, Objects: req.Objects}
+		inst, err := s.RegisterFunctionDynamic(id, decl, req.Local, req.Name, req.Objects)
+		if err != nil {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, inst)
+	})
+	mux.HandleFunc("/v1/functions/objects", func(w http.ResponseWriter, r *http.Request) {
+		if !s.gatewayAuth(w, r) {
+			return
+		}
+		var req struct {
+			Instance string         `json:"instance"`
+			Add      []ModuleObject `json:"add,omitempty"`
+			Update   []ModuleObject `json:"update,omitempty"`
+			Remove   []string       `json:"remove,omitempty"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是 JSON"})
+			return
+		}
+		id := strings.TrimSpace(r.Header.Get(moduleHeader))
+		if id == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "缺少 " + moduleHeader})
+			return
+		}
+		inst, err := s.UpdateFunctionObjects(id, strings.TrimSpace(req.Instance), req.Add, req.Update, req.Remove)
 		if err != nil {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
 			return

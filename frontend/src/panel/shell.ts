@@ -223,8 +223,8 @@ export function buildShell(input: ShellInput): PanelCtx {
     };
 
     // 中菜单栏：**模组的页入口**，不是功能菜单。
-    // 只显示「绑定给我的」和「我是成员的」模组；功能（functions[]）属于模组页内部，
-    // 不在这里展开成行——这是两套概念，别混。
+    // 只显示「绑定给我的」、「我是成员的」以及「我使用其门的」模组；
+    // 功能（functions[]）属于模组页内部，不在这里展开成行——这是两套概念，别混。
     const moduleNav = document.getElementById("module-nav")!;
     // 状态点：运行中且 10 分钟内有事件 = 亮；不确定的一律暗点，别把菜单栏做成第二个日志页。
     const isLit = (m: { running?: boolean; lastEventAt?: string }): boolean => {
@@ -236,12 +236,12 @@ export function buildShell(input: ShellInput): PanelCtx {
         try {
             const mods = await AppService.ListModules() as unknown as {
                 id: string; name?: string; mode?: string; boundToMe?: boolean;
-                members?: string[]; enabled?: boolean;
+                members?: string[]; enabled?: boolean; gateUse?: boolean;
                 running?: boolean; lastEventAt?: string;
             }[];
-            // 中菜单栏 = 模组页入口：绑定给我的，或 PBAB 页「选中」里勾了我的（共享类）。
+            // 中菜单栏 = 模组页入口：绑定给我的、共享类选中里勾了我的，或我使用的门模组。
             const mine = mods.filter((m) =>
-                m.boundToMe || (m.members || []).includes(slug));
+                m.boundToMe || (m.members || []).includes(slug) || !!m.gateUse);
             // 中菜单栏只列入口，没有模组时保持空白——不写标题、不写空态。
             moduleNav.innerHTML = mine.map((m) => `<button class="nav-item" data-module="${esc(m.id)}">
                 <span class="menu-dot${isLit(m) ? " on" : ""}"></span>${esc(m.name || m.id)}</button>`).join("");

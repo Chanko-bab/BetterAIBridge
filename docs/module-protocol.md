@@ -288,3 +288,13 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 `module_page_slots_test.go`（W4-T3）：空表、slot-1/slot-2、删中间复用、重启读回、上限 20、空标题、删不存在、坏 `page.json` 空表。
 
 `frontend/test/panel-page-layout.test.ts`（W4-T4）：默认顺序、声明保序去重、identity/hidden、html 注入、iframe 端口、占位栏、缺失视图提示。
+
+### 4.14 四类框架、动态功能/对象、模组身份与门入口（12-23）
+
+- **运行时补功能**：`POST /v1/functions/register` 除 `kind/local/name` 外接受完整声明（`description/agentPrompt/endpoint/capabilities/aggregate`）与 `objects`；未在清单声明的 kind 带声明字段即可后补（存 `functions_runtime.json`，与清单合并）；同实例重复注册按对象 id 合并。`run.register` 同样接受完整声明/objects。旧包只传三字段行为不变。
+- **对象**：`objects:[{id,display,kind,role,hostRef,attrs,manages}]`；`POST /v1/functions/objects`（body `{instance,add,update,remove}`）对已注册实例增量维护。对象属于功能实例；`id` 稳定；`hostRef` 映射宿主身份（`user:owner`/`agent:<slug>`/`member:<slug>`），`role`/`attrs`/`manages` 由模组解释（如 QQ 管理号）。关系网仍只由宿主写。
+- **事件对象/身份**：事件 `object` 按实例对象 id 解析（显示名兜底）；`[对象]` 显示 `display`；`HubEvent` 记 `ObjectID/ObjectRole`。模块回复的 system 会带 `identity` 块（由实例对象生成：自己/管理号/成员/宿主身份），只用于模组窗口，不含宿主关系卡。`/v1/modules/members` 仍只给成员表（slug/name/owner），不泄露关系印象。
+- **模组页上下文**：`ModuleInfoContextSettings(id)` / `SetModuleInfoContext(id,function,include,max)`；行 = 当前模组已注册功能窗口，与日志页内置功能同一 `InfoStore` include/max 规则（键 `模组名|窗口名`）、同一保存/灰化逻辑。日志页 `InfoContextSettings` 仍只列内置功能。功能栏的「进入上下文」权限仍是写入闸门。
+- **门模组**：不再靠 `unbound` 混装，`ModuleView.isGate` 由 gates 声明判定；`gateUse` 表示当前智能体使用该门模组（`single+system` 看 adopters，`placeholder/multi` 当前全员；仅已启用）；中菜单 `fillModuleMenu` 与模组页访问纳入 `gateUse`；`ModuleView.gateViews` 供模组页第一栏展示门详情。门模组设置只在模组页；PBAB 行内设置移除，保留启用/停用、启动/停止、换选、卸载。
+- **启用 ≠ 启动**：`SetModuleEnabled` 只接入体系（可绑定/选中/占门、菜单入口生效），不拉进程；`StartModule` 才拉进程，必须先启用且绑定/选中/占门条件成立，不代绑；`StopModule` 只停进程，保持启用；停用会先停进程并释放门占用。
+- **四个框架示例**：`Project For BAB/{绑定模组,共用模组,共处模组,门模组}/` 各一个完整 `.pbab`（源码在 `_run-data/framework-src/<id>/`）；内含 `framework.py` 本地接口 helper、`server.py`、`module.json`、`settings.schema.json`、`views/`；注释即说明。`framework_packages_test.go` 真实安装→绑定/选中/采用→启用→启动→health/调用→后补功能/对象或门调用→卸载释放；`framework_protocol_test.go` 覆盖动态对象、身份、模组上下文、gateUse、启用/启动分离。
