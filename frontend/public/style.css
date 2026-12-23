@@ -849,7 +849,8 @@ html, body, #app { height: 100%; overflow: hidden; }
 .winbar-brand { font-size: 13px; font-weight: 650; color: var(--ink); white-space: nowrap; }
 .panel-main.chat-mode { display: flex; flex-direction: column; overflow: hidden; padding: 14px 18px 18px 20px; }
 .panel-main.chat-mode #page-body { flex: 1; min-height: 0; overflow: hidden; }
-.chat-stage { height: 100%; min-height: 0; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
+/* 保姆栏保持旧版宽栏比例（同一窗口大小下不再被压到 300px）；小窗用下限兜底。 */
+.chat-stage { height: 100%; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(360px, 27vw, 520px); gap: 14px; }
 .chat-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 12px; }
 .chat-column-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 0 0 auto; }
 .chat-column .chat-card { flex: 1; min-height: 0; height: auto; }
