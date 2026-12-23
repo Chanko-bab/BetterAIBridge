@@ -3118,8 +3118,27 @@ body[data-theme="dark"] .l2d-body-mode-error { color: #f2a7a7; }
 }
 .selector-curtain-scroll::-webkit-scrollbar { width: 9px; }
 .selector-curtain-scroll::-webkit-scrollbar-thumb { background: rgba(110, 120, 140, .38); border-radius: 999px; }
-/* 目前是空白占位：撑出滚动区域，正文以后往里放。 */
-.selector-curtain-placeholder { min-height: calc(100vh + 180px); }
+/* 说明正文：用户帮助；与 BAB主页 同一套字体/墨色。 */
+.help-doc { max-width: 760px; margin: 0 auto; color: var(--ink); }
+.help-doc-head { margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.help-doc h1 { margin: 0 0 10px; font-size: 24px; letter-spacing: .02em; }
+.help-lead { margin: 0; color: #4b5b6b; font-size: 14px; line-height: 1.85; }
+.help-doc section { margin: 22px 0; }
+.help-doc h2 { margin: 0 0 10px; font-size: 16px; font-weight: 700; }
+.help-doc ul, .help-doc ol { margin: 0; padding-left: 22px; }
+.help-doc li { margin: 6px 0; color: #3c4a5c; font-size: 13.5px; line-height: 1.8; }
+.help-doc p { margin: 0 0 8px; color: #3c4a5c; font-size: 13.5px; line-height: 1.8; }
+.help-note { color: var(--muted) !important; font-size: 12.5px !important; }
+.help-doc code { padding: 1px 5px; border-radius: 5px; background: #f0f3f8; color: #42536d; font-family: Consolas, monospace; font-size: 12px; }
+.help-doc dl { margin: 0; }
+.help-doc dt { margin-top: 12px; color: var(--ink); font-size: 13.5px; font-weight: 600; }
+.help-doc dd { margin: 4px 0 0; color: #4b5b6b; font-size: 13px; line-height: 1.8; }
+.help-foot { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.8; }
+body[data-theme="dark"] .help-doc li,
+body[data-theme="dark"] .help-doc p,
+body[data-theme="dark"] .help-doc dd,
+body[data-theme="dark"] .help-lead { color: #c6d3e4; }
+body[data-theme="dark"] .help-doc code { background: rgba(255, 255, 255, .08); color: #dce7f5; }
 body[data-theme="dark"] .selector-settings-view,
 body[data-theme="dark"] .selector-curtain { background: #202b3b; }
 body[data-theme="dark"] .selector-settings-pane { background: #202b3b; }

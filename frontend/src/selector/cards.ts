@@ -5,6 +5,7 @@ import {esc, toast} from "../panel/core";
 import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "../panel/chrome";
 import {showArchiveExport, showArchiveProgress, showArchiveSetup} from "./archive";
 import {mountInlineSystemSettings} from "./system-settings";
+import {helpDocMarkup} from "./help";
 
 const app = document.getElementById("app")!;
 
@@ -19,7 +20,7 @@ export function renderSelector() {
 
             <div class="selector-curtain" id="help-curtain" aria-hidden="true">
                 <div class="selector-curtain-scroll" id="help-scroll" tabindex="0">
-                    <div class="selector-curtain-placeholder" aria-label="说明内容占位"></div>
+                    ${helpDocMarkup()}
                 </div>
             </div>
 
