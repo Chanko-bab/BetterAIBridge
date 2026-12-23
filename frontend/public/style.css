@@ -3270,8 +3270,8 @@ html.panel-window #app {
     position: fixed;
     left: 0;
     top: 0;
-    width: var(--panel-design-width);
-    /* 横向按宽等比缩放；纵向吃满窗口，杜绝上下留白条（空白不属于可操作区域）。 */
+    /* 横向按宽等比缩放；纵向吃满；字号档放大时逻辑画布同步收窄/收矮，避免整页溢出被裁。 */
+    width: calc(100vw / var(--window-scale, 1) / var(--fullscreen-zoom, 1.5) / var(--ui-zoom, 1));
     height: calc(100vh / var(--window-scale, 1) / var(--fullscreen-zoom, 1.5) / var(--ui-zoom, 1));
     transform: scale(calc(var(--window-scale, 1) * var(--fullscreen-zoom, 1.5) * var(--ui-zoom, 1)));
     transform-origin: top left;

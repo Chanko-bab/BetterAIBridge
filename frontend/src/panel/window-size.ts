@@ -18,6 +18,7 @@ export const WINDOW_PRESETS: readonly WindowPreset[] = [
     {id: "compact", label: "紧凑", width: 960, height: 620},
     {id: "standard", label: "标准", width: 1180, height: 780},
     {id: "wide", label: "宽屏", width: 1440, height: 900},
+    {id: "fullscreen", label: "全屏", width: 1920, height: 1080},
 ];
 
 export function formatWindowSize(width: number, height: number): string {

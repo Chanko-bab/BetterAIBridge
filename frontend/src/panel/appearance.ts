@@ -95,7 +95,7 @@ export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
                         </button>
                     `).join("")}
                 </div>
-                <p class="window-hint">点击立即调整窗口大小，并记住这个智能体的窗口配置；手动拖动边缘缩放仍然可用。</p>
+                <p class="window-hint">点击切换窗口大小（紧凑 / 标准 / 宽屏 / 全屏）；拖边缩放已关闭，全屏也可把窗口拖到屏幕顶部。</p>
             </div>
         `;
         document.querySelectorAll<HTMLButtonElement>(".theme-card").forEach((btn) => {
@@ -254,11 +254,13 @@ export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
         const windowCard = document.getElementById("window-card");
         const windowSizeLabel = document.getElementById("window-current-size");
         const windowPresetButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-window-preset]"));
-        const renderWindowSize = (width: number, height: number) => {
+        const renderWindowSize = (width: number, height: number, maximised = false) => {
             if (windowSizeLabel) windowSizeLabel.textContent = formatWindowSize(width, height);
             const match = findWindowPreset(width, height);
             for (const btn of windowPresetButtons) {
-                btn.classList.toggle("active", match?.id === btn.dataset.windowPreset);
+                btn.classList.toggle("active", maximised
+                    ? btn.dataset.windowPreset === "fullscreen"
+                    : match?.id === btn.dataset.windowPreset);
             }
         };
         const readWorkAreas = async (): Promise<WindowRect[]> => {
@@ -276,7 +278,9 @@ export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
         const refreshWindowSize = async () => {
             try {
                 const size = await WailsWindow.Size();
-                renderWindowSize(size.width, size.height);
+                let maximised = false;
+                try { maximised = await WailsWindow.IsMaximised(); } catch { /* 旧运行时忽略 */ }
+                renderWindowSize(size.width, size.height, maximised);
             } catch {
                 // 浏览器预览没有 Wails 桥：保持占位，不影响外观页其余功能。
             }
@@ -286,7 +290,7 @@ export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
                 window.removeEventListener("resize", onWindowResize);
                 return;
             }
-            renderWindowSize(window.innerWidth, window.innerHeight);
+            void refreshWindowSize();
         };
         window.addEventListener("resize", onWindowResize);
         windowPresetButtons.forEach((btn) => {
@@ -294,6 +298,12 @@ export const renderAppearancePage = async (ctx: PanelCtx): Promise<void> => {
                 const preset = WINDOW_PRESETS.find((p) => p.id === btn.dataset.windowPreset);
                 if (!preset) return;
                 try {
+                    if (preset.id === "fullscreen") {
+                        await WailsWindow.Maximise();
+                        toast("窗口：全屏");
+                        window.setTimeout(() => { if (windowCard?.isConnected) void refreshWindowSize(); }, 150);
+                        return;
+                    }
                     const currentSize = await WailsWindow.Size();
                     const currentPos = await WailsWindow.Position();
                     let maximised = false;
