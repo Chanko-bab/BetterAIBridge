@@ -11,10 +11,13 @@ func TestBuildInterruptInfoQuotesCutPoint(t *testing.T) {
 		Segments: []string{"第一句说完了。", "第二句本来要说的话。", "第三句。"},
 		Sent:     1,
 	})
-	for _, want := range []string{"上一句话还没说完", "第 1/3 段", "第一句说完了。", "下一句本来要说", "第二句本来要说的话。", "没来得及"} {
+	for _, want := range []string{"上一句话还没说完", "话停在第 1/3 段", "第一句说完了。", "下一句本来要说", "第二句本来要说的话。", "没来得及"} {
 		if !strings.Contains(info.Text, want) {
 			t.Fatalf("cut-point text missing %q: %s", want, info.Text)
 		}
+	}
+	if strings.Contains(info.Text, "刚说完") || strings.Contains(info.Text, "刚说到") {
+		t.Fatalf("backend cannot know whether the audio finished; text must stay neutral: %s", info.Text)
 	}
 	if info.Quote != "第一句说完了。" || info.Next != "第二句本来要说的话。" {
 		t.Fatalf("quote/next = %q / %q", info.Quote, info.Next)

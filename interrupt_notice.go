@@ -137,12 +137,14 @@ func buildInterruptInfo(beforeSpeak bool, detail interruptDetail) interruptInfo 
 		next := interruptQuote(detail.Segments[sent], 40)
 		if next != "" {
 			return interruptInfo{
-				Text:  fmt.Sprintf("我上一句话还没说完，被打断了。我刚说完第 %d/%d 段「%s」；下一句本来要说「%s」，没来得及说出口。", sent, total, last, next),
+				// 不写“刚说完”：后端只拿到已回执段数，分不清用户是在这一段
+				// 音频播放中插话，还是两段之间的停顿插话；统一写“话停在”。
+				Text:  fmt.Sprintf("我上一句话还没说完，被打断了。话停在第 %d/%d 段「%s」；下一句本来要说「%s」，没来得及说出口。", sent, total, last, next),
 				Quote: last, Next: next,
 			}
 		}
 		return interruptInfo{
-			Text:  fmt.Sprintf("我上一句话还没说完，被打断了。我刚说完第 %d/%d 段「%s」，后面的话还没说出口。", sent, total, last),
+			Text:  fmt.Sprintf("我上一句话还没说完，被打断了。话停在第 %d/%d 段「%s」，后面的话还没说出口。", sent, total, last),
 			Quote: last,
 		}
 	}
@@ -203,7 +205,7 @@ func (k *Kernel) interruptFactAt(now time.Time) (NannyFact, bool) {
 	if st.BeforeSpeak {
 		note = "对方还没开口。"
 	} else if q := interruptQuote(st.Quote, 24); q != "" {
-		note = "对方正说到「" + q + "」时。"
+		note = "对方的话停在「" + q + "」。"
 	}
 	return NannyFact{
 		ID:     interruptNoticeID(st.Seq),
