@@ -25,8 +25,12 @@ func TestResolveGateTable(t *testing.T) {
 		{"system 有占有人 别人采用", tts, occ, true, "b", []string{"a"}, "system", "", ""},
 		{"system 占有人掉了 但已采用", tts, gateOccupant{}, false, "a", []string{"a"}, "system", "", "owner-down"},
 		{"placeholder 无占有人", web, gateOccupant{}, false, "a", nil, "missing", "", "placeholder-missing"},
-		{"placeholder 有占有人", web, gateOccupant{Module: "gate-w"}, true, "a", nil, "module", "gate-w", ""},
-		{"multi 有占有人 全员", layer, gateOccupant{Module: "layer-a"}, true, "a", nil, "module", "layer-a", ""},
+		{"placeholder 有占有人 未选使用者", web, gateOccupant{Module: "gate-w"}, true, "a", nil, "missing", "", "placeholder-missing"},
+		{"placeholder 有占有人 已选使用者", web, gateOccupant{Module: "gate-w"}, true, "a", []string{"a"}, "module", "gate-w", ""},
+		{"placeholder 占有人掉了 但已选", web, gateOccupant{}, false, "a", []string{"a"}, "missing", "", "placeholder-missing"},
+		{"multi 有占有人 未选使用者", layer, gateOccupant{Module: "layer-a"}, true, "a", nil, "system", "", ""},
+		{"multi 有占有人 已选使用者", layer, gateOccupant{Module: "layer-a"}, true, "a", []string{"a"}, "module", "layer-a", ""},
+		{"multi 有占有人 别人已选", layer, gateOccupant{Module: "layer-a"}, true, "b", []string{"a"}, "system", "", ""},
 		{"multi 无占有人", layer, gateOccupant{}, false, "a", nil, "system", "", ""},
 	}
 	for _, c := range cases {

@@ -90,7 +90,7 @@ func (s *AppService) gateViews(forModule string) ([]GateView, error) {
 
 func adoptersText(adopted []string) string {
 	if len(adopted) == 0 {
-		return "全员默认"
+		return "未选使用者"
 	}
 	return fmt.Sprintf("已选 %d 个", len(adopted))
 }

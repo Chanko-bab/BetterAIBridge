@@ -15,8 +15,11 @@ type GateRoute struct {
 // 调用方负责判断“占有人是否在跑”，没在跑时传 hasOccupant=false，
 // 本函数会给出 owner-down 作为审计原因（采用者仍在名单里）。
 func ResolveGate(spec GateSpec, occupant gateOccupant, hasOccupant bool, agent string, adopters []string) GateRoute {
-	if spec.Kind == GateMulti {
-		if hasOccupant {
+	// 四类门统一：只有被选中的使用者才走新门；未选中者走默认槽位。
+	// placeholder 没有系统实现：未选中者（以及选中但无占有人）都是 missing。
+	adopted := gateAdopted(adopters, agent)
+	if hasOccupant {
+		if adopted {
 			return GateRoute{Slot: "module", Module: occupant.Module}
 		}
 		if spec.Slot == GatePlaceholder {
@@ -25,19 +28,9 @@ func ResolveGate(spec GateSpec, occupant gateOccupant, hasOccupant bool, agent s
 		return GateRoute{Slot: "system"}
 	}
 	if spec.Slot == GatePlaceholder {
-		if hasOccupant {
-			return GateRoute{Slot: "module", Module: occupant.Module}
-		}
 		return GateRoute{Slot: "missing", Reason: "placeholder-missing"}
 	}
-	// single + system
-	if hasOccupant {
-		if gateAdopted(adopters, agent) {
-			return GateRoute{Slot: "module", Module: occupant.Module}
-		}
-		return GateRoute{Slot: "system"}
-	}
-	if gateAdopted(adopters, agent) {
+	if adopted {
 		return GateRoute{Slot: "system", Reason: "owner-down"}
 	}
 	return GateRoute{Slot: "system"}

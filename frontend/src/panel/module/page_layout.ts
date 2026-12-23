@@ -55,7 +55,7 @@ const clsText = (m: ModuleView): string => {
 };
 
 const modeText = (m: ModuleView): string => {
-    if (m.isGate) return "门模组（采用者/全员按门路由）";
+    if (m.isGate) return "门模组（按选中的使用者路由）";
     switch ((m.class || "").toLowerCase()) {
         case "bound": return "主人绑定";
         case "shared-common": return "成员共用（各看各的）";

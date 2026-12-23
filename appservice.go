@@ -1099,13 +1099,9 @@ func (s *AppService) ListModules() ([]ModuleView, error) {
 		if views, err := s.gateViews(mods[i].ID); err == nil {
 			mods[i].GateViews = views
 		}
-		if mods[i].Enabled && s.slug != "" {
+		if s.slug != "" {
 			for _, name := range gateClaimsOf(mods[i].ModuleManifest) {
-				spec, ok := GateSpecByName(name)
-				if !ok {
-					continue
-				}
-				if spec.Kind == GateMulti || spec.Slot == GatePlaceholder || gateAdopted(s.store.GateAdopters(name), s.slug) {
+				if gateAdopted(s.store.GateAdopters(name), s.slug) {
 					mods[i].GateUse = true
 					break
 				}

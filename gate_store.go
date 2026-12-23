@@ -86,19 +86,15 @@ func (s *Store) GateAdopters(name string) []string {
 	return out
 }
 
-// SetGateAdopters 写某扇门的采用者。只允许 single + system 门；
-// 传空列表等于“谁都不走新门”（全员回默认槽位）。
+// SetGateAdopters 写某扇门的使用者（采用者）：谁走这套新门规则。
+// 所有门类型（single/multi、system/placeholder）都按选中的使用者决定；
+// 传空列表 = 没人走新门，全部走默认槽位（placeholder 无默认实现则不可用）。
 func (s *Store) SetGateAdopters(name string, slugs []string) error {
 	spec, ok := GateSpecByName(name)
 	if !ok {
 		return fmt.Errorf("未知的门：%s；现有门：%s", name, GateNamesText())
 	}
-	if spec.Kind != GateSingle {
-		return fmt.Errorf("%s 是多播门，不能选采用者（全员生效）", name)
-	}
-	if spec.Slot != GateSystem {
-		return fmt.Errorf("%s 是占位门，没有系统实现，不能选采用者（有模组即全员生效）", name)
-	}
+	_ = spec
 	seen := make(map[string]bool, len(slugs))
 	clean := make([]string, 0, len(slugs))
 	for _, slug := range slugs {

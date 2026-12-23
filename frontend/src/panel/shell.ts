@@ -239,10 +239,9 @@ export function buildShell(input: ShellInput): PanelCtx {
                 members?: string[]; enabled?: boolean; gateUse?: boolean;
                 running?: boolean; lastEventAt?: string;
             }[];
-            // 中菜单栏 = 已启用的模组页入口：绑定给我的、共享类选中里勾了我的，或我使用的门模组。
-            // 未启用的模组不在这里出现；启用后才进入“体系”。
+            // 中菜单栏 = 模组页入口：绑定/选中/采用即“使用者成立”，不做额外启用。
             const mine = mods.filter((m) =>
-                !!m.enabled && (m.boundToMe || (m.members || []).includes(slug) || !!m.gateUse));
+                m.boundToMe || (m.members || []).includes(slug) || !!m.gateUse);
             // 中菜单栏只列入口，没有模组时保持空白——不写标题、不写空态。
             moduleNav.innerHTML = mine.map((m) => `<button class="nav-item" data-module="${esc(m.id)}">
                 <span class="menu-dot${isLit(m) ? " on" : ""}"></span>${esc(m.name || m.id)}</button>`).join("");

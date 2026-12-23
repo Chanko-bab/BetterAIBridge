@@ -51,14 +51,14 @@ func TestModuleEventGate(t *testing.T) {
 		t.Fatalf("权限关应拒绝：%v", err)
 	}
 	_ = st.SetFunctionPermission("evt", "msg:g1", "context", true)
-	// 关掉启用。
+	// 启用层已取消：绑定/使用者成立即可写事件，Enabled 字段不再拦截。
 	bindings := st.loadBindings()
 	b := bindings["evt"]
 	b.Enabled = false
 	bindings["evt"] = b
 	_ = st.saveBindings(bindings)
-	if _, _, err := st.moduleEventGate("evt", "msg:g1"); err == nil || !strings.Contains(err.Error(), "未启用") {
-		t.Fatalf("未启用应拒绝：%v", err)
+	if _, _, err := st.moduleEventGate("evt", "msg:g1"); err != nil {
+		t.Fatalf("使用者成立即应放行，启用层不应拦截：%v", err)
 	}
 	// 未绑定。
 	bindings["evt"] = ModuleBinding{Enabled: true}

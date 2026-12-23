@@ -429,6 +429,19 @@ func (s *Store) ListModules() ([]ModuleView, error) {
 		}
 		view := ModuleView{ModuleManifest: m, Mode: m.Mode(), Class: string(m.Class()), Dir: dir, BoundTo: bindings[m.ID].Agent, Enabled: bindings[m.ID].Enabled, Members: bindings[m.ID].Members}
 		view.IsGate = len(gateClaimsOf(m)) > 0
+		// 绑定/选中/采用即“使用者成立”，不再要求额外的启用开关；沿用 Enabled 字段给旧读取方。
+		if view.IsGate {
+			for _, name := range gateClaimsOf(m) {
+				if len(s.GateAdopters(name)) > 0 {
+					view.Enabled = true
+					break
+				}
+			}
+		} else if m.Class() == ClassBound && strings.TrimSpace(view.BoundTo) != "" {
+			view.Enabled = true
+		} else if (m.Class() == ClassSharedCommon || m.Class() == ClassSharedCoexist) && len(view.Members) > 0 {
+			view.Enabled = true
+		}
 		if m.Class() == ClassSharedCoexist {
 			view.Presence = s.readPresence(m.ID, bindings[m.ID].Members)
 		}
@@ -857,9 +870,6 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		return ModuleView{}, err
 	}
 	bind := s.loadBindings()[id]
-	if !bind.Enabled {
-		return ModuleView{}, errors.New("模组还没启用：先在 PBAB 页启用，再按“启动”拉起进程")
-	}
 	switch m.Class() {
 	case ClassBound:
 		if strings.TrimSpace(bind.Agent) == "" {
@@ -883,7 +893,7 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		}
 	}
 	if pid, ok := s.moduleRunningPID(m.ID); ok {
-		return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: bind.Agent, Enabled: bind.Enabled, Running: true, PID: pid}, nil
+		return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: bind.Agent, Enabled: true, Running: true, PID: pid}, nil
 	}
 	if check := checkModuleDir(s.ModuleDir(m.ID)); !check.OK {
 		return ModuleView{}, fmt.Errorf("模组不能启动：%s", check.summary())
@@ -967,7 +977,7 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		_ = s.StopModule(id)
 		return ModuleView{}, err
 	}
-	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id].Agent, Enabled: s.loadBindings()[id].Enabled, Running: true, PID: rec.PID}, nil
+	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Dir: s.ModuleDir(id), BoundTo: s.loadBindings()[id].Agent, Enabled: true, Running: true, PID: rec.PID}, nil
 }
 
 func (s *Store) StopModule(id string) error {

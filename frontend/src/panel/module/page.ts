@@ -16,7 +16,7 @@ import type {PanelCtx} from "../shell";
 import type {ModuleCallResult, ModuleSlotView, ModuleView} from "../types";
 
 const modeText = (view: ModuleView): string => {
-    if (view.isGate) return "门模组（采用者/全员按门路由）";
+    if (view.isGate) return "门模组（按选中的使用者路由）";
     switch ((view.class || "").toLowerCase()) {
         case "bound": return "主人绑定";
         case "shared-common": return "成员共用（各看各的）";
@@ -47,32 +47,16 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
     }
 
     ctx.title.textContent = m.name || m.id;
-    const runText = !m.enabled ? "未启用" : m.running ? "已启用 · 运行中" : "已启用 · 未启动";
+    const runText = m.running ? "运行中" : "未启动";
     ctx.desc.textContent = `v${m.version || "?"} · ${modeText(m)} · ${runText}`;
 
     const reload = (): Promise<void> => renderModulePage(ctx, moduleId);
-    // 「启用」只管是否接入体系，不拉起进程；进程用单独的「启动」/「停止」。
+    // 绑定/选中/采用即使用者成立；页面只控制进程：启动/停止。
     ctx.pageActions.innerHTML = `
-        <button class="btn ${m.enabled ? "ghost" : "primary"}" id="mod-enable">${m.enabled ? "停用" : "启用"}</button>
-        ${m.enabled
-            ? (m.running
-                ? `<button class="btn ghost" id="mod-stop">停止</button>`
-                : `<button class="btn ghost" id="mod-start">启动</button>`)
-            : ""}
+        ${m.running
+            ? `<button class="btn ghost" id="mod-stop">停止</button>`
+            : `<button class="btn primary" id="mod-start">启动</button>`}
         <button class="btn ghost" id="mod-test" title="按 P2 验收脚本调用 health / detail / run">测试调用</button>`;
-    ctx.pageActions.querySelector<HTMLButtonElement>("#mod-enable")?.addEventListener("click", async (ev) => {
-        const btn = ev.currentTarget as HTMLButtonElement;
-        btn.disabled = true;
-        try {
-            await AppService.SetModuleEnabled(m.id, !m.enabled);
-            toast(!m.enabled ? "已启用；需要运行请再点“启动”" : "已停用（进程已停）");
-            window.dispatchEvent(new CustomEvent("bab:modules-changed"));
-            await reload();
-        } catch (err) {
-            btn.disabled = false;
-            toast(String(err));
-        }
-    });
     ctx.pageActions.querySelector<HTMLButtonElement>("#mod-start")?.addEventListener("click", async (ev) => {
         const btn = ev.currentTarget as HTMLButtonElement;
         btn.disabled = true;
@@ -91,7 +75,7 @@ export const renderModulePage = async (ctx: PanelCtx, moduleId: string): Promise
         btn.disabled = true;
         try {
             await AppService.StopModule(m.id);
-            toast("已停止；仍保持启用");
+            toast("已停止");
             window.dispatchEvent(new CustomEvent("bab:modules-changed"));
             await reload();
         } catch (err) {

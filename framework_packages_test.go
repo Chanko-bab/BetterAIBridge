@@ -64,6 +64,13 @@ func TestFrameworkPackagesInstallRunUninstall(t *testing.T) {
 				if err := st.SetGateAdopters("stt", []string{a.Slug}); err != nil {
 					t.Fatalf("adopt stt: %v", err)
 				}
+				// 所有门都按选中的使用者决定谁走新门：placeholder/multi 也要选。
+				if err := st.SetGateAdopters("tools.web", []string{b.Slug}); err != nil {
+					t.Fatalf("adopt tools.web: %v", err)
+				}
+				if err := st.SetGateAdopters("prompt.layer", []string{a.Slug}); err != nil {
+					t.Fatalf("adopt prompt.layer: %v", err)
+				}
 			}
 			// 启用不代拉进程：启动必须是单独动作（门/绑定/共享都由已启用的模块启动）。
 			if _, err := st.StartModule(tc.id, a.Slug); err != nil {

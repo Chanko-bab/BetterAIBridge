@@ -68,11 +68,18 @@ func TestGateAdoptersRejects(t *testing.T) {
 	if err := st.SetGateAdopters("nope", []string{a.Slug}); err == nil || !strings.Contains(err.Error(), "未知的门") {
 		t.Fatalf("未知门应拒绝：%v", err)
 	}
-	if err := st.SetGateAdopters("prompt.layer", []string{a.Slug}); err == nil || !strings.Contains(err.Error(), "多播门") {
-		t.Fatalf("多播门应拒绝采用者：%v", err)
+	// 所有门类型都按选中的使用者走新门；multi / placeholder 同样可选。
+	if err := st.SetGateAdopters("prompt.layer", []string{a.Slug}); err != nil {
+		t.Fatalf("multi 门应允许选使用者：%v", err)
 	}
-	if err := st.SetGateAdopters("tools.web", []string{a.Slug}); err == nil || !strings.Contains(err.Error(), "占位门") {
-		t.Fatalf("占位门应拒绝采用者：%v", err)
+	if got := st.GateAdopters("prompt.layer"); len(got) != 1 || got[0] != a.Slug {
+		t.Fatalf("multi adopters = %v", got)
+	}
+	if err := st.SetGateAdopters("tools.web", []string{a.Slug}); err != nil {
+		t.Fatalf("placeholder 门应允许选使用者：%v", err)
+	}
+	if got := st.GateAdopters("tools.web"); len(got) != 1 || got[0] != a.Slug {
+		t.Fatalf("placeholder adopters = %v", got)
 	}
 	if err := st.SetGateAdopters("tts", []string{"no-such-agent"}); err == nil {
 		t.Fatal("不存在的智能体应拒绝")

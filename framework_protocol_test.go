@@ -149,9 +149,15 @@ func TestGateUseForAgentMenu(t *testing.T) {
 	if m := find(sb, "gate-only"); m.GateUse {
 		t.Fatalf("non-adopter B should not use single gate: %+v", m)
 	}
-	// 占位门启用后全员使用。
+	// 占位门也只给选中的使用者。
+	if m := find(sb, "gate-global"); m.GateUse {
+		t.Fatalf("placeholder gate without adopter should not be used: %+v", m)
+	}
+	if err := st.SetGateAdopters("tools.web", []string{b.Slug}); err != nil {
+		t.Fatal(err)
+	}
 	if m := find(sb, "gate-global"); !m.GateUse {
-		t.Fatalf("placeholder gate should be used by all agents: %+v", m)
+		t.Fatalf("placeholder gate should be used by selected agent: %+v", m)
 	}
 	if m := find(sa, "plain-unbound"); m.IsGate || m.GateUse {
 		t.Fatalf("ordinary unbound must not be treated as gate: %+v", m)
@@ -190,10 +196,8 @@ func TestEnableAndStartSeparated(t *testing.T) {
 	if !st.loadBindings()["sep-bound"].Enabled {
 		t.Fatal("停止只停进程，不应把启用关掉")
 	}
-	if err := st.SetModuleEnabled("sep-bound", false, a.Slug); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.StartModule("sep-bound", a.Slug); err == nil || !strings.Contains(err.Error(), "还没启用") {
-		t.Fatalf("未启用不应能启动：%v", err)
+	// 不再有“启用才可启动”的层：停止后可直接再次启动。
+	if v, err := st.StartModule("sep-bound", a.Slug); err != nil || !v.Running {
+		t.Fatalf("stop 后应可直接再次启动：%+v %v", v, err)
 	}
 }

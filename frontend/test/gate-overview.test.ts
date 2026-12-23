@@ -1,4 +1,4 @@
-﻿import {describe, expect, it} from "vitest";
+import {describe, expect, it} from "vitest";
 import {gateAdoptText, gateDeclaredText, gateKindLabel, gateStateLabel, renderGateOverview} from "../src/panel/mods/gate_overview";
 import type {GateView} from "../src/panel/types";
 
@@ -27,8 +27,8 @@ describe("门总览文案", () => {
             .toBe("gate-a（未运行）");
     });
 
-    it("采用者为空 = 全员默认；有人勾选报数", () => {
-        expect(gateAdoptText(view({}))).toBe("全员默认");
+    it("采用者为空 = 未选使用者；有人勾选报数", () => {
+        expect(gateAdoptText(view({}))).toBe("未选使用者");
         expect(gateAdoptText(view({adopted: ["a", "b"]}))).toBe("已选 2 个");
     });
 

@@ -14,10 +14,10 @@ export const gateStateLabel = (g: GateView): string => {
     return g.ownerRunning ? `${who}（运行中）` : `${who}（未运行）`;
 };
 
-/** 采用情况：有人勾选就报数；没人勾选 = 全员默认走它。 */
+/** 采用情况：有人勾选就报数；没人勾选 = 未选使用者（走默认槽位）。 */
 export const gateAdoptText = (g: GateView): string => {
     const n = (g.adopted || []).length;
-    return n ? `已选 ${n} 个` : "全员默认";
+    return n ? `已选 ${n} 个` : "未选使用者";
 };
 
 /** 其他声明者：同一扇门的别的模组（带名字）。 */
@@ -45,5 +45,5 @@ export const renderGateOverview = (gates: GateView[]): string => {
         </tr></thead>
         <tbody>${rows}</tbody>
     </table>
-    <p class="pab-hint">多人（多实现）门 v1 仍按单人独占：启用哪个声明者，哪个接管全员；采用者只决定谁走这套新机制。</p>`;
+    <p class="pab-hint">所有门都按选中的使用者（采用者）决定谁走新门；未选中者走默认槽位。多人（多实现）门 v1 仍按单人独占：只占一个实现。</p>`;
 };

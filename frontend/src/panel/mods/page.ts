@@ -33,7 +33,10 @@ const bindText = (m: ModuleView): string => {
         const n = (m.members || []).length;
         return n ? `已选中 ${n} 个` : "未选中";
     }
-    if (m.isGate || cls === "gate") return "门模组";
+    if (m.isGate || cls === "gate") {
+        const n = new Set((m.gateViews || []).flatMap((g) => g.adopted || [])).size;
+        return n ? `已选 ${n} 个` : "未选使用者";
+    }
     if (m.boundToMe) return "已绑定";
     if (m.boundTo) return `已绑定「${esc(m.boundName || m.boundTo)}」`;
     return "游离";
@@ -59,13 +62,14 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
         const isGate = !!m.isGate || cls === "gate";
         const mine = !!m.boundToMe;
         const boundToSomeone = !!m.boundTo;
-        const canEnable = isGate || (isBound && boundToSomeone) || (isShared && (m.members || []).length > 0);
+        const hasUsers = isGate
+            ? (m.gateViews || []).some((g) => (g.adopted || []).length > 0)
+            : (isBound ? boundToSomeone : (isShared && (m.members || []).length > 0));
         const actions = [
             isBound && !boundToSomeone ? `<button class="btn ghost" data-bind="${esc(m.id)}" data-testid="module-bind-${esc(m.id)}">绑定</button>` : "",
             isBound && boundToSomeone ? `<button class="btn ghost" data-unbind="${esc(m.id)}" data-testid="module-unbind-${esc(m.id)}">解绑</button>` : "",
-            // 所有类都分开：启用 = 接入体系（菜单/绑定/占门生效），不拉进程；启动 = 真正拉起进程。
-            canEnable ? `<button class="btn ghost" data-enable="${esc(m.id)}" data-enabled="${m.enabled ? "1" : "0"}" data-testid="module-toggle-${esc(m.id)}">${m.enabled ? "停用" : "启用"}</button>` : "",
-            m.enabled ? (m.running
+            // 绑定/选中/采用即使用者成立；这里只控制进程：启动/停止。
+            hasUsers ? (m.running
                 ? `<button class="btn ghost" data-stop="${esc(m.id)}" data-testid="module-stop-${esc(m.id)}">停止</button>`
                 : `<button class="btn ghost" data-start="${esc(m.id)}" data-testid="module-start-${esc(m.id)}">启动</button>`) : "",
             isShared ? `<button class="btn ghost" data-select="${esc(m.id)}" data-members="${esc((m.members || []).join(","))}" data-testid="module-select-${esc(m.id)}">${(m.members || []).length ? "换选" : "选中"}</button>` : "",
@@ -75,14 +79,14 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
         ].filter(Boolean).join("");
         // PBAB 不放门模组设置/详情：设置只在门模组自己的模组页；这里只留状态摘要。
         const gateBody = isGate
-            ? `<p class="pab-unbound-note">门模组：启用后按采用者/全员在中菜单出现入口；点进模组页看门详情与设置。PBAB 只管启用、启动、换选与卸载。</p>
+            ? `<p class="pab-unbound-note">门模组：PBAB 换选它的使用者（谁走新门）；被选中的使用者在中菜单看到模组页。PBAB 管启动/停止、换选与卸载，设置只在模组页。</p>
                <span class="pab-unbound-gate" data-gate-badge="${esc(m.id)}">门：加载中…</span>`
             : "";
         // 不按行跳页：误触概率高，且只有绑定/共用/共处模组有模组页。
         return `<div class="card pab-row${isGate ? " pab-row-unbound" : ""}" data-testid="module-card-${esc(m.id)}" data-module-id="${esc(m.id)}">
             <div class="pab-row-main">
                 <span class="pab-row-name">${esc(m.name || m.id)}</span>
-                <span class="pab-row-meta">${esc(m.id)} · v${esc(m.version || "?")} · ${esc(classText(m))} · ${m.enabled ? (m.running ? "已启用 · 运行中" : "已启用 · 未启动") : "未启用"}</span>
+                <span class="pab-row-meta">${esc(m.id)} · v${esc(m.version || "?")} · ${esc(classText(m))} · ${m.running ? "运行中" : "未启动"}</span>
                 ${gateBody}
             </div>
             <span class="badge ${mine || (isShared && (m.members || []).length) ? "green" : "muted"}">${bindText(m)}</span>
@@ -153,15 +157,6 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
             toast("已绑定给当前智能体");
         });
     });
-    // 门/非绑定类：行内启用/停用。
-    ctx.body.querySelectorAll<HTMLButtonElement>("[data-enable]").forEach((btn) => {
-        const id = btn.dataset.enable || "";
-        const want = btn.dataset.enabled !== "1";
-        run(btn, async () => {
-            await AppService.SetModuleEnabled(id, want);
-            toast(want ? "已启用（未启动）；需要运行请点“启动”" : "已停用（进程已停）");
-        });
-    });
     // 门模组：启动只拉进程；停止只停进程，仍保持启用。
     ctx.body.querySelectorAll<HTMLButtonElement>("[data-start]").forEach((btn) => {
         const id = btn.dataset.start || "";
@@ -202,7 +197,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
                 return g.occupied && g.ownerRunning ? `${base} 由「${g.owner}」提供` : base;
             })
             .join("、");
-        const adopted = gs.reduce((n, g) => n + (g.adopted || []).length, 0);
+        const adopted = new Set(gs.flatMap((g) => g.adopted || [])).size;
         return `门：${names} · ${adopted ? `已选 ${adopted} 个` : "全员默认"}`;
     };
     ctx.body.querySelectorAll<HTMLElement>("[data-gate-badge]").forEach((badge) => {
