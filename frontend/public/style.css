@@ -3151,27 +3151,34 @@ body[data-theme="dark"] .ctx-menu button:hover:not(:disabled) { background: rgba
 /* ==========================================================================
    2026-12-23 布局修订（task-40 后按用户纠偏）
    --------------------------------------------------------------------------
-   1) 菜单栏（.panel-side）贴窗口左侧并贯穿全高；菜单页（.panel-main）向右拉伸
-      填满剩余宽度，不做整窗居中/固定画布缩放。
-   2) 场景标签在菜单栏顶部（.menu-scene），位于左上红框（侧栏顶栏）内，不在主内容页，
-      也不在标题栏左墙。
-      默认 BAB 显示产品名，自定义场景显示场景名；超长只在菜单栏内省略。
+   1) 外栏（.winbar）横跨整窗；菜单栏（.panel-side）贴在窗口左侧、位于外栏下方；
+      菜单页（.panel-main）向右拉伸填满剩余宽度，不做整窗居中/固定画布缩放。
+   2) 场景/品牌内容在外栏左侧「与菜单栏同宽（--side-width=196px）」的槽位里：
+      短内容在该槽内水平居中；超出槽宽时不清空、不省略，从最左墙起向右溢出
+      （safe center，和主页智能体卡片行同一种排法）。不渲染“场景”二字标签。
+      默认 BAB 显示产品名，自定义场景显示场景名；悬停 title 仍可看全名。
    3) 全产品统一栏距 --gap-rail: 24px；主内容左右留白 --page-gutter: 24px。
    4) 拖动窗口期间 body.is-resizing 停过渡/动画/阴影（shell.ts 180ms 收尾）。
    ========================================================================== */
 
-/* ---- 菜单栏顶部场景标签 ---- */
-.menu-scene {
-    display: flex; align-items: center;
-    min-width: 0; max-width: 100%;
-    padding: 0 12px;
+/* ---- 外栏左侧：与菜单栏同宽的场景槽位（居中；超出则从墙向右走） ---- */
+.panel-shell > .winbar { padding-left: 0; gap: var(--gap-rail); }
+.panel-shell > .winbar .winbar-left {
+    flex: 0 0 var(--side-width);
+    width: var(--side-width);
+    min-width: var(--side-width);
+    justify-content: safe center;
+    overflow: visible;
 }
-.menu-scene .winbar-brand {
-    flex: 1 1 auto; min-width: 0; max-width: 100%;
-    display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.panel-shell > .winbar .winbar-brand {
+    flex: 0 0 auto;
+    display: block;
+    min-width: 0;
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: nowrap;
 }
-.panel-shell > .winbar { gap: var(--gap-rail); }
-.panel-shell > .winbar .winbar-left { flex: 0 0 auto; min-width: 0; }
 .panel-shell > .winbar .winbar-actions { flex: 0 0 auto; }
 
 /* ---- 统一栏距 ---- */
@@ -3205,30 +3212,19 @@ body[data-theme="dark"] .ctx-menu button:hover:not(:disabled) { background: rgba
 }
 .wizard-fields.two { column-gap: var(--gap-rail); row-gap: 10px; }
 
-/* ---- 菜单栏贴左并贯穿全高；标题栏只在右侧菜单页上方；菜单页向右拉伸 ---- */
-.panel-shell {
+/* ---- 外栏横跨整窗；菜单栏贴左、位于外栏下方；菜单页向右拉伸 ---- */
+.panel-body {
     display: grid;
     grid-template-columns: var(--side-width) minmax(0, 1fr);
-    grid-template-rows: 44px minmax(0, 1fr);
-    height: 100vh;
-    min-height: 0;
+    width: 100%;
 }
-.panel-body { display: contents; }
-.panel-shell > .winbar { grid-column: 2; grid-row: 1; }
-.panel-side {
-    grid-column: 1; grid-row: 1 / span 2;
-    min-height: 0; overflow-y: auto; scrollbar-width: thin;
-}
-.panel-main {
-    grid-column: 2; grid-row: 2;
-    min-height: 0; min-width: 0;
-}
+.panel-side { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.panel-main { min-width: 0; }
 
 /* 紧凑窗（960×620 等）：不缩放整窗，改为收紧菜单栏节奏，保证全部入口一眼可见；
    极窄高度仍可滚动，不把「外观界面 / 日志 / 退出」裁掉。 */
 @media (max-height: 720px) {
     .panel-side { padding: 12px 14px 10px; }
-    .menu-scene { margin-bottom: 2px; }
     .menu-upper { gap: 10px; }
     .panel-avatar { width: 64px; height: 64px; margin-bottom: 6px; font-size: 24px; }
     .panel-side .nav-item { padding: 7px 12px; }

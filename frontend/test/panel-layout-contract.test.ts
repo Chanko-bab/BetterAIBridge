@@ -40,21 +40,20 @@ describe("菜单栏贴左 / 菜单页向右拉伸", () => {
         // 基础规则：#app 填满视口（按字号档换算），菜单栏 / 菜单页的 grid 取满宽。
         expect(css).toMatch(/#app\s*\{[^}]*width:\s*calc\(100vw\s*\/\s*var\(--ui-zoom\)\)/);
         expect(css).toMatch(/#app\s*\{[^}]*height:\s*calc\(100vh\s*\/\s*var\(--ui-zoom\)\)/);
-        expect(lastRule(".panel-shell")).toMatch(/display:\s*grid/);
-        expect(lastRule(".panel-shell")).toMatch(/grid-template-columns:\s*var\(--side-width\)\s+minmax\(0,\s*1fr\)/);
-        expect(lastRule(".panel-shell")).toMatch(/grid-template-rows:\s*44px\s+minmax\(0,\s*1fr\)/);
-        expect(lastRule(".panel-body")).toMatch(/display:\s*contents/);
+        expect(css).toMatch(/\.panel-shell\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column/);
+        expect(ruleBodies(".panel-body").join("\n")).toMatch(/display:\s*grid/);
+        expect(ruleBodies(".panel-body").join("\n")).toMatch(/grid-template-columns:\s*196px minmax\(0,\s*1fr\)/);
     });
 
-    it("菜单栏贴左并贯穿全高（左上角也是菜单栏）；标题栏只在右侧菜单页上方，菜单页吃满剩余宽度", () => {
-        // 紧凑窗的 @media 也会写 .panel-side（只收 padding），所以按规则集合找布局声明。
-        expect(ruleBodies(".panel-side").some((b) => /grid-column:\s*1/.test(b))).toBe(true);
-        expect(ruleBodies(".panel-side").some((b) => /grid-row:\s*1\s*\/\s*span\s*2/.test(b))).toBe(true);
-        expect(lastRule(".panel-shell > .winbar")).toMatch(/grid-column:\s*2/);
-        expect(lastRule(".panel-shell > .winbar")).toMatch(/grid-row:\s*1/);
-        expect(lastRule(".panel-main")).toMatch(/grid-column:\s*2/);
-        expect(lastRule(".panel-main")).toMatch(/grid-row:\s*2/);
-        expect(lastRule(".panel-main")).toMatch(/min-width:\s*0/);
+    it("外栏横跨整窗；菜单栏在左、菜单页向右吃满剩余宽度", () => {
+        expect(lastRule(".panel-body")).toMatch(/display:\s*grid/);
+        expect(lastRule(".panel-body")).toMatch(/grid-template-columns:\s*var\(--side-width\)\s+minmax\(0,\s*1fr\)/);
+        expect(lastRule(".panel-body")).toMatch(/width:\s*100%/);
+        expect(ruleBodies(".panel-side").some((b) => /min-height:\s*0/.test(b))).toBe(true);
+        expect(ruleBodies(".panel-main").some((b) => /min-width:\s*0/.test(b))).toBe(true);
+        // 外栏 / 菜单栏 / 菜单页三者不再做成整窗 grid 或 display:contents。
+        expect(cssTail).not.toMatch(/\.panel-shell\s*\{[^}]*grid-template-columns/);
+        expect(cssTail).not.toContain(".panel-body { display: contents; }");
         // 不把整张画布居中：没有 body 的 flex center / align-items center 规则。
         expect(cssTail).not.toMatch(/html\.panel-window\s+body/);
     });
@@ -68,35 +67,35 @@ describe("菜单栏贴左 / 菜单页向右拉伸", () => {
 });
 
 describe("场景标签在菜单栏上，不在菜单页 / 标题栏左墙", () => {
-    it("shell 把 winbar-brand 放进左侧 .menu-scene；标题栏不渲染品牌", () => {
-        expect(shellSrc).toContain('<div class="menu-scene"');
-        expect(shellSrc).toMatch(/<div class="menu-scene">\s*<span class="winbar-brand">BetterAIBridge<\/span>/);
-        expect(shellSrc).not.toContain("menu-scene-cap");
-        expect(shellSrc.indexOf('class="menu-scene"')).toBeGreaterThan(-1);
-        expect(shellSrc.indexOf('class="menu-scene"')).toBeLessThan(shellSrc.indexOf('class="panel-agent"'));
-        expect(shellSrc).toContain('titlebarMarkup("", "", "")');
-        expect(shellSrc).not.toContain("titlebarMarkup(\"\", \"\", '<span class=\"winbar-brand\">");
-        // 场景标签仍在菜单栏的 aside 内，位于 panel-main 之前。
+    it("外栏左侧 .winbar-left 渲染场景内容；不出现“场景”二字标签，也不放进菜单页/侧栏", () => {
+        expect(shellSrc).toContain("titlebarMarkup(\"\", \"\", '<span class=\"winbar-brand\">BetterAIBridge</span>')");
+        expect(shellSrc).not.toContain("menu-scene");
+        expect(shellSrc).not.toContain(">场景<");
+        // 品牌不在菜单栏 aside 内，也不在 <main> 里。
         const asideStart = shellSrc.indexOf('<aside class="panel-side menu-bar">');
         const mainStart = shellSrc.indexOf('<main class="panel-main">');
-        const sceneAt = shellSrc.indexOf('class="menu-scene"');
-        expect(asideStart).toBeGreaterThan(-1);
-        expect(sceneAt).toBeGreaterThan(asideStart);
-        expect(sceneAt).toBeLessThan(mainStart);
+        const brandAt = shellSrc.indexOf('<span class="winbar-brand">BetterAIBridge</span>');
+        expect(brandAt).toBeGreaterThan(-1);
+        expect(brandAt).toBeLessThan(asideStart);
+        expect(brandAt).toBeLessThan(mainStart);
     });
 
-    it("场景标签样式：在菜单栏顶部，长名在菜单栏内省略，悬停 title 可看全名", () => {
-        expect(ruleBodies(".menu-scene").some((b) => /display:\s*flex/.test(b))).toBe(true);
-        expect(ruleBodies(".menu-scene").some((b) => /padding:\s*0 12px/.test(b))).toBe(true);
-        const brand = lastRule(".menu-scene .winbar-brand");
-        expect(brand).toMatch(/min-width:\s*0/);
-        expect(brand).toMatch(/max-width:\s*100%/);
-        expect(brand).toMatch(/overflow:\s*hidden/);
-        expect(brand).toMatch(/text-overflow:\s*ellipsis/);
+    it("场景槽位宽=菜单栏宽；短名居中，超出不省略而从最左墙向右溢出（同主页卡片行 safe center）", () => {
+        const left = lastRule(".panel-shell > .winbar .winbar-left");
+        expect(left).toMatch(/flex:\s*0 0 var\(--side-width\)/);
+        expect(left).toMatch(/width:\s*var\(--side-width\)/);
+        expect(left).toMatch(/justify-content:\s*safe center/);
+        expect(left).toMatch(/overflow:\s*visible/);
+        const brand = lastRule(".panel-shell > .winbar .winbar-brand");
         expect(brand).toMatch(/white-space:\s*nowrap/);
-        // 标题栏不再预留主内容左墙给品牌。
-        expect(lastRule(".panel-shell > .winbar")).not.toMatch(/padding-left:\s*var\(--content-left\)/);
-        expect(cssTail).not.toMatch(/标题栏品牌区/);
+        expect(brand).toMatch(/overflow:\s*visible/);
+        expect(brand).toMatch(/text-overflow:\s*clip/);
+        expect(brand).not.toMatch(/text-overflow:\s*ellipsis/);
+        expect(brand).toMatch(/max-width:\s*none/);
+        // 外栏从窗口最左起，不再给品牌加主内容左墙缩进。
+        expect(lastRule(".panel-shell > .winbar")).toMatch(/padding-left:\s*0/);
+        // 与选择页卡片行同一种安全居中排法。
+        expect(css).toMatch(/\.agent-row\s*\{[^}]*justify-content:\s*safe center/);
     });
 
     it("默认 BAB 与自定义场景名仍走同一品牌槽；改场景后 title 跟随同步", () => {
@@ -153,7 +152,7 @@ describe("统一栏距 token 与两栏结构保持", () => {
         expect(template).toMatch(/<section class="live2d-page">\s*<div class="l2d-stage">[\s\S]*?<\/div>\s*<aside class="l2d-side">[\s\S]*?<\/aside>\s*$/);
         expect(template.match(/class="l2d-stage"/g)).toHaveLength(1);
         expect(template.match(/class="l2d-side"/g)).toHaveLength(1);
-        expect(lastRule(".panel-shell")).toMatch(/grid-template-columns:\s*var\(--side-width\)\s+minmax\(0,\s*1fr\)/);
+        expect(ruleBodies(".panel-body").join("\n")).toMatch(/grid-template-columns:\s*196px minmax\(0,\s*1fr\)/);
         expect(cssTail).not.toMatch(/\.live2d-page\s*\{[^}]*grid-template-columns/);
     });
 

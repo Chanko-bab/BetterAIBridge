@@ -139,12 +139,9 @@ export function buildShell(input: ShellInput): PanelCtx {
 
     app.innerHTML = `
         <div class="panel-shell">
-            ${titlebarMarkup("", "", "")}
+            ${titlebarMarkup("", "", '<span class="winbar-brand">BetterAIBridge</span>')}
             <div class="panel-body">
                 <aside class="panel-side menu-bar">
-                    <div class="menu-scene">
-                        <span class="winbar-brand">BetterAIBridge</span>
-                    </div>
                     <div class="menu-upper">
                         <div class="panel-agent">
                             ${avatarMarkup({name, avatarData: agent?.avatarData}, "panel-avatar")}
