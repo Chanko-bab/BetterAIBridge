@@ -193,7 +193,7 @@ func PickRecallClarifyLine() string {
 
 // ---------- 第二层：小脑闸门 ----------
 
-const recallGateSystem = `你是一个回忆判断器。看清这一句是不是在让智能体回想过去的事，以及到底指哪件事。
+const recallGateSystem = `你是一个回忆判断器。看清这一句是不是在让智能体回忆过去的事，以及到底指哪件事。
 
 只输出一个 JSON 对象，不要解释、不要代码块：
 {"recall": true 或 false, "when": "原句里的时间词，没有就空", "about": "要回忆的那件事，两三个词", "why": "一句话理由"}

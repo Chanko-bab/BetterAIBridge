@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -11,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // ArchiveDirStat 是导入存档第 2 页“目录详细”的一行（按顶层目录/entity 子目录汇总）。
@@ -111,27 +114,6 @@ func archiveNotebookCount(raw []byte) int {
 	return n
 }
 
-// archiveMemoryTimelineCount 统计新记忆 timeline.json 里的条目数（今天/最近等层数组）。
-func archiveMemoryTimelineCount(raw []byte) int {
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return 0
-	}
-	var doc struct {
-		Layers map[string]json.RawMessage `json:"layers"`
-	}
-	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &doc) != nil {
-		return 0
-	}
-	n := 0
-	for _, layer := range doc.Layers {
-		var items []json.RawMessage
-		if json.Unmarshal(layer, &items) == nil {
-			n += len(items)
-		}
-	}
-	return n
-}
-
 func archiveRelationCount(raw []byte) int {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return 0
@@ -220,19 +202,189 @@ func (s *AppService) ArchiveExportDir() string {
 	return s.store.archiveDir()
 }
 
-// ImportArchiveWithDraft 导入存档，并在用户于纸面向导里改过字段时只应用改动过的键。
-// patch 的键是 camelCase（name/gender/race/.../apiKey/avatarData 等）；空 patch 等于普通导入。
-func (s *AppService) ImportArchiveWithDraft(path string, patch map[string]string) (ImportResult, error) {
-	res, err := s.ImportArchive(path)
+// ---------- 导入前的 API Key 强制验证 ----------
+
+// archiveImportConnection 是一次导入实际会使用的 API 连接。
+type archiveImportConnection struct {
+	APIKey  string
+	BaseURL string
+	Model   string
+}
+
+// readArchiveConnection 读取包内 entity/config/llm.json 的连接信息。
+// 旧版 v1 包用 api_base，新版 v2 用 base_url；Key 可能来自「包含 API Key」的导出。
+// 只给后端校验用，返回值不会回传给前端（ArchiveDraft 里没有 Key）。
+func readArchiveConnection(path string) (archiveImportConnection, error) {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return archiveImportConnection{}, fmt.Errorf("这不是有效的存档：%w", err)
+	}
+	defer zr.Close()
+	var out archiveImportConnection
+	for _, f := range zr.File {
+		if filepath.ToSlash(f.Name) != "entity/config/llm.json" {
+			continue
+		}
+		raw, rerr := readZipEntry(f, 4<<20)
+		if rerr != nil {
+			return archiveImportConnection{}, fmt.Errorf("读取存档里的 API 配置失败：%w", rerr)
+		}
+		var doc map[string]any
+		if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &doc) != nil {
+			break
+		}
+		str := func(keys ...string) string {
+			for _, k := range keys {
+				if v, ok := doc[k].(string); ok && strings.TrimSpace(v) != "" {
+					return strings.TrimSpace(v)
+				}
+			}
+			return ""
+		}
+		out.APIKey = str("api_key")
+		out.BaseURL = str("base_url", "api_base")
+		out.Model = str("model")
+		break
+	}
+	return out, nil
+}
+
+// archiveEffectiveConnection 用向导里改过的连接覆盖存档自带的连接。
+func archiveEffectiveConnection(archived archiveImportConnection, patch map[string]string) archiveImportConnection {
+	eff := archived
+	if v := strings.TrimSpace(patch["apiKey"]); v != "" {
+		eff.APIKey = v
+	}
+	if v := strings.TrimSpace(patch["baseUrl"]); v != "" {
+		eff.BaseURL = v
+	}
+	if v := strings.TrimSpace(patch["model"]); v != "" {
+		eff.Model = v
+	}
+	if eff.BaseURL == "" {
+		eff.BaseURL = defaultDeepSeekBaseURL
+	}
+	if eff.Model == "" {
+		// 与运行时读配置的回退保持同向：DeepSeek 地址用 Flash，其它
+		// OpenAI 兼容第三方地址沿用 gpt-4o-mini（见 kernel.go 的通用路径）。
+		if strings.Contains(strings.ToLower(eff.BaseURL), "deepseek") {
+			eff.Model = defaultDeepSeekModel
+		} else {
+			eff.Model = "gpt-4o-mini"
+		}
+	}
+	return eff
+}
+
+// archiveKeyProbeTimeout 限制一次 Key 验证最多等多久。
+const archiveKeyProbeTimeout = 20 * time.Second
+
+// archiveKeyProbe 发一条最小请求验证 Key/地址/模型；测试里可以替换成假探针。
+var archiveKeyProbe = func(cfg KernelConfig) error {
+	ctx, cancel := context.WithTimeout(context.Background(), archiveKeyProbeTimeout)
+	defer cancel()
+	reply, err := callChatCompletion(ctx, cfg,
+		"你是连通性测试。只回复两个字：可以。",
+		[]ChatMessage{{Role: "user", Content: "ping"}})
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(reply) == "" {
+		return errors.New("模型没有返回内容")
+	}
+	return nil
+}
+
+// archiveKeyFailureReason 把探针错误翻译成一句可读的原因。
+func archiveKeyFailureReason(err error) string {
+	code, _ := classifyModelErr(err)
+	reason := map[string]string{
+		genCodeInvalidKey: "API Key 无效（接口返回 401/403）",
+		genCodeQuota:      "接口返回 402，额度用完了",
+		genCodeRate:       "接口返回 429，请求太密",
+		genCodeServer:     "接口返回 5xx，服务端暂时不可用",
+		genCodeTimeout:    "接口一直没有回应",
+		genCodeNetwork:    "网络没连上，检查一下 API 地址",
+		genCodeEmpty:      "模型返回了空内容",
+		genCodeHTTP:       "接口返回了意外的状态码",
+	}[code]
+	if reason == "" {
+		reason = "接口返回异常"
+	}
+	return reason
+}
+
+// validateArchiveConnection 强制验证导入要用的 API Key：空 Key 直接拒绝；探针
+// 失败（无效/额度/网络/超时）也一律拒绝——导入必须验证通过才落盘。
+func validateArchiveConnection(eff archiveImportConnection) error {
+	if strings.TrimSpace(eff.APIKey) == "" {
+		return errors.New("这个存档没有可用的 API Key，请先填写有效的 API Key 再导入；导入已取消，没有创建智能体")
+	}
+	err := archiveKeyProbe(KernelConfig{APIKey: eff.APIKey, BaseURL: eff.BaseURL, Model: eff.Model})
+	if err != nil {
+		return fmt.Errorf("API Key 验证失败：%s。导入已取消，没有创建智能体", archiveKeyFailureReason(err))
+	}
+	return nil
+}
+
+// importArchiveValidated 是正式导入入口的共同实现：先验证 Key，再导入并应用向导改动。
+// 任何一步失败都不会留下新智能体或 setup.json。
+func (s *AppService) importArchiveValidated(path string, patch map[string]string) (ImportResult, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ImportResult{}, errors.New("没有选择存档")
+	}
+	archived, err := readArchiveConnection(path)
 	if err != nil {
 		return ImportResult{}, err
 	}
+	eff := archiveEffectiveConnection(archived, patch)
+	if err := validateArchiveConnection(eff); err != nil {
+		setArchiveProgress(ArchiveProgress{Phase: "error"})
+		return ImportResult{}, err
+	}
+	// 人格修正是“应用向导改动”的一部分：先拿存档草稿里的旧人格与旧身份值，
+	// 等导入/字段补丁落盘后再用保姆的修正分支（只修正受影响处，不重写整篇）。
+	// 草稿读取失败不阻断导入；没有身份字段改动时 CorrectPersonaForImport 会直接返回。
+	var draft *ArchiveDraft
+	if info, ierr := s.store.InspectArchive(path); ierr == nil {
+		draft = info.Draft
+	}
+	setArchiveProgress(ArchiveProgress{Phase: "start", Total: 1})
+	opts := ArchiveImportOptions{APIKey: eff.APIKey, BaseURL: eff.BaseURL, Model: eff.Model}
+	a, report, err := s.store.ImportArchiveFile(path, opts, setArchiveProgress)
+	if err != nil {
+		setArchiveProgress(ArchiveProgress{Phase: "error"})
+		return ImportResult{}, err
+	}
+	res := ImportResult{Agent: s.agentView(a), Report: report}
 	if len(patch) > 0 {
-		a, err := s.store.ApplyArchiveImportPatch(res.Agent.Slug, patch)
-		if err != nil {
-			return res, err
+		patched, perr := s.store.ApplyArchiveImportPatch(res.Agent.Slug, patch)
+		if perr != nil {
+			s.store.rollbackImport(res.Agent.Slug)
+			setArchiveProgress(ArchiveProgress{Phase: "error"})
+			return ImportResult{}, fmt.Errorf("应用导入修改失败，已取消导入：%w", perr)
 		}
-		res.Agent = s.agentView(a)
+		res.Agent = s.agentView(patched)
+	}
+	if draft != nil && len(patch) > 0 && strings.TrimSpace(draft.Persona) != "" {
+		corr, cerr := s.CorrectPersonaForImport(draft, patch, KernelConfig{
+			APIKey: eff.APIKey, BaseURL: eff.BaseURL, Model: eff.Model,
+		})
+		if cerr == nil {
+			res.PersonaCorrection = &corr
+			if corr.Changed {
+				personaPath := filepath.Join(s.store.AgentDir(res.Agent.Slug), "entity", "persona", "persona.md")
+				if werr := os.WriteFile(personaPath, []byte(strings.TrimRight(corr.Persona, "\n")+"\n"), 0o644); werr != nil {
+					s.store.rollbackImport(res.Agent.Slug)
+					setArchiveProgress(ArchiveProgress{Phase: "error"})
+					return ImportResult{}, fmt.Errorf("人格修正写回失败，已取消导入：%w", werr)
+				}
+				if updated, gerr := s.store.Get(res.Agent.Slug); gerr == nil {
+					res.Agent = s.agentView(updated)
+				}
+			}
+		}
 	}
 	return res, nil
 }
@@ -358,14 +510,21 @@ func (s *Store) ApplyArchiveImportPatch(slug string, patch map[string]string) (A
 		if raw, rerr := os.ReadFile(cfgPath); rerr == nil {
 			_ = json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}), &cfg)
 		}
+		// 空值不覆盖已经验证过的连接：Key 永远不能被一次清空补丁抹掉。
 		if hasKey {
-			cfg["api_key"] = strings.TrimSpace(patch["apiKey"])
+			if key := strings.TrimSpace(patch["apiKey"]); key != "" {
+				cfg["api_key"] = key
+			}
 		}
 		if hasBase {
-			cfg["base_url"] = strings.TrimSpace(patch["baseUrl"])
+			if base := strings.TrimSpace(patch["baseUrl"]); base != "" {
+				cfg["base_url"] = base
+			}
 		}
 		if hasModel {
-			cfg["model"] = strings.TrimSpace(patch["model"])
+			if model := strings.TrimSpace(patch["model"]); model != "" {
+				cfg["model"] = model
+			}
 		}
 		cfg["entity_name"] = a.Name
 		if raw, merr := json.MarshalIndent(cfg, "", "  "); merr == nil {
@@ -377,15 +536,6 @@ func (s *Store) ApplyArchiveImportPatch(slug string, patch map[string]string) (A
 
 	if werr := writeAgentFile(dir, a); werr != nil {
 		return Agent{}, werr
-	}
-	// 向导已经给了名字/身份/密钥：能补的缺失项已补上；若人格仍不足，保留待补状态。
-	agentRaw, _ := os.ReadFile(filepath.Join(dir, "agent.json"))
-	personaRaw, _ := os.ReadFile(filepath.Join(dir, "entity", "persona", "persona.md"))
-	llmRaw, _ := os.ReadFile(filepath.Join(dir, "entity", "config", "llm.json"))
-	if fields := archiveMissingFields(agentRaw, personaRaw, llmRaw, false); len(fields) == 0 {
-		_ = os.Remove(filepath.Join(dir, "entity", "config", "setup.json"))
-	} else {
-		_ = writeSetupState(dir, fields, false)
 	}
 	agents[idx] = a
 	if serr := s.save(agents); serr != nil {

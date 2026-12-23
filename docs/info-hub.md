@@ -65,7 +65,7 @@
 | 功能 | 能力 | 默认意图 | 记忆 | 说明 |
 |---|---|---|---|---|
 | 对话 | replyable | reply | write | 用户/第三方说的话 |
-| 回想 | replyable | reply | skip | 抽取出的过往片段；只进提示词，不重复写日志 |
+| 回忆（旧名回想） | replyable | reply | skip | 智能体自己的旧事窗口：总目/日期/功能/关键词查询；结果以第一人称写成 `[回忆][我]`，不写记忆 |
 | 思考 | hint_only | hint | digest | 内心话与判断 |
 | 直觉 | callable / hint_only | hint | skip | 没有链式推理的觉察：回合一句、回忆判断一句 |
 | 心情 | hint_only | hint | digest | 只落「变化」与跳档；档位句每轮进提示词，不落事件 |
@@ -185,4 +185,3 @@
 - 读数行仍然是 `visibility=debug`，日志页压暗（`.hub-debug`，opacity .55），只给用户看；
 - `--print-prompt` 里搜不到 `ach`/`glu` 这类读数（有测试 `TestHubPromptSkipsDebugLines` 守着）；
 - 旧数据不迁移：日志只追加，历史行原样保留，只是显示时换了名字。
-

@@ -95,7 +95,7 @@
 - 取用记录：`entity/memory/mine_used.json` 记 `attempts / hits / used{id:{n,last}}`；取过的旧事往后排，避免每次翻出同一件。
 - 命中率：设置页「回忆命中」显示 `hits / attempts`；`MemoryLayers()` 的 `recallAttempts`、`recallHits` 由内核汇总。
 - 导出：`ExportMineMarkdown` 写 `Documents\BetterAIBridge 存档\我的记忆-YYYYMMDD-HHMM.md`，按日期倒序、带重要度标签；设置页按钮「导出我的记忆」。
-- 回忆写回日志：命中旧事时落一条 `[回忆][智能体]` 事件，正文是 `（我想起了 <日期> 的事：<可读摘录>）`，`knowledge=interoception`、`memory=skip`、`source=recall`；摘录会剥掉旧记忆里的 `18:49 阿辰：` 前缀，只留人话。
+- 回忆写回日志（2026-12-23 起改为 `[回忆][我]` 第一人称，见 §十一）：命中旧事时落一条 `[回忆][我]` 事件，正文是「什么时候，我做了什么」，`knowledge=interoception`、`memory=skip`、`source=recall-result`。
 - 实测（2026-12-04，devdata5）：发「你还记得看海的事吗」→ `seq 208` 出现 `[回忆]` 行；`mine_used.json` 记 `attempts=1, hits=1`；导出文件 4 条、按日期倒序。
 
 ## 九、回忆闸门（M3 补）
@@ -173,3 +173,14 @@
 
 - 4 个旧块 → 23 行（15 条可见 + 4 块原文 + 4 条墓碑）；设置页「我的记忆」按可见条数计。
 - 「你还记得「在吗」的事吗」命中派生条目，落 `[回忆]`：「（我想起了 2026年12月1日 的事：刚才这句我先记在本机：在吗）」。
+
+## 十一、总目、[回忆] 与统一统计（2026-12-23）
+
+> 详见 [memory-catalog.md](memory-catalog.md)。
+
+- 时间线是唯一的新数据，旧根层 `YYYY.MM.DD.txt` 仍保留；`memory_catalog.go` 是它们的只读总目：按 `[模组][功能]` 来源分排，也按日期分排（每天几条、来自哪些功能）。`Capture` 把灰事件的模组/功能/对象写进 `MemoryTimelineItem`；旧条目从 `[时间][模组][功能][对象]：` 行头补，连行头都没有的归「未分」，不丢；旧日日志作为「旧日志」层进总目，保证老事件仍可按日期/关键词回忆，且总目条数 = 统一统计的 Entries。
+- `[回忆]`（`FuncRecall`，原 `回想`；旧行/旧规则读层映射）支持：`总目`（日期+功能索引）、按日期/区间（`2026年12月10日`、`昨天`、`上周`、`上个月`、`去年`、`2025年12月`、`最近3天`…）、按功能（`思考`、`对话总目`）；其余仍走旧的关键词检索（一月内及更早）。记事本重要条目无确定时间，写成「我还记得记事本上写着：…」。
+- 写回是两行 `[BAB][回忆][我]`：请求是问句，结果是第一人称旧事 `2025年12月1日，阿辰对我说：我们说好周末去看海`。结果 `Actor=智能体`（对象「我」）、`IntentHint`、`MemorySkip`、`source=recall-result`，不再写 `[回忆][结果]`。
+- 统计统一在 `memory_stats.go`：`Entries = TimelineEntries + LegacyLines`（时间线所有层 + 旧根层 `.txt` 事件行），`Days` 按条目日期去重，`Digests` 数 `_summary/*.md`；`mine.jsonl`/`daily` 只作附注。设置页 `MemStats/Stats`、存档预检/草稿、导入/导出报告全部走 `MemoryTotalsFromDir` / `MemoryTotalsFromFiles`。
+- 设置页「记忆与归档」展示统一后的「记忆条数（时间线 T + 旧日志 L）/ 天数 / 大小 / 范围 / 层数」、「按功能」以及 `Stats()["catalog"]` 的 600 字总目预览；层卡片只数时间线，旧日志行数另注明。
+- 验证：本次新增测试见 [memory-catalog.md](memory-catalog.md) §七；全量 `go test` 除既有 28 项模组/版本失败外通过。

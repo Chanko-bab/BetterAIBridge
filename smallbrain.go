@@ -366,8 +366,11 @@ func callSmallModel(ctx context.Context, cfg KernelConfig, model, system, user s
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// 小模型请求同样回报鉴权结果（只有 401/403 落状态）；返回的错误文案不变。
+		cfg.keyObs.failed(&modelError{Code: classifyStatus(resp.StatusCode), Status: resp.StatusCode, Snippet: truncateRunes(string(raw), 200)})
 		return "", zero, fmt.Errorf("小脑返回 HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
+	cfg.keyObs.ok()
 	var parsed struct {
 		Choices []struct {
 			Message struct {

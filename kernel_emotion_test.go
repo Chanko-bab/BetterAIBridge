@@ -19,8 +19,8 @@ func TestKernelWritesHubAndEmotionState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Keep the integration test offline: the kernel must still persist the
-	// hub/emotion even when there is no model key.
+	// Keep the integration test offline: without a model key the kernel still
+	// persists the user line and emotion state, but must not fabricate a reply.
 	k.mu.Lock()
 	k.config.APIKey = ""
 	k.mu.Unlock()
@@ -28,14 +28,11 @@ func TestKernelWritesHubAndEmotionState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reply.Mode != "local" {
-		t.Fatalf("mode = %q", reply.Mode)
+	if reply.Text != "" || reply.MessageID != "" || reply.Mode != "" {
+		t.Fatalf("无 Key 的回合不该有回复：%+v", reply)
 	}
 	finishReplyForTest(t, k, reply)
 	events := k.hub.Recent(10)
-	if len(events) < 2 {
-		t.Fatalf("events = %#v", events)
-	}
 	userAt, agentAt := -1, -1
 	for i, e := range events {
 		if e.Function == FuncChat && e.Actor == ActorUser {
@@ -45,8 +42,11 @@ func TestKernelWritesHubAndEmotionState(t *testing.T) {
 			agentAt = i
 		}
 	}
-	if userAt < 0 || agentAt < 0 || agentAt < userAt {
-		t.Fatalf("chat events missing: %#v", events)
+	if userAt < 0 {
+		t.Fatalf("用户聊天事件缺失：%#v", events)
+	}
+	if agentAt >= 0 {
+		t.Fatalf("无 Key 时不应写智能体回复行：%#v", events)
 	}
 	state := k.EmotionState()
 	if state["unit"] != "act10000" || state["style"] != "傲娇" {

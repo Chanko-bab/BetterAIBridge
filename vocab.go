@@ -23,8 +23,12 @@ const (
 
 	// FuncChat is ordinary chat; FuncRecall marks a turn that came out of
 	// remembering a past episode (skip memory: the reply already carries it).
-	FuncChat   = "对话"
-	FuncRecall = "回想"
+	FuncChat = "对话"
+	// FuncRecall is the agent's own recall window. The display name is 回忆
+	// (the user's word and the historical legacy name); old rows that say
+	// 回想 are mapped onto it by displayFunction, so stored data is not
+	// migrated. The tool name stays `recall` for compatibility.
+	FuncRecall = "回忆"
 	// FuncBrain is the reason/introspection channel: reflection, judgement,
 	// plans, and the drive urge. Digest, not write.
 	FuncBrain = "思考"

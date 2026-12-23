@@ -73,16 +73,24 @@ func TestKernelStartsAndFallsBackWithoutKey(t *testing.T) {
 		t.Fatalf("bad status: %+v", status)
 	}
 	svc := &AppService{store: st, mode: "agent", slug: a.Slug, kernel: k}
-	if reply, err := svc.SendChat("通过绑定发送"); err != nil || reply.Mode != "local" {
-		t.Fatalf("AppService.SendChat: %+v %v", reply, err)
+	if reply, err := svc.SendChat("通过绑定发送"); err != nil || reply.Text != "" || reply.MessageID != "" {
+		t.Fatalf("无 Key 的 SendChat 应静默返回空回复：%+v %v", reply, err)
 	}
 	code, out := postChat(t, k.Port(), "你好")
 	if code != http.StatusOK || out["ok"] != true {
 		t.Fatalf("chat response: %d %#v", code, out)
 	}
 	reply, _ := out["reply"].(map[string]any)
-	if reply["mode"] != "local" || !strings.Contains(reply["text"].(string), "还没配 API Key") {
-		t.Fatalf("bad local reply: %#v", reply)
+	if reply["text"] != "" || reply["mode"] != "" || reply["messageId"] != nil {
+		t.Fatalf("无 Key 时不应伪造本地回复或错误气泡：%#v", reply)
+	}
+	for _, e := range k.hub.Recent(30) {
+		if e.Function == FuncChat && e.Actor == ActorAgent {
+			t.Fatalf("无 Key 时写了智能体回复行：%+v", e)
+		}
+	}
+	if f := keyHealthFactsWithTitle(svc.NannyFacts(), "API Key 未配置，智能体不会回复"); f == nil {
+		t.Fatalf("保姆栏缺少无 Key 提示：%+v", svc.NannyFacts())
 	}
 }
 
@@ -126,11 +134,16 @@ func TestSaveLLMConfigAppliesWithoutRestart(t *testing.T) {
 }
 
 func TestChatHistoryPersistsAcrossKernelRestart(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"记得。"}}]}`)
+	}))
+	defer srv.Close()
 	st, err := openStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := st.Create("小岚")
+	a, err := st.CreateWithProfile(Agent{Name: "小岚"}, "你是小岚。", "sk-test", srv.URL+"/v1", "test-model")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,18 @@
 :root {
     --font-ui: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
     --ui-zoom: 1;
+    /* 2026-12-23 布局刻度（见文末「布局三件」）：
+       --gap-rail 是全产品统一栏距（主栏、卡片、表单列）；选择页卡行/创建页纸面两栏本来就是 24px。
+       --page-gutter 是控制面板主内容左右留白；--side-width 是全局导航宽（不是内容栏）。
+       --content-left 是主内容左边界，也是标题栏品牌区的左墙。 */
+    --gap-rail: 24px;
+    --page-gutter: 24px;
+    --side-width: 196px;
+    --content-left: calc(var(--side-width) + var(--page-gutter));
+    /* 控制面板的等比设计画布 = 标准窗预设 1180×780；非控制面板窗口不设 --window-scale（默认 1）。 */
+    --panel-design-width: 1180px;
+    --panel-design-height: 780px;
+    --window-scale: 1;
     --bg: #f2f5fa;
     --bg-base: #f4f6fa;
     --bg-image: url("./bab-bg.jpg");
@@ -3140,3 +3152,124 @@ body[data-theme="dark"] .selector-settings-pane { background: #202b3b; }
 body[data-theme="dark"] .ctx-menu,
 body[data-theme="dark"] .ctx-menu .ctx-submenu { background: #1d2838; }
 body[data-theme="dark"] .ctx-menu button:hover:not(:disabled) { background: rgba(86, 132, 202, .22); }
+
+/* ==========================================================================
+   2026-12-23 布局三件（task-40）：品牌对齐 / 统一栏距 / 窗口等比缩放
+   --------------------------------------------------------------------------
+   1) 标题栏品牌区对齐（量化口径）
+      墙 = 主内容左边界 = 侧栏 var(--side-width)=196px + 主区左留白 var(--page-gutter)=24px
+           = 220px（设计画布坐标，见 :root 的 --content-left）。
+      标题栏虽横跨整窗，但面板的品牌文字从这面墙开始向右排：品牌左缘 x=220 与页面标题、
+      首张卡片、聊天/立绘内容左缘重合，不允许任何负偏移越到墙左边。默认 BAB（BetterAIBridge）
+      与任意自定义场景名都只改文字，不改这面墙。与选择页卡行同一条排法：内容从墙起、只向右排；
+      选择页卡行 42px 边界 + 2px 内边距、间距 24px、safe center 的规则保持原样。
+      标题槽仍然绝对居中于 50%（画布居中 = 窗口居中），窗口按钮仍贴右，互不侵占。
+   2) 全产品统一栏距：--gap-rail: 24px。选择页卡行与创建页纸面两栏本来就 24px，统一到它，
+      聊天/立绘/设置/外观/日志/PBAB/详情与纸面表单的主栏、卡片、表单列全部改用同一 token。
+      立绘页内容仍只有「舞台栏 .l2d-stage + 操控栏 .l2d-side」两栏；最外层 196px 全局导航
+      （.panel-side）是导航不是内容栏。
+   3) 窗口等比缩放：控制面板是唯一可手动缩放的主窗。它固定按 1180×780（标准窗预设）设计画布排版；
+      窗口尺寸变化时只改 #app 的等比 transform（窗口适配系数 × 字号档），不改变各栏比例、
+      不触发断点重排。窗口比画布更扁/更高时画布居中、余量露出窗口背景。
+      拖动期间 body.is-resizing 停过渡/动画，且只让 compositor 缩放画布（见 shell.ts / window-scale.ts）。
+   ========================================================================== */
+
+/* ---- 1. 标题栏品牌区：左缘锚定主内容左边界（墙），长场景名只在墙内截断 ---- */
+.panel-shell > .winbar {
+    padding-left: var(--content-left);
+    gap: var(--gap-rail);
+}
+.panel-shell > .winbar .winbar-left { flex: 1 1 auto; min-width: 0; }
+.panel-shell > .winbar .winbar-actions { flex: 0 0 auto; }
+.panel-shell > .winbar .winbar-brand {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ---- 2. 统一栏距 ---- */
+/* 主区左右留白 24px：主内容左边界 = 196 + 24 = 220px，与品牌左墙同一条线。 */
+.panel-main { padding: 20px var(--page-gutter) 24px; }
+.panel-main.chat-mode { padding: 14px var(--page-gutter) 18px; }
+.panel-head { gap: var(--gap-rail); }
+
+/* 各页主栏（列）：聊天 = 聊天栏 + 保姆栏；立绘 = 舞台栏 + 操控栏；选择页 = 卡片行；设置详情 = 情绪栏 + 念头栏。 */
+.chat-stage { gap: var(--gap-rail); }
+.live2d-page { gap: var(--gap-rail); }
+.agent-row, .agent-grid { gap: var(--gap-rail); }
+.detail-pair, .emo-cols, .archive-top { gap: var(--gap-rail); }
+.bg-row { gap: var(--gap-rail); }
+
+/* 卡片 / 卡片网格 / 列表：卡片与卡片、卡片网格都走同一个 24px。 */
+.card + .card { margin-top: var(--gap-rail); }
+.card.mod-section { margin-bottom: 0; }
+.pab-list, .service-grid, .module-list, .detail-stack, .mem-cards,
+.gallery-grid, .mode-grid, .theme-grid, .window-grid, .audit-grid { gap: var(--gap-rail); }
+/* 网格/列表自带 gap，卡片自身的 .card + .card 边距不再叠加。 */
+.pab-list > .card + .card, .service-grid > .card + .card { margin-top: 0; }
+.service-grid { margin-top: var(--gap-rail); }
+/* PBAB：工具栏到卡片列表、列表到门总览卡片也走同一栏距。 */
+.pab-toolbar { margin-bottom: var(--gap-rail); }
+.pab-list + .gate-overview { margin-top: var(--gap-rail); }
+
+/* 表单 / 资料 / 纸面列：列间距 24px，行距保留各表单原有的紧凑值。 */
+.form-grid, .kv-grid, .profile-facts, .voice-grid, .paper-grid, .create-more-grid {
+    column-gap: var(--gap-rail);
+}
+.wizard-fields.two { column-gap: var(--gap-rail); row-gap: 10px; }
+
+/* ---- 3. 控制面板：1180×780 设计画布 + 整窗等比缩放 ---- */
+html.panel-window body {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+html.panel-window #app {
+    /* 画布用 transform 缩放（不是 zoom）：内部布局永远是 1180×780 设计尺寸，拖窗口不重排。 */
+    zoom: 1;
+    flex: 0 0 auto;
+    position: relative;
+    width: calc(var(--panel-design-width) / var(--ui-zoom, 1));
+    height: calc(var(--panel-design-height) / var(--ui-zoom, 1));
+    min-height: 0;
+    transform: scale(calc(var(--window-scale, 1) * var(--ui-zoom, 1)));
+    transform-origin: center center;
+}
+html.panel-window .panel-shell { height: 100%; }
+/* 拖动改尺寸期间：只让合成器缩放整张画布；松手撤掉 will-change，让文字按最终比例重新栅格化。 */
+body.is-resizing #app { will-change: transform; }
+
+/* 挂在 body / html 下、不随 #app transform 的浮层：按同一 --window-scale 缩放，保持视觉一致。
+   - 居中弹层：绕中心缩放；- toast：贴右下，绕右下缩放；
+   - 场景历史气泡：绕左上缩放（其位置由 getBoundingClientRect 的视口坐标算，缩放后仍准确）；
+   - PBAB 选择/设置 popover：JS 按视口坐标夹在窗口内，绕右上缩放，右缘仍贴触发按钮。 */
+html.panel-window body > .modal-backdrop > .modal {
+    transform: scale(var(--window-scale, 1));
+    max-height: calc((100vh - 40px) / var(--window-scale, 1));
+    overflow-y: auto;
+}
+html.panel-window body > .detail-overlay > .detail-sheet {
+    transform: translateY(8px) scale(calc(.99 * var(--window-scale, 1)));
+    /* 覆盖层本身不随画布缩放（padding 32px 仍是窗口像素）；把上限换算回设计像素，宽屏放大时不顶出窗口。 */
+    max-height: calc((100vh - 64px) / var(--window-scale, 1));
+}
+html.panel-window body > .detail-overlay.show > .detail-sheet {
+    transform: scale(var(--window-scale, 1));
+}
+html.panel-window body > .toast {
+    transform-origin: bottom right;
+}
+html.panel-window body > .toast.show { transform: scale(var(--window-scale, 1)); }
+html.panel-window body > .toast:not(.show) { transform: translateY(6px) scale(var(--window-scale, 1)); }
+html.panel-window > .scene-pop {
+    transform: scale(var(--window-scale, 1));
+    transform-origin: top left;
+}
+html.panel-window body > .sel-pop {
+    transform: scale(var(--window-scale, 1));
+    transform-origin: top right;
+}

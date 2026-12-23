@@ -47,10 +47,13 @@ func TestMemoryRecallPromptTextDropsEarlierAndKeepsDirectLayers(t *testing.T) {
 	if strings.Contains(text, "前不久") {
 		t.Fatalf("prompt still mentions the removed 前不久 layer")
 	}
-	for _, want := range []string{"更早的旧事", "在 [回想] 里找", "[回想][结果]"} {
+	for _, want := range []string{"更早的旧事", "在 [回忆] 里找", "[回忆][我]", "总目"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("recall prompt missing %q", want)
 		}
+	}
+	if strings.Contains(text, "回想") {
+		t.Fatalf("prompt still uses the retired name 回想")
 	}
 }
 
@@ -89,14 +92,15 @@ func TestMemoryRecallToolCallExecutesAndRecords(t *testing.T) {
 		t.Fatalf("recall tool not offered: %#v", req["tools"])
 	}
 	hub := k.hub.PromptHistory(20)
-	if !strings.Contains(hub, "[BAB][回想][我]：看海") || !strings.Contains(hub, "[BAB][回想][结果]：") {
+	if !strings.Contains(hub, "[BAB][回忆][我]：看海") ||
+		!strings.Contains(hub, "[BAB][回忆][我]：2025年12月1日，阿辰对我说：我们说好周末去看海") {
 		t.Fatalf("recall request/result missing: %s", hub)
 	}
-	if !strings.Contains(hub, "我们说好周末去看海") || !strings.Contains(hub, "[记事本] 海边：我们还约好一起看海") {
+	if !strings.Contains(hub, "我们说好周末去看海") || !strings.Contains(hub, "我还记得记事本上写着：海边：我们还约好一起看海") {
 		t.Fatalf("recall result missing old memory or notebook: %s", hub)
 	}
 	live := k.liveContext(k.agent, time.Now())
-	if !strings.Contains(live, "[BAB][回想][结果]：") || !strings.Contains(live, "看海") {
+	if !strings.Contains(live, "[BAB][回忆][我]：2025年12月1日") || !strings.Contains(live, "看海") {
 		t.Fatalf("recall result not in active context: %s", live)
 	}
 	// The old prose-triggered auto recall no longer injects a # 我想起来了 layer.

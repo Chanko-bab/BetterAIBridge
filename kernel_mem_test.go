@@ -29,7 +29,8 @@ func newTestKernel(t *testing.T, nickname string) *Kernel {
 }
 
 func TestKernelWritesMemoryLines(t *testing.T) {
-	k := newTestKernel(t, "阿辰")
+	// 正常回复链路需要一个（本地假的）模型端点；无 Key 的静默路径另有测试。
+	k, _ := newToolTestKernel(t, chatTextResponse("收到。"))
 	reply, err := k.Chat(context.Background(), "你好呀")
 	if err != nil {
 		t.Fatal(err)

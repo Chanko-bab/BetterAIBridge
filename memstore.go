@@ -33,6 +33,16 @@ type MemStats struct {
 	Lines     int    `json:"lines"`
 	OldestDay string `json:"oldestDay,omitempty"`
 	NewestDay string `json:"newestDay,omitempty"`
+	// The unified memory totals (see memory_stats.go). Lines is the same value
+	// as Entries; the breakdown is carried so the settings page can show why
+	// the number is what it is (timeline layers + retained legacy day logs).
+	Entries         int `json:"entries,omitempty"`
+	Days            int `json:"days,omitempty"`
+	Digests         int `json:"digests,omitempty"`
+	TimelineEntries int `json:"timelineEntries,omitempty"`
+	LegacyLines     int `json:"legacyLines,omitempty"`
+	LegacyMine      int `json:"legacyMine,omitempty"`
+	LegacyDaily     int `json:"legacyDaily,omitempty"`
 }
 
 func NewMemStore(agentDir string) *MemStore {

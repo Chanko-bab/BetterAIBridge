@@ -122,7 +122,8 @@ func TestInfoLineV2SingleTimeLocalSlotAndResultObject(t *testing.T) {
 }
 
 func TestKernelChatRecordsAfterDisplayWithV2Lines(t *testing.T) {
-	k := newTestKernel(t, "阿辰")
+	// 回复落盘在 finishReply 之后：用本地假模型走正常回复链路。
+	k, _ := newToolTestKernel(t, chatTextResponse("收到。"))
 	reply, err := k.Chat(context.Background(), "你好")
 	if err != nil {
 		t.Fatal(err)

@@ -2,16 +2,26 @@
 // 被打断时只落盘已发出的段；在途请求的结果直接丢弃。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
-import type {ChatMessage, HistoryTurn, ChatReply} from "../types";
+import {errText, esc, toast} from "../core";
+import type {ChatAttachmentView, ChatFileDraft, ChatFileReply, ChatMessage, HistoryTurn, ChatReply} from "../types";
 import type {ChatVoice} from "./voice";
 import {playVoiceBase64} from "./voice";
+import {sendChatWithFiles, type ChatAttachmentStore} from "./files";
+import {attachmentChipsHtml, attachmentWarningsHtml, parseChatContent} from "./attachments";
 
 // 输出节奏：每段整段弹出（160ms 淡入）；两段之间停 1.5 秒。
 const SEG_GAP_MS = 1500;
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 type ReplyState = { id: string; segments: string[]; sent: number; cancelled: boolean };
+
+const draftToView = (d: ChatFileDraft): ChatAttachmentView => ({
+    name: d.name,
+    kind: d.kind,
+    size: d.size,
+    note: d.note,
+    previewDataUrl: d.previewDataUrl,
+});
 
 export type Conversation = {
     paint: () => void;
@@ -27,10 +37,12 @@ export const createConversation = (
         logEl: HTMLElement;
         input: HTMLTextAreaElement;
         queue: { content: string; segments?: string[] }[];
+        /** 输入区托盘；带附件发送时从这里取走草稿，失败时放回。 */
+        attachments?: ChatAttachmentStore;
     },
     voice: ChatVoice,
 ): Conversation => {
-    const {messages, logEl, input, queue} = opts;
+    const {messages, logEl, input, queue, attachments} = opts;
     let awaiting = false;
     let turnSeq = 0;
     let activeReply: ReplyState | null = null;
@@ -39,6 +51,13 @@ export const createConversation = (
         logEl.innerHTML = messages.map((m) => {
             if (m.pending) {
                 return `<div class="chat-row ${m.who}"><div class="chat-bubble typing">正在输入…</div></div>`;
+            }
+            if (m.who === "user" && ((m.attachments && m.attachments.length) || (m.warnings && m.warnings.length))) {
+                const parts: string[] = [];
+                if (m.text) parts.push(`<div class="chat-msg-text">${esc(m.text)}</div>`);
+                if (m.attachments && m.attachments.length) parts.push(attachmentChipsHtml(m.attachments));
+                if (m.warnings && m.warnings.length) parts.push(attachmentWarningsHtml(m.warnings));
+                return `<div class="chat-row ${m.who} has-attachments"><div class="chat-bubble${m.fresh ? " enter" : ""} with-attachments">${parts.join("")}</div></div>`;
             }
             return `<div class="chat-row ${m.who}"><div class="chat-bubble${m.fresh ? " enter" : ""}">${esc(m.text)}</div></div>`;
         }).join("");
@@ -64,25 +83,11 @@ export const createConversation = (
         const ttsOn = !!(cfg?.readAloud && cfg?.ttsReady);
         let voiceOff = !ttsOn;
         let warned = false;
-        // 本地回的短句（澄清、无 Key 提示）不等语音，先把字放出来。
-        const instant = reply.mode === "local";
         const prefetch = new Map<number, Promise<{ audio: string; mime: string } | null>>();
         for (let i = 0; i < segments.length; i += 1) {
             if (state.cancelled) break;
             const seg = segments[i];
             const idx = messages.length;
-            if (instant) {
-                messages.push({who: "agent", text: seg});
-                state.sent = i + 1;
-                paint();
-                if (ackOn) void AppService.AckReplySegment(state.id, i).catch(() => {});
-                if (ttsOn) {
-                    const sp = await voice.fetchSpeech(seg);
-                    if (sp) await playVoiceBase64(sp.audio, sp.mime, undefined, { text: seg, segmentIndex: i, segmentCount: segments.length });
-                }
-                if (i < segments.length - 1 && !state.cancelled) await sleep(SEG_GAP_MS);
-                continue;
-            }
             messages.push({who: "agent", text: "", pending: !voiceOff});
             paint();
             let speech: { audio: string; mime: string } | null = null;
@@ -143,16 +148,33 @@ export const createConversation = (
         if (queue.length) drainProactive();
     };
 
-    const runTurn = async (value: string) => {
+    const runTurn = async (value: string, userMsg: ChatMessage, sentDrafts: ChatFileDraft[]) => {
         const my = ++turnSeq;
         awaiting = true;
         paint();
-        let reply: ChatReply;
+        let reply: ChatReply | ChatFileReply;
         try {
-            reply = await AppService.SendChat(value) as ChatReply;
+            if (sentDrafts.length > 0) {
+                reply = await sendChatWithFiles(value, sentDrafts.map((d) => d.ref));
+            } else {
+                reply = await AppService.SendChat(value) as ChatReply;
+            }
         } catch (err) {
             awaiting = false;
             if (my !== turnSeq) return; // 已被新消息打断，错误不显示
+            const raw = errText(err);
+            // 后端在内核回合开始前就拒绝了（句柄过期 / 文件被移走 / 清单放不下）：
+            // 收回还没落盘的乐观气泡，把附件与正文放回输入区，改一改就能重试。
+            if (sentDrafts.length > 0 && raw.startsWith("附件未发送：")) {
+                const idx = messages.lastIndexOf(userMsg);
+                if (idx >= 0) messages.splice(idx, 1);
+                attachments?.restore(sentDrafts);
+                if (input.value.trim() === "") input.value = value;
+                messages.push({who: "agent", text: raw});
+                paint();
+                toast("附件没有发出，已放回输入区");
+                return;
+            }
             messages.push({who: "agent", text: `内核出错：${String(err)}`});
             paint();
             return;
@@ -162,6 +184,19 @@ export const createConversation = (
             // 生成阶段就被打断：她还没开口，什么都不该落盘。
             if (reply.messageId) void AppService.FinishReply(reply.messageId, 0, true).catch(() => {});
             return;
+        }
+        if (sentDrafts.length > 0) {
+            const fileReply = reply as ChatFileReply;
+            const echo = Array.isArray(fileReply.attachments) ? fileReply.attachments : [];
+            if (echo.length > 0) {
+                // 保留本轮本地缩略图；状态 / 降级提示以服务端回显为准。
+                userMsg.attachments = echo.map((it, i) => ({
+                    ...it,
+                    previewDataUrl: userMsg.attachments?.[i]?.previewDataUrl,
+                }));
+            }
+            if (Array.isArray(fileReply.warnings)) userMsg.warnings = fileReply.warnings;
+            paint();
         }
         await speak(reply);
     };
@@ -185,9 +220,10 @@ export const createConversation = (
 
     const send = async () => {
         const value = input.value.trim();
-        if (!value) return;
+        const pendingDrafts = attachments?.peek() ?? [];
+        if (!value && pendingDrafts.length === 0) return;
         // 整行 /wake up bab_nanny 不是聊天：它只打开保姆本体的小窗，不写记忆、不进模型。
-        if (value === "/wake up bab_nanny") {
+        if (value === "/wake up bab_nanny" && pendingDrafts.length === 0) {
             input.value = "";
             try {
                 await AppService.OpenNannyWindow();
@@ -197,10 +233,13 @@ export const createConversation = (
             return;
         }
         interrupt();
-        messages.push({who: "user", text: value});
+        const sentDrafts = pendingDrafts.length > 0 ? (attachments?.take() ?? []) : [];
+        const userMsg: ChatMessage = {who: "user", text: value};
+        if (sentDrafts.length > 0) userMsg.attachments = sentDrafts.map(draftToView);
+        messages.push(userMsg);
         input.value = "";
         paint();
-        void runTurn(value);
+        void runTurn(value, userMsg, sentDrafts);
     };
 
     const loadHistory = () => {
@@ -210,8 +249,16 @@ export const createConversation = (
             if (!history || history.length === 0) return;
             messages.length = 0;
             for (const turn of history) {
-                if (turn.role === "user" || turn.role === "assistant") {
-                    messages.push({who: turn.role === "user" ? "user" : "agent", text: turn.content});
+                if (turn.role === "user") {
+                    const parsed = parseChatContent(turn.content);
+                    messages.push({
+                        who: "user",
+                        text: parsed.text,
+                        attachments: parsed.attachments.length > 0 ? parsed.attachments : undefined,
+                        warnings: parsed.warnings.length > 0 ? parsed.warnings : undefined,
+                    });
+                } else if (turn.role === "assistant") {
+                    messages.push({who: "agent", text: turn.content});
                 }
             }
             paint();

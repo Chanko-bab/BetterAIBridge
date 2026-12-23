@@ -378,7 +378,64 @@ export type ModuleCheckView = {
         hint?: string;
     }>;
 };
-export type ChatMessage = { who: "agent" | "user"; text: string; pending?: boolean; fresh?: boolean };
+export type ChatFileKind = "image" | "video" | "document";
+
+/** 选中的待发附件（Go 侧 PickChatFiles 返回；ref 是不透明短期句柄，不是本机路径）。 */
+export type ChatFileDraft = {
+    ref: string;
+    name: string;
+    kind: ChatFileKind;
+    ext: string;
+    size: number;
+    previewDataUrl?: string;
+    note?: string;
+};
+
+/** 被文件选择器拒掉的文件及人话原因。 */
+export type ChatFileReject = { name: string; reason: string };
+export type ChatFilePickResult = { files: ChatFileDraft[]; rejected: ChatFileReject[] };
+
+/** 一条消息上的附件：本轮由草稿 + 后端回显合成；重开面板时从 chat.jsonl 的清单还原。 */
+export type ChatAttachmentView = {
+    name: string;
+    kind: ChatFileKind;
+    size: number;
+    status?: "vision" | "text" | "stored" | string;
+    note?: string;
+    truncated?: boolean;
+    previewDataUrl?: string;
+};
+
+/** 后端聊天附件限额（ChatFilePolicy）——前端只展示，不自行拍脑袋。 */
+export type ChatFilePolicy = {
+    maxFiles: number;
+    maxImageBytes: number;
+    maxVideoBytes: number;
+    maxDocBytes: number;
+    maxTotalBytes: number;
+    maxVisionImages: number;
+    visionMaxBytes: number;
+    imageExtensions: string[];
+    videoExtensions: string[];
+    documentExtensions: string[];
+};
+
+export type ChatMessage = {
+    who: "agent" | "user";
+    text: string;
+    pending?: boolean;
+    fresh?: boolean;
+    attachments?: ChatAttachmentView[];
+    warnings?: string[];
+};
+export type ChatFileReply = {
+    text: string;
+    mode: string;
+    messageId?: string;
+    segments?: string[];
+    attachments?: ChatAttachmentView[];
+    warnings?: string[];
+};
 export type HistoryTurn = { role: string; content: string; at: string };
 export type ChatReply = { text: string; mode: string; messageId?: string; segments?: string[] };
 export type LLMConfig = { baseUrl: string; model: string; hasKey: boolean; keyHint: string };

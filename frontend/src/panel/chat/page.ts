@@ -9,6 +9,7 @@ import {createChatVoice} from "./voice";
 import {bindPresence} from "./presence";
 import {mountNanny} from "./nanny";
 import {bindComposer} from "./composer";
+import {createChatFiles, type ChatFilesController} from "./files";
 import {startProactivePoll, stopProactiveLoop} from "./proactive";
 
 function chatPlaceholder(agent: AgentView | null): string {
@@ -24,10 +25,13 @@ function chatPlaceholder(agent: AgentView | null): string {
 
 // window 级监听（PTT、失焦、主动轮询）不会随 DOM 一起消失，切页时由路由统一 abort。
 let pageAbort: AbortController | null = null;
+let pageFiles: ChatFilesController | null = null;
 
 export const disposeChatPage = (): void => {
     pageAbort?.abort();
     pageAbort = null;
+    pageFiles?.dispose();
+    pageFiles = null;
     stopProactiveLoop();
 };
 
@@ -54,9 +58,10 @@ export const renderChatPage = (ctx: PanelCtx): void => {
                 </div>
                 <div class="chat-card">
                     <div class="chat-log" id="chat-log"></div>
+                    <div class="chat-attach-tray" id="chat-attach-tray" aria-label="待发送附件" hidden></div>
                     <div class="chat-composer">
                         <div class="chat-actions">
-                            <button class="btn ghost" data-l4="图片">图片</button>
+                            <button class="btn ghost" id="chat-file-btn" title="选择本机文件（图片 / 视频 / 文档，可多选）">文件</button>
                             <button class="btn ghost" id="chat-mic" title="按住说话（默认 Alt）">按住说话</button>
                         </div>
                         <textarea id="chat-input" rows="1" placeholder="${esc(chatPlaceholder(agent))}"></textarea>
@@ -95,13 +100,19 @@ export const renderChatPage = (ctx: PanelCtx): void => {
     const input = document.getElementById("chat-input") as HTMLTextAreaElement;
     const sendBtn = document.getElementById("chat-send") as HTMLButtonElement;
 
+    const fileBtn = document.getElementById("chat-file-btn") as HTMLButtonElement | null;
+    const tray = document.getElementById("chat-attach-tray");
+    const files = tray && fileBtn ? createChatFiles({trayEl: tray, button: fileBtn}) : null;
+    pageFiles = files;
+    if (files) void files.load();
+
     const voice = createChatVoice(() => document.getElementById("chat-input") as HTMLTextAreaElement | null);
     voice.bindReadToggle(document.getElementById("read-toggle") as HTMLInputElement);
     const micBtn = document.getElementById("chat-mic") as HTMLButtonElement | null;
     if (micBtn) voice.bindMicButton(micBtn);
     voice.bindPtt(abort.signal);
 
-    const conversation = createConversation({messages, logEl: log, input, queue: proactiveQueue}, voice);
+    const conversation = createConversation({messages, logEl: log, input, queue: proactiveQueue, attachments: files ?? undefined}, voice);
     conversation.loadHistory();
 
     bindComposer(input, sendBtn, () => { void conversation.send(); }, abort.signal);

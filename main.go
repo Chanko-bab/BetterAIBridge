@@ -438,13 +438,6 @@ func runSelector(st *Store, autoAgents bool) error {
 			SetDirectory(st.archiveDir()).
 			PromptForSingleSelection()
 	}
-	svc.pickArchives = func() ([]string, error) {
-		d := app.Dialog.OpenFile()
-		d.AddFilter("BAB 智能体存档", "*.babpak;*.zip")
-		d.SetTitle("选择智能体存档（可多选）")
-		d.SetDirectory(st.archiveDir())
-		return d.PromptForMultipleSelection()
-	}
 	svc.pickPackFolder = func() (string, error) {
 		return app.Dialog.OpenFile().
 			CanChooseFiles(false).
@@ -1187,18 +1180,6 @@ func runAgent(st *Store, slug string) error {
 	menu.AddSeparator()
 	menu.Add("打开数据目录").OnClick(func(*application.Context) {
 		_ = exec.Command("explorer.exe", st.AgentDir(agent.Slug)).Start()
-	})
-	menu.Add("存档").OnClick(func(*application.Context) {
-		go func() {
-			// Same default scope as the selector archive dialog: no key, no observation,
-			// keep core/chat/assets. Richer choices stay in the selector dialog.
-			path, err := svc.ExportAgentArchive(slug, false, false, []string{"core", "chat", "assets"})
-			if err != nil {
-				app.Dialog.Error().SetTitle("存档失败").SetMessage(err.Error()).Show()
-				return
-			}
-			app.Dialog.Info().SetTitle("已存档").SetMessage("已导出到：\n" + path).Show()
-		}()
 	})
 	menu.Add("删除「" + agent.Name + "」").OnClick(func(*application.Context) {
 		q := app.Dialog.Question().

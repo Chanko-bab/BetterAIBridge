@@ -1,5 +1,7 @@
 # 02 · 脑模型提示词迁移映射
 
+> **2026-12-23 补记（记忆 / `[回忆]`）：** 本卷为 `689fce7` 基线。B-04 的 `recallGateSystem` 是用户对话侧旧闸门，System 首句「回想过去的事」已随 `[回想]`→`[回忆]` 改名改为「回忆过去的事」；`[回忆]` 窗口（工具 `recall`）已落地且不再依赖此闸门，可按总目/日期/功能/关键词查询，结果写成第一人称 `[回忆][我]`（`MemorySkip`、`source=recall-result`），不再写 `[回忆][结果]`。旧 `mine` / `# 我想起来了` 自动召回层已退场；Memory 统计统一为 `MemoryTotals`（时间线条目 + 旧日日志行）。详见 [docs/memory-catalog.md](../../memory-catalog.md) 与全量总集 2026-12-23 补记。
+
 > 2026-12-21 · 只读清点；未改源码、现役提示词或迁移实现，只新增本文件。
 > 依据：[总方案 §四、§七、§八](../../plans/2026-12-21-四类模型逻辑重构方案.md)、[00-按四类模型重审](../00-按四类模型重审.md) §二/§四、[02-brain 逻辑方案](../../plans/2026-12-21-四类模型逻辑重构方案/02-brain.md)；原文见 [02-brain-other.md](../02-brain-other.md) §1–§8。
 > 源码基线：`689fce7`（行为；当前 HEAD 仅文档提交）。涉及 `smallbrain.go`、`memory_pipeline.go`、`recallgate.go`、`kernel.go`、`braineval.go`、`reflect.go`、`relation_observer.go`、`mind.go`、`main.go`。

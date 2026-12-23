@@ -64,7 +64,6 @@ type AppService struct {
 	// pickFolderFiles 给「文件夹」页挑要导入的文件（可多选）。
 	pickFolderFiles func() ([]string, error)
 	pickArchive     func() (string, error)
-	pickArchives    func() ([]string, error)
 	pickZip         func() (string, error)
 	// pickPackFolder 让用户选一个已经解压好的离线包文件夹。
 	pickPackFolder func() (string, error)
@@ -386,28 +385,6 @@ func (s *AppService) GetAgentBySlug(slug string) (AgentView, error) {
 	return s.agentView(a), nil
 }
 
-func (s *AppService) ExportAgent(slug string) (string, error) {
-	return s.store.ExportAgent(strings.TrimSpace(slug))
-}
-
-func (s *AppService) ImportArchiveDialog() (AgentView, error) {
-	if s.pickArchive == nil {
-		return AgentView{}, fmt.Errorf("当前窗口不能导入存档")
-	}
-	path, err := s.pickArchive()
-	if err != nil {
-		return AgentView{}, err
-	}
-	if strings.TrimSpace(path) == "" {
-		return AgentView{}, fmt.Errorf("没有选择存档")
-	}
-	a, err := s.store.ImportAgentArchive(path)
-	if err != nil {
-		return AgentView{}, err
-	}
-	return s.agentView(a), nil
-}
-
 func (s *AppService) DeleteAgent(slug string) error {
 	return s.store.DeleteAgent(strings.TrimSpace(slug))
 }
@@ -605,7 +582,11 @@ func (s *AppService) ReloadKernel() (LLMConfigView, error) {
 	if s.kernel == nil {
 		return LLMConfigView{}, fmt.Errorf("内核还没启动")
 	}
-	return s.kernel.ReloadConfig()
+	s.wireKernelKeyObserver()
+	v, err := s.kernel.ReloadConfig()
+	// 重载可能换了 Key / 修好了配置：让保姆栏的「未配置/失效」提示跟着刷新。
+	s.NotifyNanny()
+	return v, err
 }
 
 // OpenMemoryDir opens <agent>/entity/memory in Explorer.
@@ -770,6 +751,8 @@ func (s *AppService) SendChat(text string) (ChatReply, error) {
 	if s.kernel == nil {
 		return ChatReply{}, fmt.Errorf("内核还没启动")
 	}
+	// 鉴权失败时内核会回调这里推保姆栏；首次发消息前也能懒接上。
+	s.wireKernelKeyObserver()
 	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 	defer cancel()
 	return s.kernel.Chat(ctx, text)
@@ -828,6 +811,7 @@ func (s *AppService) SaveLLMConfig(apiKey, baseURL, model string) (LLMConfigView
 	if s.kernel == nil {
 		return LLMConfigView{}, fmt.Errorf("内核还没启动")
 	}
+	s.wireKernelKeyObserver()
 	v, err := s.kernel.SaveConfig(apiKey, baseURL, model)
 	s.NotifyNanny()
 	return v, err

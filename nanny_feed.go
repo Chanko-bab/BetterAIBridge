@@ -19,6 +19,9 @@ type NannyFact struct {
 	Level string `json:"level"` // warn | bad
 	Title string `json:"title"`
 	Note  string `json:"note,omitempty"`
+	// sticky 表示「必须让用户看见」的常驻问题：清空保姆栏不会把它藏起来，
+	// 只有根因修好（Key 保存/校验成功）才消失。不序列化给前端。
+	sticky bool
 }
 
 type nannyFeedState struct {
@@ -66,31 +69,48 @@ func writeNannyDismissed(root string, m map[string]string) error {
 // NannyFacts 只返回 warn/bad，并跳过用户已经清空过的同一件事。
 // 不调用模型；更新检查走 30 分钟缓存，缺缓存时后台补一次，不阻塞面板。
 func (s *AppService) NannyFacts() []NannyFact {
+	s.wireKernelKeyObserver()
 	shown := s.nannyOpenFacts()
 	s.publishNanny(shown)
 	return shown
 }
 
 // DismissNannyFacts 把当前这些事记下来，关掉面板再打开也不会再冒。
+// sticky 的常驻提示（如 API Key 未配置/失效）不记入清空列表，原样保留。
 func (s *AppService) DismissNannyFacts() []NannyFact {
+	all := s.nannyOpenFacts()
 	m := map[string]string{}
-	for _, f := range s.nannyOpenFacts() {
+	kept := make([]NannyFact, 0, len(all))
+	for _, f := range all {
+		if f.sticky {
+			kept = append(kept, f)
+			continue
+		}
 		m[f.ID] = nannyFactSig(f)
 	}
 	_ = writeNannyDismissed(s.store.Root, m)
 
 	nannyFeed.mu.Lock()
-	nannyFeed.shown = "dismissed"
+	nannyFeed.shown = nannyListSig(kept)
 	nannyFeed.mu.Unlock()
 	if s.emitNanny != nil {
-		s.emitNanny([]NannyFact{})
+		s.emitNanny(kept)
 	}
-	return []NannyFact{}
+	return kept
 }
 
 // NotifyNanny 让外部事件（模组启停、保存配置、下载完成）立刻推一次。
 func (s *AppService) NotifyNanny() {
 	_ = s.NannyFacts()
+}
+
+// wireKernelKeyObserver 把内核的鉴权状态变化接到保姆栏推送。main.go 不感知
+// 这条线：打开保姆栏（NannyFacts）或发消息（SendChat）时懒接上即可。
+func (s *AppService) wireKernelKeyObserver() {
+	if s.kernel == nil {
+		return
+	}
+	s.kernel.setKeyObserver(func() { s.NotifyNanny() })
 }
 
 func (s *AppService) nannyOpenFacts() []NannyFact {
@@ -111,7 +131,7 @@ func (s *AppService) nannyOpenFacts() []NannyFact {
 		if f.Level != "warn" && f.Level != "bad" {
 			continue
 		}
-		if dismissed[f.ID] == nannyFactSig(f) {
+		if !f.sticky && dismissed[f.ID] == nannyFactSig(f) {
 			continue
 		}
 		out = append(out, f)
@@ -159,7 +179,23 @@ func (s *AppService) nannyModelFact() NannyFact {
 		return NannyFact{ID: "model", Level: "bad", Title: "模型配置读不出来", Note: "去设置页重新填一次。"}
 	}
 	if !cfg.HasKey {
-		return NannyFact{ID: "model", Level: "warn", Title: "模型还没 Key", Note: "在设置页填上，TA 才能真的说话。"}
+		// 没 Key 时智能体不会回复：只在保姆栏明确、持久地提示，直到填好 Key。
+		return NannyFact{
+			ID: "model", Level: "bad", Title: "API Key 未配置，智能体不会回复",
+			Note: "到设置页填上 API Key 并保存；配好后这条提示会自动消失。", sticky: true,
+		}
+	}
+	if s.kernel != nil {
+		if p := s.kernel.KeyProblem(); p.Kind == keyProblemInvalid {
+			note := "最近一次请求被接口以 401/403 拒绝。到设置页检查 API Key；保存或校验成功后提示会自动消失。"
+			if p.Status > 0 {
+				note = fmt.Sprintf("最近一次请求返回 HTTP %d。到设置页检查 API Key；保存或校验成功后提示会自动消失。", p.Status)
+			}
+			return NannyFact{
+				ID: "model", Level: "bad", Title: "API Key 失效，智能体不会回复",
+				Note: note, sticky: true,
+			}
+		}
 	}
 	if strings.TrimSpace(cfg.Model) == "" || strings.TrimSpace(cfg.BaseURL) == "" {
 		return NannyFact{ID: "model", Level: "warn", Title: "模型没配全", Note: "Base URL 或模型名空着。"}
@@ -173,7 +209,9 @@ func (s *AppService) nannyMemoryFact() NannyFact {
 		return NannyFact{ID: "memory", Level: "ok", Title: "还没有记忆"}
 	}
 	st, _ := stats["stats"].(MemStats)
-	if st.Files == 0 {
+	// Files 只数非空时间线层；只有旧根层日志时 Entries > 0、Files 可能为 0，
+	// 那种情况也算有记忆，不能再报「还没有记忆」。
+	if st.Files == 0 && st.Entries == 0 {
 		return NannyFact{ID: "memory", Level: "ok", Title: "还没有记忆"}
 	}
 	return NannyFact{ID: "memory", Level: "ok", Title: "记忆在账上"}

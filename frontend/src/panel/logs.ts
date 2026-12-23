@@ -113,7 +113,7 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
         const clock = at.length >= 16 ? at.slice(11, 16) : at;
         // 旧功能名只在显示层映射到新名；数据本身不迁移。
         const legacy: Record<string, string> = {
-            "聊天": "对话", "回忆": "回想", "大脑": "思考", "小脑": "直觉",
+            "聊天": "对话", "回想": "回忆", "大脑": "思考", "小脑": "直觉",
             "系统": "现场", "调试": "仪表", "工具": "查询",
         };
         const fn = legacy[r.function] || r.function;

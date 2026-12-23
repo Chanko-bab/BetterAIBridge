@@ -4,9 +4,10 @@
  */
 import {AppService} from "../../bindings/betteraibridge";
 import type {Live2DStageHandle} from "../live2d-stage";
-import {avatarMarkup, bindWindowButtons, titlebarMarkup} from "./chrome";
+import {avatarMarkup, bindWindowButtons, paintBrand as paintBrandText, titlebarMarkup} from "./chrome";
 import {esc} from "./core";
 import type {AgentView, ChatMessage, NavTarget, PageKey, RuntimeInfo} from "./types";
+import {installWindowScale} from "./window-scale";
 
 // 控制面板外壳：标题栏、侧栏、主区域骨架 + 主题/字号/背景。
 // 页面代码通过 PanelCtx 读这些共享对象，页面之间不再穿过 main.ts 的闭包。
@@ -48,6 +49,12 @@ export type ShellInput = {
 export function buildShell(input: ShellInput): PanelCtx {
     const {app, agent, runtime, initialName, initialSlug, nav} = input;
 
+    // 控制面板是唯一可手动缩放的窗口：固定按 1180×780 设计画布排版，窗口尺寸变化只改
+    // #app 的等比 transform（见 window-scale.ts / style.css 文末「窗口等比缩放」）。
+    // 先挂 class 再算首帧系数，避免首帧按旧的 100vw/100vh 规则闪一下。
+    document.documentElement.classList.add("panel-window");
+    installWindowScale();
+
     let backdropGhost: HTMLDivElement | null = null;
     const ghostBackdrop = () => {
         if (backdropGhost) return backdropGhost;
@@ -70,8 +77,8 @@ export function buildShell(input: ShellInput): PanelCtx {
         } else {
             root.style.removeProperty("--font-ui");
         }
-        // 尺寸由 CSS 的 calc(100vw / zoom) 跟着变，这里只改缩放值，
-        // 不在 resize 里逐帧写 px（那会让每帧多一次全量布局）。
+        // 面板窗口里 --ui-zoom 是 1180×780 设计画布的第二缩放因子（见 style.css 文末）；
+        // 其它锁尺寸小窗仍由 #app 的 zoom 跟着变。这里只改缩放值，不在 resize 里逐帧写 px。
         root.style.setProperty("--ui-zoom", String((size || 100) / 100));
     };
     const applyBackdrop = async () => {
@@ -166,14 +173,22 @@ export function buildShell(input: ShellInput): PanelCtx {
     bindWindowButtons();
 
     // 品牌串读场景：BAB 显示产品名，自定义场景显示场景名（窗口标题由 Go 侧同步）。
+    const brand = document.querySelector<HTMLElement>(".winbar-brand");
     const paintBrand = (sceneName: string): void => {
         const title = sceneName && sceneName !== "BAB" ? sceneName : "BetterAIBridge";
-        const brand = document.querySelector<HTMLElement>(".winbar-brand");
-        if (brand) brand.textContent = title;
+        paintBrandText(brand, title);
         document.title = title;
     };
     paintBrand("BAB");
     void AppService.Scene().then((st) => paintBrand(st?.current || "BAB")).catch(() => {});
+    // 设置页改场景时直接写 .winbar-brand 的 textContent；跟着同步 title（长场景名截断后仍可悬停看全名）。
+    if (brand) {
+        new MutationObserver(() => paintBrandText(brand, brand.textContent || "")).observe(brand, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+        });
+    }
 
     const title = document.getElementById("page-title")!;
     const desc = document.getElementById("page-desc")!;
@@ -251,14 +266,5 @@ export function buildShell(input: ShellInput): PanelCtx {
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
         if (activeTheme === "system") applyTheme("system");
     });
-    // 拖窗口改大小时先关掉所有过渡/动画，松手 180ms 后再恢复，
-    // 否则每帧都在跑动画和整窗重绘，缩放过程会很卡。
-    let resizeTimer = 0;
-    window.addEventListener("resize", () => {
-        document.body.classList.add("is-resizing");
-        window.clearTimeout(resizeTimer);
-        resizeTimer = window.setTimeout(() => document.body.classList.remove("is-resizing"), 180);
-    });
-
     return ctx;
 }

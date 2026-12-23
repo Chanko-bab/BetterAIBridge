@@ -71,7 +71,7 @@ type FunctionSpec struct {
 // mapping, but it is no longer a builtin function, context setting or rule.
 var builtinFunctions = []FunctionSpec{
 	{Project: ProjectBAB, ID: FuncChat, DisplayName: "对话", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemoryWrite},
-	{Project: ProjectBAB, ID: FuncRecall, DisplayName: "回想", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemorySkip},
+	{Project: ProjectBAB, ID: FuncRecall, DisplayName: "回忆", Capabilities: []string{CapReplyable}, DefaultIntent: IntentReply, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncBrain, DisplayName: "思考", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
 	{Project: ProjectBAB, ID: FuncSmallBrain, DisplayName: "直觉", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemorySkip},
 	{Project: ProjectBAB, ID: FuncEmotion, DisplayName: "心情", Capabilities: []string{CapHintOnly}, DefaultIntent: IntentHint, Memory: MemoryDigest},
@@ -281,6 +281,7 @@ func askLine(e HubEvent) string {
 var legacyFunctionNames = map[string]string{
 	"聊天": FuncChat,
 	"回忆": FuncRecall,
+	"回想": FuncRecall,
 	"大脑": FuncBrain,
 	"小脑": FuncSmallBrain,
 	"系统": FuncSystem,

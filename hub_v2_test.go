@@ -174,11 +174,12 @@ func TestRecallWritesSummaryNotVerbatim(t *testing.T) {
 		t.Fatalf("recall result = %+v", res)
 	}
 	joined := k.hub.PromptHistory(10)
-	if !strings.Contains(joined, "[BAB][回想][我]：看海") || !strings.Contains(joined, "[BAB][回想][结果]：") {
-		t.Fatalf("没有写回想请求/结果：%s", joined)
+	if !strings.Contains(joined, "[BAB][回忆][我]：看海") ||
+		!strings.Contains(joined, "[BAB][回忆][我]：2025年12月1日，阿辰对我说：我们说好回去看海") {
+		t.Fatalf("没有写回忆请求/结果（第一人称）：%s", joined)
 	}
 	if !strings.Contains(joined, "我们说好回去看海") {
-		t.Fatalf("回想结果没有旧事：%s", joined)
+		t.Fatalf("回忆结果没有旧事：%s", joined)
 	}
 	// 回忆行不能是本地回复的原文。
 	for _, e := range k.hub.Recent(20) {

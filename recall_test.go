@@ -145,10 +145,10 @@ func TestKernelRecallTurnRecordsRecallFunction(t *testing.T) {
 		t.Fatalf("recall dispatch = %+v err=%v", res, err)
 	}
 	hub := k.hub.PromptHistory(10)
-	if !strings.Contains(hub, "][BAB][回想][") {
+	if !strings.Contains(hub, "][BAB][回忆][我]") {
 		t.Fatalf("hub 里没有回忆事件：%s", hub)
 	}
-	if live := k.liveContext(k.agent, time.Now()); !strings.Contains(live, "][BAB][回想][结果]：") || !strings.Contains(live, "看海") {
-		t.Fatalf("回想结果没进活动上下文：%s", live)
+	if live := k.liveContext(k.agent, time.Now()); !strings.Contains(live, "][BAB][回忆][我]：2024年11月1日") || !strings.Contains(live, "看海") {
+		t.Fatalf("回忆结果没进活动上下文：%s", live)
 	}
 }

@@ -141,6 +141,11 @@ const nannySectionsUser = `说话方式：
 // sections inside that voice. There is no long-lived system prompt — each call
 // only sees the message it needs. Stage 1 is discarded on purpose; the voice
 // lives in the wording, not as a stored block.
+//
+// For an existing persona that only needs the references touched by changed
+// identity fields corrected (e.g. after an archive import renamed the agent),
+// see CorrectPersona in persona_correct.go. That branch edits the old text and
+// keeps everything untouched verbatim; it is not a CompilePersona re-run.
 func (s *AppService) CompilePersona(req CreateDraft) (string, error) {
 	cfg, err := nannyConfig(req)
 	if err != nil {

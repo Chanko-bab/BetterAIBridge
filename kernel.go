@@ -36,6 +36,9 @@ type KernelConfig struct {
 	BodyModel   string `json:"body_model,omitempty"`
 	VisionModel string `json:"vision_model,omitempty"`
 	EntityName  string `json:"entity_name"`
+	// keyObs 只在进程内有效、不写盘：让走内核配置的模型请求把 401/403 或
+	// 成功结果回报给内核，见 key_health.go。测试手写的配置字面量可以为 nil。
+	keyObs *keyObserver
 }
 
 // KernelStatus is shown in the control panel and is safe to expose to the
@@ -93,6 +96,12 @@ type Kernel struct {
 	server      *http.Server
 	listener    net.Listener
 	chatMu      sync.Mutex
+
+	// 鉴权失效状态（key_health.go）：只有真实请求返回 401/403 才落盘，
+	// 缺 Key 由 config 直接判断；onKeyChange 由 AppService 接到保姆栏推送。
+	keyMu       sync.Mutex
+	keyHealth   keyHealthState
+	onKeyChange func()
 
 	// 关系网观察器（R3）：小模型回写对象卡与日记；relationDegraded 记录最近一次失败。
 	relationObserver *relationObserver
@@ -215,6 +224,8 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 	k.memTimeline.Prime(k.info, k.agent)
 	k.bodyDirector = NewBodyDirector(k)
 	k.loadHistory()
+	k.config.keyObs = k.newKeyObserver()
+	k.keyHealth = loadKeyHealth(agentDir)
 	return k, nil
 }
 
@@ -441,6 +452,7 @@ func (k *Kernel) SaveConfig(apiKey, baseURL, model string) (LLMConfigView, error
 		Model:      model,
 		EntityName: current.EntityName,
 	}
+	cfg.keyObs = k.newKeyObserver()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return LLMConfigView{}, err
 	}
@@ -455,16 +467,24 @@ func (k *Kernel) SaveConfig(apiKey, baseURL, model string) (LLMConfigView, error
 	k.config = cfg
 	k.system = readPersona(k.agentDir)
 	k.mu.Unlock()
+	// 保存即视为重新校验：先清掉旧的「Key 失效」，下一次发送若仍被
+	// 401/403 拒绝会重新记录；Key 修好后保姆栏提示随之消失。
+	k.resetKeyHealth()
 	return k.ConfigView(), nil
 }
 
 // ReloadConfig re-reads llm.json and persona.md from disk.
 func (k *Kernel) ReloadConfig() (LLMConfigView, error) {
 	cfg := readKernelConfig(k.agentDir)
+	cfg.keyObs = k.newKeyObserver()
 	k.mu.Lock()
+	changed := k.config.APIKey != cfg.APIKey || k.config.BaseURL != cfg.BaseURL || k.config.Model != cfg.Model
 	k.config = cfg
 	k.system = readPersona(k.agentDir)
 	k.mu.Unlock()
+	if changed {
+		k.resetKeyHealth()
+	}
 	return k.ConfigView(), nil
 }
 
@@ -602,22 +622,9 @@ func (k *Kernel) chatInWindow(ctx context.Context, target chatWindowTarget, text
 	}
 
 	if strings.TrimSpace(cfg.APIKey) == "" {
-		reply := fmt.Sprintf("我是%s。Go 内核已经接上了，但还没配 API Key；刚才这句我先记在本机：%s", k.name, text)
-		if target.DirectReply {
-			id, ok := k.recordAgentOutbound(HubEvent{
-				Project: target.Project, Function: target.Function, Text: reply,
-				Intent: IntentReply, Knowledge: KnowledgeObserved, Importance: 1,
-				Memory: MemorySkip, Source: target.Source, References: []string{userEventID},
-			}, now)
-			if !ok {
-				return ChatReply{}, errors.New("写信息统筹失败")
-			}
-			return ChatReply{Text: reply, Mode: "local", MessageID: id}, nil
-		}
-		segments := splitReply(reply)
-		id := k.startReply(segments, replyFunc, label, now)
-		k.maybeDigest()
-		return ChatReply{Text: reply, Mode: "local", MessageID: id, Segments: segments}, nil
+		// 没配 API Key：不生成、不落任何智能体回复（没有气泡、没有语音、
+		// 不写 hub/chat），只在保姆栏提示。用户这句照常留在本机历史里。
+		return ChatReply{}, nil
 	}
 
 	// 用户侧聊天历史（k.history / chat.jsonl）只给聊天页看，绝不作为 messages
@@ -630,6 +637,12 @@ func (k *Kernel) chatInWindow(ctx context.Context, target chatWindowTarget, text
 		if ctx.Err() != nil {
 			k.noteInterrupted(true)
 			return ChatReply{}, fmt.Errorf("已打断")
+		}
+		// 401/403：Key 失效。只记状态、交给保姆栏提示；这里静默成功返回空
+		// 回复，前端不显示错误气泡，也不写任何智能体行。网络/超时/5xx 仍
+		// 原样返回错误，不当成 Key 问题。
+		if k.noteModelAuthFailure(err) {
+			return ChatReply{}, nil
 		}
 		return ChatReply{}, err
 	}
@@ -1227,12 +1240,16 @@ func callChatCompletion(ctx context.Context, cfg KernelConfig, system string, hi
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &modelError{
+		me := &modelError{
 			Code:    classifyStatus(resp.StatusCode),
 			Status:  resp.StatusCode,
 			Snippet: truncateRunes(string(raw), 200),
 		}
+		// 走内核配置的请求自动上报鉴权结果（401/403 才落状态）。
+		cfg.keyObs.failed(me)
+		return "", me
 	}
+	cfg.keyObs.ok()
 	var parsed struct {
 		Choices []struct {
 			Message struct {
@@ -1665,6 +1682,16 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 	agent := k.agent
 	persona := k.system
 	k.mu.Unlock()
+	refs := make([]string, 0, len(body.Events))
+	for _, e := range body.Events {
+		refs = append(refs, e.ID)
+	}
+	if strings.TrimSpace(cfg.APIKey) == "" {
+		// 没配 Key：不调用模型、不写智能体回复行、不回传模组（skipped 不是
+		// 错误）；只在保姆栏提示。
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": "", "id": "", "refs": len(refs), "skipped": true})
+		return
+	}
 	system := agentSystemBase(persona)
 	system = moduleReplySystem(system, project, window, body.Description, body.Prompt, body.Events)
 	if k.info != nil {
@@ -1675,16 +1702,18 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 
 	// 模块回复只看 system（人格 + 本批事件与功能说明）和一个极简触发 user；
 	// 用户侧聊天历史（k.history / chat.jsonl）不是上下文，不送模型。
-	refs := make([]string, 0, len(body.Events))
-	for _, e := range body.Events {
-		refs = append(refs, e.ID)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	result, err := callChatCompletionWithToolsAndTrigger(ctx, cfg, system, k.agentToolDefs(), moduleReplyUserTrigger)
 	if err != nil {
 		if errors.Is(err, errEmptyChatResponse) {
 			// Keeping silent in the current window is allowed.
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": "", "id": "", "refs": len(refs), "skipped": true})
+			return
+		}
+		// 401/403：Key 失效。记状态并静默 skip（不写回复、不回传模组）；
+		// 网络/超时/5xx 仍按原来的错误路径返回。
+		if k.noteModelAuthFailure(err) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": "", "id": "", "refs": len(refs), "skipped": true})
 			return
 		}

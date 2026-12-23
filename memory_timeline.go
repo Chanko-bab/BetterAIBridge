@@ -44,6 +44,13 @@ type MemoryTimelineItem struct {
 	At      string `json:"at"` // original time, "2006-01-02 15:04"
 	Text    string `json:"text"`
 	EventID string `json:"eventId,omitempty"`
+	// Module / Function / Actor keep the source position of the grey event
+	// (模组 / 功能 / 对象) so the catalog can arrange memories by function and
+	// date without re-parsing every line. Older items leave these empty; the
+	// catalog fills them from the canonical [时间][模组][功能][对象]： header.
+	Module   string `json:"module,omitempty"`
+	Function string `json:"function,omitempty"`
+	Actor    string `json:"actor,omitempty"`
 }
 
 type memoryTimelineState struct {
@@ -187,9 +194,11 @@ func (m *MemoryTimeline) Capture(info *InfoStore, a Agent, now time.Time) int {
 			continue
 		}
 		at := eventTimeForMemory(g.Event.At, now).Format("2006-01-02 15:04")
-		text := strings.TrimSpace(g.Line)
+		// Render with the agent's names so the memory layer says 阿辰/我, not the
+		// bare role words stored in the grey log; fall back to the saved line.
+		text := strings.TrimSpace(g.Event.LineWith(a))
 		if text == "" {
-			text = strings.TrimSpace(g.Event.LineWith(a))
+			text = strings.TrimSpace(g.Line)
 		}
 		if text == "" {
 			text = strings.TrimSpace(g.Event.Text)
@@ -197,9 +206,21 @@ func (m *MemoryTimeline) Capture(info *InfoStore, a Agent, now time.Time) int {
 		if text == "" {
 			continue
 		}
-		m.state.Layers[MemoryToday] = append(m.state.Layers[MemoryToday], MemoryTimelineItem{
+		item := MemoryTimelineItem{
 			ID: fmt.Sprintf("g-%d", g.GraySeq), At: at, Text: text, EventID: g.Event.ID,
-		})
+			Module: infoModuleName(g.Event.Project), Function: infoFunctionName(g.Event),
+			Actor: slotLabel(a, g.Event.Actor),
+		}
+		if item.Module == "" {
+			item.Module = infoModuleName(g.Module)
+		}
+		if item.Function == "" {
+			item.Function = g.Function
+		}
+		if item.Actor == "" {
+			item.Actor = g.Object
+		}
+		m.state.Layers[MemoryToday] = append(m.state.Layers[MemoryToday], item)
 		if g.GraySeq > m.state.LastGraySeq {
 			m.state.LastGraySeq = g.GraySeq
 		}
@@ -432,27 +453,49 @@ func (m *MemoryTimeline) Stats() map[string]any {
 		return map[string]any{}
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	counts := map[string]int{}
 	for _, name := range memoryTimelineOrder {
 		counts[name] = len(m.state.Layers[name])
 	}
-	return map[string]any{
+	lastSeq := m.state.LastGraySeq
+	catalog := m.catalogLocked()
+	m.mu.Unlock()
+	// One count across the settings page and the archive: timeline entries +
+	// legacy day-txt lines (see memory_stats.go). The layer cards stay as the
+	// timeline-only breakdown, so both numbers are visible and reconcile.
+	tot := MemoryTotalsFromDir(m.agentDir)
+	out := map[string]any{
 		"layers":    counts,
-		"lastSeq":   m.state.LastGraySeq,
+		"lastSeq":   lastSeq,
 		"capacity":  m.capacity,
 		"timeline":  "entity/memory/timeline.json",
 		"updatedAt": time.Now().Format(time.RFC3339),
+
+		"entries":         tot.Entries,
+		"days":            tot.Days,
+		"digests":         tot.Digests,
+		"timelineEntries": tot.TimelineEntries,
+		"legacyLines":     tot.LegacyLines,
+		"legacyMine":      tot.LegacyMine,
+		"legacyDaily":     tot.LegacyDaily,
+		"oldestDay":       tot.OldestDay,
+		"newestDay":       tot.NewestDay,
+		"bytes":           tot.Bytes,
+		"catalogDays":     catalog.DayCount,
+		"functions":       catalog.Functions,
+		"catalog":         catalog.OverviewText(600),
 	}
+	return out
 }
 
 // MemStats maps the timeline to the existing settings/nanny stat shape.
+// Lines is the unified memory-entry count from MemoryTotals (timeline + legacy
+// day-txt); Files is the number of non-empty timeline layers ("层数").
 func (m *MemoryTimeline) MemStats() MemStats {
 	if m == nil {
 		return MemStats{}
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	var out MemStats
 	for _, name := range memoryTimelineOrder {
 		items := m.state.Layers[name]
@@ -460,26 +503,27 @@ func (m *MemoryTimeline) MemStats() MemStats {
 			continue
 		}
 		out.Files++
-		out.Lines += len(items)
-		for _, it := range items {
-			out.Bytes += int64(len(it.Text))
-			day := strings.TrimSpace(it.At)
-			if len(day) >= 10 {
-				day = day[:10]
-			}
-			if day != "" && (out.OldestDay == "" || day < out.OldestDay) {
-				out.OldestDay = day
-			}
-			if day != "" && (out.NewestDay == "" || day > out.NewestDay) {
-				out.NewestDay = day
-			}
-		}
 	}
+	m.mu.Unlock()
+	tot := MemoryTotalsFromDir(m.agentDir)
+	out.Entries = tot.Entries
+	out.Days = tot.Days
+	out.Digests = tot.Digests
+	out.TimelineEntries = tot.TimelineEntries
+	out.LegacyLines = tot.LegacyLines
+	out.LegacyMine = tot.LegacyMine
+	out.LegacyDaily = tot.LegacyDaily
+	out.Lines = tot.Entries
+	out.Bytes = tot.Bytes
+	out.OldestDay = tot.OldestDay
+	out.NewestDay = tot.NewestDay
 	return out
 }
 
 // Markdown is the export view of every layer. It is the same data the prompt
-// reads for the first two sections plus the recall-only older layers.
+// reads for the first two sections plus the recall-only older layers. The
+// catalog (by function, by date) is printed first; the layer view follows so
+// the export shows both the 总目 and every stored line.
 func (m *MemoryTimeline) Markdown(owner string) string {
 	title := memoryExportTitle(owner)
 	if m == nil {
@@ -490,6 +534,13 @@ func (m *MemoryTimeline) Markdown(owner string) string {
 	var b strings.Builder
 	b.WriteString(title)
 	b.WriteString("\n")
+	catalog := m.catalogLocked()
+	if catalog.Total > 0 {
+		b.WriteString("\n## 总目\n\n")
+		b.WriteString(catalog.OverviewText(0))
+		b.WriteString("\n")
+	}
+	b.WriteString("\n## 按层\n")
 	for _, name := range memoryTimelineOrder {
 		items := m.state.Layers[name]
 		if len(items) == 0 {
@@ -502,6 +553,20 @@ func (m *MemoryTimeline) Markdown(owner string) string {
 			b.WriteString("- ")
 			b.WriteString(strings.TrimSpace(it.Text))
 			b.WriteString("\n")
+		}
+	}
+	// Old day logs are part of the same memory total and catalog; print them
+	// too so the export is complete rather than silently dropping old events.
+	var legacy []MemoryCatalogEntry
+	for _, e := range catalog.Entries {
+		if e.Layer == memoryLegacyLayer {
+			legacy = append(legacy, e)
+		}
+	}
+	if len(legacy) > 0 {
+		b.WriteString("\n## 旧日志\n")
+		for _, e := range legacy {
+			fmt.Fprintf(&b, "- [%s][%s][%s][%s]：%s\n", e.At, e.Module, e.Function, e.Actor, e.Body)
 		}
 	}
 	return b.String()

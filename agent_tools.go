@@ -119,13 +119,13 @@ func recallToolDefinition() map[string]any {
 		"type": "function",
 		"function": map[string]any{
 			"name":        toolNameRecall,
-			"description": "在 [回想] 窗口里翻更早的旧事，和记事本里的重要事。",
+			"description": "在 [回忆] 窗口里翻更早的旧事：可按日期（如 2026年12月10日、上个月）、按功能（对话、思考……）查，也可以问「总目」看有哪些日子；记事本里的重要事也能找回。",
 			"parameters": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"question": map[string]any{
 						"type":        "string",
-						"description": "想回想的事，例如：春节一起做了什么？以前答应过我的事。",
+						"description": "想回忆的事，例如：2026年12月10日发生了什么？上个月聊了什么？回忆总目。",
 					},
 				},
 				"required": []string{"question"},
@@ -175,14 +175,14 @@ func (k *Kernel) runRecallTool(call chatFunctionCall, now time.Time) error {
 		Question string `json:"question"`
 	}
 	if err := decodeToolCallArgs(call.Arguments, &args); err != nil {
-		return fmt.Errorf("回想工具参数无效：%w", err)
+		return fmt.Errorf("回忆工具参数无效：%w", err)
 	}
 	question := strings.TrimSpace(args.Question)
 	if question == "" {
-		return errors.New("回想工具缺少 question")
+		return errors.New("回忆工具缺少 question")
 	}
 	if _, err := k.DispatchWindow(RecallFunctionWindow(), WindowMessage{Text: question}, now); err != nil {
-		return fmt.Errorf("回想窗口执行失败：%w", err)
+		return fmt.Errorf("回忆窗口执行失败：%w", err)
 	}
 	return nil
 }

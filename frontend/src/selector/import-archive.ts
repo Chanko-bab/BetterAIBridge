@@ -206,6 +206,7 @@ export async function renderImportArchive(): Promise<void> {
                         <label class="paper-field"><span class="paper-label">模型</span>
                             <input id="i-model" class="paper-input" value="${esc(draft.model)}" autocomplete="off"/></label>
                     </div>
+                    <p class="paper-hint">导入前会由后端验证这里的 API Key（存档自带的 Key 也会验证）：没有可用的 Key 或验证失败时导入会取消，不会创建智能体。</p>
                 </section>
                 <section class="form-sec">
                     <h2 class="form-sec-title">在 TA 眼里</h2>
@@ -518,13 +519,23 @@ export async function renderImportArchive(): Promise<void> {
         const patch = buildPatch(draft, original, avatarData, originalAvatar);
         const progress = showArchiveProgress("导入");
         try {
-            await AppService.ImportArchiveWithDraft(info.path, patch);
+            const result = await AppService.ImportArchiveWithDraft(info.path, patch);
             progress.done(true);
+            // 保姆修正分支：改过身份字段时会尝试“修正而非重写”人格原文。
+            // 成功/无改动静默完成；回退原文或软提醒时，先在导入窗里把提示给用户看清再关窗。
+            const correction = result?.personaCorrection;
+            if (correction?.warning) {
+                toast(correction.warning);
+                await new Promise((resolve) => window.setTimeout(resolve, 2700));
+            }
             await close();
         } catch (e) {
             progress.done(false);
             busy = false;
             error = errText(e);
+            // Key 是唯一会在导入时才验证的字段：失败时直接回到第 1 页让用户改，
+            // 不必从第 5 页开始一页页往回翻。
+            if (/API Key/i.test(error)) step = 0;
             paint();
         }
     };

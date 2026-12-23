@@ -327,6 +327,11 @@ func (s *InfoStore) loadConfigLocked() {
 		if strings.HasPrefix(k, legacyLocalModuleName+"|") {
 			k = infoKey(LocalModuleName, strings.TrimPrefix(k, legacyLocalModuleName+"|"))
 		}
+		// 回忆 was called 回想 before the rename: old saved context rules must
+		// keep applying to the same window without a data migration.
+		if strings.HasSuffix(k, "|回想") {
+			k = strings.TrimSuffix(k, "|回想") + "|" + FuncRecall
+		}
 		// 现场已退场：旧配置文件里的现场规则不再生效，也不进入 /context 列表；
 		// 其他旧规则保持不变，下一次保存会自然去掉这个键。
 		if k == infoKey(LocalModuleName, FuncSystem) {
@@ -405,6 +410,11 @@ func (s *InfoStore) readGrayFileLocked(path string) {
 		var e InfoGrayEntry
 		if json.Unmarshal([]byte(line), &e) != nil {
 			continue
+		}
+		// Old gray rows may still carry the pre-rename function name.
+		e.Function = displayFunction(e.Function)
+		if e.Module == legacyLocalModuleName {
+			e.Module = infoModuleName(e.Event.Project)
 		}
 		key := eventKey(e.Event)
 		if key == "" || s.grayIDs[key] {

@@ -5,7 +5,7 @@ const bus = vi.hoisted(() => ({
     on: [] as string[],
     off: [] as string[],
 }));
-const api = vi.hoisted(() => ({facts: [] as unknown[], loadCalls: 0, dismissCalls: 0}));
+const api = vi.hoisted(() => ({facts: [] as unknown[], kept: [] as unknown[], loadCalls: 0, dismissCalls: 0}));
 
 vi.mock("@wailsio/runtime", () => ({
     Events: {
@@ -27,6 +27,7 @@ vi.mock("../bindings/betteraibridge", () => ({
         },
         DismissNannyFacts: async () => {
             api.dismissCalls += 1;
+            return api.kept;
         },
     },
 }));
@@ -141,6 +142,7 @@ describe("保姆栏折叠状态与监听生命周期（O-02）", () => {
         bus.on.length = 0;
         bus.off.length = 0;
         api.facts = [];
+        api.kept = [];
         api.loadCalls = 0;
         api.dismissCalls = 0;
         storage = fakeStorage();
@@ -285,6 +287,24 @@ describe("保姆栏折叠状态与监听生命周期（O-02）", () => {
         expect(storage.data.get(key)).toBe("1");
         expect([...storage.data.values()].join("|")).not.toContain("新事实");
         expect([...storage.data.values()].join("|")).not.toContain("出问题");
+        view.abort.abort();
+    });
+
+    it("清空时保留后端回传的常驻 Key 提示，只清掉可清空的提醒", async () => {
+        const keyFact = {level: "bad", title: "API Key 失效，智能体不会回复", note: "HTTP 401"};
+        api.facts = [keyFact, {level: "warn", title: "别的提醒", note: "可以先清掉"}];
+        api.kept = [keyFact];
+        const view = mountFor("xiaofeng");
+        await flush();
+        expect(view.log.innerHTML).toContain("API Key 失效");
+        expect(view.log.innerHTML).toContain("别的提醒");
+
+        clearBtn.click();
+        await flush();
+        expect(api.dismissCalls).toBe(1);
+        // 前端不能把后端的常驻提示一起清空：返回什么就画什么。
+        expect(view.log.innerHTML).toContain("API Key 失效");
+        expect(view.log.innerHTML).not.toContain("别的提醒");
         view.abort.abort();
     });
 

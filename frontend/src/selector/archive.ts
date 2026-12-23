@@ -1,6 +1,6 @@
 /** 选择器：智能体存档的导出/导入/进度（.bab 包）。 */
 import {AppService} from "../../bindings/betteraibridge";
-import type {AgentView, ArchiveInfo, ArchiveProgress, ImportReport, ImportResult} from "../panel/types";
+import type {AgentView, ArchiveProgress, ImportReport} from "../panel/types";
 import {esc, toast} from "../panel/core";
 
 
@@ -17,6 +17,7 @@ export function archiveSize(n: number): string {
 }
 
 // 导出只问两件事：放在哪（固定目录，显示完整路径）和要不要带 API Key。
+// 范围固定为备份口径（core+chat+assets）；模板/分组/观测等旧选项已移除。
 export type ArchiveExportChoice = {includeKey: boolean};
 
 export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice | null> {
@@ -49,7 +50,7 @@ export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice
                 </label>
                 <p class="detail-sub ax-warn">默认不带；带上后换电脑不用重填，但拿到存档的人也能用这份额度。</p>
                 <div class="ms-foot">
-                    <span class="ms-note">导出完成后会显示完整文件路径。</span>
+                    <span class="ms-note">同一智能体 5 分钟内不能重复导出；完成后会显示完整文件路径。</span>
                     <button class="btn" id="ax-ok">导出</button>
                 </div>
             </div>`;
@@ -67,61 +68,6 @@ export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice
         overlay.querySelector("#ax-ok")!.addEventListener("click", () => {
             finish({includeKey: keyBox.checked});
         });
-    });
-}
-
-export function showArchiveImport(info: ArchiveInfo): Promise<boolean> {
-    return new Promise((resolve) => {
-        const overlay = document.createElement("div");
-        overlay.className = "detail-overlay";
-        document.body.appendChild(overlay);
-        let settled = false;
-        const finish = (value: boolean) => {
-            if (settled) return;
-            settled = true;
-            overlay.classList.remove("show");
-            window.setTimeout(() => overlay.remove(), 180);
-            resolve(value);
-        };
-        const chat = info.chat?.lines ? `最近 ${info.chat.lines} 条` : "没有聊天记录";
-        const mem = info.memory
-            ? `${info.memory.lines} 行 / ${info.memory.days} 个文件${info.memory.digests ? ` / ${info.memory.digests} 份摘要` : ""}`
-            : "没有记忆";
-        const rows = [
-            ["格式", info.legacy ? "旧版存档（bab-archive/1）" : "新版存档（bab-archive/2）"],
-            ["名字", info.name || "（未写名字）"],
-            ["大小", `${archiveSize(info.bytes)}（解压后约 ${archiveSize(info.unpacked)}）`],
-            ["文件", `${info.files} 个`],
-            ["记忆", mem],
-            ["聊天", chat],
-            ["API Key", info.hasKey ? "带 Key（旧档导入会丢弃）" : "不带 Key"],
-        ].map(([k, v]) => `<div class="ax-row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
-        overlay.innerHTML = `
-            <div class="detail-sheet ax-sheet">
-                <div class="detail-sheet-head">
-                    <div>
-                        <h2>导入存档</h2>
-                        <p class="detail-sub">导入会新建一个智能体，不会覆盖现有的。</p>
-                    </div>
-                    <button class="btn ghost" id="ai-close">取消</button>
-                </div>
-                ${rows}
-                ${info.legacy ? `<p class="detail-sub ax-warn">旧版存档的记忆会按门合并成单份记忆；情绪与人格会沿用旧值。</p>` : ""}
-                ${info.legacy && (!info.hasAvatar || !info.memory?.digests)
-                    ? `<p class="detail-sub ax-warn">旧存档没有${!info.hasAvatar ? "头像" : ""}${!info.hasAvatar && !info.memory?.digests ? "、" : ""}${!info.memory?.digests ? "摘要" : ""}，导入后可在设置里补。</p>`
-                    : ""}
-                ${info.warning ? `<p class="detail-sub ax-warn">${esc(info.warning)}</p>` : ""}
-                <div class="ms-foot">
-                    <span class="ms-note">${esc(info.path)}</span>
-                    <button class="btn" id="ai-ok">导入</button>
-                </div>
-            </div>`;
-        requestAnimationFrame(() => overlay.classList.add("show"));
-        overlay.addEventListener("click", (event) => {
-            if (event.target === overlay) finish(false);
-        });
-        overlay.querySelector("#ai-close")!.addEventListener("click", () => finish(false));
-        overlay.querySelector("#ai-ok")!.addEventListener("click", () => finish(true));
     });
 }
 
@@ -168,7 +114,8 @@ export function showArchiveProgress(title: string): {done: (ok: boolean) => void
 }
 
 
-// 导入模板/缺字段后的补全卡：名字、称呼、关系、Key。
+// 兼容修复：只有升级前已经标了 setup.json 的旧智能体才会走到这里。
+// 新导入（纸面向导）不再产生「待补全」，也不会再弹这张补全卡。
 export function showArchiveSetup(agent: AgentView, report: ImportReport): Promise<boolean> {
     const fields = new Set(report.setupFields ?? []);
     const mandatory = !!report.mandatory;
@@ -190,8 +137,8 @@ export function showArchiveSetup(agent: AgentView, report: ImportReport): Promis
             <div class="detail-sheet ax-sheet">
                 <div class="detail-sheet-head">
                     <div>
-                        <h2>补全导入信息</h2>
-                        <p class="detail-sub">${mandatory ? "这是可分发的模板：名字和称呼填好，它才能开始聊天。" : "现在补也行，稍后还能在设置 → 资料里改。"}</p>
+                        <h2>补全旧版导入信息</h2>
+                        <p class="detail-sub">${mandatory ? "这是旧版留下的未补全智能体：把名字、称呼和 Key 补齐，它才能开始聊天。" : "这是旧版留下的未补全智能体：现在补也行，稍后还能在设置 → 资料里改。"}</p>
                     </div>
                 </div>
                 <div class="wizard-fields">
@@ -212,7 +159,7 @@ export function showArchiveSetup(agent: AgentView, report: ImportReport): Promis
                     </label>` : ""}
                 </div>
                 <div class="ms-foot">
-                    <span class="ms-note">${mandatory ? "模板包必须补全后使用" : "可以稍后再补"}</span>
+                    <span class="ms-note">${mandatory ? "补齐后才能使用" : "可以稍后再补"}</span>
                     <span>
                         <button class="btn ghost" id="as-later" ${mandatory ? "disabled" : ""}>稍后</button>
                         <button class="btn primary" id="as-save">保存并完成</button>
@@ -246,96 +193,6 @@ export function showArchiveSetup(agent: AgentView, report: ImportReport): Promis
                     baseUrl: "",
                     model: "",
                 });
-                finish(true);
-            } catch (err) {
-                save.disabled = false;
-                toast(String(err));
-            }
-        });
-    });
-}
-
-// 批量补全：连导多个模板/缺字段包时只弹这一张卡。
-// 每包至少填名字；共享的称呼/关系/Key 只写一份。
-export function showArchiveBatchSetup(items: ImportResult[]): Promise<boolean> {
-    const mandatory = items.some((it) => !!it.report.mandatory);
-    const needKey = items.some((it) => (it.report.setupFields ?? []).includes("apiKey"));
-    return new Promise((resolve) => {
-        const overlay = document.createElement("div");
-        overlay.className = "detail-overlay";
-        document.body.appendChild(overlay);
-        let settled = false;
-        const finish = (value: boolean) => {
-            if (settled) return;
-            settled = true;
-            overlay.classList.remove("show");
-            window.setTimeout(() => overlay.remove(), 180);
-            resolve(value);
-        };
-        const rows = items.map((it, i) => `
-            <label class="field-label">名字 ${i + 1} *
-                <input id="bs-name-${i}" class="field-input" maxlength="40" value="${esc(it.agent.name)}" placeholder="给这个智能体取个名字"/>
-            </label>`).join("");
-        overlay.innerHTML = `
-            <div class="detail-sheet ax-sheet">
-                <div class="detail-sheet-head">
-                    <div>
-                        <h2>补全 ${items.length} 个导入的智能体</h2>
-                        <p class="detail-sub">${mandatory ? "其中包含可分发模板：名字和称呼填好，它们才能开始聊天。" : "现在补也行，稍后还能在设置 → 资料里改。"}</p>
-                    </div>
-                </div>
-                <div class="wizard-fields">
-                    ${rows}
-                    <label class="field-label">你怎么称呼 TA（可选）
-                        <input id="bs-nick" class="field-input" maxlength="40" placeholder="例如：阿迟"/>
-                    </label>
-                    <label class="field-label">TA 怎么称呼你（可选）
-                        <input id="bs-title" class="field-input" maxlength="40" placeholder="例如：主人"/>
-                    </label>
-                    <label class="field-label">关系（可选）
-                        <input id="bs-relation" class="field-input" maxlength="40" placeholder="例如：主人 / 朋友"/>
-                    </label>
-                    ${needKey ? `<label class="field-label">API Key ${mandatory ? "*" : "（可选）"}
-                        <input id="bs-key" class="field-input" type="password" placeholder="sk-..."/>
-                    </label>` : ""}
-                </div>
-                <div class="ms-foot">
-                    <span class="ms-note">${mandatory ? "模板包必须补全后使用" : "可以稍后再补"}</span>
-                    <span>
-                        <button class="btn ghost" id="bs-later" ${mandatory ? "disabled" : ""}>稍后</button>
-                        <button class="btn primary" id="bs-save">保存全部</button>
-                    </span>
-                </div>
-            </div>`;
-        requestAnimationFrame(() => overlay.classList.add("show"));
-        const val = (id: string) => (overlay.querySelector(id) as HTMLInputElement | null)?.value.trim() || "";
-        overlay.querySelector("#bs-later")!.addEventListener("click", () => finish(false));
-        const save = overlay.querySelector("#bs-save") as HTMLButtonElement;
-        save.addEventListener("click", async () => {
-            const names = items.map((_, i) => val(`#bs-name-${i}`));
-            if (names.some((n) => !n)) {
-                toast("每个智能体都要有名字");
-                return;
-            }
-            const key = needKey ? val("#bs-key") : "";
-            if (needKey && mandatory && !key) {
-                toast("请填 API Key");
-                return;
-            }
-            save.disabled = true;
-            try {
-                for (let i = 0; i < items.length; i++) {
-                    await AppService.CompleteArchiveSetup(items[i].agent.slug, {
-                        name: names[i],
-                        userNickname: val("#bs-nick"),
-                        userTitle: val("#bs-title"),
-                        relation: val("#bs-relation"),
-                        personality: "",
-                        apiKey: key,
-                        baseUrl: "",
-                        model: "",
-                    });
-                }
                 finish(true);
             } catch (err) {
                 save.disabled = false;

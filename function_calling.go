@@ -183,12 +183,18 @@ func callChatCompletionWithToolsAndTrigger(ctx context.Context, cfg KernelConfig
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return zero, &modelError{
+		me := &modelError{
 			Code:    classifyStatus(resp.StatusCode),
 			Status:  resp.StatusCode,
 			Snippet: truncateRunes(string(raw), 200),
 		}
+		// 走内核配置的请求自动上报鉴权结果（只有 401/403 会落状态；
+		// 网络错误在上面的分支，不经过这里）。
+		cfg.keyObs.failed(me)
+		return zero, me
 	}
+	// 2xx 说明 Key 已被接口接受；如果之前记过「失效」，这次成功即清除。
+	cfg.keyObs.ok()
 	var parsed struct {
 		Choices []struct {
 			Message chatCompletionWireMessage `json:"message"`

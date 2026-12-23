@@ -133,6 +133,7 @@ type proactiveSignals struct {
 	Urge        float64
 	Source      string
 	HasKey      bool
+	KeyInvalid  bool    // 最近一次请求被 401/403 拒绝（持久化的 Key 失效）
 	Hide        float64 // fear 带来的"不想开口"
 	Interrupted bool
 	Typing      bool
@@ -153,6 +154,9 @@ func decideProactive(cfg ProactiveConfig, st proactiveState, s proactiveSignals)
 	}
 	if !s.HasKey {
 		return false, "no-key"
+	}
+	if s.KeyInvalid {
+		return false, "key-invalid"
 	}
 	threshold := cfg.MinOnline
 	urge := s.Urge
@@ -274,11 +278,14 @@ func (k *Kernel) tryProactive(trigger string) {
 
 	cfgSnapshot, system, live := k.snapshotForProactive(now)
 	hasKey := strings.TrimSpace(cfgSnapshot.APIKey) != ""
+	// Key 被接口判失效时不再主动开口：不消耗请求，也不让「失败」变成一句
+	// 主动发言；提示只在保姆栏。保存/重载配置或某次调用成功后状态会清掉。
+	keyInvalid := hasKey && k.KeyProblem().Kind == keyProblemInvalid
 	act := k.activitySnapshot()
 
 	sig := proactiveSignals{
 		Now: now, Trigger: trigger, Urge: urge, Source: source,
-		HasKey: hasKey, Hide: 1 + math.Max(0, emo["fear"]-0.35)*0.9,
+		HasKey: hasKey, KeyInvalid: keyInvalid, Hide: 1 + math.Max(0, emo["fear"]-0.35)*0.9,
 		Interrupted: now.Sub(time.Unix(st.LastInterruptTS, 0)) < proactiveInterrupt && st.LastInterruptTS > 0,
 		Typing:      act["typing"],
 		Recording:   act["recording"],

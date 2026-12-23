@@ -11,17 +11,23 @@ import (
 // RecallFunctionWindow is the agent's own old-memory window. It is separate
 // from the directly-read 今天/最近 layers in the prompt: layers from 一月内
 // onward and notebook importance items are only available through this window.
+// The window is called [回忆] (FuncRecall); old rows that spelled it 回想 are
+// mapped onto it on read.
 func RecallFunctionWindow() FunctionWindow {
 	return LocalFunctionWindow(FuncRecall)
 }
 
-// dispatchRecallWindow records the agent's request, searches the older time
-// layers plus notebook entries, and records one result line.
+// dispatchRecallWindow records the agent's request, answers it from the memory
+// catalog (总目 / date / function), the older time layers, and notebook
+// entries, and writes the recalled episodes back as first-person [回忆][我]
+// lines: "什么时候，我做了什么". The result is the agent's own recollection —
+// object 我, not a [结果] blob — so what the agent reads is already the first
+// person sentence it can say out loud.
 func (k *Kernel) dispatchRecallWindow(msg WindowMessage, now time.Time) (WindowDispatchResult, error) {
 	res := WindowDispatchResult{Window: RecallFunctionWindow(), Action: "recall"}
 	question := strings.TrimSpace(msg.Text)
 	if question == "" {
-		return res, fmt.Errorf("回想缺少想找的内容")
+		return res, fmt.Errorf("回忆缺少想找的内容")
 	}
 	reqID, ok := k.recordAgentOutbound(HubEvent{
 		Function: FuncRecall, Text: question,
@@ -29,40 +35,82 @@ func (k *Kernel) dispatchRecallWindow(msg WindowMessage, now time.Time) (WindowD
 		Visibility: VisibilityAgent, Memory: MemorySkip, Source: "recall-window",
 	}, now)
 	if !ok {
-		return res, fmt.Errorf("写回想请求失败")
+		return res, fmt.Errorf("写回忆请求失败")
 	}
 	res.Recorded = append(res.Recorded, reqID)
 	text := k.recallFromMemory(question, now)
 	result := HubEvent{
-		At: now.Format("2006-01-02 15:04"), Function: FuncRecall, Actor: ActorResult,
-		Text: text, Intent: IntentHint, Knowledge: KnowledgeObserved, Importance: 1,
+		At: now.Format("2006-01-02 15:04"), Function: FuncRecall, Actor: ActorAgent,
+		Text: text, Intent: IntentHint, Knowledge: KnowledgeInteroception, Importance: 1,
 		Visibility: VisibilityAgent, Memory: MemorySkip, Source: "recall-result",
 		References: []string{reqID},
 	}
 	rid, hubOK, _ := k.recordRef(result)
 	if !hubOK {
-		return res, fmt.Errorf("写回想结果失败")
+		return res, fmt.Errorf("写回忆结果失败")
 	}
 	res.ResultID = rid
 	res.Recorded = append(res.Recorded, rid)
 	return res, nil
 }
 
+// recallFromMemory answers a [回忆] question. Order:
+//  1. a catalog-style question (总目 / 日期 / 功能) → the catalog;
+//  2. otherwise keyword search over the recall-only older layers → first person;
+//  3. notebook entries (no definite time) → "我还记得记事本上写着：…".
 func (k *Kernel) recallFromMemory(question string, now time.Time) string {
-	var lines []string
+	var parts []string
+	catalogOverview := false
+	terms := mineTerms(question)
 	if k.memTimeline != nil {
-		for _, h := range k.memTimeline.RecallOlder(question, 4) {
-			lines = append(lines, "- ["+h.Layer+"] "+strings.TrimSpace(h.Text))
+		if text, kind, handled := k.memTimeline.catalogRecall(question, now, recallBudgetRunes); handled {
+			catalogOverview = kind == "overview"
+			if t := strings.TrimSpace(text); t != "" {
+				parts = append(parts, t)
+			}
+		} else {
+			for _, h := range k.memTimeline.RecallOlder(question, 4) {
+				e := memoryEntryFromParts(h.Layer, "", h.At, "", "", "", h.Text)
+				if s := memoryFirstPersonEntry(e); s != "" {
+					parts = append(parts, s)
+				}
+			}
+			// Old day logs (entity/memory/YYYY.MM.DD.txt) predate the timeline;
+			// keep them reachable by keyword so old events are not lost.
+			for _, e := range k.memTimeline.legacyByKeyword(terms, 2) {
+				if s := memoryFirstPersonEntry(e); s != "" {
+					parts = append(parts, s)
+				}
+			}
 		}
 	}
-	terms := mineTerms(question)
-	for _, d := range k.notebookRecall(terms, 3) {
-		lines = append(lines, "- [记事本] "+d)
+	// 记事本的条目不写「什么时候」——它没有确定时间，只在总目里顺带翻一翻
+	// 最近的重要条目；其它查询照常用问题里的词去匹配。
+	if catalogOverview {
+		terms = nil
 	}
-	if len(lines) == 0 {
+	var notes []string
+	for _, d := range k.notebookRecall(terms, 3) {
+		notes = append(notes, d)
+	}
+	if len(parts) == 0 && len(notes) == 0 {
 		return "没有想起相关的旧事。"
 	}
-	return "我想起这些：\n" + strings.Join(lines, "\n")
+	body := strings.Join(parts, "；")
+	if len(notes) > 0 {
+		noteText := "我还记得记事本上写着：" + strings.Join(notes, "；")
+		if body == "" {
+			return noteText
+		}
+		if strings.Contains(body, "\n") {
+			return body + "\n" + noteText
+		}
+		return body + "；" + noteText
+	}
+	if body == "" {
+		return "没有想起相关的旧事。"
+	}
+	return body
 }
 
 // notebookRecall reads notebook entries (entity/notes/diary-*.jsonl), not old

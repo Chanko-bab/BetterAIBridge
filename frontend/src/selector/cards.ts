@@ -393,7 +393,8 @@ function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promis
         const progress = showArchiveProgress("正在打包");
         try {
             // 存档 = 完整备份：系统数据 + 聊天 + 立绘素材 + 智能体文件夹；默认不带观测数据。
-            const path = await AppService.ExportAgentArchive(a.slug, choice.includeKey, false, ["core", "chat", "assets"]);
+            // 模板/分组选项已移除；同一智能体 5 分钟内二次导出会被后端拒绝并返回可读原因。
+            const path = await AppService.ExportAgentArchive(a.slug, choice.includeKey);
             progress.done(true);
             toast(`已存档到 ${path}`);
         } catch (err) {

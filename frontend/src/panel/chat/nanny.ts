@@ -107,14 +107,18 @@ export const mountNanny = (
 
     const clearBtn = document.getElementById("nanny-clear") as HTMLButtonElement | null;
     const clearFacts = async () => {
+        // 后端会保留不能清掉的常驻提示（如 API Key 未配置/失效），并回传
+        // 剩下的列表；这里原样画回来，不能把它们一起清空。
+        let left: NannyFact[] = [];
         try {
-            await AppService.DismissNannyFacts();
+            const kept = await AppService.DismissNannyFacts() as unknown as NannyFact[];
+            left = Array.isArray(kept) ? kept : [];
         } catch { /* 清不掉也别弹错，下一轮状态变了还会再来 */ }
         if (disposed) return;
         // 只清后端事实与列表内容；折叠状态是纯 UI 状态，不随清空改变。
-        facts = [];
+        facts = left;
         paint();
-        toast("保姆栏已清空");
+        toast(left.length ? "已清空提醒（Key 提示会保留）" : "保姆栏已清空");
     };
     clearBtn?.addEventListener("click", clearFacts);
 

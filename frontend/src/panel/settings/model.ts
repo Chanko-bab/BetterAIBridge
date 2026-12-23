@@ -22,7 +22,7 @@ export const modelSection = (): string => `
 
 const statusText = (cfg: LLMConfig, kind: ModelStatus): string => {
     if (kind === "reloaded") return cfg.hasKey ? `已重载 · ${cfg.model}` : "已重载 · 未配置 Key";
-    return cfg.hasKey ? `已配置 · ${cfg.model}` : "未配置 Key，本地回显";
+    return cfg.hasKey ? `已配置 · ${cfg.model}` : "未配置 Key，智能体不会回复";
 };
 
 const fill = (cfg: LLMConfig, kind: ModelStatus): void => {

@@ -30,7 +30,7 @@ func finishReplyForTest(t *testing.T, k *Kernel, reply ChatReply) {
 
 // 打断：只落盘已经发出去的段，剩下的段不能出现在历史里。
 func TestInterruptedReplyWritesOnlySentSegments(t *testing.T) {
-	k := newTestKernel(t, "阿辰")
+	k, _ := newToolTestKernel(t, chatTextResponse(strings.Repeat("在吗。", 20)))
 	reply, err := k.Chat(context.Background(), strings.Repeat("在吗。", 20))
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestInterruptedReplyWritesOnlySentSegments(t *testing.T) {
 
 // 全部回执后再收尾，历史应当是完整的合并文本。
 func TestFullySpokenReplyIsPersistedOnce(t *testing.T) {
-	k := newTestKernel(t, "阿辰")
+	k, _ := newToolTestKernel(t, chatTextResponse("你好呀。"))
 	reply, err := k.Chat(context.Background(), "你好呀")
 	if err != nil {
 		t.Fatal(err)
