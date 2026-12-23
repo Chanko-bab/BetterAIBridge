@@ -21,7 +21,7 @@ func TestModuleReplySystemBlock(t *testing.T) {
 	}
 	sys := moduleReplySystem("BASE", "演示 PBAB", "演示群", "往群里发消息", "用 msg 的 run 回", events)
 	for _, want := range []string{"BASE", "# 你正在「演示 PBAB」的「演示群」里说话", "演示群",
-		"往群里发消息", "用 msg 的 run 回", "1. [用户]：今晚有空吗？", "2. [第三方]：群里有 3 条未读", "只回一句"} {
+		"往群里发消息", "用 msg 的 run 回", "1. [用户]：今晚有空吗？", "2. [第三方]：群里有 3 条未读", "优先用 reply 工具"} {
 		if !strings.Contains(sys, want) {
 			t.Fatalf("系统提示缺 %q：\n%s", want, sys)
 		}

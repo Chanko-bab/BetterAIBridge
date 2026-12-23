@@ -594,6 +594,9 @@ func runAgent(st *Store, slug string) error {
 	}
 	// 小脑情绪裁判：真实进程打开评估；默认 shadow=false，判定结果会写入情绪。
 	kernel.EnableBrainEval(true)
+	// 每功能触发：状态/心情/查询结果/回忆结果等外部事件可以叫起模型；
+	// 只开在真实运行入口，单测默认关闭、由触发测试显式打开。
+	kernel.EnableAutoTriggers(true)
 	if err := kernel.Start(); err != nil {
 		return fmt.Errorf("启动内核: %w", err)
 	}

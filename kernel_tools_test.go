@@ -509,8 +509,9 @@ func TestToolCallErrorHandling(t *testing.T) {
 	}
 }
 
-// Broken model responses surface as errors (no panic, no phantom window
-// events, no retry/second call).
+// Malformed model responses surface as errors; a well-formed but empty message
+// (no prose, no tool calls) is a deliberate silent turn and only leaves the
+// nanny-bar "对方选择沉默" fact (no error bubble, no fabricated reply).
 func TestChatModelResponseErrors(t *testing.T) {
 	cases := []struct {
 		name string
@@ -518,7 +519,6 @@ func TestChatModelResponseErrors(t *testing.T) {
 	}{
 		{"not json", "not-json"},
 		{"no choices", `{"choices":[]}`},
-		{"empty message", `{"choices":[{"message":{"role":"assistant","content":null}}]}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -536,6 +536,23 @@ func TestChatModelResponseErrors(t *testing.T) {
 			}
 		})
 	}
+	t.Run("empty message is silence", func(t *testing.T) {
+		k, cap := newToolTestKernel(t, `{"choices":[{"message":{"role":"assistant","content":null}}]}`)
+		reply, err := k.Chat(context.Background(), "你好")
+		if err != nil {
+			t.Fatalf("空回复不应报错：%v", err)
+		}
+		if reply.Text != "" || reply.MessageID != "" || len(reply.Segments) != 0 {
+			t.Fatalf("空回复不应产生气泡/语音：%+v", reply)
+		}
+		if cap.count() != 1 {
+			t.Fatalf("空回复不应重试，calls=%d", cap.count())
+		}
+		fact, ok := k.replySilenceFact()
+		if !ok || fact.Title != "对方选择沉默" {
+			t.Fatalf("空回复应留下保姆栏“对方选择沉默”，得到 %+v ok=%v", fact, ok)
+		}
+	})
 }
 
 // Module replies must not receive k.history either; only the module system

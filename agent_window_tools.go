@@ -170,14 +170,23 @@ func (k *Kernel) runChatTool(call chatFunctionCall, now time.Time) error {
 	if err := decodeToolCallArgs(call.Arguments, &args); err != nil {
 		return fmt.Errorf("对话窗口工具参数无效：%w", err)
 	}
-	text := strings.TrimSpace(args.Text)
+	return k.deliverLocalChatText(args.Text, "window-tool", now)
+}
+
+// deliverLocalChatText is the [对话] reply handler for a turn whose current
+// window is not local chat (module turn / background trigger / generic reply to
+// a non-current [对话]): it records [对话][我] and queues the bubble for the
+// chat page, which polls TakeProactive. Local chat turns keep the normal
+// segmented ack flow and collect their replies before calling startReply.
+func (k *Kernel) deliverLocalChatText(text, source string, now time.Time) error {
+	text = strings.TrimSpace(text)
 	if text == "" {
 		return fmt.Errorf("对话窗口消息为空")
 	}
 	id, ok := k.recordAgentOutbound(HubEvent{
 		Function: FuncChat, Text: text, Intent: IntentReply,
 		Knowledge: KnowledgeInteroception, Importance: 2,
-		Memory: MemoryWrite, Source: "window-tool",
+		Memory: MemoryWrite, Source: source,
 	}, now)
 	if !ok || id == "" {
 		return fmt.Errorf("写 [对话] 信息统筹失败")

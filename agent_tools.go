@@ -26,10 +26,16 @@ type agentToolOutcome struct {
 	RecallCalls int
 	WindowCalls int
 	ChatCalls   int
+	ReplyCalls  int
+	// ChatReplies / ModuleReplies are generic reply(target=…) texts addressed
+	// to the current window of this turn. They are deferred so the outer turn
+	// can keep its normal ack/reference/module-forward semantics.
+	ChatReplies   []string
+	ModuleReplies []string
 }
 
 func (o agentToolOutcome) executed() int {
-	return o.QueryCalls + o.BodyCalls + o.RecallCalls + o.WindowCalls + o.ChatCalls
+	return o.QueryCalls + o.BodyCalls + o.RecallCalls + o.WindowCalls + o.ChatCalls + o.ReplyCalls
 }
 
 func (o agentToolOutcome) replyMode() string {
@@ -44,6 +50,8 @@ func (o agentToolOutcome) replyMode() string {
 		return "tool/body"
 	case o.RecallCalls > 0:
 		return "tool/recall"
+	case o.ReplyCalls > 0:
+		return "tool/reply"
 	default:
 		return "tool"
 	}
@@ -54,7 +62,7 @@ func queryToolDefinition() map[string]any {
 		"type": "function",
 		"function": map[string]any{
 			"name":        toolNameQuery,
-			"description": "在 [查询] 窗口里查自己的信息（模组、功能、对象等）。",
+			"description": "在 [查询] 窗口里查自己的信息（模组、功能、对象等）。与 reply(target=local:query) 等价；新回复优先用 reply。",
 			"parameters": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -119,7 +127,7 @@ func recallToolDefinition() map[string]any {
 		"type": "function",
 		"function": map[string]any{
 			"name":        toolNameRecall,
-			"description": "在 [回忆] 窗口里翻更早的旧事：可按日期（如 2026年12月10日、上个月）、按功能（对话、思考……）查，也可以问「总目」看有哪些日子；记事本里的重要事也能找回。",
+			"description": "在 [回忆] 窗口里翻更早的旧事：可按日期（如 2026年12月10日、上个月）、按功能（对话、思考……）查，也可以问「总目」看有哪些日子；记事本里的重要事也能找回。与 reply(target=local:recall) 等价；新回复优先用 reply。",
 			"parameters": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -139,7 +147,7 @@ func chatToolDefinition() map[string]any {
 		"type": "function",
 		"function": map[string]any{
 			"name":        toolNameChat,
-			"description": "回到 [对话] 窗口对用户说话。你不在 [对话] 时用它；已经在 [对话] 里就直接用正文说。",
+			"description": "兼容旧工具：回到 [对话] 窗口说一句话。新回复优先用 reply(target=local:chat)；普通正文只作未使用 reply 时的兼容回退。",
 			"parameters": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -154,10 +162,19 @@ func chatToolDefinition() map[string]any {
 	}
 }
 
-// agentToolDefs is the OpenAI-compatible tools list for one main-chat call.
-// query is always available; body is offered only in active mode.
+// agentToolDefs is the compatibility wrapper (no specific turn/current
+// window). Actual model turns use agentToolDefsForTurn so the generic reply
+// tool offers the full current replyable roster.
 func (k *Kernel) agentToolDefs() []map[string]any {
-	tools := []map[string]any{queryToolDefinition(), recallToolDefinition(), chatToolDefinition()}
+	return k.agentToolDefsForTurn(time.Now(), agentTurnContext{})
+}
+
+// agentToolDefsForTurn is the OpenAI-compatible tools list for one main model
+// call: the generic reply tool (with every currently replyable window) plus
+// the migration-period function tools.
+func (k *Kernel) agentToolDefsForTurn(now time.Time, turn agentTurnContext) []map[string]any {
+	targets := k.replyTargetsForTurn(now, turn)
+	tools := []map[string]any{replyToolDefinition(targets), queryToolDefinition(), recallToolDefinition(), chatToolDefinition()}
 	if k.BodyMode() == BodyModeActive {
 		tools = append(tools, bodyToolDefinition(k.ActiveBodyActions()))
 	}
@@ -240,12 +257,18 @@ func (k *Kernel) runBodyTool(call chatFunctionCall, now time.Time) error {
 	if err := decodeToolCallArgs(call.Arguments, &args); err != nil {
 		return fmt.Errorf("身体工具参数无效：%w", err)
 	}
-	action := strings.TrimSpace(args.Action)
+	return k.deliverBodyReply(args.Action, "body-tool", now)
+}
+
+// deliverBodyReply is the shared [身体] reply handler (old body tool and the
+// generic reply tool both route here). Only active mode accepts target actions.
+func (k *Kernel) deliverBodyReply(action, source string, now time.Time) error {
+	action = strings.TrimSpace(action)
 	if action == "" {
-		return errors.New("身体工具缺少 action")
+		return errors.New("身体回复缺少动作名")
 	}
 	if k.BodyMode() != BodyModeActive {
-		return errors.New("当前不是主动机，不能调用身体工具")
+		return errors.New("当前不是主动机，不能回复 [身体]")
 	}
 	if _, err := k.RunBodyAction(action); err != nil {
 		return fmt.Errorf("身体动作执行失败：%w", err)
@@ -253,7 +276,7 @@ func (k *Kernel) runBodyTool(call chatFunctionCall, now time.Time) error {
 	id, ok := k.recordAgentOutbound(HubEvent{
 		Function: FuncBody, Text: action,
 		Intent: IntentReply, Knowledge: KnowledgeInteroception, Importance: 1,
-		Visibility: VisibilityAgent, Memory: MemorySkip, Source: "body-tool",
+		Visibility: VisibilityAgent, Memory: MemorySkip, Source: source,
 	}, now)
 	if !ok || id == "" {
 		return errors.New("写 [身体] 信息统筹失败")
@@ -266,6 +289,13 @@ func (k *Kernel) runBodyTool(call chatFunctionCall, now time.Time) error {
 // no tool executed and no prose was produced. There is no automatic second
 // model call after tool execution.
 func (k *Kernel) runAgentToolCalls(calls []chatFunctionCall, now time.Time) (agentToolOutcome, error) {
+	return k.runAgentToolCallsForTurn(agentTurnContext{}, calls, now)
+}
+
+// runAgentToolCallsForTurn executes every tool call in order. The generic
+// reply tool is routed through each target window's own handler; the existing
+// function tools remain as migration-period compatibility.
+func (k *Kernel) runAgentToolCallsForTurn(turn agentTurnContext, calls []chatFunctionCall, now time.Time) (agentToolOutcome, error) {
 	var out agentToolOutcome
 	var firstErr error
 	for _, call := range calls {
@@ -302,6 +332,14 @@ func (k *Kernel) runAgentToolCalls(calls []chatFunctionCall, now time.Time) (age
 				continue
 			}
 			out.ChatCalls++
+		case toolNameReply:
+			if err := k.runReplyTool(turn, &out, call, now); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			out.ReplyCalls++
 		default:
 			if strings.HasPrefix(strings.TrimSpace(call.Name), "window_") {
 				if err := k.runWindowTool(call, now); err != nil {

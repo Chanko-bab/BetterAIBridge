@@ -125,6 +125,12 @@ func (s *AppService) nannyOpenFacts() []NannyFact {
 		s.nannyUpdateFact(),
 		s.nannyAwayFact(),
 	}
+	// 「对方选择沉默」是可变的一次性提示：TTL 内才有，不 sticky，ID 按轮递增。
+	if s.kernel != nil {
+		if f, ok := s.kernel.replySilenceFact(); ok {
+			all = append(all, f)
+		}
+	}
 	dismissed := readNannyDismissed(s.store.Root)
 	out := make([]NannyFact, 0, len(all))
 	for _, f := range all {
