@@ -3268,15 +3268,15 @@ html.panel-window body {
 html.panel-window #app {
     zoom: 1;
     position: fixed;
-    left: 50%;
-    top: 50%;
+    left: 0;
+    top: 0;
     width: var(--panel-design-width);
-    height: var(--panel-design-height);
-    margin-left: calc(var(--panel-design-width) / -2);
-    margin-top: calc(var(--panel-design-height) / -2);
+    /* 横向按宽等比缩放；纵向吃满窗口，杜绝上下留白条（空白不属于可操作区域）。 */
+    height: calc(100vh / var(--window-scale, 1) / var(--fullscreen-zoom, 1.5) / var(--ui-zoom, 1));
     transform: scale(calc(var(--window-scale, 1) * var(--fullscreen-zoom, 1.5) * var(--ui-zoom, 1)));
-    transform-origin: center center;
+    transform-origin: top left;
 }
+html.panel-window .panel-shell { height: 100%; min-height: 0; }
 /* 逻辑版式沿用宽屏页比例：聊天页吃满剩余，保姆栏 200 逻辑宽（全屏 300 物理）。 */
 html.panel-window .chat-stage {
     grid-template-columns: minmax(0, 1fr) 200px;

@@ -14,6 +14,9 @@ describe("全屏基准窗口等比缩放", () => {
         expect(panelWindowScale(1180, 780)).toBeCloseTo(1180 / 1920, 8);
         expect(panelWindowScale(1440, 900)).toBeCloseTo(1440 / 1920, 8);
         expect(panelWindowScale(2560, 1440)).toBeCloseTo(2560 / 1920, 8);
+        // 16:10/非16:9窗口：按宽缩放并填满高度，不做 min-fit 居中留白。
+        expect(panelWindowScale(1920, 900)).toBe(1);
+        expect(panelWindowScale(1440, 900)).toBeCloseTo(0.75, 8);
         expect(panelWindowScale(0, 0)).toBe(1);
     });
 });

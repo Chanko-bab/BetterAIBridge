@@ -38,7 +38,7 @@ describe("菜单栏贴左 / 菜单页向右拉伸", () => {
         expect(css).toContain("--window-scale");
         expect(shellSrc).toContain("panel-window");
         expect(shellSrc).toContain("installWindowScale");
-        expect(css).toMatch(/html\.panel-window #app\s*\{[^}]*width:\s*var\(--panel-design-width\)[^}]*height:\s*var\(--panel-design-height\)[^}]*transform:\s*scale\(calc\(var\(--window-scale, 1\) \* var\(--fullscreen-zoom, 1.5\) \* var\(--ui-zoom, 1\)\)\)/);
+        expect(css).toMatch(/html\.panel-window #app\s*\{[^}]*width:\s*var\(--panel-design-width\)[^}]*height:\s*calc\(100vh \/ var\(--window-scale, 1\) \/ var\(--fullscreen-zoom, 1\.5\) \/ var\(--ui-zoom, 1\)\)[^}]*transform:\s*scale\(calc\(var\(--window-scale, 1\) \* var\(--fullscreen-zoom, 1\.5\) \* var\(--ui-zoom, 1\)\)\)/);
         // 全屏物理栏宽：菜单栏 131×1.5≈196；聊天页吃满（约 1352）；保姆栏 200×1.5=300。
         expect(css).toMatch(/html\.panel-window\s*\{[^}]*--side-width:\s*131px/);
         expect(css).toMatch(/html\.panel-window \.chat-stage\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) 200px/);

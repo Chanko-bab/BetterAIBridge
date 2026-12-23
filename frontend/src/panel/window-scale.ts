@@ -6,9 +6,10 @@
  *   - 全屏物理尺寸 1920×1080 时整体内容放大 1.5 倍（1280×1.5=1920），
  *     所以菜单栏/保姆栏的物理宽度仍是 196/300，内容字号/头像/控件放大；
  *   - 页内容逻辑宽约 901（≈宽屏页 916 的同一量级），不再把栏宽撑大。
- * 窗口物理尺寸变化时整张画布按
- *   scale = min(窗口宽 / 1920, 窗口高 / 1080) × 1.5
- * 等比缩放并居中；字号档（--ui-zoom）作为附加因子。
+ * 窗口物理尺寸变化时：
+ *   - 横向按 scale = 窗口宽 / 1920 × 1.5 等比缩放，保证 1280 逻辑宽度刚好铺满窗口；
+ *   - 纵向高度填满窗口（#app 高度 = 窗口高 / 实际缩放），不再上下留白条；
+ *   字号档（--ui-zoom）作为附加因子。
  * 主面板禁止拖边改尺寸；全屏（贴顶最大化）时为 1920×1080。
  */
 export const PANEL_DESIGN_WIDTH = 1280;
@@ -21,7 +22,9 @@ export function panelWindowScale(width: number, height: number): number {
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
         return 1;
     }
-    return Math.min(width / PANEL_FULLSCREEN_WIDTH, height / PANEL_FULLSCREEN_HEIGHT);
+    // 横向铺满 + 纵向填满：不再用 min-fit 居中产生上下/左右空白（空白不可操作）。
+    // height 保留在校验里，避免 0 尺寸把缩放算成 0。
+    return width / PANEL_FULLSCREEN_WIDTH;
 }
 
 type ScaleRoot = {style: {setProperty(name: string, value: string): void}};
