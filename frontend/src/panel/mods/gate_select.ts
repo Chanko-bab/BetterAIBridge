@@ -2,6 +2,7 @@
 // 没被选中的智能体继续走启动器的默认槽位（系统门 / 占位门未开放）。
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, toast} from "../core";
+import {selectionConfirmText, type CurrentAgent} from "./confirm";
 import type {AgentView, GateView, ModuleView} from "../types";
 
 let closeCurrent: (() => void) | null = null;
@@ -17,7 +18,7 @@ const place = (pop: HTMLElement, anchor: HTMLElement): void => {
     pop.style.top = `${below + estHeight > window.innerHeight - 12 ? Math.max(12, r.top - estHeight - 8) : below}px`;
 };
 
-export const openGateSelect = async (anchor: HTMLElement, m: ModuleView, onDone: () => void): Promise<void> => {
+export const openGateSelect = async (anchor: HTMLElement, m: ModuleView, onDone: () => void, currentAgent?: CurrentAgent): Promise<void> => {
     closeCurrent?.();
     let gates: GateView[] = [];
     let agents: AgentView[] = [];
@@ -93,6 +94,10 @@ export const openGateSelect = async (anchor: HTMLElement, m: ModuleView, onDone:
     pop.querySelector("[data-save]")?.addEventListener("click", async (ev) => {
         const btn = ev.currentTarget as HTMLButtonElement;
         const slugs = Array.from(pop.querySelectorAll<HTMLInputElement>(".sel-list input[type=checkbox]:checked")).map((i) => i.value);
+        const agent = currentAgent || {slug: "", name: "当前智能体"};
+        const wasUsing = gates.some((g) => (g.adopted || []).includes(agent.slug));
+        const stillUsing = slugs.includes(agent.slug);
+        if (!window.confirm(selectionConfirmText(m.name || m.id, agent, wasUsing, stillUsing, true))) return;
         btn.disabled = true;
         try {
             for (const g of gates) {

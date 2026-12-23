@@ -8,6 +8,7 @@ import {showModuleInstall} from "./install";
 import {openSelectPopover} from "./select";
 import {openGateSelect} from "./gate_select";
 import {renderGateOverview} from "./gate_overview";
+import {bindConfirmText, unbindConfirmText, type CurrentAgent} from "./confirm";
 import type {PanelCtx} from "../shell";
 import type {GateView, ModuleCheckView, ModuleView} from "../types";
 
@@ -105,6 +106,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
         await renderModsPage(lastCtx);
         window.dispatchEvent(new CustomEvent("bab:modules-changed"));
     };
+    const currentAgent: CurrentAgent = {slug: ctx.slug, name: ctx.agent?.name || ctx.slug};
 
     document.getElementById("install-module")?.addEventListener("click", async () => {
         try {
@@ -140,6 +142,8 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
     ctx.body.querySelectorAll<HTMLButtonElement>("[data-bind]").forEach((btn) => {
         const id = btn.dataset.bind || "";
         run(btn, async () => {
+            const m = modules.find((x) => x.id === id);
+            if (!window.confirm(bindConfirmText(m?.name || id, currentAgent))) return;
             await AppService.BindModule(id);
             toast("已绑定给当前智能体");
         });
@@ -147,6 +151,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
     ctx.body.querySelectorAll<HTMLButtonElement>("[data-unbind]").forEach((btn) => {
         const id = btn.dataset.unbind || "";
         run(btn, async () => {
+            if (!window.confirm(unbindConfirmText(currentAgent))) return;
             await AppService.UnbindModule(id);
             toast("已解绑");
         });
@@ -157,7 +162,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
             ev.stopPropagation();
             const m = modules.find((x) => x.id === (btn.dataset.gateSelect || ""));
             if (!m) return;
-            void openGateSelect(btn, m, () => void reload());
+            void openGateSelect(btn, m, () => void reload(), currentAgent);
         });
     });
     // 门总览：只读表格，列出每扇门的形状、占用者、采用者与其他声明者。
@@ -177,7 +182,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
             ev.stopPropagation();
             const m = modules.find((x) => x.id === (btn.dataset.select || ""));
             if (!m) return;
-            void openSelectPopover(btn, m, () => void reload());
+            void openSelectPopover(btn, m, () => void reload(), currentAgent);
         });
     });
     ctx.body.querySelectorAll<HTMLButtonElement>("[data-remove]").forEach((btn) => {

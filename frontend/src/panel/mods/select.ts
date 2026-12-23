@@ -2,6 +2,7 @@
 // 只负责勾选与回写；选中后谁能在中菜单栏看到该模组，由 Go 的 members + 菜单过滤决定。
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, toast} from "../core";
+import {selectionConfirmText, type CurrentAgent} from "./confirm";
 import type {AgentView, ModuleView} from "../types";
 
 let closeCurrent: (() => void) | null = null;
@@ -17,7 +18,7 @@ const place = (pop: HTMLElement, anchor: HTMLElement): void => {
     pop.style.top = `${below + estHeight > window.innerHeight - 12 ? Math.max(12, r.top - estHeight - 8) : below}px`;
 };
 
-export const openSelectPopover = async (anchor: HTMLElement, m: ModuleView, onDone: () => void): Promise<void> => {
+export const openSelectPopover = async (anchor: HTMLElement, m: ModuleView, onDone: () => void, currentAgent?: CurrentAgent): Promise<void> => {
     closeCurrent?.();
     const pop = document.createElement("div");
     pop.className = "sel-pop";
@@ -76,6 +77,10 @@ export const openSelectPopover = async (anchor: HTMLElement, m: ModuleView, onDo
     pop.querySelector("[data-save]")?.addEventListener("click", async (ev) => {
         const btn = ev.currentTarget as HTMLButtonElement;
         const slugs = Array.from(pop.querySelectorAll<HTMLInputElement>(".sel-list input[type=checkbox]:checked")).map((i) => i.value);
+        const agent = currentAgent || {slug: "", name: "当前智能体"};
+        const wasUsing = current.has(agent.slug);
+        const stillUsing = slugs.includes(agent.slug);
+        if (!window.confirm(selectionConfirmText(m.name || m.id, agent, wasUsing, stillUsing))) return;
         btn.disabled = true;
         try {
             await AppService.SetModuleMembers(m.id, slugs);
