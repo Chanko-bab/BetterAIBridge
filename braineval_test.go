@@ -97,6 +97,61 @@ func TestParseBraEvalRejectsNoChange(t *testing.T) {
 	}
 }
 
+// 12-23 回归：提示词必须重新明确 changes/JSON 结构。之前简化把格式示例删了，
+// deepseek-flash 自拟成 {"角色":…,"情绪倾向":{"joy":"上升"}}，changes 永远解析为空。
+func TestBraEvalPromptRestoresOutputSchema(t *testing.T) {
+	for _, want := range []string{
+		`"changes"`, `{"changes":{"anger":2,"joy":-1}`, `"changes":{}`,
+		"不要把情绪键放到顶层", "不要用中文键", "why 里说某个情绪",
+		"下降项给 4–5 档", "没有情绪波动也必须输出完整对象",
+	} {
+		if !strings.Contains(braEvalSystem, want) {
+			t.Fatalf("brain-eval prompt lost required schema text %q", want)
+		}
+	}
+}
+
+// 真实探针里模型自拟过 {"情绪倾向":{"joy":"上升"...},"理由":...}；没有 changes 时
+// 要保守归一化，不能静默丢成空变化（但不能把“上升”当强档）。
+func TestParseBraEvalFallbackInventedSchema(t *testing.T) {
+	raw := `{"角色":"库容","判断":"符合人设","一致性":true,"情绪倾向":{"joy":"上升","love":"上升","pride":"上升","shame":"轻微上升"},"理由":"被夸后开心","内心话":"对方这一夸，我尾巴都翘起来了。"}`
+	res, err := ParseBraEval(raw)
+	if err != nil {
+		t.Fatalf("fallback parse: %v", err)
+	}
+	if res.Changes["joy"] != 2 || res.Changes["love"] != 2 || res.Changes["pride"] != 2 || res.Changes["shame"] != 1 {
+		t.Fatalf("qualitative fallback bands = %v", res.Changes)
+	}
+	if res.Why == "" || res.Line == "" {
+		t.Fatalf("fallback why/line = %q / %q", res.Why, res.Line)
+	}
+	// 顶层英文键 + 升降冲突仍走原来的下限/上限规则。
+	res, err = ParseBraEval(`{"joy":2,"anxiety":-1,"reason":1,"why":"被夸又发紧"}`)
+	if err != nil {
+		t.Fatalf("top-level fallback: %v", err)
+	}
+	if res.Changes["joy"] != 2 || res.Changes["anxiety"] != -4 || res.Reason != 1 {
+		t.Fatalf("top-level fallback = %v reason=%d", res.Changes, res.Reason)
+	}
+	// changes 里写中文键也能对上内部英文键。
+	res, err = ParseBraEval(`{"changes":{"快乐":2,"内疚":-1},"reason":0}`)
+	if err != nil {
+		t.Fatalf("chinese-key fallback: %v", err)
+	}
+	if res.Changes["joy"] != 2 || res.Changes["shame"] != -4 {
+		t.Fatalf("chinese-key changes = %v", res.Changes)
+	}
+	// 方向词：轻微 1 档、明显 3 档。
+	res, err = ParseBraEval(`{"changes":{"joy":"轻微上升"},"reason":0}`)
+	if err != nil || res.Changes["joy"] != 1 {
+		t.Fatalf("light up = %v err=%v", res.Changes, err)
+	}
+	res, err = ParseBraEval(`{"changes":{"anxiety":"明显下降"},"reason":0}`)
+	if err != nil || res.Changes["anxiety"] != -3 {
+		t.Fatalf("strong down = %v err=%v", res.Changes, err)
+	}
+}
+
 func TestPreviewBandsIgnoresHabitAndKeepsState(t *testing.T) {
 	e, err := NewEmotionEngine(t.TempDir(), "傲娇")
 	if err != nil {
@@ -217,6 +272,9 @@ func TestBraEvalRecordWritesLedger(t *testing.T) {
 	if b.Shadow() {
 		t.Fatal("braineval should be wired (shadow off) by default")
 	}
+	// 真实智能体进程是 EnableBrainEval(true) 打开；配置 enabled 可能仍为 false。
+	// appliedSeq/appliedChanges 必须与 Writing() 同口径，不能永远是 0。
+	b.enabled = true
 	res := braEvalResult{Changes: map[string]int{"anger": 2}, Reason: -1, Why: "被否定", Line: "他又这样说。"}
 	b.Record(7, "user", "阿辰", "你真笨", res, []braEvalEffect{{Key: "anger", Band: 2, Before: 10, After: 11.5}}, 8.5)
 	if b.Calls() != 1 {
@@ -232,6 +290,9 @@ func TestBraEvalRecordWritesLedger(t *testing.T) {
 	}
 	if st.LastSeq != 7 || st.Shadow {
 		t.Fatalf("state: %+v", st)
+	}
+	if seq, applied := b.AppliedState(); seq != 7 || applied["anger"] != 2 {
+		t.Fatalf("applied state should follow process writing: seq=%d changes=%v", seq, applied)
 	}
 	logRaw, err := os.ReadFile(filepath.Join(dir, "entity", "state", "braineval.jsonl"))
 	if err != nil {

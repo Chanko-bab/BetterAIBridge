@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,17 +40,22 @@ var braEvalReasonPoints = map[int]float64{1: 2, 2: 4, 3: 6, 4: 8, 5: 10}
 
 const braEvalSystem = `你是情绪判断器。只判断这一轮对话让角色的情绪和理智往哪走；不扮演角色，不写对话，不计算数值。
 
-情绪只能从这 12 个键里选：
-快乐 joy、爱意 love、自豪 pride、愤怒 anger、焦虑 anxiety、恐惧 fear、悲伤 sadness、内疚 shame、厌恶 disgust、嫉妒 envy、惊讶 surprise、困惑 confusion。
-每个键只填一个整数档：正数=升高，负数=降低；1 轻微，2–3 常规，4–5 强烈。按整轮一起判断，不逐句叠加；没有波动就不写。
+情绪只能从这 12 个英文键里选（放在 changes 里面，键名必须原样用英文）：
+joy 快乐、love 爱意、pride 自豪、anger 愤怒、anxiety 焦虑、fear 恐惧、sadness 悲伤、shame 内疚、disgust 厌恶、envy 嫉妒、surprise 惊讶、confusion 困惑。
+每个键只填一个整数档：正数=升高，负数=降低；1 轻微，2–3 常规，4–5 强烈。按整轮一起判断，不逐句叠加；没有波动就写 "changes":{}。
 同一轮有升有降时，下降项给 4–5 档。
+why 里说某个情绪上升/下降时，changes 里必须写出对应的键和档位；不要 why 说情绪变了、changes 却是空的。
 
-理智只填一个整数档 reason：−3…+3，负数=更乱，正数=更稳。
-why：不超过 20 字的理由，只给开发者看。
-line：可选；有明显自我感受时写一句不超过 40 字的第一人称内心话。用「对方」，不要出现你/您/她/他/TA，不要数字。
-reflect：只有本轮最后一次是智能体说、且已经 2 分钟没人回时才写 true，否则 false。
+输出必须严格是这个 JSON 结构（不要加别的字段，不要用中文键，不要把情绪键放到顶层）：
+{"changes":{"anger":2,"joy":-1},"reason":-1,"why":"被直接否定","line":"对方又这样说，我不太想接话。","reflect":false}
 
-只输出一个 JSON 对象，不要标题和解释。换算与合计上限由系统处理。`
+- changes：唯一放情绪档位的地方；键只能是上面 12 个英文键，值为 -5…5 的整数；没波动就是 {}。
+- reason：理智只填一个整数档，−3…+3，负数=更乱，正数=更稳。
+- why：不超过 20 字的理由，只给开发者看。
+- line：可选；有明显自我感受时写一句不超过 40 字的第一人称内心话。用「对方」，不要出现你/您/她/他/TA，不要数字。
+- reflect：只有本轮最后一次是智能体说、且已经 2 分钟没人回时才写 true，否则 false。
+
+只输出一个 JSON 对象，不要 Markdown 代码块、标题和解释。没有情绪波动也必须输出完整对象，changes 写 {}。换算与合计上限由系统处理。`
 
 type braEvalResult struct {
 	Changes map[string]int `json:"changes"`
@@ -207,8 +213,172 @@ func (b *BraEval) Calls() int {
 	return b.state.Calls
 }
 
+// canonicalEmotionKey 接受英文键或提示词里的中文名，统一成内部英文键。
+func canonicalEmotionKey(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	for _, k := range emotionKeys {
+		if lower == k || s == emotionNames[k] {
+			return k
+		}
+	}
+	return ""
+}
+
+// parseIntRaw 读单纯数字/数字字符串（reason 用；不接受“上升/下降”这类词）。
+func parseIntRaw(raw json.RawMessage) (int, bool) {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return 0, false
+	}
+	switch t := v.(type) {
+	case float64:
+		return int(math.Round(t)), true
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(t))
+		if err != nil {
+			return 0, false
+		}
+		return n, true
+	default:
+		return 0, false
+	}
+}
+
+// parseBandRaw 读情绪档位：整数/数字字符串，或模型偶尔自拟的“上升/轻微下降”等方向词。
+// 方向词只是兜底：普通“上升/下降”按 2 档，轻微 1 档，明显/大幅 3 档；正常路径仍要求整数。
+func parseBandRaw(raw json.RawMessage) (int, bool) {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return 0, false
+	}
+	switch t := v.(type) {
+	case float64:
+		return int(math.Round(t)), true
+	case string:
+		s := strings.TrimSpace(t)
+		if s == "" {
+			return 0, false
+		}
+		if n, err := strconv.Atoi(s); err == nil {
+			return n, true
+		}
+		lower := strings.ToLower(s)
+		neg := strings.Contains(lower, "下降") || strings.Contains(lower, "降低") ||
+			strings.Contains(lower, "减弱") || strings.Contains(lower, "减少") ||
+			strings.Contains(lower, "down") || strings.Contains(lower, "fall")
+		pos := strings.Contains(lower, "上升") || strings.Contains(lower, "升高") ||
+			strings.Contains(lower, "增强") || strings.Contains(lower, "增加") ||
+			strings.Contains(lower, "up") || strings.Contains(lower, "rise")
+		if !pos && !neg {
+			if strings.Contains(lower, "不变") || strings.Contains(lower, "持平") ||
+				strings.Contains(lower, "无变化") || strings.Contains(lower, "稳定") ||
+				lower == "none" || lower == "flat" {
+				return 0, true
+			}
+			// “无上升/不上升”之类否定句不猜方向
+			return 0, false
+		}
+		if neg && pos {
+			return 0, false
+		}
+		mag := 2
+		if strings.Contains(lower, "轻微") || strings.Contains(lower, "略") ||
+			strings.Contains(lower, "小幅") || strings.Contains(lower, "稍微") ||
+			strings.Contains(lower, "slight") {
+			mag = 1
+		} else if strings.Contains(lower, "明显") || strings.Contains(lower, "大幅") ||
+			strings.Contains(lower, "强烈") || strings.Contains(lower, "显著") ||
+			strings.Contains(lower, "strong") || strings.Contains(lower, "large") {
+			mag = 3
+		}
+		if neg {
+			return -mag, true
+		}
+		return mag, true
+	default:
+		return 0, false
+	}
+}
+
+func addEmotionBands(out map[string]int, raw map[string]json.RawMessage) {
+	for rawKey, val := range raw {
+		key := canonicalEmotionKey(rawKey)
+		if key == "" {
+			continue
+		}
+		if band, ok := parseBandRaw(val); ok && band != 0 {
+			out[key] = band
+		}
+	}
+}
+
+// extractBraEvalBands 正常路径只读 changes；若模型没按契约输出（顶层情绪键、
+// 中文键或“情绪倾向”这种自拟结构），做一次保守归一化，避免静默变成空 changes。
+func extractBraEvalBands(root map[string]json.RawMessage) map[string]int {
+	bands := map[string]int{}
+	if raw, ok := root["changes"]; ok {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(raw, &m) == nil {
+			addEmotionBands(bands, m)
+		}
+		if len(bands) > 0 {
+			return bands
+		}
+	}
+	for _, name := range []string{"emotions", "emotion", "情绪倾向", "情绪变化", "情绪", "mood", "moods", "deltas"} {
+		raw, ok := root[name]
+		if !ok {
+			continue
+		}
+		var m map[string]json.RawMessage
+		if json.Unmarshal(raw, &m) == nil {
+			addEmotionBands(bands, m)
+		}
+		if len(bands) > 0 {
+			return bands
+		}
+	}
+	// 顶层直接写 joy/love/… 或“快乐/爱意/…”（探针里模型曾这样自拟结构）。
+	addEmotionBands(bands, root)
+	return bands
+}
+
+func rawStringField(root map[string]json.RawMessage, names ...string) string {
+	for _, name := range names {
+		raw, ok := root[name]
+		if !ok {
+			continue
+		}
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			return s
+		}
+	}
+	return ""
+}
+
+func rawBoolField(root map[string]json.RawMessage, names ...string) bool {
+	for _, name := range names {
+		raw, ok := root[name]
+		if !ok {
+			continue
+		}
+		var b bool
+		if json.Unmarshal(raw, &b) == nil {
+			return b
+		}
+	}
+	return false
+}
+
 // ParseBraEval 容错地读模型输出：允许 ```json 围栏、前后杂字，只取第一个
 // { 到最后一个 }。未知情绪键、越界档位、超总量的档位都会被裁掉。
+// 正常契约是 {"changes":{...},"reason":..,"why":..,"line":..,"reflect":..}；
+// 旧记录/模型偶尔自拟顶层或中文情绪键时，做保守归一化后仍按同一套上限处理。
 func ParseBraEval(raw string) (braEvalResult, error) {
 	out := braEvalResult{Changes: map[string]int{}}
 	s := strings.TrimSpace(raw)
@@ -217,20 +387,15 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 			s = s[i : j+1]
 		}
 	}
-	var parsed struct {
-		Changes map[string]int `json:"changes"`
-		Reason  int            `json:"reason"`
-		Why     string         `json:"why"`
-		Line    string         `json:"line"`
-		Reflect bool           `json:"reflect"`
-	}
-	if err := json.Unmarshal([]byte(s), &parsed); err != nil {
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(s), &root); err != nil {
 		return out, fmt.Errorf("判断结果不是 JSON: %w", err)
 	}
+	rawBands := extractBraEvalBands(root)
 	total := 0
 	hasRise, hasFall := false, false
 	for _, key := range emotionKeys {
-		band, ok := parsed.Changes[key]
+		band, ok := rawBands[key]
 		if !ok {
 			continue
 		}
@@ -263,7 +428,7 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 	// the conflict decrease is not silently discarded.
 	if hasRise && hasFall {
 		for _, key := range emotionKeys {
-			band, ok := parsed.Changes[key]
+			band, ok := rawBands[key]
 			if !ok || band >= 0 {
 				continue
 			}
@@ -280,11 +445,13 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 			out.Changes[key] = -mag
 		}
 	}
-	out.Reason = clampInt(parsed.Reason, -braEvalMaxReasonBand, braEvalMaxReasonBand)
-	out.Why = trimRunes(strings.TrimSpace(parsed.Why), 20)
-	line := sanitizeReflection(parsed.Line)
+	if n, ok := parseIntRaw(root["reason"]); ok {
+		out.Reason = clampInt(n, -braEvalMaxReasonBand, braEvalMaxReasonBand)
+	}
+	out.Why = trimRunes(strings.TrimSpace(rawStringField(root, "why", "理由")), 20)
+	line := sanitizeReflection(rawStringField(root, "line", "内心话"))
 	out.Line = trimRunes(line, 40)
-	out.Reflect = parsed.Reflect
+	out.Reflect = rawBoolField(root, "reflect", "反思")
 	if len(out.Changes) == 0 && out.Reason == 0 && out.Line == "" && !out.Reflect {
 		return out, errors.New("判断结果没有任何变化")
 	}
@@ -383,7 +550,9 @@ func (b *BraEval) Record(seq int64, kind, speaker, text string, res braEvalResul
 		"line": res.Line, "reasonAfter": reasonAfter, "effects": effects,
 		"shadow": b.settings.Shadow,
 	}
-	if b.settings.Enabled && !b.settings.Shadow {
+	// 与实际写入路径 Writing() 保持同一条件：真实智能体进程由 EnableBrainEval(true)
+	// 打开，settings.Enabled 可能仍是 false；以前这里只认配置，导致 appliedSeq 永远 0。
+	if (b.enabled || b.settings.Enabled) && !b.settings.Shadow {
 		b.state.AppliedSeq = seq
 		cp := make(map[string]int, len(res.Changes))
 		for k, v := range res.Changes {
