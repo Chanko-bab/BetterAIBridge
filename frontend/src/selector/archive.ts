@@ -1,4 +1,4 @@
-/** 选择器：智能体存档的导出/导入/进度（.bab 包）。 */
+/** BAB主页：智能体存档的导出/导入/进度（.bab 包）。 */
 import {AppService} from "../../bindings/betteraibridge";
 import type {AgentView, ArchiveProgress, ImportReport} from "../panel/types";
 import {esc, toast} from "../panel/core";

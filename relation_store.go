@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 )
 
-// 关系网与记事本的存储层。红线：只有启动器读写，模组没有任何入口。
+// 关系网与记事本的存储层。红线：只有BAB读写，模组没有任何入口。
 // 设计见 docs/plans/2026-12-13-relation-notes-design.md。
 
 const (

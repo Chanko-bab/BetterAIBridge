@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 模组必须声明 app，且必须与启动器版本严格相等。
+// 模组必须声明 app，且必须与 BAB版本严格相等。
 func TestCheckModuleDirRequiresMatchingApp(t *testing.T) {
 	root := t.TempDir()
 

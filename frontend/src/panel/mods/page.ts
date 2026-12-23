@@ -46,7 +46,7 @@ const bindText = (m: ModuleView): string => {
 export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
     lastCtx = ctx;
     ctx.title.textContent = "PBAB";
-    ctx.desc.textContent = "PBAB 全名：Project for BAB，即启动器的模组，该页只负责模组装卸与绑定。";
+    ctx.desc.textContent = "PBAB 全名：Project for BAB，即 BAB 的模组，该页只负责模组装卸与绑定。";
 
     let modules: ModuleView[] = [];
     let loadError = "";
@@ -96,7 +96,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
         <section class="card gate-overview">
             <div class="gate-head">
                 <span class="gate-title">门</span>
-                <span class="pab-hint">启动器的能力槽：谁在运行谁提供，进程没了自动回落系统实现。</span>
+                <span class="pab-hint">BAB 的能力槽：谁在运行谁提供，进程没了自动回落系统实现。</span>
             </div>
             <div id="gate-rows"><p class="pab-hint">加载中…</p></div>
         </section>`;
@@ -165,7 +165,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
             void openGateSelect(btn, m, () => void reload(), currentAgent);
         });
     });
-    // 门总览：只读表格，列出每扇门的形状、占用者、采用者与其他声明者。
+    // 门总览：只读表格，列出每扇门的形状、占用者、使用者与其他声明者。
     void (async () => {
         const box = document.getElementById("gate-rows");
         if (!box) return;
@@ -176,7 +176,7 @@ export const renderModsPage = async (ctx: PanelCtx): Promise<void> => {
             box.innerHTML = `<p class="pab-hint">读取门总览失败：${esc(String(err))}</p>`;
         }
     })();
-    // 共享类：选中浮层（勾选启动器里的智能体）。选中 = 该智能体的中菜单栏出现这个模组页。
+    // 共享类：选中浮层（勾选BAB 里的智能体）。选中 = 该智能体的中菜单栏出现这个模组页。
     ctx.body.querySelectorAll<HTMLButtonElement>("[data-select]").forEach((btn) => {
         btn.addEventListener("click", (ev) => {
             ev.stopPropagation();

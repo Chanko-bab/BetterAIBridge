@@ -257,7 +257,7 @@ func (s *AppService) ListAgents() ([]AgentView, error) {
 // alive the new process focuses it and exits on its own, so calling this on
 // every panel exit is safe.
 func launchSelectorProcess(root string) {
-	// 选择器进程启动后不会退出：启动智能体时它只是 Hide，所以这里先试着
+	// BAB主页进程启动后不会退出：启动智能体时它只是 Hide，所以这里先试着
 	// 把它叫回来。叫得回来就省掉一次冷启动（WebView2 初始化最贵）。
 	if focusExistingSelector(root) {
 		return
@@ -266,12 +266,12 @@ func launchSelectorProcess(root string) {
 	if err != nil {
 		return
 	}
-	// 控制面板退出后叫回选择器不算「重新打开 BAB」：不要把用户刚从托盘
+	// 控制面板退出后叫回BAB主页不算「重新打开 BAB」：不要把用户刚从托盘
 	// 退出的自启智能体又拉起来。
 	cmd := exec.Command(exe, "--selector", "--no-agent-autostart")
 	cmd.Env = append(os.Environ(), "BAB_DATA_ROOT="+root)
 	// 这里绝不能带 HideWindow：它把 STARTUPINFO.wShowWindow 设成 SW_HIDE，
-	// Wails 的选择器窗口会以 Visible=False 建出来，进程攥着单实例互斥量却不显示，
+	// Wails 的BAB主页窗口会以 Visible=False 建出来，进程攥着单实例互斥量却不显示，
 	// 之后双击快捷方式也只会聚焦到这扇看不见的窗。
 	if err := cmd.Start(); err != nil {
 		return
@@ -612,8 +612,8 @@ func (s *AppService) HubLog(limit, days int) []map[string]any {
 		days = 3
 	}
 	cutoff := time.Now().AddDate(0, 0, -days)
-	// 选择者模式（启动器首页）s.slug 是空的：这时把每个智能体的 hub 合成一条时间线，
-	// 否则启动器里的「信息统筹」日志永远是空的。agent 模式仍然只看自己。
+	// 选择者模式（BAB首页）s.slug 是空的：这时把每个智能体的 hub 合成一条时间线，
+	// 否则BAB 里的「信息统筹」日志永远是空的。agent 模式仍然只看自己。
 	if strings.TrimSpace(s.slug) == "" {
 		return s.hubLogAll(limit, cutoff)
 	}
@@ -1210,7 +1210,7 @@ func (s *AppService) LeaveModule(id string) error {
 }
 
 func (s *AppService) StartModule(id string) (ModuleView, error) {
-	// 门模组是启动器级能力：启动器选择页（没有当前智能体）也能单独“启动”已启用的门模组。
+	// 门模组是 BAB级能力：BAB选择页（没有当前智能体）也能单独“启动”已启用的门模组。
 	allowNoAgent := false
 	if m, err := s.store.getModule(id); err == nil && m.Class() == ClassUnbound && len(m.Gates) > 0 {
 		allowNoAgent = true

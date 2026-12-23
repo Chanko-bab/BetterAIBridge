@@ -51,7 +51,7 @@ func acquireSelectorMutex() bool {
 	r, _, e := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(name)))
 	if r == 0 {
 		// 名字已被别的实例以受限 DACL 占住时 CreateMutex 会给 ACCESS_DENIED：
-		// 同样说明「已经有一个选择器在跑」，按占用处理，交给调用方去置前。
+		// 同样说明「已经有一个BAB主页在跑」，按占用处理，交给调用方去置前。
 		if e == windows.ERROR_ACCESS_DENIED {
 			return false
 		}
@@ -164,7 +164,7 @@ func focusExistingSelector(root string) bool {
 	)
 	flags := uintptr(swpNoSize | swpNoMove | swpNoActivate)
 	procAllowSetForegroundWindow.Call(asfwAny)
-	// 选择器在启动智能体后只是最小化，不退出。先 SW_RESTORE 把最小化/隐藏
+	// BAB主页在启动智能体后只是最小化，不退出。先 SW_RESTORE 把最小化/隐藏
 	// 的窗口还原（顺序反过来对最小化窗无效），再 SW_SHOW 保证可见，然后才置前。
 	procShowWindow.Call(hwnd, swRestore)
 	procShowWindow.Call(hwnd, swShow)
@@ -206,7 +206,7 @@ func watchSelectorVisibility(w *application.WebviewWindow) {
 		if !now {
 			continue
 		}
-		// 每次重新显示都重载：选择器只是一张本地列表，没有需要保留的状态。
+		// 每次重新显示都重载：BAB主页只是一张本地列表，没有需要保留的状态。
 		w.Reload()
 		time.AfterFunc(1500*time.Millisecond, func() {
 			w.ExecJS(`(function(){try{var n=document.querySelectorAll('.agent-card').length;var about=document.querySelector('.selector-heading');if(n===0&&!about){location.reload();}}catch(e){}})()`)

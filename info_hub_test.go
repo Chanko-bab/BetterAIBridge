@@ -876,8 +876,8 @@ func TestLegacyQueryMarkersRemainReadOnly(t *testing.T) {
 	if !ok || qi.Kind != "object" || qi.Target != "库容" || cleaned != "我查查。" {
 		t.Fatalf("legacy object marker = %+v cleaned=%q ok=%v", qi, cleaned, ok)
 	}
-	qi, _, ok = legacyQueryIntentFromReply("〔查询：功能 启动器〕")
-	if !ok || qi.Kind != "function" || qi.Scope != "启动器" {
+	qi, _, ok = legacyQueryIntentFromReply("〔查询：功能 BAB〕")
+	if !ok || qi.Kind != "function" || qi.Scope != "BAB" {
 		t.Fatalf("legacy function marker = %+v ok=%v", qi, ok)
 	}
 	if _, _, ok := legacyQueryIntentFromReply("没有标记"); ok {

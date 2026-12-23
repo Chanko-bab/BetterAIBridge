@@ -83,16 +83,16 @@ func TestCallGateRoutesToGateModule(t *testing.T) {
 	svc := &AppService{store: st, mode: "agent", slug: agent.Slug}
 	res, err := svc.CallGate("tts", map[string]any{"agent": agent.Slug, "text": "你好"})
 	if err != nil {
-		t.Fatalf("采用者应走门模组：%v", err)
+		t.Fatalf("使用者应走门模组：%v", err)
 	}
 	if res["from"] != "stub" || res["route"] != "module" {
 		t.Fatalf("没转发到门模组：%+v", res)
 	}
 	// 未采用的智能体仍走系统门（本机语音没开 → 具体报错，但不是 stub）。
 	if _, err := svc.CallGate("tts", map[string]any{"agent": other.Slug, "text": "你好"}); err == nil {
-		t.Fatal("未采用者不该走门模组")
+		t.Fatal("未使用者不该走门模组")
 	}
-	// 占有人被停：采用者回落系统门（owner-down）。
+	// 占有人被停：使用者回落系统门（owner-down）。
 	st.ReleaseGate("tts", "gate-x")
 	_, err = svc.CallGate("tts", map[string]any{"agent": agent.Slug, "text": "你好"})
 	if err == nil || strings.Contains(err.Error(), "stub") {

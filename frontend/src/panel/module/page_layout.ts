@@ -57,7 +57,7 @@ const clsText = (m: ModuleView): string => {
 const modeText = (m: ModuleView): string => {
     if (m.isGate) return "门模组（按选中的使用者路由）";
     switch ((m.class || "").toLowerCase()) {
-        case "bound": return "主人绑定";
+        case "bound": return "绑定使用者";
         case "shared-common": return "成员共用（各看各的）";
         case "shared-coexist": return "成员共处（含在场）";
         case "unbound": return "非绑定";
@@ -78,15 +78,15 @@ export const identityHtml = (m: ModuleView): string => {
         ["注册策略", m.registration === "auto" ? "自动生效" : "等用户批准"],
         ["安装目录", m.dir || ""],
     ];
-    if (m.appRequired) rows.push(["要求启动器版本", `${m.appRequired}${m.appOk ? "" : "（不匹配）"}`]);
+    if (m.appRequired) rows.push(["要求BAB版本", `${m.appRequired}${m.appOk ? "" : "（不匹配）"}`]);
     if (m.port) rows.push(["端口", String(m.port)]);
     if (m.running && m.pid) rows.push(["进程", `PID ${m.pid}`]);
     for (const g of m.gateViews || []) {
         const kind = g.kind === "multi" ? "多实现（当前单占有人）" : "单人独占";
         const slot = g.slot === "placeholder" ? "占位门" : "系统门";
         const owner = g.occupied ? `${g.owner || "?"}${g.ownerRunning ? "（运行中）" : "（未运行）"}` : "未占用";
-        const adopted = g.adopted && g.adopted.length ? g.adopted.join("、") : (g.slot === "placeholder" || g.kind === "multi" ? "全员（当前语义）" : "全员默认");
-        rows.push([`门 ${g.name}`, `${kind} · ${slot} · 占用：${owner} · 采用者：${adopted}`]);
+        const adopted = g.adopted && g.adopted.length ? g.adopted.join("、") : "未选使用者";
+        rows.push([`门 ${g.name}`, `${kind} · ${slot} · 占用：${owner} · 使用者：${adopted}`]);
     }
     return `
         <div class="card mod-section" data-testid="slot-binding">

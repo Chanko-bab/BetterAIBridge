@@ -175,7 +175,7 @@ func (s *AppService) LatestLive2DFrame(slug string) string {
 	return s.live2DMirror.latest(slug)
 }
 
-// ReportLive2DMirror 让独立窗把加载/首帧/超时等里程碑写入启动器 debug.log。
+// ReportLive2DMirror 让独立窗把加载/首帧/超时等里程碑写入BAB debug.log。
 func (s *AppService) ReportLive2DMirror(slug, status string) {
 	if !s.mirrorSlugOK(slug) {
 		return

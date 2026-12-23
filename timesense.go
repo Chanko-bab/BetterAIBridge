@@ -77,7 +77,7 @@ func touchHeartbeat(agentDir string, now time.Time) {
 }
 
 // writeShutdown records the moment the control panel quits. The next boot uses
-// it for "距离上一次关闭启动器已经…".
+// it for "距离上一次关闭BAB已经…".
 func writeShutdown(agentDir string, now time.Time) {
 	ts := loadTimeSense(agentDir)
 	ts.LastShutdownAt = now.Unix()

@@ -242,7 +242,7 @@ func TestChatFilePickCancelAndPickerError(t *testing.T) {
 	chatFilePickPaths = func() ([]string, error) { return nil, fmt.Errorf("没有窗口") }
 	t.Cleanup(func() { chatFilePickPaths = old })
 	if _, err := svc.PickChatFiles(); err == nil || !strings.Contains(err.Error(), "没有窗口") {
-		t.Fatalf("选择器错误应原样返回：%v", err)
+		t.Fatalf("BAB主页错误应原样返回：%v", err)
 	}
 }
 

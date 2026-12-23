@@ -1,4 +1,4 @@
-/** 选择器：BAB 整系统设置（白底内容页；第一版只有「开机自启 BAB」）。 */
+/** BAB主页：BAB 整系统设置（白底内容页；第一版只有「开机自启 BAB」）。 */
 import {AppService} from "../../bindings/betteraibridge";
 import {esc, toast} from "../panel/core";
 import {bindWindowButtons, titlebarMarkup} from "../panel/chrome";
@@ -48,7 +48,7 @@ const settingsInnerMarkup = `
         <div class="selector-settings-row">
             <div class="selector-settings-copy">
                 <div class="selector-settings-label">开机自启 BAB</div>
-                <div class="selector-settings-hint">登录 Windows 后自动打开 BAB 选择器。只写入当前用户的启动项，不需要管理员权限，也不影响这台电脑上的其他用户。</div>
+                <div class="selector-settings-hint">登录 Windows 后自动打开 BAB主页。只写入当前用户的启动项，不需要管理员权限，也不影响这台电脑上的其他用户。</div>
             </div>
             <button type="button" class="ui-switch" id="bab-autostart-btn" role="switch" aria-checked="false" aria-label="开机自启 BAB" disabled><span class="ui-switch-knob"></span></button>
         </div>
@@ -131,13 +131,13 @@ async function bindStartupSettings(root: ParentNode): Promise<void> {
     await load();
 }
 
-/** 把设置详情铺进选择器主页的白色内容区；不再打开独立窗口。 */
+/** 把设置详情铺进BAB主页的白色内容区；不再打开独立窗口。 */
 export async function mountInlineSystemSettings(host: HTMLElement): Promise<void> {
     host.innerHTML = settingsInnerMarkup;
     await bindStartupSettings(host);
 }
 
-/** 旧的独立设置窗口路由仍保留兼容；选择器主页现在走 mountInlineSystemSettings。 */
+/** 旧的独立设置窗口路由仍保留兼容；BAB主页现在走 mountInlineSystemSettings。 */
 export async function renderSystemSettings(): Promise<void> {
     const app = document.getElementById("app")!;
     app.innerHTML = `

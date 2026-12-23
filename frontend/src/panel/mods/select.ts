@@ -32,7 +32,7 @@ export const openSelectPopover = async (anchor: HTMLElement, m: ModuleView, onDo
     }
     const boxes = agents.length
         ? agents.map((a) => `<label class="sel-agent"><input type="checkbox" value="${esc(a.slug)}" ${current.has(a.slug) ? "checked" : ""}><span>${esc(a.name || a.slug)}</span><span class="sel-slug">${esc(a.slug)}</span></label>`).join("")
-        : `<p class="mod-note">启动器里还没有智能体。先去创建或导入一个，再回来选中。</p>`;
+        : `<p class="mod-note">BAB 里还没有智能体。先去创建或导入一个，再回来选中。</p>`;
     pop.innerHTML = `
         <div class="sel-head">
             <b>选中「${esc(m.name || m.id)}」</b>

@@ -55,7 +55,7 @@ powershell -ExecutionPolicy Bypass -File tools\ui-smoke.ps1 -SkipBuild
 ### 数据目录
 
 默认用真实数据（`%LOCALAPPDATA%\BetterAIBridgeNext`），所以“库容 / 视图演示”必须已经存在。
-要隔离就 `-DataDir D:\tmp\bab-smoke`：启动器带 `--data` 起干净库，但此时没有智能体与模组，只能覆盖到「选择智能体」这一步，之后要自己播种数据。
+要隔离就 `-DataDir D:\tmp\bab-smoke`：BAB带 `--data` 起干净库，但此时没有智能体与模组，只能覆盖到「选择智能体」这一步，之后要自己播种数据。
 
 ### 和构建的关系
 

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// P3 事件上行：PBAB 把外部世界的一条事件交给启动器，启动器校验后转给内核写 hub。
+// P3 事件上行：PBAB 把外部世界的一条事件交给 BAB，BAB校验后转给内核写 hub。
 // 网关只做鉴权与准入（绑定/启用/实例状态/“进入上下文”权限），hub 的唯一写者仍是内核。
 
 // moduleEventRequest 是 PBAB 调 /v1/modules/event 的请求体。
@@ -36,7 +36,7 @@ type moduleEventRequest struct {
 	ObjectRole    string `json:"objectRole,omitempty"`
 }
 
-// kernelEventPayload 是启动器 → 内核 /v1/modules/event 的请求体（字段已补齐）。
+// kernelEventPayload 是 BAB → 内核 /v1/modules/event 的请求体（字段已补齐）。
 type kernelEventPayload struct {
 	Project      string   `json:"project"`
 	Function     string   `json:"function"`
@@ -49,7 +49,7 @@ type kernelEventPayload struct {
 	Importance   int      `json:"importance,omitempty"`
 	Summary      string   `json:"summary,omitempty"`
 	Source       string   `json:"source"`
-	// 权限（P7 B1）：由网关按 bindings.json 读出后随事件带给内核，内核不读启动器存储。
+	// 权限（P7 B1）：由网关按 bindings.json 读出后随事件带给内核，内核不读BAB存储。
 	Memory  bool `json:"memory,omitempty"`
 	Emotion bool `json:"emotion,omitempty"`
 	// P4 位置/对象（内核暂未读，先带上，避免以后再加一条通道）。

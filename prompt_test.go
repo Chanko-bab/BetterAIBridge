@@ -177,7 +177,7 @@ func TestBuildPromptFirstMeetWithoutRelation(t *testing.T) {
 func TestBuildPromptHasNoResidentPresenceLayer(t *testing.T) {
 	now := time.Date(2026, 11, 28, 0, 12, 0, 0, time.Local)
 	legacyPresence := "# 对方现在的状态\n对方正忙。少说两句，别主动开口。"
-	extra := []string{"距离上一次说话已经 5 小时。", "距离上一次关闭启动器已经 2 小时，这是重新打开后的第一句话。"}
+	extra := []string{"距离上一次说话已经 5 小时。", "距离上一次关闭BAB已经 2 小时，这是重新打开后的第一句话。"}
 	p := BuildPromptWithState(sampleAgent(), "# 我是谁\n我是小兰。", "", "", "", legacyPresence, extra, now)
 
 	for _, id := range p.LayerIDs() {

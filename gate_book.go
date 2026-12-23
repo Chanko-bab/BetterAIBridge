@@ -11,7 +11,7 @@ type gateOccupant struct {
 	Version int
 }
 
-// gateBook 是启动器级的门占用表：一扇门一个占有人（multi 门也是这样登记，
+// gateBook 是 BAB级的门占用表：一扇门一个占有人（multi 门也是这样登记，
 // 链的顺序在启用顺序里另记）。
 type gateBook struct {
 	mu        sync.Mutex

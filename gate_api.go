@@ -12,7 +12,7 @@ import (
 // N 个智能体各放一份配额）。
 const gateRatePerMinute = 240
 
-// CallGate 是门调用的唯一入口（启动器内部用）：先查路由，再走系统实现或转发给占有人。
+// CallGate 是门调用的唯一入口（BAB内部用）：先查路由，再走系统实现或转发给占有人。
 // args 必须带 agent（哪个智能体在用这扇门），其余字段原样交给实现方。
 func (s *AppService) CallGate(name string, args map[string]any) (map[string]any, error) {
 	return s.CallGateFrom("", name, args)
@@ -75,7 +75,7 @@ func (s *AppService) CallGateFrom(caller, name string, args map[string]any) (map
 	}
 }
 
-// callSystemGate 走启动器自带实现；只有 Implemented 的门真的能调。
+// callSystemGate 走BAB自带实现；只有 Implemented 的门真的能调。
 func (s *AppService) callSystemGate(name string, spec GateSpec, agent string, args map[string]any) (map[string]any, error) {
 	if !spec.Implemented {
 		return nil, fmt.Errorf("%s 还没有系统实现（门只声明了契约，等模组接）", name)

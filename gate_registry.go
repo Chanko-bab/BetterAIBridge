@@ -10,7 +10,7 @@ const (
 	GateMulti  GateKind = "multi"
 )
 
-// GateSlot 是门的默认槽位：system = 启动器自带实现；placeholder = 只声明契约、没有实现。
+// GateSlot 是门的默认槽位：system = BAB自带实现；placeholder = 只声明契约、没有实现。
 type GateSlot string
 
 const (
@@ -18,7 +18,7 @@ const (
 	GatePlaceholder GateSlot = "placeholder"
 )
 
-// GateSpec 是启动器对一扇门的静态声明。门清单随启动器版本走，模组只能占、不能造。
+// GateSpec 是 BAB对一扇门的静态声明。门清单随BAB版本走，模组只能占、不能造。
 type GateSpec struct {
 	Name        string
 	Kind        GateKind

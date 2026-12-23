@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// Live2D 立绘：模型包由用户自备，启动器只负责存放、校验与只读地把它喂给 WebView。
+// Live2D 立绘：模型包由用户自备，BAB只负责存放、校验与只读地把它喂给 WebView。
 // 这一层刻意不碰渲染：M1 只回答「装了什么、文件在哪、能不能读」。
 const (
 	live2DMaxZipBytes   = 200 << 20 // 压缩包本体
@@ -47,7 +47,7 @@ type Live2DModelInfo struct {
 }
 
 // Live2DConfig 存在 live2d/<slug>/config.json，不进 agents.json：
-// 选择器每 1.4 秒轮询 Store.load，把立绘字段塞进智能体索引会让它反复整表重写。
+// BAB主页每 1.4 秒轮询 Store.load，把立绘字段塞进智能体索引会让它反复整表重写。
 type Live2DConfig struct {
 	Scale       float64 `json:"scale"`
 	OffsetY     int     `json:"offsetY"`

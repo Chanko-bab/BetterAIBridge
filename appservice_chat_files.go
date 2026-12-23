@@ -107,7 +107,7 @@ type ChatFileDraft struct {
 	Note           string `json:"note,omitempty"`
 }
 
-// ChatFileReject 是被选择器拒掉的文件及人话原因（不打断其余文件的加入）。
+// ChatFileReject 是被文件筛选拒掉的文件及人话原因（不打断其余文件的加入）。
 type ChatFileReject struct {
 	Name   string `json:"name"`
 	Reason string `json:"reason"`

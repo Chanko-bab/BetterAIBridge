@@ -23,7 +23,7 @@ type ModuleManifest struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Version     string `json:"version"`
-	App         string `json:"app,omitempty"` // 需要的启动器版本；必须与 appVersion 严格相等
+	App         string `json:"app,omitempty"` // 需要的BAB版本；必须与 appVersion 严格相等
 	Description string `json:"description,omitempty"`
 	Kind        string `json:"kind,omitempty"`
 	Entry       string `json:"entry,omitempty"`
@@ -50,13 +50,13 @@ type ModuleManifest struct {
 	// Framework 是四类判别与派生声明（绑定/共用/共处/非绑定）。
 	// 缺省时按绑定类处理，见 module_framework.go。
 	Framework *ModuleFramework `json:"framework,omitempty"`
-	// Gates 是门模组声明要占的门（只能占启动器清单里已有的门）。
+	// Gates 是门模组声明要占的门（只能占BAB清单里已有的门）。
 	Gates []GateClaim `json:"gates,omitempty"`
 	// Deps 是模组安装时需要的下载依赖；只做下载+校验+落盘，不执行安装脚本。
 	Deps []ModuleDep `json:"deps,omitempty"`
 }
 
-// ModuleFunction 声明一个可被启动器调用的功能。endpoint 是相对模组 HTTP 根路径的
+// ModuleFunction 声明一个可被 BAB调用的功能。endpoint 是相对模组 HTTP 根路径的
 // 固定动词之一：detail（读详情）/ run（跑一次）/ append（追加事件）/ execute（执行指令）。
 type ModuleFunction struct {
 	Key         string `json:"key"`
@@ -93,7 +93,7 @@ type PageSlot struct {
 	Hidden bool   `json:"hidden,omitempty"`
 }
 
-// defaultPageSlots 是内置栏的固定默认顺序；第 1 栏 identity 不在此列，由启动器渲染。
+// defaultPageSlots 是内置栏的固定默认顺序；第 1 栏 identity 不在此列，由 BAB渲染。
 var defaultPageSlots = []string{"binding", "functions", "context", "config", "log", "conversations", "actions", "audit", "rpc"}
 
 // pageSlotKnown 判断 slot 是否是内置栏；view-* 由视图声明单独判断。
@@ -107,7 +107,7 @@ func pageSlotKnown(slot string) bool {
 }
 
 // resolvedPageSlots 返回模组页实际的栏顺序：声明顺序去重，缺的默认栏按默认顺序补在后面；
-// identity 永远不进列表（第 1 栏由启动器渲染）。view 栏归一成 view-<key>。
+// identity 永远不进列表（第 1 栏由 BAB渲染）。view 栏归一成 view-<key>。
 func resolvedPageSlots(m ModuleManifest) []string {
 	if len(m.Page) == 0 {
 		out := make([]string, len(defaultPageSlots))
@@ -171,7 +171,7 @@ func validateModulePage(m ModuleManifest) []BridgeIssue {
 			add(field, "slot 为空")
 			continue
 		case slot == "identity":
-			add(field, "第 1 栏（identity）由启动器固定，不能声明或隐藏")
+			add(field, "第 1 栏（identity）由 BAB固定，不能声明或隐藏")
 			continue
 		case slot == "view":
 			key := strings.TrimSpace(p.Key)
@@ -248,9 +248,9 @@ type ModuleView struct {
 	// IsGate 表示这个包声明了门（gates/provides）；普通 unbound 不算门。
 	IsGate bool `json:"isGate,omitempty"`
 	// GateUse 表示当前智能体“使用该门模组”：single+system 看 adopters，
-	// placeholder/multi 当前全员；仅门模组且已启用时由 AppService 计算。
+	// placeholder/multi 同样按选中的使用者；仅门模组且已启用时由 AppService 计算。
 	GateUse bool `json:"gateUse,omitempty"`
-	// GateViews 仅门模组填充：门名/类型/占用/采用者，模组页第一栏展示。
+	// GateViews 仅门模组填充：门名/类型/占用/使用者，模组页第一栏展示。
 	GateViews   []GateView `json:"gateViews,omitempty"`
 	Dir         string     `json:"dir"`
 	BoundTo     string     `json:"boundTo,omitempty"`
@@ -704,7 +704,7 @@ func (s *Store) normalizeInstallBinding(m ModuleManifest, class ModuleClass, age
 	}
 	switch class {
 	case ClassBound:
-		// 装 pbab 时不选主人：空 agent 合法，绑定回 PBAB 页做；给了就校验存在。
+		// 装 pbab 时不选使用者：空 agent 合法，绑定回 PBAB 页做；给了就校验存在。
 		if agent == "" {
 			return "", nil, nil
 		}
@@ -728,7 +728,7 @@ func (s *Store) normalizeInstallBinding(m ModuleManifest, class ModuleClass, age
 		}
 		// 装 pbab 时不收成员：装完是“已安装未选中”，成员回 PBAB 页「选中」里勾。
 		if agent != "" {
-			return "", nil, errors.New("共享类不接受单个主人，请用成员列表")
+			return "", nil, errors.New("共享类不接受单个使用者，请用成员列表")
 		}
 		return "", out, nil
 	default: // unbound
@@ -889,7 +889,7 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		return ModuleView{}, fmt.Errorf("模组不能启动：%s", check.summary())
 	}
 	if strings.TrimSpace(m.App) != appVersion {
-		return ModuleView{}, fmt.Errorf("模组版本不匹配：需要启动器 %s，当前 %s", strings.TrimSpace(m.App), appVersion)
+		return ModuleView{}, fmt.Errorf("模组版本不匹配：需要BAB %s，当前 %s", strings.TrimSpace(m.App), appVersion)
 	}
 	if m.Entry == "" {
 		return ModuleView{}, errors.New("module.json 没有 entry，无法启动")
@@ -910,7 +910,7 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return ModuleView{}, fmt.Errorf("建模组数据目录失败：%w", err)
 	}
-	// P2：端口由清单声明；没写就由启动器分配并通过 BAB_MODULE_PORT 告知。
+	// P2：端口由清单声明；没写就由 BAB分配并通过 BAB_MODULE_PORT 告知。
 	port := m.Port
 	if port == 0 {
 		if p, err := pickFreePort(); err == nil {

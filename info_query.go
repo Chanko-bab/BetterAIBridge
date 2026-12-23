@@ -314,8 +314,9 @@ func intentFromLegacyQuery(req QueryRequest) queryIntent {
 		return queryIntent{Kind: "object", Target: req.Target, Question: "对象 " + req.Target, Legacy: true}
 	case "function":
 		scope := strings.TrimSpace(req.Scope)
-		if scope == "" {
-			scope = "启动器"
+		if scope == "" || scope == "启动器" {
+			// 旧称兼容：历史对话/旧提示词里可能仍写“启动器”。
+			scope = "BAB"
 		}
 		q := "功能 " + scope
 		if strings.TrimSpace(req.Target) != "" {

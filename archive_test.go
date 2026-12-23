@@ -28,7 +28,7 @@ func newArchiveStore(t *testing.T) *Store {
 	return s
 }
 
-// clearArchiveExportMemoryForTest 只清进程内占位（模拟重启选择器）：不动数据根
+// clearArchiveExportMemoryForTest 只清进程内占位（模拟重启BAB主页）：不动数据根
 // 里的 archive_export_gate.json，也不动 fake clock。
 func clearArchiveExportMemoryForTest() {
 	archiveExportGate.Lock()
@@ -382,7 +382,7 @@ func TestExportCooldownIsPerAgent(t *testing.T) {
 	}
 }
 
-// 冷却时间戳落盘在数据根：换一个 Store / AppService（模拟重启选择器）仍被拦住。
+// 冷却时间戳落盘在数据根：换一个 Store / AppService（模拟重启BAB主页）仍被拦住。
 func TestExportCooldownPersistsAcrossStoreReopen(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("BAB_ARCHIVE_DIR", t.TempDir())

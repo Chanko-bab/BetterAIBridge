@@ -1,4 +1,4 @@
-/** 选择器：创建新智能体的纸面流程（身份确认 → 智能体生成 2 页 → 智能体档案 → 场景确认）。 */
+/** BAB主页：创建新智能体的纸面流程（身份确认 → 智能体生成 2 页 → 智能体档案 → 场景确认）。 */
 import {AppService} from "../../bindings/betteraibridge";
 import type {AgentView, CustomStyleProfile} from "../panel/types";
 import {esc, errText, toast, EMOTION_LABELS} from "../panel/core";
@@ -303,7 +303,7 @@ export function renderCreate() {
                 </section>
                 <p class="paper-hint">默认 BAB 表示您的设备本身；写成具体场景名后，提示词里会多一行「你所在的场景叫「…」」，窗口标题也会跟着换。场景随时可以再换。</p>
                 <div class="paper-scene-skip"><button type="button" class="paper-link small" id="w-scene-skip" ${busy ? "disabled" : ""}>跳过场景，直接用 BAB 创建</button></div>
-                <p class="paper-note">点「创建」会直接完成并关闭本窗口，不弹确认框。创建后人格与身份就固定了，启动器里不能再改；不满意只能删掉这个智能体、重新创建。</p>`;
+                <p class="paper-note">点「创建」会直接完成并关闭本窗口，不弹确认框。创建后人格与身份就固定了，在 BAB 里不能再改；不满意只能删掉这个智能体、重新创建。</p>`;
         }
 
         app.innerHTML = `
@@ -572,7 +572,7 @@ export function renderCreate() {
                 try { await AppService.SetScene(created.slug, draft.scene); }
                 catch (err) { toast(`人物已创建，但场景没写进去：${String(err)}`); }
             }
-            // 不弹确认框、不设成功页：直接关窗，回到选择器（CloseCreateWindow 会聚焦它）。
+            // 不弹确认框、不设成功页：直接关窗，回到 BAB主页（CloseCreateWindow 会聚焦它）。
             await close();
         } catch (e) {
             busy = ""; error = errText(e); paint();

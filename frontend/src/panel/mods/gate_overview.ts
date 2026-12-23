@@ -28,7 +28,7 @@ export const gateDeclaredText = (g: GateView): string => {
 
 /** 整张门总览表。 */
 export const renderGateOverview = (gates: GateView[]): string => {
-    if (!gates.length) return `<p class="pab-hint">还没有门。门模组启动时会向启动器声明它接哪一扇门（tts / tools.web 等）。</p>`;
+    if (!gates.length) return `<p class="pab-hint">还没有门。门模组启动时会向 BAB声明它接哪一扇门（tts / tools.web 等）。</p>`;
     const rows = gates.map((g) => `<tr>
         <td class="gate-name">${esc(g.name)}</td>
         <td>${esc(gateKindLabel(g))}</td>
@@ -41,9 +41,9 @@ export const renderGateOverview = (gates: GateView[]): string => {
     return `<table class="gate-table">
         <thead><tr>
             <th>门</th><th>形状</th><th>槽位</th><th>版本</th>
-            <th>占有者</th><th>采用者</th><th>其他声明者</th>
+            <th>占有者</th><th>使用者</th><th>其他声明者</th>
         </tr></thead>
         <tbody>${rows}</tbody>
     </table>
-    <p class="pab-hint">所有门都按选中的使用者（采用者）决定谁走新门；未选中者走默认槽位。多人（多实现）门 v1 仍按单人独占：只占一个实现。</p>`;
+    <p class="pab-hint">所有门都按选中的使用者决定谁走新门；未选中者走默认槽位。多人（多实现）门 v1 仍按单人独占：只占一个实现。</p>`;
 };

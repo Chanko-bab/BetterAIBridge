@@ -83,8 +83,8 @@
 ### M7 界面修订（G1/G2/G4 + 安装器命名）
 - G1 选择界面生命周期（B 方案）：选完智能体后选择窗 500 ms 后自退，智能体窗自己留下。
   - `selector_single_windows.go`：选择窗启动写 `selector.pid`，退出删；`focusExistingSelector` 先按 PID 找窗，显式 `AllowSetForegroundWindow` + `BringWindowToTop` + 顶置往返 + `SetForegroundWindow`，失败再回落按标题找。
-  - `appservice.go`：`LaunchAgent` 起子进程成功后调 `onLaunched`（只有选择器进程注册该回调）；智能体进程里回调为 nil，不会把自己关掉。
-  - 验收：`appservice_launch_test.go` 两条（选择器触发、智能体不触发）。
+  - `appservice.go`：`LaunchAgent` 起子进程成功后调 `onLaunched`（只有BAB主页进程注册该回调）；智能体进程里回调为 nil，不会把自己关掉。
+  - 验收：`appservice_launch_test.go` 两条（BAB主页触发、智能体不触发）。
 - G2 聊天页：保姆栏标题行右侧固定「清空 + 收起」；收起后不是 `display:none`，而是保留 46 px 竖条，按钮原位变成「保」，再点原地展开；图片/语音移到输入框左侧、发送独立在右；删除写死的开场白；「清空」接上真实行为（无日志时提示）。
 - G4 设置页：页头固定「查看详情」「检查更新」。详情面板（`.detail-overlay`）显示情绪 12 格、理智与档位、六基质、连接（模型/BaseURL/Key/内核端口）、记忆（文件/大小/条数/范围/摘要）、资料（名字/slug/关系/版本/数据根/Go）。
   - 新增只读接口：`AppService.BrainState()`、`AppService.MemoryStats()`、`Kernel.BrainState()`、`EmotionEngine.BrainState()`（内部 `brain.Advance` 后取值，不落盘）。
@@ -126,7 +126,7 @@
 ## 6. 还没定的（影响 M4，不挡 M1–M3）
 
 1. 450k 一次喂不进模型时怎么切块（见 `memory-store-design.md` §6.1）；摘要文本的 token 预算。
-2. 群聊这类第三方场景：程序里没有「群聊」这个东西，昵称由**模组事件**自带 `actor`；空则退化成「第三方」，不在启动器里预注册模组信息。
+2. 群聊这类第三方场景：程序里没有「群聊」这个东西，昵称由**模组事件**自带 `actor`；空则退化成「第三方」，不在 BAB 里预注册模组信息。
 
 ## 7. M9：Hub v2（已完成）
 
@@ -143,12 +143,12 @@
 - `tsconfig.json` 改为 TS 4.9 可跑的配置；`npx tsc --noEmit` 作为门禁。修 `AboutInfo`、`RuntimeInfo`、`CreateDraft.personality` 三处类型缺口，并修正向导不填性格时人格存空的问题。
 - `packaging/installer.iss`：冲突/WebView2/卸载提示全中文，一律取消安装；文件改 UTF-8 BOM。
 - 验收：`go test .` 4.025s、`tsc --noEmit` 0、ISCC 3.344s；Setup 6,693,956 B / zip 6,089,014 B。
-## 9. M11：深色可读性、详情刻度与退出回选择器（已完成）
+## 9. M11：深色可读性、详情刻度与退出回BAB主页（已完成）
 
 - 深色主题补齐：`.btn/.btn.ghost/.mini-btn/.nanny-card/.detail-sheet/.mood-chip/.chip/.badge.*/.empty-state/.wizard-actions` 都改用深色底与 `--ink` 文字；保姆栏不再是亮块，详情遮罩也不再是「白底浅字」。
 - 详情面板按旧版刻度显示：情绪 5000 以下映射 -10…0、以上映射 0…100；理智直接显示 -100…100；六个基质默认不展示（组件与样式保留）。
 - 设置页去掉「检查更新」（关于弹窗里已有），避免两处入口重复。
-- 退出控制面板时启动选择器：`svc.quit` 先 `launchSelectorProcess(st.Root)` 再 `app.Quit()`；若选择器已在运行，新进程会自己聚焦后退出。
+- 退出控制面板时启动BAB主页：`svc.quit` 先 `launchSelectorProcess(st.Root)` 再 `app.Quit()`；若BAB主页已在运行，新进程会自己聚焦后退出。
 - 验收：`tsc --noEmit` 0、`go vet .` 干净、`go test .` 6.158s、`wails3 build` 成功 exe 14,497,792 B / 19:45:15。
 ## 11. M13：信息统筹规则落地 + 桥壳（已完成）
 
@@ -161,12 +161,12 @@
 - 文档：`docs/info-hub.md`。
 ## 12. M14：时间感与用户状态（P1，已完成）
 
-- 新增 `entity/state/time_sense.json`：`{last_seen_at, last_shutdown_at, heartbeat_at}`（unix 秒）。`touchSeen` 只在真实用户消息时写；`touchHeartbeat` 每 60 秒由启动器写；`writeShutdown` 在退出面板时写。
-- 新增 `entity/state/presence.json`：`online / busy / away`。启动器写：进程启动与窗口显示 → online；关窗到托盘 → busy；退出 → away；右上角三个按钮改状态，朗读按钮提示「等 TTS 接入」。
-- 提示词新增第 4 层 `presence`（"# 对方现在的状态" + 一句行为提示，≤200 字）；`time` 层追加间隔句：≥4.5 小时没说话 → "距离上一次说话已经 X。"；≥40 分钟前才关过 → 首轮一句 "距离上一次关闭启动器已经 X，这是重新打开后的第一句话。"（每次进程只出现一次）。
+- 新增 `entity/state/time_sense.json`：`{last_seen_at, last_shutdown_at, heartbeat_at}`（unix 秒）。`touchSeen` 只在真实用户消息时写；`touchHeartbeat` 每 60 秒由 BAB写；`writeShutdown` 在退出面板时写。
+- 新增 `entity/state/presence.json`：`online / busy / away`。BAB写：进程启动与窗口显示 → online；关窗到托盘 → busy；退出 → away；右上角三个按钮改状态，朗读按钮提示「等 TTS 接入」。
+- 提示词新增第 4 层 `presence`（"# 对方现在的状态" + 一句行为提示，≤200 字）；`time` 层追加间隔句：≥4.5 小时没说话 → "距离上一次说话已经 X。"；≥40 分钟前才关过 → 首轮一句 "距离上一次关闭BAB已经 X，这是重新打开后的第一句话。"（每次进程只出现一次）。
 - 预算：总 6800 不变，presence 200。
 - 测试：`timesense_test.go` 5 例、`presence_test.go` 4 例、`prompt_test.go` 增加状态层用例；`go test .` 3.649s 全绿。
-- 验收：`--print-prompt xiaolan` 实机输出含「距离上一次说话已经 5 小时。」「距离上一次关闭启动器已经 2 小时，这是重新打开后的第一句话。」与「# 对方现在的状态 / 对方正忙。少说两句，别主动开口。」
+- 验收：`--print-prompt xiaolan` 实机输出含「距离上一次说话已经 5 小时。」「距离上一次关闭BAB已经 2 小时，这是重新打开后的第一句话。」与「# 对方现在的状态 / 对方正忙。少说两句，别主动开口。」
 - 未做（P2 起）：五维驱动与电池、drive.urge、面板五条进度。
 ## 13. M15：内驱五维与休息电池（P2，已完成）
 
@@ -249,9 +249,9 @@
 - 验收：`go test .` 5.884s、exe 14,739,456 B / 2026-11-28 18:03:05。
 ## M18：界面修订（W1–W15）+ 状态事件
 
-- 选择器：GitHub/关于合并为一个「关于」（点开跳仓库）；标题居中；卡片区滚轮横向滚动；底部版本号旁加「检查更新」；「刚刚用过」删除。
+- BAB主页：GitHub/关于合并为一个「关于」（点开跳仓库）；标题居中；卡片区滚轮横向滚动；底部版本号旁加「检查更新」；「刚刚用过」删除。
 - 向导：导入头像时先收集当前步字段再重绘（修「已填信息回退」）；白块固定高度、内部滚动，五步不再跳动。
-- 创建完成 → `svc.onFocusSelector` 把选择器拉回前台。
+- 创建完成 → `svc.onFocusSelector` 把 BAB主页拉回前台。
 - 聊天页：删「离开」按钮（托盘/面板只留在线、忙碌）；占位按性别选「她/他/它/祂/TA」；删聊天页「窗口」按钮与保姆窗整套。
 - 设置页：详情改为原位展开（返回设置），不再开遮罩；删全部解释性小字。
 - 模组页：删「绑定模式」整块；服务页改单列，一行一个部分。
@@ -259,9 +259,9 @@
 - 状态事件：`FuncPresence = 状态`（hint-only、skip），面板/托盘/最小化/关闭写状态；同状态 1 分钟内合并。
 - 语义：最小化 → 忙碌，还原回最小化前状态；点 × → 忙碌 + 隐藏；托盘退出 → 离开并退出面板。
 - 验收：`go test .` 6.749s、`tsc` 0、`wails3 build` exe 14,719,488 B / 2026-11-29 02:31:30。
-## 22. M20：12 条界面复核（选择器 / 向导 / 聊天 / 模组 / 服务 / 详情 / 缩放 / 退出回选择器）
+## 22. M20：12 条界面复核（BAB主页 / 向导 / 聊天 / 模组 / 服务 / 详情 / 缩放 / 退出回BAB主页）
 
-- 选择器：删空态块；卡片按「最近打开 > 创建」排序、`justify-content: safe center`；标题居中；「关于」合并为一个入口（跳 GitHub）；版本号旁加「检查更新」。
+- BAB主页：删空态块；卡片按「最近打开 > 创建」排序、`justify-content: safe center`；标题居中；「关于」合并为一个入口（跳 GitHub）；版本号旁加「检查更新」。
 - 向导：白块四边等距（`wizard-shell` padding 18px、`wizard-card` flex 撑满、进度点移入白块顶部）；导入头像前先回填当前步骤，修「已填信息回退」。
 - 聊天：删「离开」；输入框单行、与图片/语音/发送同高；占位按性别（她/他/它/祂/TA）；删竖排「保」与「窗口」。
 - 保姆：整套窗口与托盘入口删除，只留未来 `/wake up bab_nanny` 彩蛋的说明；聊天页保姆栏恢复 `.nanny-head` 基类，折叠后按钮 30×26 落在原「收起」位置。
@@ -270,7 +270,7 @@
 - 详情：设置页原位切换，纵向四层（内核一行 → 情绪:念头 7:3 → 自我档案 → 记忆）。
 - 外观：删字体小字；缩略图走 `KernelBaseURL()` 绝对地址，失败重试一次后显示「加载失败」。
 - 缩放：`#app` 尺寸由 JS 按 `innerWidth/zoom` 计算（`syncZoomBox`），window resize 时同步；修 120% 下滚动失效。
-- 选择器不弹：去掉 `HideWindow`；退出面板时带 `--wait-pid <自己的 PID>` 启动选择器，等父进程退出后再建 WebView2（同 user-data 目录不能同时有两个控制器）。
+- BAB主页不弹：去掉 `HideWindow`；退出面板时带 `--wait-pid <自己的 PID>` 启动BAB主页，等父进程退出后再建 WebView2（同 user-data 目录不能同时有两个控制器）。
 - 拖拽卡顿：resize 期间 `body.is-resizing` 关掉全部过渡/动画；`#app` 不再靠 CSS `vh/zoom` 反复重算。
 - 验收：`tsc` 0、`go test .` 8.006s、`wails3 build` exe 14,725,632 B / 04:57:49。
 ## 23. M21：装机后 5 个问题的修复
@@ -279,15 +279,15 @@
 - 缩放：删掉 JS 逐帧写 `#app` 像素，改用 CSS `calc(100vw / var(--ui-zoom))`；`html/body/#app` 统一 `height:100%; min-height:0`（原来 `#app{min-height:100vh}` 会在放大后顶出窗口）；`.panel-main` 给 8px 细滚动条。
 - 拖拽：resize 期间加 `is-resizing`，关过渡/动画、暂时隐藏整窗背景层与卡片阴影。
 - 模组目录：`explorer.exe` 不再带 `HideWindow`（SW_HIDE 会传给资源管理器新建窗口）；新增 `OpenModulesDir(slug)` 打开 `<agent>/modules`，模组页那颗按钮改用它。
-- 托盘退出：加 `quitFromTray` 标记，托盘退出不再拉起选择器；面板退出仍拉起。
+- 托盘退出：加 `quitFromTray` 标记，托盘退出不再拉起BAB主页；面板退出仍拉起。
 - WebView2 数据目录改到各数据根下的 `webview/`，避免两套安装抢同一 profile（0x8007139F）。
 - 验收：`tsc` 0、`go test .` 7.544s、`wails3 build` exe 14,727,680 B / 2026-11-29 05:38:19；120% 下实测可滚、侧栏在窗口内、滚动条可见；模组页「打开目录」实测打开 `agents/xiaolan/modules`。
-## 23. M22：固定窗口 + 选择器常驻
+## 23. M22：固定窗口 + BAB主页常驻
 
 - 四个窗口 `DisableResize: true`，尺寸固定；拖拽改变大小的卡顿从根上消失（不再有合成表面重建）。
-- 选择器启动智能体后只 `Hide()`，进程常驻；退出控制面板时 `focusExistingSelector` 直接把它显示回来，省掉进程冷启动 + WebView2 初始化。
-- 选择器与智能体各用一个 WebView2 用户目录，避免 profile 冲突（0x8007139F）。
-- 退出路径：托盘退出 = 彻底退出、不弹选择器；面板退出 = 叫回常驻选择器。
+- BAB主页启动智能体后只 `Hide()`，进程常驻；退出控制面板时 `focusExistingSelector` 直接把它显示回来，省掉进程冷启动 + WebView2 初始化。
+- BAB主页与智能体各用一个 WebView2 用户目录，避免 profile 冲突（0x8007139F）。
+- 退出路径：托盘退出 = 彻底退出、不弹BAB主页；面板退出 = 叫回常驻BAB主页。
 ## 23. M23：存档适配（v2 格式 + 旧版 v1 导入）
 
 - 新增 `archive.go`、`archive_service.go`、`archive_windows.go`：v2 清单、流式导出（`.part` + rename）、默认剥 Key、聊天窗口 14 天/200/2000、磁盘与压缩比保护。
@@ -322,7 +322,7 @@
 - 验收：tsc 0、go test 6.540s、exe 14,940,160 B / 2026-11-29 20:25:04。
 ## 26. 自定义性格的情绪底子
 
-- 每智能体 `entity/emotion/profile.json`；保姆生成，启动器不提供手动调节、不修正手改值。
+- 每智能体 `entity/emotion/profile.json`；保姆生成，BAB不提供手动调节、不修正手改值。
 - 生成安全区：seeds −10…40、总和 ≤120、≥3 项 |seed|≥8、delta 0.6–1.4、half 0.8–1.25、reasonHome −45…55。
 - 无 Key → 「未加载模型，无法生成！」，不写任何文件。
 - 引擎按「自定义 + profile.json → 预设 → 温柔共情」加载。
@@ -347,13 +347,13 @@
 - 设置页新增「下载器」：一行一个包，下载/取消/删除/重试，600ms 轮询进度。
 - `voice.go` 的 local 引擎改为检查 `piper-zh` 是否安装；`tts.go` 新增 `synthLocalTTS`（piper.exe + onnx）。
 - 测试 4 例；本轮哈希未固定（开发版），正式发布前补。
-## 30. 五点收尾：头像、下载器窗口、情绪值、信息统筹、选择器唤醒
+## 30. 五点收尾：头像、下载器窗口、情绪值、信息统筹、BAB主页唤醒
 
 - 头像：五个头像容器统一 1:1、`overflow:hidden`、14px 圆角的方形固定框，任何比例的图都不再撑破布局。
 - 下载器：从设置页卡片改成独立窗口；设置页头部加「下载」按钮（有任务时显示 ●）；语音内「下载」按钮走 `EnsurePack` 并在开始后 toast。窗口只负责进度/取消/删除/重试，同一时间一个包。
 - 情绪与念头：情绪值与念头都取整；数值紧贴进度条左对齐；理智显示 −100…100 且正值不带 `+`；念头删掉「力气」与「休息」，只留四条进度条 + 当前念头一句；数据层删电池（旧 state 兼容）。
 - 信息统筹：停在日志页时每 2 秒自动拉一次；每行加「影响」列（进对话/进回忆/进提示词/改状态/进记忆/攒念头/只记录）。状态切换现在会即时出现在列表里。
-- 选择器：加可见性 watcher，隐藏超过 90 秒再次显示时先 `Reload()`，1.2 秒后探测 `.agent-card`，仍空再 `location.reload()`。
+- BAB主页：加可见性 watcher，隐藏超过 90 秒再次显示时先 `Reload()`，1.2 秒后探测 `.agent-card`，仍空再 `location.reload()`。
 - 验收：`go vet` 干净、`go test .` 6.331s、`tsc` 0、`wails3 build` exe 15,071,744 B / 14:39:24。
 ## 29. 信息统筹改为日志
 
@@ -368,10 +368,10 @@
 - 设置页语音卡：引擎为「离线包」且未下载时显示提示与「下载」；点击后 EnsurePack + toast + 打开下载器。
 - 空状态「还没有下载任务。」；失败行提供「重试 / 删除」。
 - 验收：tsc 0、CDP 实测（空列表 → 点语音下载 → 5% / 46 KB/s → 取消回空）。
-## 31. 下载器窗口按钮、选择器最小化常驻（v0.7.0 修订）
+## 31. 下载器窗口按钮、BAB主页最小化常驻（v0.7.0 修订）
 
-- 下载器窗口：`renderDownloads()` 渲染标题栏后补调 `bindWindowButtons()`——此前只有选择器/创建/详情/控制面板四处绑定，下载器的最小化与关闭是死按钮。
-- 选择器常驻：启动智能体后不再 `Hide()`，改为 `Minimise()`。WebView2 在隐藏窗上停止绘制，`ShowWindow` 回来的是透明空框；最小化保留合成表面，恢复即重绘。
+- 下载器窗口：`renderDownloads()` 渲染标题栏后补调 `bindWindowButtons()`——此前只有BAB主页/创建/详情/控制面板四处绑定，下载器的最小化与关闭是死按钮。
+- BAB主页常驻：启动智能体后不再 `Hide()`，改为 `Minimise()`。WebView2 在隐藏窗上停止绘制，`ShowWindow` 回来的是透明空框；最小化保留合成表面，恢复即重绘。
 - `focusExistingSelector` 恢复顺序改为 `SW_RESTORE` → `SW_SHOW`（反序对最小化窗不生效，只会把它“显示”成仍然最小化），随后 topmost 往返 + `SetForegroundWindow`。
 - `watchSelectorVisibility` 去掉 90 秒门槛：每次 hidden→visible 都 `Reload()`，1.5 秒后再探测 `.agent-card` / `.selector-heading`，仍空则 `location.reload()` 兜底。
 - 验收：`go vet` 干净、`go test .` 6.106s、`wails3 build` exe 15,076,352 B / 15:52:19；CDP 实测（退出控制面板后 selector iconic=False、visible=True，列表正常绘制；下载器 × 关窗、– 最小化）。
@@ -442,7 +442,7 @@
 
 - 设置页「资料」卡从六个输入框 + 「保存资料」改成只读清单：名字 / 种族 / 身份 / 性格 / 关系 / 年龄 / 身高 / 体重（空值显示「—」），上方一句「人格与身份在创建时固定下来，之后不能再改；不满意只能删掉重新创建。」，只保留「打开数据目录」。
 - 后端删掉 `AppService.UpdateProfile`（绑定方法 102 → 101），WebView 不再有改资料的入口；`Store.UpdateProfile` 保留，仍供 `CreateAgent` 内部把第 3 步填的性格/身份写进新档案。
-- 创建向导第 3 步点「完成」时加原生确认：「创建后，人格与身份就固定了，启动器里不能再改。不满意只能删掉这个智能体、重新创建。」取消则留在当前步。
+- 创建向导第 3 步点「完成」时加原生确认：「创建后，人格与身份就固定了，BAB 里不能再改。不满意只能删掉这个智能体、重新创建。」取消则留在当前步。
 - 仍可改的部分不变：头像、模型与 Key、语音、外观、模组。
 - 验收：`wails3 generate bindings` 101 Methods；`npx tsc --noEmit` 0；`go vet` 0；`go test .` 5.708s；CDP 实机确认设置页 8 行只读、`#profile-save` 不存在。
 - 出包 0.7.0 见进度日志。
@@ -463,8 +463,8 @@
 
 - 聊天输入框整行 `/wake up bab_nanny` 打开保姆本体窗口：这一行不进聊天记录、不写记忆、不发给模型；多一个字就按普通消息处理。
 - 窗口挂在智能体进程里（`runAgent`），因为事实要读内核与数据根：560×620、无边框、不可缩放、透明底、标题「保姆」，关闭即销毁，再输一次命令重开。
-- 窗口内容只读：说明一句「现在只能看启动器的事实；接上模型后，这里才聊得起来。」+ 与保姆栏同源的八条事实 + 页脚「保姆不改任何东西：不改代码、不改文件、不改智能体的资料。」；每 5 秒刷新。
-- 绑定：`AppService.OpenNannyWindow()`（102 → 103 Methods），选择器进程里没有这个窗口的宿主，调用会报「当前窗口不能打开保姆」。
+- 窗口内容只读：说明一句「现在只能看BAB 的事实；接上模型后，这里才聊得起来。」+ 与保姆栏同源的八条事实 + 页脚「保姆不改任何东西：不改代码、不改文件、不改智能体的资料。」；每 5 秒刷新。
+- 绑定：`AppService.OpenNannyWindow()`（102 → 103 Methods），BAB主页进程里没有这个窗口的宿主，调用会报「当前窗口不能打开保姆」。
 - 验收：`go build .` 0；`npx tsc --noEmit` 0；`go vet` 0；`go test .` 5.915s；CDP 实测发送命令后出现 `?mode=nanny` 目标、窗口内八条事实齐全；截图 `docs/shot-step5-nanny-window.png`。
 - 本轮不含模型回合；下一步再给保姆接提示词与会话（同 Key、同 Base、同模型），读聊天与日志、只读不改。
 ## 40. 日志第四格改渲染名字（2026-12-01）
@@ -483,13 +483,13 @@
 - 回复仍是「功能层」：`[BAB][聊天][小兰]：…`，并带 `references` 指向被回应的用户事件 id；`memory` 沿用三级 write/digest/skip。
 - 为此把 `Hub.Emit` 拆成 `Emit`（拷贝）与 `EmitRef(*HubEvent)`（回填 `Seq`/`ID`），`Kernel.record` 加 `recordRef` 返回事件 id，`lastUserEvent` 记住本轮用户事件。
 - 验收：`--print-prompt` 从 716 → 1532 字，其中信息统筹 917 字；聊天事件 id `20261201T225922-119`，回复事件的 `references` 正好指向它。
-- 已知现象：一天里反复重启启动器会堆出一串「上线了」，当前占满整层；方案里状态属于 hint 事件，不做折叠，等后续再议。
+- 已知现象：一天里反复重启BAB会堆出一串「上线了」，当前占满整层；方案里状态属于 hint 事件，不做折叠，等后续再议。
 
 ## 42. 信息统筹规则定稿：调试通道与「大脑」只放想法（2026-12-01）
 
 - 用户指出 `[BAB][大脑][小兰]：体内 ach -0.10 …` 不该出现在智能体面前：人无法感知自己的递质浓度；「大脑」应当是想法来源，不是仪表盘。据此定下六条规则（已写入 `docs/info-hub.md` §6.3）：
   - R1 只有 `visibility=agent` 进提示词；`debug` 只进日志、永不进提示词与记忆；
-  - R2 功能名名副其实：大脑=想法、小脑=后台动作、系统=启动器/网络、调试=数值；
+  - R2 功能名名副其实：大脑=想法、小脑=后台动作、系统=BAB/网络、调试=数值；
   - R3 一条事件必须是一句人话；R4 数值只进详情页/调试面板；
   - R5 对象栏写名字、项目栏只写 BAB 或模组 id；R6 同一件事只挂一个功能、只出现一次。
 - 代码落点：
@@ -520,7 +520,7 @@
 
 ## 44. 时间感改成「开面板 40 分钟补一条事件」（2026-12-02）
 
-- 旧行为两套：`timeAdditional`（4.5 小时才在「现在」层写一句「距离上一次说话已经…」）和 `bootNotice`（关面板满 40 分钟，在第一条聊天里插「距离上一次关闭启动器已经…」）。用户定：以「打开面板」为触发，40 分钟起算，补进信息统筹，不再塞进聊天回合。
+- 旧行为两套：`timeAdditional`（4.5 小时才在「现在」层写一句「距离上一次说话已经…」）和 `bootNotice`（关面板满 40 分钟，在第一条聊天里插「距离上一次关闭BAB已经…」）。用户定：以「打开面板」为触发，40 分钟起算，补进信息统筹，不再塞进聊天回合。
 - `timesense.go`：删 `timeSenseIdle`/`timeSenseBootQuiet`/`bootNotice`/`timeExtraLines`；新增 `timeSensePanelOpen = 40 * time.Minute`、`panelOpenGap(dir, now) (gap, bool)`、`markPanelOpenNoticed(dir, now)`；`TimeSense` 加 `gap_noticed_seen`（本次沉默已报过的那次 `last_seen_at`，用户再说话后自动失效）。
 - `kernel.go`：删 `bootNotice`/`bootNoticeUsed` 字段与两处消费；新增 `NotePanelOpen(now) bool`——拿 `panelOpenGap`，写 `[时间][BAB][大脑][智能体]：距离上一次和对方说话已经 X。`（`knowledge=observed`、`memory=skip`、`visibility=agent`、`source=time`），再 `markPanelOpenNoticed`；「现在」层只留墙钟。
 - `main.go`：`showPanel`、`restoreWindow` 两分支、启动 350ms 那条 goroutine 后都调用 `kernel.NotePanelOpen(time.Now())`。
@@ -770,7 +770,7 @@
 
 ## 61. 24 条小修复（第一轮）
 
-2026-12-04。安装器中文、选择器方块头像/去空白/隐藏滚动条、创建页按钮贴右与第 2/4 步分行、edge 音色语速下拉、全局禁选、大脑事件去括号、服务页横排并去「未接入」、记忆四块并排、聊天宽度与气泡、日志去筛选条与对齐。
+2026-12-04。安装器中文、BAB主页方块头像/去空白/隐藏滚动条、创建页按钮贴右与第 2/4 步分行、edge 音色语速下拉、全局禁选、大脑事件去括号、服务页横排并去「未接入」、记忆四块并排、聊天宽度与气泡、日志去筛选条与对齐。
 
 打包脚本两处修正：`build-portable.ps1` 不再写死旧目录（按 `BetterAIbridge-GO*` 通配取 GOROOT），新增 `-SkipBuild`；`build-installer.ps1` 优先用 pwsh。原因是 Windows PowerShell 里 wails3 的 Task 环境取不到 go/npm。
 

@@ -16,7 +16,7 @@ const (
 )
 
 // callModuleGate 把门调用转发给占有人：POST /v1/gates/<name>，带模组身份与 token。
-// 模组之间不直连，token 只留在启动器与占有人之间。
+// 模组之间不直连，token 只留在 BAB与占有人之间。
 func (s *AppService) callModuleGate(name string, spec GateSpec, module, agent string, args map[string]any) (map[string]any, error) {
 	base, err := s.store.moduleBaseURL(module)
 	if err != nil {

@@ -1,5 +1,5 @@
 /**
- * 启动器薄壳（stageAdapter）：把 live2d-stage.ts 的模型写参能力
+ * BAB薄壳（stageAdapter）：把 live2d-stage.ts 的模型写参能力
  * 桥接成 CoordRuntime 需要的 RuntimeHost。
  * 见 提线底层二维坐标系-运行时接线-设计.md §3 / §3.2。
  *

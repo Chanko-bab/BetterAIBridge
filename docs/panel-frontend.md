@@ -5,7 +5,7 @@
 ## 入口与模式
 
 - `frontend/index.html` + `src/main.ts`：单入口，按 URL 决定模式。
-- 模式：`selector`（选择器）、`agent`（控制面板）、`create`（新建）、`detail`（详情）、
+- 模式：`selector`（BAB主页）、`agent`（控制面板）、`create`（新建）、`detail`（详情）、
   `downloads`（下载）、`nanny`（保姆栏）。
 - `initialPage` 白名单在 `src/selector/context.ts`（`main.ts` 启动分发用）：`chat/services/mods/settings/live2d/appearance/logs`；
   `?page=` 不合法时落回聊天。
@@ -55,9 +55,9 @@
 
 注意：`panel/live2d-page/` 是**页面侧**（弹窗与侧栏），`src/live2d/` 是**舞台侧**（概念模块）。两者同名只是历史，改页面 UI 看前者，改渲染/几何看后者。
 
-## 选择器：启动器四页（src/selector/）
+## BAB主页：BAB四页（src/selector/）
 
-选择器不是面板的一部分：它是独立窗口，模式 `selector/create/detail/downloads` 由 `src/main.ts` 分发。
+BAB主页不是面板的一部分：它是独立窗口，模式 `selector/create/detail/downloads` 由 `src/main.ts` 分发。
 
 | 文件 | 职责 |
 |---|---|

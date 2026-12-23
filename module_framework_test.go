@@ -108,7 +108,7 @@ func TestRecipients(t *testing.T) {
 	}
 	coexist := manifestWith("shared-coexist")
 	if got := coexist.Recipients(bMembers, "", nil); len(got) != 3 {
-		t.Fatalf("coexist 全员=%v", got)
+		t.Fatalf("coexist 使用者=%v", got)
 	}
 	if got := coexist.Recipients(bMembers, "", []string{"A", "C"}); len(got) != 2 || got[0] != "A" || got[1] != "C" {
 		t.Fatalf("coexist 按在场过滤=%v", got)

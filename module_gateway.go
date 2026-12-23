@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// P2 回调网关：PBAB 反过来找启动器时走的唯一入口。
+// P2 回调网关：PBAB 反过来找BAB时走的唯一入口。
 // 只监听 127.0.0.1，每次启动随机 token；模组从环境变量拿到 URL 与 token。
 
 const moduleHeader = "X-Bab-Module"
@@ -126,13 +126,13 @@ func (s *Store) gatewayMux() *http.ServeMux {
 
 	// P3：事件上行。校验绑定/启用/实例/权限后转给内核写 hub。
 	mux.HandleFunc("/v1/modules/event", s.handleModuleEvent)
-	// W3：群聊成员/回合/发言。成员表与回执号由启动器统一维护。
+	// W3：群聊成员/回合/发言。成员表与回执号由 BAB统一维护。
 	mux.HandleFunc("/v1/modules/members", s.handleMembersList)
 	mux.HandleFunc("/v1/modules/turn", s.handleMemberTurn)
 	mux.HandleFunc("/v1/modules/respond", s.handleMemberRespond)
 	mux.HandleFunc("/v1/modules/deliver", s.handleMemberDeliver)
 	mux.HandleFunc("/v1/modules/inbox", s.handleMemberInbox)
-	// G1：门调用入口。模组不直连门模组，统一走启动器。
+	// G1：门调用入口。模组不直连门模组，统一走BAB。
 	mux.HandleFunc("/v1/gates/", s.handleGateCall)
 	return mux
 }

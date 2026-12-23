@@ -22,7 +22,7 @@ func (c GateConflict) text() string {
 		holder = c.Holder
 	}
 	if c.Multi {
-		return fmt.Sprintf("门「%s」是多实现门，当前由「%s」占用；v1 仍按单人独占，启用后会接管全员", c.Gate, holder)
+		return fmt.Sprintf("门「%s」是多实现门，当前由「%s」占用；v1 仍按单人独占，只对选中的使用者生效", c.Gate, holder)
 	}
 	return fmt.Sprintf("门「%s」已被「%s」占用，同一时刻只能有一个模组占这扇门", c.Gate, holder)
 }

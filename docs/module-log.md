@@ -1,6 +1,6 @@
 # 模组日志（module.log）
 
-模组自己的 stdout / stderr 落在 `modules/<id>/logs/module.log`，启动器只负责显示。
+模组自己的 stdout / stderr 落在 `modules/<id>/logs/module.log`，BAB只负责显示。
 
 ## 1. 写入
 
@@ -33,7 +33,7 @@
 
 - `id` 先过 `validModuleID`：拒绝空、`..`、包含 `/` `\` 或 `..` 的值。
 - 只触碰 `modules/<id>/logs/module.log` 与 `module.log.1`，不碰模组的 `data/`。
-- 读取有上限，不会因为模组刷屏把启动器内存吃满。
+- 读取有上限，不会因为模组刷屏把 BAB内存吃满。
 
 ## 6. 测试
 

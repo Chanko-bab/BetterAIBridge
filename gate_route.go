@@ -7,13 +7,14 @@ type GateRoute struct {
 	Reason string // owner-down / no-owner / placeholder-missing / self-call
 }
 
-// ResolveGate 照设计文档 §10.2 的七行表算路由：
-//   - 多播门：有占有人就全员走占有人（链），没有就回默认槽位；
-//   - single + system：采用者含我且占有人在跑 → 门模组；否则系统；
-//   - single + placeholder：有占有人 → 门模组；没有 → missing（不跨槽位回退）。
+// ResolveGate 按“选中的使用者”统一算路由（所有门类型同一规则）：
+//   - 选中且占有人在跑 → 门模组；未选中 → 默认槽位；
+//   - placeholder：选中但无占有人 → missing（不跨槽位回退）；
+//   - system：选中但占有人没跑 → 系统（owner-down）；
+//   - multi 仍按单人独占，不按使用者分实现。
 //
 // 调用方负责判断“占有人是否在跑”，没在跑时传 hasOccupant=false，
-// 本函数会给出 owner-down 作为审计原因（采用者仍在名单里）。
+// 本函数会给出 owner-down 作为审计原因（使用者仍在名单里）。
 func ResolveGate(spec GateSpec, occupant gateOccupant, hasOccupant bool, agent string, adopters []string) GateRoute {
 	// 四类门统一：只有被选中的使用者才走新门；未选中者走默认槽位。
 	// placeholder 没有系统实现：未选中者（以及选中但无占有人）都是 missing。

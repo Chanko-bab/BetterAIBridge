@@ -11,7 +11,7 @@ import (
 // P5：动作响应里的注册建议。
 //
 // 模组对 run 的响应可以带 `register: [{kind, local, name}]`，表示“这个动作让我发现了
-// 一个新会话”。启动器按清单的 registration 策略落成实例（approval → 待审批，
+// 一个新会话”。BAB按清单的 registration 策略落成实例（approval → 待审批，
 // auto → 直接生效），不替模组决定名字以外的任何东西。
 
 type registerSuggestion struct {

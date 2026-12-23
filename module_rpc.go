@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// P2 传输层：启动器 → PBAB 的四动词客户端，以及 PBAB → 启动器的注册回调。
+// P2 传输层：BAB → PBAB 的四动词客户端，以及 PBAB → BAB 的注册回调。
 // 两边都只走 loopback；token 每次启动随机生成，由环境变量下发。
 
 const (
@@ -76,7 +76,7 @@ func ModuleToken() string {
 	return moduleToken
 }
 
-// modulePorts 记住本次运行里每个模组实际使用的端口（manifest 没写 port 时由启动器分配）。
+// modulePorts 记住本次运行里每个模组实际使用的端口（manifest 没写 port 时由 BAB分配）。
 type modulePorts struct {
 	mu sync.Mutex
 	m  map[string]int
@@ -157,7 +157,7 @@ func rpcError(err error, status int, body string) error {
 	}
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Errorf("模组拒绝了启动器（token 不匹配，HTTP %d）", status)
+		return fmt.Errorf("模组拒绝了BAB（token 不匹配，HTTP %d）", status)
 	case http.StatusNotFound:
 		return fmt.Errorf("模组没有实现该动词（HTTP 404）")
 	}
@@ -177,7 +177,7 @@ func errorsIsTimeout(err error) bool {
 		strings.Contains(err.Error(), "deadline exceeded")
 }
 
-// moduleRPC 是“启动器 → 模组”的最小客户端：四个动词 + 健康检查。
+// moduleRPC 是“BAB → 模组”的最小客户端：四个动词 + 健康检查。
 type moduleRPC struct {
 	store *Store
 	id    string

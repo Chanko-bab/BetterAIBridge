@@ -55,9 +55,11 @@ func TestMetricsDailyRollAndPrune(t *testing.T) {
 		t.Fatalf("日文件内容不符：%+v", got)
 	}
 
-	old := time.Now().AddDate(0, 0, -20).Format("2006-01-02")
+	// 清理阈值以这次 roll 的统计日为准，不能用真实当前时间：否则测试会随日期漂移。
+	pruneAt := day2.Add(24 * time.Hour)
+	old := pruneAt.AddDate(0, 0, -(metricsDayRetention + 1)).Format("2006-01-02")
 	writeDayFile(t, root, "alpha", old, moduleMetric{Events: 1})
-	book.rollLocked("alpha", day2.Add(24*time.Hour))
+	book.rollLocked("alpha", pruneAt)
 	if _, err := os.Stat(metricsDayPath(root, "alpha", old)); !os.IsNotExist(err) {
 		t.Fatalf("20 天前的日文件应被清理：%v", err)
 	}

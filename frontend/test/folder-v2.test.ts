@@ -180,7 +180,7 @@ describe("文件夹 v2 · 横向行列表渲染", () => {
     });
 });
 
-describe("文件夹 v2 · 预览 / 回收站 / 移动选择器", () => {
+describe("文件夹 v2 · 预览 / 回收站 / 移动BAB主页", () => {
     const base = {path: "图片/猫.png", name: "猫.png", size: 10, updatedAt: "", mode: "image"};
 
     it("图片预览只接受后端生成的 data URL；文本与说明都转义", () => {
@@ -218,7 +218,7 @@ describe("文件夹 v2 · 预览 / 回收站 / 移动选择器", () => {
         expect(fvTrashRowsHtml([])).toContain("回收站是空的");
     });
 
-    it("移动选择器只列目录（不列文件），没有子目录时给提示", () => {
+    it("移动BAB主页只列目录（不列文件），没有子目录时给提示", () => {
         const html = fvMoveRowsHtml([folder1, folder2, report]);
         expect(html).toContain('data-fv-move-enter="文件夹1"');
         expect(html).toContain('data-fv-move-enter="文件夹2"');

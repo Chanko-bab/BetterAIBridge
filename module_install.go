@@ -90,12 +90,12 @@ func checkModuleDir(dir string) ModuleCheck {
 		check.Warnings = append(check.Warnings, "module.json 没有 version")
 	}
 
-	// 模组必须声明它对应的启动器版本，且严格相等：不同步的模组一律拒绝。
+	// 模组必须声明它对应的BAB版本，且严格相等：不同步的模组一律拒绝。
 	switch app := strings.TrimSpace(m.App); {
 	case app == "":
-		check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "app", Message: "module.json 缺少 app（需要启动器 " + appVersion + "）"})
+		check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "app", Message: "module.json 缺少 app（需要BAB " + appVersion + "）"})
 	case app != appVersion:
-		check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "app", Message: "版本不匹配：模组要求 " + app + "，当前启动器 " + appVersion})
+		check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "app", Message: "版本不匹配：模组要求 " + app + "，当前BAB " + appVersion})
 	}
 
 	entry := strings.TrimSpace(m.Entry)
@@ -272,7 +272,7 @@ func (s *Store) UninstallModule(id string) (ModuleUninstallResult, error) {
 	if err := s.StopModule(id); err != nil {
 		return ModuleUninstallResult{}, fmt.Errorf("停止模组: %w", err)
 	}
-	// 门模组卸载：释放占门，并清掉它的采用者名单（下个占有人从“全员默认”开始）。
+	// 门模组卸载：释放占门，并清掉它的使用者名单（下个占有人从“未选使用者”开始）。
 	for _, name := range gateClaimsOf(m) {
 		s.ReleaseGate(name, id)
 		s.clearGateAdopters(name)

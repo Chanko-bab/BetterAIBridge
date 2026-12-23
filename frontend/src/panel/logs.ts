@@ -167,7 +167,7 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
                 const gray = await AppService.InfoGrayLog() as unknown as GrayRow[] | null;
                 rebuildGrayMap(Array.isArray(gray) ? gray : []);
             } catch {
-                // 选择器模式或内核尚未起时只显示日志本体，不把整页拖垮。
+                // BAB主页模式或内核尚未起时只显示日志本体，不把整页拖垮。
                 rebuildGrayMap([]);
             }
             paintHub();
@@ -300,15 +300,15 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
             ? catalog.modules.map((m) => `
                 <div class="bridge-module">
                     <div class="bridge-module-head"><b>${esc(m.displayName || m.moduleId)}</b><span class="bridge-caps">${esc(m.projectId)}${m.version ? ` · v${esc(m.version)}` : ""}</span></div>
-                    ${m.functions && m.functions.length ? fnRows(m.functions) : `<div class="empty-state">这个模块还没声明功能。</div>`}
+                    ${m.functions && m.functions.length ? fnRows(m.functions) : `<div class="empty-state">这个模组还没声明功能。</div>`}
                 </div>
             `).join("")
-            : `<div class="empty-state">还没有模块声明 bridge 块。模组桥本身排在后面，这里先留壳。</div>`;
+            : `<div class="empty-state">还没有模组声明 bridge 块。模组桥本身排在后面，这里先留壳。</div>`;
         const issues = (catalog.issues || []).length
             ? `<div class="bridge-issues">${catalog.issues.map((i) => `<div class="bridge-issue">${esc(i.module)} · ${esc(i.field)}：${esc(i.message)}</div>`).join("")}</div>`
             : "";
         bridgeView.innerHTML = `
-            <h3 class="bridge-sub">启动器自己的功能</h3>
+            <h3 class="bridge-sub">BAB 自己的功能</h3>
             ${fnRows(catalog.builtin || [])}
             <h3 class="bridge-sub">模组声明（${(catalog.modules || []).length}）</h3>
             ${modules}

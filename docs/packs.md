@@ -2,7 +2,7 @@
 
 ## 1. 它管什么
 
-启动器里所有需要下载的东西都走这一条通道：语音离线包、识别包、以后模组的依赖包。
+BAB 里所有需要下载的东西都走这一条通道：语音离线包、识别包、以后模组的依赖包。
 包目录内嵌在 `packs.json`（go:embed），也可以在数据根放 `packs/catalog.json` 覆盖（方便热更新或断网手动放）。
 
 每个包 = 一组文件：
@@ -67,7 +67,7 @@
 
 - 下载器是独立 Wails 窗口，标题栏的最小化/关闭由 `bindWindowButtons()` 绑定；`renderDownloads()` 渲染后必须调用它，否则两个按钮是死的。
 - 关闭下载器只关窗口，不中断下载（下载在 Go 侧）；再次从设置页「下载」打开会接上同一任务。
-- 选择器常驻用「最小化」而不是隐藏：`Hide()` 后 WebView2 停绘，恢复只剩透明空框；最小化保留合成表面。
+- BAB主页常驻用「最小化」而不是隐藏：`Hide()` 后 WebView2 停绘，恢复只剩透明空框；最小化保留合成表面。
 
 ## 9. 离线包加固（2026-12-01，v0.7.0 收尾）
 
@@ -120,7 +120,7 @@
 
 ### 9.8 文件夹导入实测（2026-12-01 17:27）
 
-- 入口只在智能体窗口里有：选择器那边也挂了 `pickPackFolder`，但设置页属于 agent 窗口；此前 agent 的 `AppService.pickPackFolder` 是 nil，点了只弹「当前窗口不能导入离线包」——同一个坑（`openPacks` 只在选择器里赋值）第二次出现，现在两个窗口都接。
+- 入口只在智能体窗口里有：BAB主页那边也挂了 `pickPackFolder`，但设置页属于 agent 窗口；此前 agent 的 `AppService.pickPackFolder` 是 nil，点了只弹「当前窗口不能导入离线包」——同一个坑（`openPacks` 只在 BAB主页里赋值）第二次出现，现在两个窗口都接。
 - 选一个解压好的 `piper-pack`（`piper\piper.exe` + 根目录模型与 json）→ 弹原生「选择文件夹」→ 确认后提示「离线语音已装好」。
 - 落盘：`packs\piper-zh` 364 个文件、约 102.05 MB（含 `pack.json`）；`pack.json` 里 `source: local-folder`、模型与 json 两处 sha 与清单一致、`piper.exe` 记为 `unpinned` 并附实测 sha（`96f3da38…`）；`state.json` 的 `bytes` 按整棵树算（102,052,998），不再只算清单点名的文件。
 - `.import` 暂存目录在成功后清掉；失败路径不留半装目录（单测覆盖）。

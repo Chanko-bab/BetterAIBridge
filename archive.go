@@ -447,7 +447,7 @@ func (s *Store) collectExportEntries(agentDir string, opts ArchiveExportOptions,
 				case "entity":
 					return nil
 				case "modules":
-					// 模组装在 <数据根>/modules/，全局一份，属于启动器而不是某个智能体，
+					// 模组装在 <数据根>/modules/，全局一份，属于BAB而不是某个智能体，
 					// 所以永远不进存档。
 					return filepath.SkipDir
 				case "files":

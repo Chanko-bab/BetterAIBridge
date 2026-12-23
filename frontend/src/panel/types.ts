@@ -77,7 +77,7 @@ export type PackRow = {
     installed: boolean; status: string; label: string; unpinned?: boolean; progress?: PackProgressView;
 };
 
-// 保姆栏的一行事实：由 Go 侧根据启动器状态生成，前端只负责摆出来。
+// 保姆栏的一行事实：由 Go 侧根据BAB状态生成，前端只负责摆出来。
 export type NannyFact = {id: string; level: "ok" | "warn" | "bad"; title: string; note?: string};
 
 export type CustomStyleProfile = {

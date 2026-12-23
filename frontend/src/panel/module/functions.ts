@@ -127,7 +127,7 @@ export async function mountFunctionArea(host: HTMLElement, moduleId: string, m: 
             const pair = (await AppService.ModuleMembers(moduleId)) as unknown as [Array<{slug: string; name?: string; owner: boolean}>, string];
             const [members, inTurn] = pair;
             if (!members || !members.length) {
-                box.textContent = "启动器里还没有智能体";
+                box.textContent = "BAB 里还没有智能体";
                 return;
             }
             box.innerHTML = members.map((x) => `<span class="mem-chip${x.owner ? " is-on" : ""}">${esc(x.name || x.slug)}${x.owner ? "（使用者）" : ""}</span>`).join("")

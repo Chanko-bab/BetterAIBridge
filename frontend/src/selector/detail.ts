@@ -1,4 +1,4 @@
-/** 选择器：智能体档案确认页（与创建第 3 步同一张只读档案纸）。 */
+/** BAB主页：智能体档案确认页（与创建第 3 步同一张只读档案纸）。 */
 import {AppService} from "../../bindings/betteraibridge";
 import type {AgentView} from "../panel/types";
 import {esc, toast} from "../panel/core";

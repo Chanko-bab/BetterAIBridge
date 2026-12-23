@@ -325,7 +325,7 @@ func runSelector(st *Store, autoAgents bool) error {
 	app := newApplication(svc, filepath.Join(st.Root, "webview", "selector"))
 	svc.quit = app.Quit
 	// The picker is a launcher, not a hub: once an agent is picked it steps
-	// aside. 这里不再 app.Quit()：选择器进程留在后台（最小化），退出控制面板
+	// aside. 这里不再 app.Quit()：BAB主页进程留在后台（最小化），退出控制面板
 	// 时直接叫回同一个进程，省掉一次 WebView2 冷启动。
 	// 注意不能用 Hide()：WebView2 在隐藏窗上会停止绘制，之后 ShowWindow
 	// 只回来一个空框（透明矩形）；最小化则保留合成表面，恢复时能正常重绘。
@@ -501,7 +501,7 @@ func runSelector(st *Store, autoAgents bool) error {
 		app.Quit()
 	})
 	// 显式 Show 一次：如果父进程用 SW_HIDE 之类的启动信息拉起我们，
-	// 框架的默认显示会被它盖掉，选择器就成了「活着但看不见」的窗。
+	// 框架的默认显示会被它盖掉，BAB主页就成了「活着但看不见」的窗。
 	selectorWin.Show()
 	// 隐藏久了 WebView2 会停止绘制，重新 Show 时只剩一层空窗。
 	// 在进程内盯着窗口可见性，醒来后按需重载并探测内容。
@@ -600,7 +600,7 @@ func runAgent(st *Store, slug string) error {
 	if err := kernel.Start(); err != nil {
 		return fmt.Errorf("启动内核: %w", err)
 	}
-	// P3：模组事件由启动器网关转给内核写 hub，先把地址记到 Store 上。
+	// P3：模组事件由 BAB网关转给内核写 hub，先把地址记到 Store 上。
 	st.SetKernelURL(kernel.URL())
 	// P4：同时记下内核属于谁，投递时据此判断"本机收件人"。
 	st.SetKernelAgent(slug)
@@ -619,7 +619,7 @@ func runAgent(st *Store, slug string) error {
 	}()
 
 	var quitting atomic.Bool
-	// 托盘「退出」是彻底退出：不应该再把选择器叫回来。
+	// 托盘「退出」是彻底退出：不应该再把 BAB主页叫回来。
 	var quitFromTray atomic.Bool
 	// 托盘「删除」先走同一套退出流程，进程收尾后再移入回收站。
 	var deleteOnExit atomic.Bool
@@ -682,7 +682,7 @@ func runAgent(st *Store, slug string) error {
 			SetTitle("选择要放进文件夹的文件").
 			PromptForMultipleSelection()
 	}
-	// 「导入解压好的离线包文件夹」也要在智能体窗口里能用，不能只挂在选择器上。
+	// 「导入解压好的离线包文件夹」也要在智能体窗口里能用，不能只挂在 BAB主页上。
 	svc.pickPackFolder = func() (string, error) {
 		return app.Dialog.OpenFile().
 			CanChooseFiles(false).
@@ -1045,12 +1045,12 @@ func runAgent(st *Store, slug string) error {
 
 	svc.quit = func() {
 		if quitting.CompareAndSwap(false, true) {
-			// Record the shutdown moment for "距离上一次关闭启动器已经…", and mark
+			// Record the shutdown moment for "距离上一次关闭BAB已经…", and mark
 			// the user away: the next session is what brings them back.
 			writeShutdown(agentDir, time.Now())
 			_ = svc.setPresence(PresenceAway, "quit")
-			// 只有「退出控制面板」才把选择器叫回来；从托盘退出是彻底退出，
-			// 再弹一个选择器会显得程序没关干净。
+			// 只有「退出控制面板」才把 BAB主页叫回来；从托盘退出是彻底退出，
+			// 再弹一个BAB主页会显得程序没关干净。
 			if !quitFromTray.Load() {
 				// 子进程先等我们退出（--wait-pid）再建 WebView2：同一个
 				// user-data 目录不允许两个活动控制器。
@@ -1185,7 +1185,7 @@ func runAgent(st *Store, slug string) error {
 	menu.Add("删除「" + agent.Name + "」").OnClick(func(*application.Context) {
 		q := app.Dialog.Question().
 			SetTitle("删除智能体").
-			SetMessage("删除「" + agent.Name + "」？\n文件会移到回收站，数据不再出现在启动器里。")
+			SetMessage("删除「" + agent.Name + "」？\n文件会移到回收站，数据不再出现在 BAB 里。")
 		cancel := q.AddButton("取消").SetAsCancel()
 		del := q.AddButton("删除")
 		del.OnClick(func() {

@@ -1,4 +1,4 @@
-// 模组页的「配置」区：字段来自模组自己的 settings.schema.json，启动器不猜字段名。
+// 模组页的「配置」区：字段来自模组自己的 settings.schema.json，BAB不猜字段名。
 // 密码类字段留空表示不修改（secretSet 只用于占位提示）；保存失败按字段标红，不丢输入。
 
 import {AppService} from "../../../bindings/betteraibridge";

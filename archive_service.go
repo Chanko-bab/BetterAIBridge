@@ -49,7 +49,7 @@ var archiveExportClock = time.Now
 // archiveExportGate 记录每个智能体最近一次导出占位的时间（键是「数据根|slug」，
 // 不同数据根互不影响）。开始导出时就占位，失败时撤销，所以并发双击也只会
 // 有一个真正打包。成功后时间戳另存到数据根的 archive_export_gate.json，重启
-// 选择器后仍能拦住 5 分钟内的二次导出。
+// BAB主页后仍能拦住 5 分钟内的二次导出。
 var archiveExportGate = struct {
 	sync.Mutex
 	last map[string]time.Time
@@ -135,7 +135,7 @@ func archiveExportWaitText(d time.Duration) string {
 // 导出范围固定为备份口径（core+chat+assets，不带观测数据），不再有模板导出
 // 或分组选项。同一智能体 5 分钟内不能二次导出，超限时返回可读的错误文案。
 // 冷却时间戳持久化在数据根 archive_export_gate.json（不在 agent 目录/存档里）：
-// 每次导出开始都先读盘，重启选择器也绕不过去；成功才写盘，失败撤销占位。
+// 每次导出开始都先读盘，重启BAB主页也绕不过去；成功才写盘，失败撤销占位。
 func (s *AppService) ExportAgentArchive(slug string, includeKey bool) (string, error) {
 	slug = strings.TrimSpace(slug)
 	if slug == "" {

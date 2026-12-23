@@ -86,7 +86,7 @@ type AgentView struct {
 	// Presence 是运行中的在线状态（online / busy），供卡片右键与托盘状态同款显示。
 	Presence string `json:"presence,omitempty"`
 	// NeedsSetup/SetupFields/Mandatory 来自 entity/config/setup.json，
-	// 让选择器在打开前还能提醒用户补全导入时留白的字段。
+	// 让 BAB主页在打开前还能提醒用户补全导入时留白的字段。
 	NeedsSetup  bool     `json:"needsSetup,omitempty"`
 	SetupFields []string `json:"setupFields,omitempty"`
 	Mandatory   bool     `json:"mandatory,omitempty"`
@@ -102,9 +102,9 @@ type runningRecord struct {
 type Store struct {
 	Root string
 	mu   sync.Mutex
-	// ports 记录本次运行里各模组实际使用的端口（manifest 没写 port 时由启动器分配）。
+	// ports 记录本次运行里各模组实际使用的端口（manifest 没写 port 时由 BAB分配）。
 	ports modulePorts
-	// gatewayURL 是启动器给模组回调自己的地址（如 http://127.0.0.1:52341）。
+	// gatewayURL 是 BAB给模组回调自己的地址（如 http://127.0.0.1:52341）。
 	gatewayURL string
 	// agg 是 P4 的回复聚合窗口（按 模组+实例 分组）。
 	agg map[aggKey]*aggBatch
@@ -125,7 +125,7 @@ type Store struct {
 	eventSeen   map[string]time.Time
 	// kernelAgent 是当前内核绑定的智能体 slug（P4 投递时用它判断"本机收件人"）。
 	kernelAgent string
-	// gates 是门注册表：占有人运行时状态（不落盘），采用者在 gates.json。
+	// gates 是门注册表：占有人运行时状态（不落盘），使用者在 gates.json。
 	gates gateBook
 	// gateRates 是门调用的每分钟限流，键 gate|<名字>（按门不按人）。
 	gateRates rateBook

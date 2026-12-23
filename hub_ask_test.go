@@ -16,8 +16,8 @@ func TestAskLineRendersObjectAndFunction(t *testing.T) {
 		t.Fatalf("对象查询行不对：%s", got)
 	}
 	fn := HubEvent{At: "2026-12-13 17:31", Project: ProjectBAB, Function: FuncTool, Actor: ActorAgent,
-		AskKind: "function", AskScope: "启动器"}
-	if got := fn.LineWith(agent); !strings.Contains(got, "[BAB][查询][我]：功能·启动器") {
+		AskKind: "function", AskScope: "BAB"}
+	if got := fn.LineWith(agent); !strings.Contains(got, "[BAB][查询][我]：功能·BAB") {
 		t.Fatalf("功能查询行不对：%s", got)
 	}
 	mod := HubEvent{At: "2026-12-13 17:32", Project: ProjectBAB, Function: FuncTool, Actor: ActorAgent,

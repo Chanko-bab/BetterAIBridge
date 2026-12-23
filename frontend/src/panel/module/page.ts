@@ -18,7 +18,7 @@ import type {ModuleCallResult, ModuleSlotView, ModuleView} from "../types";
 const modeText = (view: ModuleView): string => {
     if (view.isGate) return "门模组（按选中的使用者路由）";
     switch ((view.class || "").toLowerCase()) {
-        case "bound": return "主人绑定";
+        case "bound": return "绑定使用者";
         case "shared-common": return "成员共用（各看各的）";
         case "shared-coexist": return "成员共处（含在场）";
         case "unbound": return "非绑定";

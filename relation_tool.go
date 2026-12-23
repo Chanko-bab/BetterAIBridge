@@ -6,18 +6,18 @@ import (
 	"strings"
 )
 
-// 内置查询工具：模型在回复里写一个标记，启动器查本机记忆 / 功能目录，
+// 内置查询工具：模型在回复里写一个标记，BAB查本机记忆 / 功能目录，
 // 把结果回灌给模型做第二次回复。只有一次回灌，不递归。
 // 红线：查询只读本机数据，模组没有这条路径。
 
 const relationMissLine = "似乎没有这个对象的印象。"
 const functionMissLine = "没有查到这样的功能。"
 
-// QueryRequest 是一次查询的归一化结果：对象查关系网，功能查启动器或某个
+// QueryRequest 是一次查询的归一化结果：对象查关系网，功能查BAB或某个
 // 模组注册到当前智能体的功能。
 type QueryRequest struct {
 	Kind   string // object / function
-	Scope  string // 关系网 / 启动器 / 模组:<id或名字>
+	Scope  string // 关系网 / BAB / 模组:<id或名字>
 	Target string // 对象名或功能名，可空
 }
 
@@ -115,17 +115,21 @@ func (s *Store) QueryRelation(slug, q string) (string, bool) {
 	return trimRunes(strings.Join(out, "\n"), relationQueryDetailBudgetRunes), true
 }
 
-// QueryFunctions 列出一个范围内注册到该智能体的功能。启动器范围返回内置
+// QueryFunctions 列出一个范围内注册到该智能体的功能。BAB范围返回内置
 // 功能名；模组范围要求模组已启用且该智能体可见（绑定或成员）。不带能力
 // 标签——这里只是“有什么”，不是“能做什么”。
 func (s *Store) QueryFunctions(slug, scope string) (string, bool) {
 	scope = strings.TrimSpace(scope)
-	if scope == "" || scope == "启动器" {
+	if scope == "启动器" {
+		// 旧称兼容：历史对话/旧提示词里可能仍写“启动器”。
+		scope = "BAB"
+	}
+	if scope == "" || scope == "BAB" {
 		names := make([]string, 0, len(builtinFunctions))
 		for _, f := range builtinFunctions {
 			names = append(names, f.DisplayName)
 		}
-		return "启动器：" + strings.Join(names, "、"), true
+		return "BAB：" + strings.Join(names, "、"), true
 	}
 	mod := strings.TrimSpace(strings.TrimPrefix(scope, "模组"))
 	mod = strings.TrimSpace(strings.TrimPrefix(mod, ":"))

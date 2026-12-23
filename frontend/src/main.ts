@@ -37,14 +37,14 @@ async function boot() {
     }
 }
 
-// 保姆本体的小窗。这一步只做「开得出来 + 看得到启动器事实」，
+// 保姆本体的小窗。这一步只做「开得出来 + 看得到 BAB事实」，
 // 还没有模型回合；聊天里整行 /wake up bab_nanny 才会打开它。
 async function renderNanny() {
     app.innerHTML = `
         <div class="dlg-shell nanny-shell">
             ${titlebarMarkup("保姆")}
             <div class="dlg-body">
-                <p class="nanny-note">现在只能看启动器的事实；接上模型后，这里才聊得起来。</p>
+                <p class="nanny-note">现在只能看BAB 的事实；接上模型后，这里才聊得起来。</p>
                 <div class="nanny-facts" id="nanny-facts"><p class="muted">读取中…</p></div>
                 <p class="muted dlg-foot">保姆不改任何东西：不改代码、不改文件、不改智能体的资料。</p>
             </div>

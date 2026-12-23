@@ -257,7 +257,7 @@ func (s *Store) handleMemberInbox(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entries": entries, "unread": unread})
 }
 
-// isMemberSlug 判断 slug 是否是启动器里的智能体。
+// isMemberSlug 判断 slug 是否是 BAB 里的智能体。
 func (s *Store) isMemberSlug(slug string) bool {
 	agents, err := s.Agents()
 	if err != nil {

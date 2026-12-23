@@ -614,7 +614,7 @@ export function createLive2DPage(ctx: PanelCtx) {
             side.innerHTML = `
                 <div class="l2d-side-head">立绘信息</div>
                 <div class="l2d-info"><p class="l2d-info-empty">导入后这里会显示模型信息、体积与嘴型参数。</p></div>
-                <p class="l2d-tip">模型版权归作者所有。启动器不内置任何立绘，也不重新分发模型文件。</p>
+                <p class="l2d-tip">模型版权归作者所有。BAB不内置任何立绘，也不重新分发模型文件。</p>
                 <div class="l2d-actions"><button class="btn" data-l2d-import2>导入模型包</button></div>`;
             side.querySelector("[data-l2d-import2]")?.addEventListener("click", () => stage.querySelector<HTMLElement>("[data-l2d-import]")?.click());
             // 模型没了，独立窗也不该继续挂着旧模型。

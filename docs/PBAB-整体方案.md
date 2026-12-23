@@ -9,15 +9,15 @@
 
 ### 1.1 要解决什么
 
-现在启动器已经能：装/卸/绑 PBAB、显示模组页、菜单栏三段、场景化标题。缺的是**让 PBAB 真正参与对话**：
+现在BAB已经能：装/卸/绑 PBAB、显示模组页、菜单栏三段、场景化标题。缺的是**让 PBAB 真正参与对话**：
 
 - 模组产生的事件进不了信息统筹；
-- 启动器的四个动词调不到模组；
+- BAB的四个动词调不到模组；
 - 功能只能在清单里静态声明，运行中无法新增（QQ 加了群，系统不知道）。
 
 ### 1.2 目标结果（一句话）
 
-一个 PBAB 能在**不重启启动器**的前提下：被智能体发现 → 调动 → 注册成功能 → 产生事件 → 进入上下文/记忆/情绪 → 得到带引用的功能层回复，全程可授权、可审计、可回滚。
+一个 PBAB 能在**不重启BAB**的前提下：被智能体发现 → 调动 → 注册成功能 → 产生事件 → 进入上下文/记忆/情绪 → 得到带引用的功能层回复，全程可授权、可审计、可回滚。
 
 ### 1.3 边界（明确不做）
 
@@ -54,11 +54,11 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 ```
 ┌─────────────── 前端（Wails WebView）───────────────┐
-│ 选择器 │ 面板（菜单栏三段）│ PBAB 管理页 │ 模组页     │
+│ BAB主页 │ 面板（菜单栏三段）│ PBAB 管理页 │ 模组页     │
 │        菜单中段: 已绑定 PBAB → 模组页               │
 └───────────────┬────────────────────────────────────┘
                 │ Wails bindings（现有 AppService）
-┌───────────────┴──── 启动器（Go 主进程）─────────────┐
+┌───────────────┴──── BAB（Go 主进程）─────────────┐
 │ 模块管理器（安装/绑定/列表）                        │
 │ 功能注册表（functions.json：实例/审批态）           │
 │ 事件网关（token 校验→绑定→实例→权限→hub）          │
@@ -79,11 +79,11 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 <数据根>/
   modules/<id>/
     module.json          清单（作者）
-    functions.json       实例 + 审批态（启动器写）
-    config.json          模组配置（启动器写）
+    functions.json       实例 + 审批态（BAB写）
+    config.json          模组配置（BAB写）
     logs/module.log      进程输出
     data/                模组数据（独占/按智能体/全局）
-  bindings.json          绑定 + 启用 + 三权限（启动器写）
+  bindings.json          绑定 + 启用 + 三权限（BAB写）
   module_rpc.log         四动词调用审计
   agents/<slug>/memory/message_hub.jsonl   事件流
 ```
@@ -92,7 +92,7 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 **上行（事件）**：模组 `POST /v1/modules/event` → 校验（token→绑定→实例 active→启用→权限）→ 写 hub → `reply` 进聚合 → 生成回复请求 → 内核 `/chat` → 回复写 hub（`object=agent`，`references` 本批）。
 
-**下行（动作）**：智能体需要动作 → 启动器 `POST /run`（function=kind）→ 模组执行 → 返回 `{ok,data,register?}` → 注册/审批 → 实例 active。
+**下行（动作）**：智能体需要动作 → BAB `POST /run`（function=kind）→ 模组执行 → 返回 `{ok,data,register?}` → 注册/审批 → 实例 active。
 
 ### 3.4 状态机
 
@@ -160,13 +160,13 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 - [x] 审批 API：`ApproveModuleFunction(moduleID, instance, approve, reason)`
 - [x] Go 单测：清单解析、旧格式迁移、审批状态机
 
-**验收**：手写一份带 `author/page/functions/views` 的 module.json，启动器列表能读、非法字段能被拒。
+**验收**：手写一份带 `author/page/functions/views` 的 module.json，BAB列表能读、非法字段能被拒。
 
 ### P1 功能栏与注册/审批（1–2 天）
 
 **目标**：功能实例能在 UI 上出现、被授权。
 
-- [x] 注册/注销 API（`POST /v1/modules/functions`，先只做启动器内部调用路径 + demo 包）
+- [x] 注册/注销 API（`POST /v1/modules/functions`，先只做BAB内部调用路径 + demo 包）
 - [x] 功能栏渲染：实例行、状态点（pending/active/rejected）、三权限开关、Popover
 - [x] 审批提示：toast + 功能栏内“待审批”行
 - [x] 启用单开关接入（enabled → 自动拉起进程的骨架）
@@ -175,7 +175,7 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 ### P2 传输层（2–3 天）
 
-**目标**：启动器真的能调模组。
+**目标**：BAB真的能调模组。
 
 - [x] 启动时生成 token、下发 `BAB_MODULE_TOKEN`/`BAB_LAUNCHER_URL`
 - [x] `GET /health` 握手（10s）+ 失败标记
@@ -210,7 +210,7 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 
 **目标**：QQ 例子跑通。
 
-- [x] 回复里的动作调用：模型最后一行写 `<<call:动作 {参数}>>`，启动器先执行一次 `run`（动作）再回传正文（`module_aggregate.go` 的 `parseCallToken`）
+- [x] 回复里的动作调用：模型最后一行写 `<<call:动作 {参数}>>`，BAB先执行一次 `run`（动作）再回传正文（`module_aggregate.go` 的 `parseCallToken`）
 - [x] 动作响应里的 `register` 建议 → 注册/审批（`module_actions.go`，approval→待审批、auto→生效，幂等）
 - [x] demo 模拟：发现群 → 进群 → 注册 → 事件 → 回复——demo 的 `run` 支持 `{"action":"join"}` 返回注册建议；端到端自动化 `module_e2e_test.go`（装包→绑定→审批→权限→启用→事件→窗口→回复→动作→注册→回传）
 

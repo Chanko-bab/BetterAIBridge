@@ -1,5 +1,5 @@
 // 「换选」浮层：门模组专用——选哪些智能体改走这扇门的新实现。
-// 没被选中的智能体继续走启动器的默认槽位（系统门 / 占位门未开放）。
+// 没被选中的智能体继续走BAB 的默认槽位（系统门 / 占位门未开放）。
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, toast} from "../core";
 import {selectionConfirmText, type CurrentAgent} from "./confirm";
@@ -38,7 +38,7 @@ export const openGateSelect = async (anchor: HTMLElement, m: ModuleView, onDone:
     const slotText = gates.map((g) => `${g.name}（${g.slot === "system" ? "系统门" : "占位门"}）`).join("、");
     const boxes = agents.length
         ? agents.map((a) => `<label class="sel-agent"><input type="checkbox" value="${esc(a.slug)}" ${current.has(a.slug) ? "checked" : ""}><span>${esc(a.name || a.slug)}</span><span class="sel-slug">${esc(a.slug)}</span></label>`).join("")
-        : `<p class="mod-note">启动器里还没有智能体。先去创建或导入一个，再回来换选。</p>`;
+        : `<p class="mod-note">BAB 里还没有智能体。先去创建或导入一个，再回来换选。</p>`;
     const occupiedByOther = gates.some((g) => g.occupied && g.owner !== m.id);
     const occupied = gates.some((g) => g.occupied)
         ? (gates.filter((g) => g.occupied).map((g) => `${g.name} 由「${g.owner || ""}」提供`).join("；"))

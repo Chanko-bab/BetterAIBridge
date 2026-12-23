@@ -362,7 +362,7 @@ func (k *Kernel) Start() error {
 	mux.HandleFunc("/background", k.handleBackground)
 	mux.HandleFunc("/body/report", k.handleBodyReport)
 	mux.HandleFunc("/body/state", k.handleBodyState)
-	// P3：模组事件（由启动器回调网关校验后转发；内核只负责写 hub）。
+	// P3：模组事件（由 BAB回调网关校验后转发；内核只负责写 hub）。
 	mux.HandleFunc("/v1/modules/event", k.handleModuleEvent)
 	mux.HandleFunc("/v1/modules/reply", k.handleModuleReply)
 	k.server = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
@@ -1581,7 +1581,7 @@ func (k *Kernel) handleChat(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": reply})
 }
 
-// moduleEventBody 是启动器转发进来的模组事件（P3）。
+// moduleEventBody 是 BAB转发进来的模组事件（P3）。
 type moduleEventBody struct {
 	Project      string   `json:"project"`
 	Function     string   `json:"function"`
@@ -1605,7 +1605,7 @@ type moduleEventBody struct {
 	ObjectRole    string `json:"objectRole,omitempty"`
 }
 
-// handleModuleEvent 写一条来自 PBAB 的事件。鉴权与准入在启动器网关做过了，
+// handleModuleEvent 写一条来自 PBAB 的事件。鉴权与准入在 BAB网关做过了，
 // 这里只做字段兜底：hub 的唯一写者仍然是内核。
 func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -1719,7 +1719,7 @@ func (k *Kernel) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// moduleReplyEvent 是启动器聚合后送进来的一条事件（P4）。
+// moduleReplyEvent 是 BAB聚合后送进来的一条事件（P4）。
 type moduleReplyEvent struct {
 	ID    string `json:"id"`
 	Actor string `json:"actor"`

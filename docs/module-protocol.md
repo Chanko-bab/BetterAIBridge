@@ -1,7 +1,7 @@
 # PBAB 协议（模组对外契约）
 
 PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key 仍是 `mods`/`modules`。
-这份文档只写**启动器与 PBAB 之间的契约**；页面怎么排版是实现细节。
+这份文档只写**BAB与 PBAB 之间的契约**；页面怎么排版是实现细节。
 
 ## 1. 目录与清单
 
@@ -9,10 +9,10 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 <数据根>/modules/<id>/
   module.json      # 清单（这份文档定义它）
   <entry>          # 可执行入口（由清单 entry 指定）
-  config.json      # 配置（启动器写入；模组只读）
+  config.json      # 配置（BAB写入；模组只读）
 ```
 
-`module.json` 现有字段：`id`、`name`、`version`、`app`（要求的启动器版本，必须严格相等）、
+`module.json` 现有字段：`id`、`name`、`version`、`app`（要求的BAB版本，必须严格相等）、
 `description`、`kind`、`entry`、`port`、`binding.mode`、`requires`、`bridge`。
 
 ## 2. 功能表（functions）
@@ -28,7 +28,7 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 }
 ```
 
-- `key`：功能标识，必填、在包内唯一；只允许启动器与模组共同约定的短名。
+- `key`：功能标识，必填、在包内唯一；只允许BAB与模组共同约定的短名。
 - `name`：展示名，必填。
 - `description`：一句话说明；缺省时页面显示“模组没有写这一项的说明”。
 - `endpoint`：固定动词之一，空 = 只展示、不可调用。四个动词：
@@ -53,12 +53,12 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 | 功能表随列表返回 | 已实现（`ModuleView.functions`，绑定已重生成） |
 | 功能表 `functions` | 已实现（解析 + 校验；P1 起模组页第 2 栏按实例渲染，见 `docs/概念地图.md` §2.1.1） |
 | 实例注册 / 审批 / 注销 / 三权限 | 已实现（`module_functions.go`：`functions.json` 落盘、`bindings.json` v2、面板四个方法 + 两个注册方法） |
-| 注册入口（PBAB → 启动器 的 HTTP 调用） | 已实现（P2）：启动器在 loopback 起回调网关，`POST /v1/functions/register`、`POST /v1/functions/unregister`、`GET /health`；token 首次生成后落盘复用（`<数据根>/module_token`，0600），走 `X-Bab-Token` 或 `Authorization: Bearer` |
-| `detail/run/append/execute` 的 RPC 调用 | 已实现（P2）：启动器 → 模组 `POST /v1/<verb>` + `GET /health`，5 秒超时、错误映射、`logs/module_rpc.log`；面板「测试调用」按 health→detail→run 跑一遍 |
-| 事件上行（模组 → 启动器 → 内核 hub） | 已实现（P3）：`POST /v1/modules/event`（网关鉴权 + 实例/启用/「进入上下文」权限校验）→ 内核 `POST /v1/modules/event` 写 hub；拒绝写 `logs/module_rpc.log` 的 `event REJECT` 行 |
-| 聚合与回复（P4） | 已实现（P4）：启动器按 `模组+实例` 聚合（`aggregate.windowMs`/`maxBatch`，急件 `importance>=3` 立刻 flush），调内核 `/v1/modules/reply` 拿一句回复并写 hub（`actor=智能体`、`references=本批 eventId`），再把回复回传模组 `run` |
-| 动作注册建议（P5） | 已实现（P5）：`run` 响应里的 `register:[{kind,local,name}]` 由启动器按清单 `registration` 落成实例（approval→待审批、auto→生效），幂等 |
-| 回复内的动作调用（P5） | 已实现（P5 收尾）：内核回复的最后一行写 `<<call:动作名 {"参数":...}>>`，启动器解析后先调一次 `run`（payload `{instance,action,params}`、可回带 `register`），再把去掉标记的正文回传 `run`；参数 JSON 坏了整条不执行、正文照发；只在最后整行生效 |
+| 注册入口（PBAB → BAB 的 HTTP 调用） | 已实现（P2）：BAB在 loopback 起回调网关，`POST /v1/functions/register`、`POST /v1/functions/unregister`、`GET /health`；token 首次生成后落盘复用（`<数据根>/module_token`，0600），走 `X-Bab-Token` 或 `Authorization: Bearer` |
+| `detail/run/append/execute` 的 RPC 调用 | 已实现（P2）：BAB → 模组 `POST /v1/<verb>` + `GET /health`，5 秒超时、错误映射、`logs/module_rpc.log`；面板「测试调用」按 health→detail→run 跑一遍 |
+| 事件上行（模组 → BAB → 内核 hub） | 已实现（P3）：`POST /v1/modules/event`（网关鉴权 + 实例/启用/「进入上下文」权限校验）→ 内核 `POST /v1/modules/event` 写 hub；拒绝写 `logs/module_rpc.log` 的 `event REJECT` 行 |
+| 聚合与回复（P4） | 已实现（P4）：BAB按 `模组+实例` 聚合（`aggregate.windowMs`/`maxBatch`，急件 `importance>=3` 立刻 flush），调内核 `/v1/modules/reply` 拿一句回复并写 hub（`actor=智能体`、`references=本批 eventId`），再把回复回传模组 `run` |
+| 动作注册建议（P5） | 已实现（P5）：`run` 响应里的 `register:[{kind,local,name}]` 由 BAB按清单 `registration` 落成实例（approval→待审批、auto→生效），幂等 |
+| 回复内的动作调用（P5） | 已实现（P5 收尾）：内核回复的最后一行写 `<<call:动作名 {"参数":...}>>`，BAB解析后先调一次 `run`（payload `{instance,action,params}`、可回带 `register`），再把去掉标记的正文回传 `run`；参数 JSON 坏了整条不执行、正文照发；只在最后整行生效 |
 | 端到端自动化（P5） | `module_e2e_test.go`：装包→绑定→待审批→批准→`context`→启用→网关事件（真 token）→聚合窗口→假内核回复→动作 run→注册建议→正文回传 |
 | 运行指标（P6 硬化） | 已实现：`module_metrics.go` 计数聚合命中率/引用覆盖/拒绝率/平均回复与 RPC 延迟，`rejectByReason`/`memSkipByReason`/`emotionSkipByReason` 按原因拆；`metrics.json` 每天落盘一次，重启读回并标 `scope`（含历史/本次会话）；`ModuleMetrics`/`ModuleMetricsAll` 供模组页与全局日志页读取 |
 | 审计视图（P6） | 已实现（P6）：`module_audit.go` 读 `logs/module_rpc.log` 尾部（默认 200 行、上限 500）并统计 ok/REJECT/失败；模组页「审计」卡 = 指标 6 格 + 本分钟限流额度 + 最近审计行，全局日志页多一张全模组总表 |
@@ -67,22 +67,22 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 | 主动动作（P7 B2） | 已实现：回复链之外的 `run` 统一走 `Store.runAction`，按「模组\|实例\|动作」每分钟 60 次限流（`actionRates`，与 RPC 额度分开）；两条触发路径——回复正文里的 `<<act:名 {参数}>>`（思考中显式动作，剥掉后执行）与 `RunProactiveAction`（计划任务/面板）；指标 `actionCalls/actionFails` 按原因拆，失败只回一句话给调用方，不写 hub 正文。P3 起：模组页「动作」卡手动触发，`entity/config/action_schedule.json` 计划任务定时触发（30 秒一轮，失败也推进 lastRun） |
 | 设置反馈（W3） | 已实现：`settings.schema.json` 字段校验（必填/类型/数字），错误按字段返回 `FieldErrors`（不写盘、报错不丢输入）；面板字段级红框 + `data-testid="settings-field-<key>"`；运行中且 `hotReload=false` 时显示 `ms-restart` 重启条，`RestartModule` 先停后启并通知管家 |
 | 模组页与栏（W4） | 已实现：清单 `page` 声明栏与顺序（默认八栏、`hidden` 只占位不上页），`views` 支持 `html`（`ModuleViewHTML`，512KB/路径防越界）与 `iframe`（用运行端口）；安装即校验；运行时 `page.json` 加/减栏（≤20、`slot-N` 复用）；前端 `page_layout.ts` 纯函数 + 单栏挂载隔离 |
-| 关系网与记事本（R1–R3） | 已实现：每智能体 `entity/relation/objects.json` 与 `entity/notes/diary-YYYY-MM-DD.jsonl`；聊天回合仅注入当前对象一层（≤300 字）；`[关系网：对象]` 走启动器内置工具（`FuncTool`，一次回灌）；面板「记忆」页只读展示；观察器后台攒批（4 条/10 分钟、每小时 ≤6 次小模型）回写关系卡与日记，失败整批丢弃并记 `relationDegraded`；**模组一律不可读写**（网关无 `/v1/relation`、`/v1/notes`） |
-| 会话类功能（P7 B3） | 已实现（启动器侧聚合）：网关 accepted 的事件按 instance 记进 `convBook`，`ConversationList` 列表（按最近活动、标题取首条）、`ConversationOpen` 回最近 N 条并往模组审计补 `read` 行、`ConversationReply` 交回内核 `Chat`（照常写 hub/权限/指标）。内核没有独立会话存储，所以「会话」= 模组实例聚合视图，回复不绕过内核。模组页「会话」卡：列表 → 点开看最近 20 条 → 内联回复；回复成功后一来一回立刻写回会话视图；视图落盘 `modules/<id>/conversations.json`（P2，重启读回），主聊天拉历史往 `debug.log` 记 `audit chat-read` |
-| 事件投递按类（P4-1） | 已实现：`module_dispatch.go` 按框架类算收件人——bound→主人；common→`member`（缺省唯一成员）；coexist→成员∩在场（风扇出，全空则「房间没有在场成员」）；unbound→403「非绑定类不写 hub，回执走 RPC 返回」。本机收件人走内核，离线成员只写 `agents/<slug>/entity/modules/inbox.jsonl` 引用；事件正文落 `modules/<id>/data/events.jsonl` 一份；回执带 `class/recipients/delivered/queued` |
+| 关系网与记事本（R1–R3） | 已实现：每智能体 `entity/relation/objects.json` 与 `entity/notes/diary-YYYY-MM-DD.jsonl`；聊天回合仅注入当前对象一层（≤300 字）；`[关系网：对象]` 走BAB内置工具（`FuncTool`，一次回灌）；面板「记忆」页只读展示；观察器后台攒批（4 条/10 分钟、每小时 ≤6 次小模型）回写关系卡与日记，失败整批丢弃并记 `relationDegraded`；**模组一律不可读写**（网关无 `/v1/relation`、`/v1/notes`） |
+| 会话类功能（P7 B3） | 已实现（BAB侧聚合）：网关 accepted 的事件按 instance 记进 `convBook`，`ConversationList` 列表（按最近活动、标题取首条）、`ConversationOpen` 回最近 N 条并往模组审计补 `read` 行、`ConversationReply` 交回内核 `Chat`（照常写 hub/权限/指标）。内核没有独立会话存储，所以「会话」= 模组实例聚合视图，回复不绕过内核。模组页「会话」卡：列表 → 点开看最近 20 条 → 内联回复；回复成功后一来一回立刻写回会话视图；视图落盘 `modules/<id>/conversations.json`（P2，重启读回），主聊天拉历史往 `debug.log` 记 `audit chat-read` |
+| 事件投递按类（P4-1） | 已实现：`module_dispatch.go` 按框架类算收件人——bound→绑定使用者；common→`member`（缺省唯一成员）；coexist→成员∩在场（风扇出，全空则「房间没有在场成员」）；unbound→403「非绑定类不写 hub，回执走 RPC 返回」。本机收件人走内核，离线成员只写 `agents/<slug>/entity/modules/inbox.jsonl` 引用；事件正文落 `modules/<id>/data/events.jsonl` 一份；回执带 `class/recipients/delivered/queued` |
 | 事件去重（P4-1） | 已实现：请求带 `eventId` 时按 `module\|eventId` 10 分钟内只投一次，重试回 `{duplicate:true}`；缺省自增 id。内核失败按 502、成员非法/缺 member 按 400，并分别记 `rejectByReason` |
 | 回执去向两态（P4-2） | 已实现：请求体 `replyTo ∈ {host,module}`，缺省 `module`（内核回复回传模组，`run` 带结果）；`host` 只留宿主场景、不回传模组，审计记 `reply host`；非法值 400 |
-| 按成员分桶（P4-2） | 已实现：聚合键 = `(module, instance, member)`；`/v1/modules/reply` 与回传 `run` 的 payload 都带 `member`，模组能分辨「是谁回的」；收件取法：绑定=主人、共用=点名成员、共处=本机收件人 |
-| 菜单入口（P5 对齐后） | 已实现：菜单按**模组**粒度，入口 = 「我的绑定」∪「选中里包含我」的模组；`AppService.VisibleFunctions(slug)` 仍保留（给需要实例级列表的调用方），但菜单栏不再用它；框架包/非绑定类只进已安装列表；PBAB 列表一模块一卡（UI-2），模组页配置卡补 `mod-section`（UI-1） |
+| 按成员分桶（P4-2） | 已实现：聚合键 = `(module, instance, member)`；`/v1/modules/reply` 与回传 `run` 的 payload 都带 `member`，模组能分辨「是谁回的」；收件取法：绑定=绑定使用者、共用=点名成员、共处=本机收件人 |
+| 菜单入口（0.7.0） | 已实现：菜单按**模组**粒度，入口 = 「我的绑定」∪「选中里包含我」∪ 门使用（adopters 包含我）的模组；`AppService.VisibleFunctions(slug)` 仍保留（给需要实例级列表的调用方），但菜单栏不再用它；框架包/非绑定类只进已安装列表；PBAB 列表一模块一卡（UI-2），模组页配置卡补 `mod-section`（UI-1） |
 | 四类绑定落地（P5 对齐） | 已实现：`framework.type` 是唯一权威（bound / shared-common / shared-coexist / unbound，缺 framework 的旧包按 bound）。`BindModule`/`UnbindModule` 只允许绑定类；共享类在 PBAB 页点「选中」弹 Popover 勾智能体（`SetModuleMembers`，空选中合法），模组页成员只读。安装不再问绑定：绑定类装完游离（`agent=""`），共享类装完无成员。取消选中只清成员、保留 `permissions` 记录不生效。模组页信息卡显示「类」，功能行带 `kind:local`、注销按钮常驻，作者 `page` 只写部分栏位时按默认补齐不吞栏 |
-| 门注册表与占位（G0） | 已实现：9 扇门（tts/stt/llm.chat/memory.recall/memory.write/prompt.layer/view.avatar/storage/tools.web）登记为 single/multi + system/placeholder；`tools.web` 是占位门——能占、能路由，但没有系统实现。采用者写 `gates.json` |
-| 门调用（G1） | 已实现：`POST /v1/gates/<name>`（`{agent,verb,args}`，内部 token）；`CallGate` 按路由表走 module（转发 `X-Bab-Module`+token）或 system；`missing` 报「门未开放」，采用者在跑但门进程掉了回落 system 并标 `owner-down`；系统实现目前只有 `tts → synthesize`；每次调用记 `debug.log` 一行 |
+| 门注册表与占位（G0） | 已实现：9 扇门（tts/stt/llm.chat/memory.recall/memory.write/prompt.layer/view.avatar/storage/tools.web）登记为 single/multi + system/placeholder；`tools.web` 是占位门——能占、能路由，但没有系统实现。使用者写 `gates.json` |
+| 门调用（G1） | 已实现：`POST /v1/gates/<name>`（`{agent,verb,args}`，内部 token）；`CallGate` 按路由表走 module（转发 `X-Bab-Module`+token）或 system；`missing` 报「门未开放」，使用者在跑但门进程掉了回落 system 并标 `owner-down`；系统实现目前只有 `tts → synthesize`；每次调用记 `debug.log` 一行 |
 | 门占用（G2） | 已实现：启用/启动占门、停用/卸载释放、启动失败回滚；清单 `gates` 必须非绑定类、门已声明、不重复；`tools.web` 等占位门占用不校验版本、调用时没有系统实现则回落 `missing` |
-| 门界面（G2） | 已实现：模组行 badge「门：tts（系统门）· 全员默认 / 已选 N 个 / 由「门 tts 演示」提供」，点「换选」弹 Popover 勾智能体（`SetGateAdopters`）；门模组没有模组页，行内新增「启用/停用」——启用即占门并顺带起进程，停用会释放门 |
+| 门界面（0.7.0） | 已实现：PBAB 行只保留「换选」「卸载」，状态 badge 显示「已选 N 个 / 未选使用者」；换选弹 Popover 勾选使用者（`SetGateAdopters`）；门详情在门模组自己的模组页第一栏，启用/停用在模组页。 |
 | 门自调用（P1-2） | 已实现：`CallGateFrom(caller, name, args)` 从 `X-Bab-Module` 取调用方；门模组调自己声明的门直接 400「不能调用自己声明的门」（否则会被转发回自己递归），审计 `route=rejected reason=self-call` |
 | 依赖下载（W1） | 已实现：清单 `deps`（`{source,urls,sha256,size,target,license}`）只做下载+校验+解包，不执行安装脚本；缓存 `data/module_cache/<sha256>/payload`，可离线手放；zip/tar.gz 去单一顶层目录、拒越界与外部符号链接；安装失败不留 `modules/<id>`；`CheckModuleSource` 预检返回 `deps[]`（cached/download）；安装后写 `modules/<id>/deps.json` |
 | 状态文件 BOM 容错（P0-1） | 已实现：`action_schedule.json`/`gates.json`/`metrics.json`/`conversations.json`/`module.json`/`module_running`/`module_functions.json`/`module_presence.json` 读入统一过 `trimBOM`；手改文件带 UTF-8 BOM 不再刷屏报错 |
-| 成员与回合（W3-P1） | 已实现：`GET /v1/modules/members?instance=` 返回启动器成员表（`slug/name/owner`）+ 当前回合；`POST /v1/modules/turn` 开始/结束回合并写 hub 回合行；`POST /v1/modules/respond` 要求 `to/ref/text` 齐全，缺 ref 400，成功由启动器写 hub；三者都要「主动动作」权限（`permissions[instance].actions`），绑定模组只有主人能代发；限流「模组」60/分 |
+| 成员与回合（W3-P1） | 已实现：`GET /v1/modules/members?instance=` 返回BAB成员表（`slug/name/owner`）+ 当前回合；`POST /v1/modules/turn` 开始/结束回合并写 hub 回合行；`POST /v1/modules/respond` 要求 `to/ref/text` 齐全，缺 ref 400，成功由 BAB写 hub；三者都要「主动动作」权限（`permissions[instance].actions`），绑定模组只有绑定使用者能代发；限流「模组」60/分 |
 | 投递面（W3-P2） | 已实现：`POST /v1/modules/deliver` 投给成员（`to` 必须是成员、`ref/text` 必填），只落 `inbox.json`（每人 200 条封顶、不写 hub），目标不在内核时带 `preamble`；`GET /v1/modules/inbox`（`mark=1` 标记已读并清线索），读要上下文权限、投要动作权限，限流「模组」60/分 |
 | 绑定三态 / 配置 / 日志 | 见 `module-binding.md`、`module-settings.md`、`module-log.md` |
 
@@ -90,18 +90,18 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 ### 4.1 传输约定（P2）
 
-- **端口**：清单写了 `port` 就用清单；没写由启动器分配空闲端口，通过 `BAB_MODULE_PORT` 告知。端口与 token 一起写进 `module_running/<id>.json`（`port` 字段）和 `<数据根>/module_token`；启动器重启时模组若还在跑，就从这两处接回来（`adoptRunningPort`），不会因为“端口只在内存”而报 token 不匹配 / 没声明 port。
+- **端口**：清单写了 `port` 就用清单；没写由 BAB分配空闲端口，通过 `BAB_MODULE_PORT` 告知。端口与 token 一起写进 `module_running/<id>.json`（`port` 字段）和 `<数据根>/module_token`；BAB重启时模组若还在跑，就从这两处接回来（`adoptRunningPort`），不会因为“端口只在内存”而报 token 不匹配 / 没声明 port。
 - **环境变量**：`BAB_MODULE_PORT`、`BAB_MODULE_TOKEN`、`BAB_LAUNCHER_URL`、`BAB_MODULE_ID`、`BAB_MODULE_DATA`（原有的 `BAB_DATA_ROOT`/`BAB_AGENT_ROOT`/`BAB_ENTITY` 保留）。
-- **PBAB → 启动器**：`POST {BAB_LAUNCHER_URL}/v1/functions/register`（body `{kind,local,name}`，头 `X-Bab-Module: <id>`）；`unregister`（body `{id,reason}`）。token 不对 → 401，启动器不回显 token。
-- **启动器 → PBAB**：`GET /health`，`POST /v1/detail|run|append|execute`，body 为 JSON 对象，响应也必须是 JSON 对象；401 提示“token 不匹配”、404 提示“没实现该动词”、5 秒超时提示“没响应”。
-- **验收**：模组页「测试调用」对 `examples/pbab-http` 得到 health/detail/run 三行 ok；停掉模组后同按钮给出“没声明 port / 没有正在运行的端口”。启动器退出时模组还在跑（独占/服务）→ 重开启动器，模组页仍显示「运行中」，测试调用 health 仍 ok（端口与 token 从记录里接回）。
+- **PBAB → BAB**：`POST {BAB_LAUNCHER_URL}/v1/functions/register`（body `{kind,local,name}`，头 `X-Bab-Module: <id>`）；`unregister`（body `{id,reason}`）。token 不对 → 401，BAB不回显 token。
+- **BAB → PBAB**：`GET /health`，`POST /v1/detail|run|append|execute`，body 为 JSON 对象，响应也必须是 JSON 对象；401 提示“token 不匹配”、404 提示“没实现该动词”、5 秒超时提示“没响应”。
+- **验收**：模组页「测试调用」对 `examples/pbab-http` 得到 health/detail/run 三行 ok；停掉模组后同按钮给出“没声明 port / 没有正在运行的端口”。BAB退出时模组还在跑（独占/服务）→ 重开BAB，模组页仍显示「运行中」，测试调用 health 仍 ok（端口与 token 从记录里接回）。
 
 ### 4.2 事件上行（P3）
 
-- **PBAB → 启动器**：`POST {BAB_LAUNCHER_URL}/v1/modules/event`，头同注册（`X-Bab-Token` + `X-Bab-Module`），body：
+- **PBAB → BAB**：`POST {BAB_LAUNCHER_URL}/v1/modules/event`，头同注册（`X-Bab-Token` + `X-Bab-Module`），body：
   `{instance, text, intent?, actor?("user"|"agent"|"guest"), references?[], visibility?("agent"|"debug"), importance?, summary?}`
 - **网关校验顺序**：模块存在 → 已绑定 → 已启用 → 实例存在 → 实例 `active` → `permissions[instance].context`；失败 403，`text` 空 400，内核不可达/拒收 502。
-- **启动器 → 内核**：`POST {KernelURL}/v1/modules/event`，字段 `project=模组名`、`function=实例 kind`、`actor` 归一成 `用户/智能体/第三方`、`source="pbab:<id>"`、`knowledge=observed`；内核写 `entity/state/message_hub.jsonl`，失败 `{ok:false}`。
+- **BAB → 内核**：`POST {KernelURL}/v1/modules/event`，字段 `project=模组名`、`function=实例 kind`、`actor` 归一成 `用户/智能体/第三方`、`source="pbab:<id>"`、`knowledge=observed`；内核写 `entity/state/message_hub.jsonl`，失败 `{ok:false}`。
 - **actor 归一**：`user→用户`、`agent→智能体`、`guest→第三方`；`hint` 仍然只是 `intent`，不是 actor。
 - **可见性**：只允许 `agent`/`debug`，其余按 400 拒。
 - **权限消费**：`context` 在网关消费；`memory`/`emotion` 自 P7 B1 起由网关随事件带给内核并真正生效（记忆写入、情绪判定），见 §4.5。
@@ -111,14 +111,14 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 - **触发**：只有 `actor=用户/第三方` 且 `intent≠hint` 的事件进聚合；`actor=智能体`（模组转述智能体自己的话）与 `hint` 只落 hub，不引发回复，避免自说自话。
 - **窗口**：按 `模组 + 实例` 分组；`aggregate.windowMs`（默认 5000ms）内静默即 flush，`aggregate.maxBatch`（默认 20）即凑批 flush，`importance >= 3` 即急件 flush。
-- **回话**：启动器 `POST {KernelURL}/v1/modules/reply`，带 `project/function/instance/description/prompt/events[]`；内核把 `description`、`agentPrompt`、本批事件拼进系统提示，复用最近的聊天上下文调一次模型，写下一行 hub（`actor=智能体`、`intent=reply`、`references=本批 eventId`、`source="pbab:<id>"`），返回 `{ok,reply,id}`。
-- **回传**：启动器把 `{instance,reply,references}` 交给模组 `run`；失败只记 `回传模组失败`，不撤 hub 里已写下的回复。
+- **回话**：BAB `POST {KernelURL}/v1/modules/reply`，带 `project/function/instance/description/prompt/events[]`；内核把 `description`、`agentPrompt`、本批事件拼进系统提示，复用最近的聊天上下文调一次模型，写下一行 hub（`actor=智能体`、`intent=reply`、`references=本批 eventId`、`source="pbab:<id>"`），返回 `{ok,reply,id}`。
+- **回传**：BAB把 `{instance,reply,references}` 交给模组 `run`；失败只记 `回传模组失败`，不撤 hub 里已写下的回复。
 - **日志**：`OK reply <instance> id=<hubId> refs=<n>`、`REJECT 回复失败：…`、`REJECT 回传模组失败：…`。
 - **验收**：同一实例两条事件在 5 秒内到达，只产生一条回复且 `references` 含两条 eventId；单测 `module_aggregate_test.go`（窗口内 2 条 → 1 次内核调用、1 次 run 回传；agent/hint 不入窗）。
 
 ### 4.4 观测与治理（P6）
 
-- **指标口径**（P6 硬化后）：聚合命中率 = 回复引用到的 eventId 总数 / 进入聚合窗口的事件数；引用覆盖（前端展示名，内部仍叫 `refCompleteRate`）= `references` 数 ≥ 本批事件数的回复 / 成功回复数；拒绝率 = 被拒的 `module_event` / 收到的 `module_event`（分母含被拒）；平均回复 = 批内第一条事件入窗 → 回复写进 hub；平均 RPC = 启动器 → 模组调用耗时。对外只承诺这四个比率 + 本分钟额度，不构成 SLA 或配额。
+- **指标口径**（P6 硬化后）：聚合命中率 = 回复引用到的 eventId 总数 / 进入聚合窗口的事件数；引用覆盖（前端展示名，内部仍叫 `refCompleteRate`）= `references` 数 ≥ 本批事件数的回复 / 成功回复数；拒绝率 = 被拒的 `module_event` / 收到的 `module_event`（分母含被拒）；平均回复 = 批内第一条事件入窗 → 回复写进 hub；平均 RPC = BAB → 模组调用耗时。对外只承诺这四个比率 + 本分钟额度，不构成 SLA 或配额。
 - **指标落盘**：每个模组的累计计数与最后活动/最后错误写 `modules/<id>/metrics.json`，每天最多落一次（`module_metrics_persist.go`）；重启读回后视图带 `scope` 字段（`含历史（自 YYYY-MM-DD）` / `本次会话`），前端在指标卡右上角展示，避免把历史数当本次成绩。
 - **按原因拆分**：`rejectByReason`、`memSkipByReason`、`emotionSkipByReason` 三个 map 直接进指标视图，P7 验收按原因对数。
 - **审计行**：`module_rpc.log` 记录 `health/detail/run/append/execute` 的 ok/失败/HTTP、事件接收与拒绝、回复成功与失败、限流；文件超过 2 MB 轮转到 `.1`（同 `module.log`）；不写正文，只写字段与耗时。
@@ -132,7 +132,7 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 ### 4.5 权限消费（P7 B1）
 
-- **流转**：网关 `handleModuleEvent` 用 `Store.instancePermissions(moduleID, inst.ID)` 读 `bindings.json`，把 `memory/emotion` 两个布尔随 `kernelEventPayload` 带给内核；内核不读启动器存储。
+- **流转**：网关 `handleModuleEvent` 用 `Store.instancePermissions(moduleID, inst.ID)` 读 `bindings.json`，把 `memory/emotion` 两个布尔随 `kernelEventPayload` 带给内核；内核不读BAB存储。
 - **记忆**：`memory=false` 时内核给事件写 `Memory: skip`，`recordRef` 只在「明确不是 skip」且 `MemoryWorthy` 时才落 `MemStore`；事件本身照常进 hub（可见，只是不进记忆）。
 - **情绪**：`emotion=false` 时不调 `EmotionEngine.NoteMessage`；`emotion=true` 时按 `actor==用户` 传入 `isOwner`，与聊天路径一致。
 - **回报**：内核响应 `{"ok":true,"id":"…","memory":bool,"memoryReason":"权限未开/不值得记","emotion":bool,"emotionReason":"权限未开/情绪引擎不可用"}`；网关据此记 `memWrite`/`memSkip(reason)`、`emotionBump`/`emotionSkip(reason)`。
@@ -156,32 +156,35 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 ### 4.7 四类绑定与「选中」（P5 对齐）
 
+> **当前口径（0.7.0，以 §4.14 与 `docs/术语表.md` 为准）**：本段/§4.8 是早期设计记录；其中“启用=接入体系、PBAB 行内启停、门模组没有模组页、全员默认、占位门只读、只有 single+system 看 adopters、广播/多播全员”等旧说法已作废。
+> 现在：绑定/选中只决定**使用者**，决定菜单入口与门路由；模组页「启用/停用」会同时开启并拉起/停止进程；PBAB 只装卸与绑选；所有门类型都按选中的使用者路由；门模组有自己的模组页。
+
 | 模组（`framework.type`） | 装完 | PBAB 行按钮 | 模组页成员 | 菜单入口 |
 |---|---|---|---|---|
-| 绑定模组（`bound`，含缺 framework 旧包） | 游离（`agent=""`） | 绑定 / 解绑 | 主人只读 | 我的绑定里有它 |
+| 绑定模组（`bound`，含缺 framework 旧包） | 游离（`agent=""`） | 绑定 / 解绑 | 绑定使用者只读 | 我的绑定里有它 |
 | 共用模组（`shared-common`） | 无成员 | 选中 / 换选（Popover 勾智能体） | 只读 chips | 选中里包含我 |
 | 共处模组（`shared-coexist`） | 无成员 | 选中 / 换选（Popover 勾智能体） | 只读 chips + 在场 | 选中里包含我 |
 | 门模组（`unbound`，别名 `gate`） | 不绑 | 换选（选“哪些智能体用我的门”，成员各自仍可被其他门模组换选） | 无模组页 | 只进已安装列表 |
 
-- **行不跳页**：PBAB 行本身不再进模组页（误触多）；模组页只从中菜单栏进。门模组没有模组页，行内放大一块信息占位，显示「门：名（系统门/占位）· 全员默认或已选 N 个」+「换选」入口。
+- **行不跳页**：PBAB 行本身不再进模组页（误触多）；模组页只从中菜单栏进。门模组有自己的模组页（信息/配置/日志），PBAB 行只保留「换选」「卸载」；门详情在模组页第一栏，PBAB 下方保留只读门总览。
 - **命名**：界面统一叫「绑定模组／共用模组／共处模组／门模组」；清单里的 `framework.type` 仍是 `bound / shared-common / shared-coexist / unbound`（`gate` 作为 `unbound` 的别名接受，读出来仍归一为 unbound）。
 - **安装不问绑定**：`normalizeInstallBinding` 对绑定模组允许空 agent、对共享模组允许空 members；绑定/选中都在 PBAB 页之后做。装完默认未启用。
 - **选中**：`SetModuleMembers(id, slugs)`；只校验智能体存在，空列表合法（= 取消选中）。取消选中清 `members`，`permissions` 里该成员的记录保留但不再生效，重新选回时沿用。
-- **类权威**：`BindModule`/`UnbindModule` 对非绑定类直接报错（文案指向「选中」）；`StartModule` 按类走——绑定类写入主人，共享类要求启动者已在选中名单里，非绑定类拒绝启动。
+- **类权威**：`BindModule`/`UnbindModule` 对非绑定类直接报错（文案指向「选中」）；`StartModule` 按类校验绑定/选中/门使用者条件；启用/停用只在模组页，选中/绑定不要求启用。
 - **模组页**：信息卡显示「类」（绑定/共用/共处/非绑定）；功能行左列带 `kind:local`，右侧常驻「注销这个实例」；作者 `page` 只写部分栏位时按 functions/config/log 顺序补齐，不吞栏。
 - **测试**：`module_select_test.go`（绑定类可绑/解绑，共享类拒绝 Bind/Unbind、选中与清空）、`module_test.go`（旧包按绑定类、共享类走选中）、`module_install_binding_test.go`（装完游离/无成员合法）。
 
 ### 4.8 门（G0 注册表 / G1 调用 / G2 占用与换选）
 
 - **声明**：清单可写 `"gates": [{"name":"tts","version":1}]`。带门的模组必须是**非绑定类**（`unbound`/`gate`），否则安装拒绝；门名必须在注册表里，重复声明拒绝。
-- **注册表**：`gate_registry.go` 内置九扇门，`gate_store.go` 的 `gates.json` 只存采用者（`{"version":1,"gates":{"tts":{"adopters":[slug]}}}`），删除智能体时自动剪枝。采用者只对 **single+system** 门有意义（multi 门全员可占；占位门只认占有者）。
+- **注册表**：`gate_registry.go` 内置九扇门，`gate_store.go` 的 `gates.json` 只存使用者（`{"version":1,"gates":{"tts":{"adopters":[slug]}}}`），删除智能体时自动剪枝。所有门类型（single/placeholder/multi）都按选中的使用者路由：选中且占有人在跑走门模组，未选中走默认槽位；multi 仍是单人独占。
 - **路由**（`gate_route.go`，七行表）：multi 有占 → `module`；single+placeholder 无占 → `missing`；single+system 采用且占有者在跑 → `module`；采用但占有者掉了 → `system`+`owner-down`；未采用 → `system`；`module` 路由没有占有者 → `system`。
 - **调用**：`CallGate(name, {agent,verb,args})`，按上面的路由走；`module` 路由 POST 到模组的 `/v1/gates/<name>`（带 `X-Bab-Module` 与 token），`system` 路由当前只落了 `tts`（`synthesize`，带缓存），其余 `Implemented=false` 报「还没有系统实现」。限流 `gate|名` 240/分钟；每次调用写 `debug.log`：`gate 名 agent=… route=system|module|missing module=… reason=…`。
-- **占用**：启用/启动时占门（失败回滚），停用/卸载释放；`OccupyGate` 是幂等的，冲突报「已被 X 占用」。占位门（`tools.web`）可以占、可以路由，但没有系统实现。门模组没有模组页，PBAB 行内在「换选」左边加了「启用/停用」：启用会占门并**顺带起进程**（起不来只记 `debug.log`，不回滚启用），停用先停进程再释放门。
-- **换选**：PBAB 门行点「换选」→ `ListAgents` + `ModuleGates` 弹窗 → `SetGateAdopters(name, slugs)`；保存后 badge 立刻变「已选 N 个」。没勾的智能体走默认槽位（系统门）。占位门弹窗是只读说明（「装上一扇声明同名门的门模组后，它自动对全员生效」）。
+- **占用**：启用/启动时占门（失败回滚），停用/卸载释放；`OccupyGate` 是幂等的，冲突报「已被 X 占用」。占位门（`tools.web`）可以占、可以路由，但没有系统实现。门模组有自己的模组页；「启用/停用」在模组页：启用会占门并拉起进程（起不来记 `debug.log`，不回滚启用），停用先停进程再释放门。PBAB 行只做「换选」「卸载」。
+- **换选**：PBAB 门行点「换选」→ `ListAgents` + `ModuleGates` 弹窗 → `SetGateAdopters(name, slugs)`；保存后 badge 立刻变「已选 N 个」。没勾的智能体走默认槽位（系统门）。占位门同样可以换选；未选中者走 missing（没有系统实现）。
 - **自调用**：门模组调自己声明的门会被拒（400「不能调用自己声明的门」），避免转发回自己递归；审计记 `reason=self-call`。
-- **门模组回连**：启动时由启动器注入 `BAB_LAUNCHER_URL`（模块网关地址），门模组用它 `POST {BAB_LAUNCHER_URL}/v1/gates/<name>` 即可调别人的门；`gate-tts-demo` 启动时做一次自检（调自己声明的门应得 400），日志落 `gateway self-check ok: launcher=… self-call rejected(400)`。单测 `TestModuleStartInjectsLauncherURL` 验证该环境变量确实注入。
-- **测试**：`gate_route_test.go`（路由七行表）、`gate_book_test.go`（占用冲突/幂等/版本规则）、`gate_store_test.go`（持久化、排序去重、多播与占位门拒绝换选、删智能体剪枝）、`gate_system_test.go`（未实现报错、tts 路径）、`gate_wiring_test.go`（门模组安装/启用占门/停用释放/未知门拒绝/绑定类拒绝/门视图采用者）、`gate_selfcall_test.go`（自己声明的门拒绝、别的模块不被误伤）。
+- **门模组回连**：启动时由 BAB注入 `BAB_LAUNCHER_URL`（模块网关地址），门模组用它 `POST {BAB_LAUNCHER_URL}/v1/gates/<name>` 即可调别人的门；`gate-tts-demo` 启动时做一次自检（调自己声明的门应得 400），日志落 `gateway self-check ok: launcher=… self-call rejected(400)`。单测 `TestModuleStartInjectsLauncherURL` 验证该环境变量确实注入。
+- **测试**：`gate_route_test.go`（路由七行表）、`gate_book_test.go`（占用冲突/幂等/版本规则）、`gate_store_test.go`（持久化、排序去重、多播与占位门拒绝换选、删智能体剪枝）、`gate_system_test.go`（未实现报错、tts 路径）、`gate_wiring_test.go`（门模组安装/启用占门/停用释放/未知门拒绝/绑定类拒绝/门视图使用者）、`gate_selfcall_test.go`（自己声明的门拒绝、别的模块不被误伤）。
 
 ### 4.9 安装期依赖（W1）
 
@@ -194,15 +197,15 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 ### 4.10 成员、回合与投递（W3-P1/P2）
 
-- **成员 = 启动器里的智能体**：模组不自己编「谁在群里」，成员表由启动器给。`GET /v1/modules/members?instance=<id>` 返回 `{ok, members:[{slug,name,owner}], inTurn}`；要求该实例开了「进入上下文」权限（看不到成员的实例也读不到成员表）。
+- **成员 = BAB 里的智能体**：模组不自己编「谁在群里」，成员表由 BAB给。`GET /v1/modules/members?instance=<id>` 返回 `{ok, members:[{slug,name,owner}], inTurn}`；要求该实例开了「进入上下文」权限（看不到成员的实例也读不到成员表）。
 - **回合**：`POST /v1/modules/turn`，体 `{instance, agent, turn:"start"|"end"}`。状态按「模组|实例」记，`start` 标记 `inTurn`、`end` 清掉；开始/结束各往 hub 写一行「第 N 回合 · 开始/结束」，成员协作历史里能看到回合边界。
-- **发言**：`POST /v1/modules/respond`，体 `{instance, agent, to, ref, text}`。`to`/`ref`/`text` 都是必填——没有引用号的发言不算「有回应」，直接 400；成功由启动器写 hub（成员拿不到内核地址，也不自己写正文），返回内核回执 id。
+- **发言**：`POST /v1/modules/respond`，体 `{instance, agent, to, ref, text}`。`to`/`ref`/`text` 都是必填——没有引用号的发言不算「有回应」，直接 400；成功由 BAB写 hub（成员拿不到内核地址，也不自己写正文），返回内核回执 id。
 - **动作权限**：上述 `turn`/`respond` 需要实例的「主动动作」权限（`bindings.json` 里 `permissions[instance].actions`，面板功能栏第四个开关，默认关）。没开返回 403「动作权限未开启」。这一条只约束成员入口，`<<act:…>>` 仍按 4.6 的老路径走（P2 再统一）。
-- **主人**：绑定模组的 `bindings.agent` 是主人，只有主人能 `turn`/`respond`；其他人返回 403「不是主人，不能替它发言」。没有主人（共享模组）时不做这条限制。
+- **绑定使用者**：绑定模组的 `bindings.agent` 是绑定使用者，只有绑定使用者能 `turn`/`respond`；其他人返回 403「不是绑定使用者，不能替它发言」。没有绑定使用者（共享模组）时不做这条限制。
 - **限流**：成员入口按「模组」60 次/分钟（`actionRates`），与动作 60/分、RPC 240/分互不挤占。
 - **收件箱线索**：每次成功发言记一句该 agent 的「上次内容」，P2 投递时如果对方不在内核里，用这句做回补首句（没读之前不覆盖）。
-- **投递（P2）**：`POST /v1/modules/deliver` 体 `{instance,agent,to,ref,text}`——`to` 必须是启动器里的成员，`ref`/`text` 必填；投递只写目标成员的收件箱（`inbox.json`，按 agent 存，每人最多 200 条），**不写 hub**（hub 只记在场发言）。目标不在当前内核时带 `preamble`（那句「上次内容」）。`GET /v1/modules/inbox?instance=&agent=&mark=1` 读收件箱，`mark=1` 标记已读并清掉回补线索；读要「进入上下文」权限，投要「主动动作」权限，两者都按「模组」60 次/分限流。
-- **验收**：`module_members_test.go`——成员表含主人标记、关上下文权限 403、turn 写回合行、respond 缺 ref 400/补齐后写 hub、关动作权限 403、非主人 403。
+- **投递（P2）**：`POST /v1/modules/deliver` 体 `{instance,agent,to,ref,text}`——`to` 必须是 BAB 里的成员，`ref`/`text` 必填；投递只写目标成员的收件箱（`inbox.json`，按 agent 存，每人最多 200 条），**不写 hub**（hub 只记在场发言）。目标不在当前内核时带 `preamble`（那句「上次内容」）。`GET /v1/modules/inbox?instance=&agent=&mark=1` 读收件箱，`mark=1` 标记已读并清掉回补线索；读要「进入上下文」权限，投要「主动动作」权限，两者都按「模组」60 次/分限流。
+- **验收**：`module_members_test.go`——成员表含绑定使用者标记、关上下文权限 403、turn 写回合行、respond 缺 ref 400/补齐后写 hub、关动作权限 403、非绑定使用者 403。
 
 ### 4.11 模组页与栏（W4）
 
@@ -224,10 +227,10 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 ### 4.13 关系网与记事本（R1–R3）
 
-- **红线**：两者都是智能体的本机记忆，**模组一律不得读写**；模组只能发事件，由启动器的观察器吸收。网关不注册 `/v1/relation`、`/v1/notes`。
+- **红线**：两者都是智能体的本机记忆，**模组一律不得读写**；模组只能发事件，由 BAB 的观察器吸收。网关不注册 `/v1/relation`、`/v1/notes`。
 - **关系卡**：`agents/<slug>/entity/relation/objects.json`，每智能体一份。字段 `id/display/kind/origin[]/relation/feel/facts[]/lastSeenAt/updatedAt/locked/revision`；`id` 稳定（`agent:`/`user:`/`third:`/`group:`），facts 按 `(k,source)` 去重、≤12 条，`locked` 卡只追加 facts、`relation` 不被覆盖。
 - **日记**：`agents/<slug>/entity/notes/diary-YYYY-MM-DD.jsonl`，一条 `{id,at,title?,text,importance,refs,objects,source,model}`；只收 `importance>=3`、单条 ≤200 字、每天 ≤20 条；**不注入任何提示词**，只给人看；用户只读（可标星/删单条）。
-- **注入**：仅「当前回复对象」一层（≤300 字、1 个对象），回合结束即断；聊天回合以 `user:owner` 为对象、`display` 取 `userNickname`，没有卡就整层丢弃（`relation_view.go` + `BuildPromptWithObject`，层 id `object`，标题「我和这个对象」）。主动查询走启动器内置工具 `[关系网]`，查不到回「似乎没有这个对象的印象。」
+- **注入**：仅「当前回复对象」一层（≤300 字、1 个对象），回合结束即断；聊天回合以 `user:owner` 为对象、`display` 取 `userNickname`，没有卡就整层丢弃（`relation_view.go` + `BuildPromptWithObject`，层 id `object`，标题「我和这个对象」）。主动查询走BAB内置工具 `[关系网]`，查不到回「似乎没有这个对象的印象。」
 - **导出**：随智能体存档走（`entity/` 整目录），模组卸载不带走。
 - **内置工具**：`vocab.FuncTool`（「工具」）只作提示、不写记忆；模型在回复里写 `[关系网：<对象>]` 时，`relation_tool.go` 提取查询，命中把结果作为一条 user 消息回灌**一次**（不递归），未命中回「似乎没有这个对象的印象。」；事件 `intent=hint`、`event=function:工具`。
 - **面板**：`记忆` 页（`memory.ts`）只读展示关系网列表与记事本按天；数据来自 `AppService.RelationCards/DiaryDays/DiaryEntries`，没有任何模组入口。
@@ -271,7 +274,7 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 `module_deps_test.go`（W1）：deps 合法形态与 target 推导、十类非法声明的表驱动拒绝、重复 source、`validateModuleDeps` 的 BridgeIssue、`sourceKey` 回退主机名。
 
-`module_members_test.go`（W3-P1）：成员表含主人标记、关上下文权限 403、`turn` 写「第 N 回合 · 开始」行、`respond` 缺 ref 400 / 补齐后 200 且 hub 文可见、关「主动动作」权限 403、非主人代发 403。
+`module_members_test.go`（W3-P1）：成员表含绑定使用者标记、关上下文权限 403、`turn` 写「第 N 回合 · 开始」行、`respond` 缺 ref 400 / 补齐后 200 且 hub 文可见、关「主动动作」权限 403、非绑定使用者代发 403。
 
 `module_inbox_test.go`（W3-P2）：投递缺 `to`/缺 `ref`/非成员各自 400、关动作权限 403；两轮（A 投给不在场的 B → B 读未读 1 → mark 读走 → B 回投 A）；回补首句 `preamble` 带上且读走后清；收件箱重启后仍在；每人 200 条封顶保留最新。
 
@@ -295,6 +298,6 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 - **对象**：`objects:[{id,display,kind,role,hostRef,attrs,manages}]`；`POST /v1/functions/objects`（body `{instance,add,update,remove}`）对已注册实例增量维护。对象属于功能实例；`id` 稳定；`hostRef` 映射宿主身份（`user:owner`/`agent:<slug>`/`member:<slug>`），`role`/`attrs`/`manages` 由模组解释（如 QQ 管理号）。关系网仍只由宿主写。
 - **事件对象/身份**：事件 `object` 按实例对象 id 解析（显示名兜底）；`[对象]` 显示 `display`；`HubEvent` 记 `ObjectID/ObjectRole`。模块回复的 system 会带 `identity` 块（由实例对象生成：自己/管理号/成员/宿主身份），只用于模组窗口，不含宿主关系卡。`/v1/modules/members` 仍只给成员表（slug/name/owner），不泄露关系印象。
 - **模组页上下文**：`ModuleInfoContextSettings(id)` / `SetModuleInfoContext(id,function,include,max)`；行 = 当前模组已注册功能窗口，与日志页内置功能同一 `InfoStore` include/max 规则（键 `模组名|窗口名`）、同一保存/灰化逻辑。日志页 `InfoContextSettings` 仍只列内置功能。功能栏的「进入上下文」权限仍是写入闸门。
-- **门模组**：不再靠 `unbound` 混装，`ModuleView.isGate` 由 gates 声明判定；`gateUse` 表示当前智能体使用该门模组（`single+system` 看 adopters，`placeholder/multi` 当前全员；仅已启用）；中菜单 `fillModuleMenu` 与模组页访问纳入 `gateUse`；`ModuleView.gateViews` 供模组页第一栏展示门详情。门模组设置只在模组页；PBAB 行内设置移除，保留启用/停用、启动/停止、换选、卸载。
-- **启用 ≠ 启动**：`SetModuleEnabled` 只接入体系（可绑定/选中/占门、菜单入口生效），不拉进程；`StartModule` 才拉进程，必须先启用且绑定/选中/占门条件成立，不代绑；`StopModule` 只停进程，保持启用；停用会先停进程并释放门占用。
+- **门模组**：不再靠 `unbound` 混装，`ModuleView.isGate` 由 gates 声明判定；`gateUse` 表示当前门声明的 adopters 里包含当前智能体（所有门类型统一，不再有全员默认；仅已启用）；中菜单 `fillModuleMenu` 与模组页访问纳入 `gateUse`；`ModuleView.gateViews` 供模组页第一栏展示门详情。门模组有自己的模组页，设置只在模组页；PBAB 只装卸与换选使用者/卸载，不放启停与门设置。
+- **启用 = 开启并运行**：模组页只有一个开关「启用/停用」；点启用会调用 `SetModuleEnabled(true)` 再 `StartModule` 拉起进程；点停用会停进程并 `SetModuleEnabled(false)`。PBAB 不放启用/启动按钮；绑定/选中/换选只决定使用者，不再要求额外启用；后端 `StartModule` 仍要求模组已启用。
 - **四个框架示例**：`Project For BAB/{绑定模组,共用模组,共处模组,门模组}/` 各一个完整 `.pbab`（源码在 `_run-data/framework-src/<id>/`）；内含 `framework.py` 本地接口 helper、`server.py`、`module.json`、`settings.schema.json`、`views/`；注释即说明。`framework_packages_test.go` 真实安装→绑定/选中/采用→启用→启动→health/调用→后补功能/对象或门调用→卸载释放；`framework_protocol_test.go` 覆盖动态对象、身份、模组上下文、gateUse、启用/启动分离。

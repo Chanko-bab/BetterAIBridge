@@ -23,19 +23,19 @@ func TestGateAdoptersPersistAndSort(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := st.SetGateAdopters("tts", []string{b.Slug, a.Slug, b.Slug}); err != nil {
-		t.Fatalf("写采用者失败：%v", err)
+		t.Fatalf("写使用者失败：%v", err)
 	}
 	got := st.GateAdopters("tts")
 	if len(got) != 2 || !gateContainsSlug(got, a.Slug) || !gateContainsSlug(got, b.Slug) {
 		t.Fatalf("应采用去重且两人都在，实际 %v", got)
 	}
-	// 重新打开：采用者要还在。
+	// 重新打开：使用者要还在。
 	st2, err := openStore(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got2 := st2.GateAdopters("tts"); len(got2) != 2 {
-		t.Fatalf("重开后采用者丢了：%v", got2)
+		t.Fatalf("重开后使用者丢了：%v", got2)
 	}
 	raw, err := os.ReadFile(filepath.Join(root, gatesFileName))
 	if err != nil {
@@ -86,7 +86,7 @@ func TestGateAdoptersRejects(t *testing.T) {
 	}
 	// 空列表是合法的：谁都不走新门。
 	if err := st.SetGateAdopters("tts", nil); err != nil {
-		t.Fatalf("清空采用者应允许：%v", err)
+		t.Fatalf("清空使用者应允许：%v", err)
 	}
 }
 
@@ -132,6 +132,6 @@ func TestGateAdoptersPrunedWhenAgentGone(t *testing.T) {
 	}
 	got := st.GateAdopters("tts")
 	if len(got) != 1 || got[0] != a.Slug {
-		t.Fatalf("删除智能体后应剪掉采用者，实际 %v", got)
+		t.Fatalf("删除智能体后应剪掉使用者，实际 %v", got)
 	}
 }

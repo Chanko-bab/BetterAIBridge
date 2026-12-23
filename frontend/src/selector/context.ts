@@ -1,6 +1,6 @@
 import type {PageKey} from "../panel/types";
 
-/** 选择器/面板共用的一次性启动参数（URL query 解析）。 */
+/** BAB主页/面板共用的一次性启动参数（URL query 解析）。 */
 export const RACES = ["正常人类", "亚兽人", "兽人", "精灵", "妖族", "机器人", "魔族", "其他"];
 
 export const params = new URLSearchParams(location.search);

@@ -42,7 +42,7 @@ func TestActionScheduleToleratesBOM(t *testing.T) {
 	}
 }
 
-// 门采用者文件同样可能被手改出 BOM。
+// 门使用者文件同样可能被手改出 BOM。
 func TestGatesFileToleratesBOM(t *testing.T) {
 	st, err := openStore(t.TempDir())
 	if err != nil {
@@ -57,7 +57,7 @@ func TestGatesFileToleratesBOM(t *testing.T) {
 	}
 	f := st.loadGates()
 	if got := f.Gates["tts"].Adopters; len(got) != 1 || got[0] != "a1" {
-		t.Fatalf("带 BOM 的 gates.json 应读出采用者，实际 %+v", f.Gates)
+		t.Fatalf("带 BOM 的 gates.json 应读出使用者，实际 %+v", f.Gates)
 	}
 }
 

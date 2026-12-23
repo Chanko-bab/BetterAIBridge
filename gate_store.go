@@ -62,7 +62,7 @@ func (s *Store) saveGates(f gatesFile) error {
 	return os.Rename(tmp, s.gatesPath())
 }
 
-// GateAdopters 返回某扇门当前的采用者（已按 agents.json 剪掉不存在的智能体）。
+// GateAdopters 返回某扇门当前的使用者（已按 agents.json 剪掉不存在的智能体）。
 func (s *Store) GateAdopters(name string) []string {
 	f := s.loadGates()
 	a := f.Gates[name]
@@ -86,7 +86,7 @@ func (s *Store) GateAdopters(name string) []string {
 	return out
 }
 
-// SetGateAdopters 写某扇门的使用者（采用者）：谁走这套新门规则。
+// SetGateAdopters 写某扇门的使用者（使用者）：谁走这套新门规则。
 // 所有门类型（single/multi、system/placeholder）都按选中的使用者决定；
 // 传空列表 = 没人走新门，全部走默认槽位（placeholder 无默认实现则不可用）。
 func (s *Store) SetGateAdopters(name string, slugs []string) error {
@@ -123,7 +123,7 @@ func (s *Store) SetGateAdopters(name string, slugs []string) error {
 	return s.saveGates(f)
 }
 
-// clearGateAdopters 清空一扇门的采用者（卸载门模组时用）。门不存在时忽略。
+// clearGateAdopters 清空一扇门的使用者（卸载门模组时用）。门不存在时忽略。
 func (s *Store) clearGateAdopters(name string) {
 	f := s.loadGates()
 	if _, ok := f.Gates[name]; !ok {

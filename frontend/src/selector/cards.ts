@@ -1,4 +1,4 @@
-/** 选择器：智能体卡片网格、右键菜单、卸载与导入入口。 */
+/** BAB主页：智能体卡片网格、右键菜单、卸载与导入入口。 */
 import {AppService} from "../../bindings/betteraibridge";
 import type {AgentView, ImportReport} from "../panel/types";
 import {esc, toast} from "../panel/core";
@@ -405,8 +405,8 @@ function showAgentMenu(a: AgentView, x: number, y: number, refresh: () => Promis
     menu.querySelector<HTMLButtonElement>('[data-action="delete"]')!.addEventListener("click", async () => {
         menu.remove();
         const prompt = a.running
-            ? `「${a.name}」正在运行，要先退出再删除吗？\n退出后文件会移到回收站，数据不再出现在启动器里。`
-            : `删除「${a.name}」？\n文件会移到回收站，数据不再出现在启动器里。`;
+            ? `「${a.name}」正在运行，要先退出再删除吗？\n退出后文件会移到回收站，数据不再出现在 BAB 里。`
+            : `删除「${a.name}」？\n文件会移到回收站，数据不再出现在 BAB 里。`;
         if (!window.confirm(prompt)) return;
         try {
             if (a.running) await AppService.QuitAgent(a.slug);

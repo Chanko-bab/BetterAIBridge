@@ -108,7 +108,7 @@ func TestModuleContextSettingsSameLogicAsLogs(t *testing.T) {
 	_ = inst
 }
 
-// gateUse：single+system 只看 adopters；placeholder/multi 按当前全员语义；普通 unbound 不是门。
+// gateUse：single+system 只看 adopters；placeholder/multi 同样按选中的使用者；普通 unbound 不是门。
 func TestGateUseForAgentMenu(t *testing.T) {
 	root := t.TempDir()
 	st, err := openStore(root)

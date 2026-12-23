@@ -1,4 +1,4 @@
-/** 选择器：纸面导入存档向导（身份确认 → 智能体身份核验 2 页 → 智能体档案 2 页）。 */
+/** BAB主页：纸面导入存档向导（身份确认 → 智能体身份核验 2 页 → 智能体档案 2 页）。 */
 import {AppService} from "../../bindings/betteraibridge";
 import {esc, errText, toast} from "../panel/core";
 import {bindWindowButtons, titlebarMarkup} from "../panel/chrome";

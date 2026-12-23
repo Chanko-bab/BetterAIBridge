@@ -165,7 +165,7 @@ export function mountAgentPanel(input: AgentMountInput): void {
     ctx.navigate = renderPage;
 
     document.getElementById("side-quit")!.addEventListener("click", async () => {
-        if (!window.confirm(`退出「${ctx.name}」的控制面板？\n数据会保留，下次还能从启动器打开。`)) return;
+        if (!window.confirm(`退出「${ctx.name}」的控制面板？\n数据会保留，下次还能从 BAB主页打开。`)) return;
         try {
             await AppService.QuitControl();
         } catch (err) {

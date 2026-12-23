@@ -20,7 +20,7 @@ type GateView struct {
 	Declared []string `json:"declared,omitempty"`
 }
 
-// Gates 返回启动器门清单的视图；adopted 只用于模块页 badge 的“我是否采用”。
+// Gates 返回BAB门清单的视图；adopted 只用于模块页 badge 的“我是否采用”。
 func (s *AppService) Gates() ([]GateView, error) {
 	return s.gateViews("")
 }
