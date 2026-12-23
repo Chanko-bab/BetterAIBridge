@@ -11,6 +11,7 @@ import type {ProfileName} from "../tether/dynamics/types";
 import { isDynamicForm } from "./form-plan";
 import { librarySpeechInfo, resolveLegacyFormAlias } from "./form-library";
 import { shapeEvent, type ShapeStart } from "./action-log";
+import { actionFormDelayMs, isDelayedActionFormCommand } from "./action-delay";
 import type { BodyRequestOptions, BodyRequestSource } from "./types";
 
 export interface BodyCommand {
@@ -337,6 +338,8 @@ export interface BodyBridgeOptions {
     fetchImpl?: typeof fetch;
     pollMs?: number;
     onError?: (err: unknown) => void;
+    /** 动作形延迟（毫秒）；默认 1–3 秒随机；测试可注入。 */
+    actionFormDelay?: () => number;
 }
 
 function stateKey(s: BodySnapshotPayload): string {
@@ -357,6 +360,7 @@ export class BodyBridge {
     private readonly fetchImpl?: typeof fetch;
     private readonly pollMs: number;
     private readonly onError?: (err: unknown) => void;
+    private readonly actionFormDelay: () => number;
     private timer: ReturnType<typeof setInterval> | null = null;
     private stopped = false;
     private suspended = false;
@@ -366,6 +370,9 @@ export class BodyBridge {
     private lastSentKey = "";
     /** 上一次形事件上报失败时保留，待下次上报重试；新形事件会覆盖它。 */
     private retryEvent?: BodyEvent;
+    /** 等 1–3 秒再播的动作形；新动作形覆盖旧的，避免连续指令堆叠。 */
+    private pendingAction: BodyCommand | null = null;
+    private pendingActionTimer: ReturnType<typeof setTimeout> | null = null;
 
     constructor(options: BodyBridgeOptions) {
         this.stage = options.stage;
@@ -373,6 +380,7 @@ export class BodyBridge {
         this.fetchImpl = options.fetchImpl;
         this.pollMs = options.pollMs ?? 1200;
         this.onError = options.onError;
+        this.actionFormDelay = options.actionFormDelay ?? (() => actionFormDelayMs());
     }
 
     start(): void {
@@ -387,6 +395,7 @@ export class BodyBridge {
 
     stop(): void {
         this.stopped = true;
+        this.clearPendingAction();
         if (this.timer !== null) {
             clearInterval(this.timer);
             this.timer = null;
@@ -396,6 +405,7 @@ export class BodyBridge {
     /** 调试预览期间暂停上报与命令处理，关闭后强制同步一次。 */
     suspend(): void {
         this.suspended = true;
+        this.clearPendingAction();
         this.pendingFlush = null;
         this.discardShapeStarts();
     }
@@ -410,6 +420,39 @@ export class BodyBridge {
 
     async handleCommand(cmd: BodyCommand): Promise<boolean> {
         if (this.stopped || this.suspended) return false;
+        // 动作形指令统一随机延迟 1–3 秒再播：先让说话形起势，避免“动作形→说话形→动作形”。
+        // 延迟期间其它指令（说话/换神/表情/清空）照常立即执行；清空类动作会撤掉待播动作形。
+        if (isDelayedActionFormCommand(cmd)) {
+            this.clearPendingAction();
+            this.pendingAction = cmd;
+            this.pendingActionTimer = setTimeout(() => {
+                this.pendingActionTimer = null;
+                const queued = this.pendingAction;
+                this.pendingAction = null;
+                if (!queued || this.stopped || this.suspended) return;
+                void this.runCommand(queued);
+            }, this.actionFormDelay());
+            return true;
+        }
+        if (this.isActionClearCommand(cmd)) this.clearPendingAction();
+        return this.runCommand(cmd);
+    }
+
+    private clearPendingAction(): void {
+        if (this.pendingActionTimer !== null) {
+            clearTimeout(this.pendingActionTimer);
+            this.pendingActionTimer = null;
+        }
+        this.pendingAction = null;
+    }
+
+    private isActionClearCommand(cmd: BodyCommand): boolean {
+        const kind = String(cmd?.kind || "").toLowerCase().trim();
+        const id = String(cmd?.id || "").trim();
+        return (kind === "action" || kind === "form") && (id === "none" || id === "off" || id === "cancel");
+    }
+
+    private async runCommand(cmd: BodyCommand): Promise<boolean> {
         const result = applyBodyCommand(this.stage, cmd);
         // 形事件统一从 BodyRuntime 的形起点队列取，命令结果里的 event 仅给直接调用方使用，避免重复上报。
         if (result.ok) await this.flush(true);

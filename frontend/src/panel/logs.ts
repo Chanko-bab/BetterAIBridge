@@ -94,8 +94,6 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
             if (ev.seq != null) grayByKey.set(`seq:${ev.seq}`, row);
         }
     };
-    const intentLabel = (i: string) => i === "reply" ? "回复" : i === "hint" ? "提示" : i === "call" ? "调用" : i || "回复";
-    const memoryLabel = (m: string) => m === "write" ? "写记忆" : m === "digest" ? "只归档" : "内部";
     // 日志只写规范行：[日期][时间][项目][功能][对象]：事件；其余字段只进悬停。
     const hubLine = (r: HubRow): string => {
         const at = (r.at || "").trim();
