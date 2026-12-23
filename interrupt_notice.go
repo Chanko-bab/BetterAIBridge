@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,17 +29,18 @@ type interruptDetail struct {
 }
 
 type interruptInfo struct {
-	Text        string
-	Quote       string
-	Next        string
-	BeforeSpeak bool
+	Text         string
+	Wanted       []string
+	BeforeSpeak  bool
+	AllDisplayed bool
 }
 
 type interruptNoticeState struct {
-	Seq         int64  `json:"seq"`
-	At          string `json:"at,omitempty"`
-	Quote       string `json:"quote,omitempty"`
-	BeforeSpeak bool   `json:"beforeSpeak,omitempty"`
+	Seq          int64  `json:"seq"`
+	At           string `json:"at,omitempty"`
+	Quote        string `json:"quote,omitempty"`
+	BeforeSpeak  bool   `json:"beforeSpeak,omitempty"`
+	AllDisplayed bool   `json:"allDisplayed,omitempty"`
 }
 
 var interruptNoticeMu sync.Mutex
@@ -118,40 +118,54 @@ func interruptQuote(raw string, maxRunes int) string {
 	return s
 }
 
-// buildInterruptInfo 把「已说段 / 下一段」变成给智能体和保姆栏看的文案。
-// 只说“被打断”不够：必须知道停在哪个已说段、下一句原本是什么。
+// buildInterruptInfo 的口径：已经显示出来的句子（显示句=音频句）是被人看到的，
+// 不能算“被打断”。只有它之后还没显示的 segments[sent:] 才是被打断的内容，
+// 内心独白统一为“我还想说「...」，结果被打断了。”，不写第几分之几段。
 func buildInterruptInfo(beforeSpeak bool, detail interruptDetail) interruptInfo {
-	if beforeSpeak || len(detail.Segments) == 0 || detail.Sent <= 0 {
-		return interruptInfo{Text: "我还没开口，对方就先说了。", BeforeSpeak: true}
-	}
 	total := len(detail.Segments)
 	sent := detail.Sent
+	if sent < 0 {
+		sent = 0
+	}
 	if sent > total {
 		sent = total
 	}
-	last := interruptQuote(detail.Segments[sent-1], 60)
-	if last == "" {
+	if total == 0 {
+		if beforeSpeak {
+			return interruptInfo{Text: "我还没开口，对方就先说了。", BeforeSpeak: true}
+		}
 		return interruptInfo{Text: "我上一句话还没说完，被打断了。"}
 	}
-	if sent < total {
-		next := interruptQuote(detail.Segments[sent], 40)
-		if next != "" {
-			return interruptInfo{
-				// 不写“刚说完”：后端只拿到已回执段数，分不清用户是在这一段
-				// 音频播放中插话，还是两段之间的停顿插话；统一写“话停在”。
-				Text:  fmt.Sprintf("我上一句话还没说完，被打断了。话停在第 %d/%d 段「%s」；下一句本来要说「%s」，没来得及说出口。", sent, total, last, next),
-				Quote: last, Next: next,
-			}
-		}
-		return interruptInfo{
-			Text:  fmt.Sprintf("我上一句话还没说完，被打断了。话停在第 %d/%d 段「%s」，后面的话还没说出口。", sent, total, last),
-			Quote: last,
+
+	// 关键：已显示句（segments[:sent]）不参与“被打断”；所有未显示句
+	// （segments[sent:]）都是被打断的内容，不是只取“下一句”。
+	remaining := detail.Segments[sent:]
+	wanted := make([]string, 0, len(remaining))
+	for _, s := range remaining {
+		if q := interruptQuote(s, 60); q != "" {
+			wanted = append(wanted, q)
 		}
 	}
-	return interruptInfo{
-		Text:  fmt.Sprintf("我正在说最后一句「%s」时，对方先开口了（第 %d/%d 段）。", last, sent, total),
-		Quote: last,
+	if len(wanted) > 0 {
+		var b strings.Builder
+		b.WriteString("我还想说")
+		for _, q := range wanted {
+			b.WriteString("「")
+			b.WriteString(q)
+			b.WriteString("」")
+		}
+		b.WriteString("，结果被打断了。")
+		return interruptInfo{Text: b.String(), Wanted: wanted, BeforeSpeak: beforeSpeak}
 	}
+
+	// 没有未显示句：显示句已经完整出现，不能写成“被打断内容”。
+	if sent > 0 {
+		return interruptInfo{Text: "我想说的已经都显示出来了，对方先开口了。", AllDisplayed: true}
+	}
+	if beforeSpeak {
+		return interruptInfo{Text: "我还没开口，对方就先说了。", BeforeSpeak: true}
+	}
+	return interruptInfo{Text: "我上一句话还没说完，被打断了。"}
 }
 
 // noteInterruptNotice 记录一次打断的一次性保姆事实，并推 nanny:facts。
@@ -175,10 +189,13 @@ func (k *Kernel) noteInterruptNotice(info interruptInfo, now time.Time) {
 		}
 	}
 	next := interruptNoticeState{
-		Seq:         floor + 1,
-		At:          now.Format(time.RFC3339Nano),
-		Quote:       interruptQuote(info.Quote, 36),
-		BeforeSpeak: info.BeforeSpeak,
+		Seq:          floor + 1,
+		At:           now.Format(time.RFC3339Nano),
+		BeforeSpeak:  info.BeforeSpeak,
+		AllDisplayed: info.AllDisplayed,
+	}
+	if len(info.Wanted) > 0 {
+		next.Quote = interruptQuote(info.Wanted[0], 36)
 	}
 	_ = saveInterruptNotice(k.agentDir, next)
 	interruptNoticeMu.Unlock()
@@ -205,7 +222,9 @@ func (k *Kernel) interruptFactAt(now time.Time) (NannyFact, bool) {
 	if st.BeforeSpeak {
 		note = "对方还没开口。"
 	} else if q := interruptQuote(st.Quote, 24); q != "" {
-		note = "对方的话停在「" + q + "」。"
+		note = "对方还想说「" + q + "」…。"
+	} else if st.AllDisplayed {
+		note = "对方的话已经都显示出来了。"
 	}
 	return NannyFact{
 		ID:     interruptNoticeID(st.Seq),

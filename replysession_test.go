@@ -67,10 +67,13 @@ func TestInterruptedReplyWritesOnlySentSegments(t *testing.T) {
 	// 一条 [思考] 打断提示，外加下一轮要用的"刚刚"。
 	found := false
 	for _, e := range k.hub.Recent(10) {
-		if e.Function == FuncBrain && strings.Contains(e.Text, "上一句话还没说完") {
+		if e.Function == FuncBrain && strings.Contains(e.Text, "我还想说") && strings.Contains(e.Text, "结果被打断了") {
 			found = true
-			if !strings.Contains(e.Text, "第 1/") || !strings.Contains(e.Text, interruptQuote(first, 20)) {
-				t.Fatalf("打断思考应带切点与已说句引文：%q", e.Text)
+			// 显示句已完整存在；[思考] 只能把未显示句当被打断内容，不能写第几分之几。
+			for _, banned := range []string{"第 1/", "话停在", "刚说完", "上一句话还没说完"} {
+				if strings.Contains(e.Text, banned) {
+					t.Fatalf("打断思考不应把显示句/分数写成被打断（%q）：%q", banned, e.Text)
+				}
 			}
 			if e.Memory != MemoryDigest || e.Knowledge != KnowledgeInteroception {
 				t.Fatalf("打断事件字段不对：%+v", e)
