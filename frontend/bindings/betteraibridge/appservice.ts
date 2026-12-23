@@ -1342,8 +1342,8 @@ export function SaveBackground(dataURL: string, opacity: number): $CancellablePr
  * SaveLLMConfig stores settings in this agent's llm.json and applies them
  * without restarting the control panel. An empty key keeps the old key.
  */
-export function SaveLLMConfig(apiKey: string, baseURL: string, model: string): $CancellablePromise<$models.LLMConfigView> {
-    return $Call.ByID(160545752, apiKey, baseURL, model).then(($result: any) => {
+export function SaveLLMConfig(apiKey: string, baseURL: string, model: string, visionModel: string): $CancellablePromise<$models.LLMConfigView> {
+    return $Call.ByID(160545752, apiKey, baseURL, model, visionModel).then(($result: any) => {
         return $$createType35($result);
     });
 }

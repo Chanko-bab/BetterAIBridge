@@ -807,12 +807,12 @@ func (s *AppService) GetLLMConfig() (LLMConfigView, error) {
 
 // SaveLLMConfig stores settings in this agent's llm.json and applies them
 // without restarting the control panel. An empty key keeps the old key.
-func (s *AppService) SaveLLMConfig(apiKey, baseURL, model string) (LLMConfigView, error) {
+func (s *AppService) SaveLLMConfig(apiKey, baseURL, model, visionModel string) (LLMConfigView, error) {
 	if s.kernel == nil {
 		return LLMConfigView{}, fmt.Errorf("内核还没启动")
 	}
 	s.wireKernelKeyObserver()
-	v, err := s.kernel.SaveConfig(apiKey, baseURL, model)
+	v, err := s.kernel.SaveConfig(apiKey, baseURL, model, visionModel)
 	s.NotifyNanny()
 	return v, err
 }

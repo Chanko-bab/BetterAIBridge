@@ -181,7 +181,7 @@ func TestMissingKeyShowsStickyNannyFactAndProducesNoReply(t *testing.T) {
 	}
 
 	// 配好 Key 并保存：提示清除（下一次发送才会真正校验这个 Key）。
-	view, err := svc.SaveLLMConfig("sk-fixed-1234", "http://127.0.0.1:1/v1", "test-model")
+	view, err := svc.SaveLLMConfig("sk-fixed-1234", "http://127.0.0.1:1/v1", "test-model", "")
 	if err != nil || !view.HasKey {
 		t.Fatalf("SaveLLMConfig: %+v %v", view, err)
 	}
@@ -281,7 +281,7 @@ func TestInvalidKeySilencesChatWithoutErrorAndShowsStickyNannyFact(t *testing.T)
 	}
 
 	// 修复后（换 Key 保存）提示立刻清除；下一次发送才重新校验。
-	view, err := svc.SaveLLMConfig("sk-new-5678", srv.srv.URL+"/v1", "test-model")
+	view, err := svc.SaveLLMConfig("sk-new-5678", srv.srv.URL+"/v1", "test-model", "")
 	if err != nil || !view.HasKey {
 		t.Fatalf("SaveLLMConfig: %+v %v", view, err)
 	}

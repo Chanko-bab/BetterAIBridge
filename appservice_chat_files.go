@@ -981,10 +981,7 @@ func chatThumbnailJPEG(img image.Image, maxSide int) ([]byte, error) {
 const chatImageSystemPrompt = "你是看图助手。请客观描述用户发来的图片，供一个只能读文字的对话伙伴理解。要求：1) 先用一两句话概括画面主体；2) 若图中有文字，尽量原样摘录；3) 只描述看得见的内容，不要猜测；4) 用中文，260 字以内，不要 Markdown 标题或代码块。"
 
 func chatVisionModel(cfg KernelConfig) string {
-	if m := strings.TrimSpace(cfg.VisionModel); m != "" {
-		return m
-	}
-	return strings.TrimSpace(cfg.Model)
+	return visionModelForConfig(cfg)
 }
 
 func chatVisionFailureNote(err error) string {
@@ -1023,16 +1020,9 @@ func chatDescribeImage(ctx context.Context, cfg KernelConfig, abs, name string) 
 	if err != nil {
 		return "", "读取图片失败，图片没有读取内容（原图已保存）。"
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	desc, err := callChatCompletionVision(callCtx, cfg, model, chatImageSystemPrompt,
-		fmt.Sprintf("请描述用户随消息发送的图片（文件名：%s）。", name), [][]byte{raw})
+	desc, err := visionReadImageBytes(ctx, cfg, model, name, chatImageSystemPrompt, raw)
 	if err != nil {
 		return "", chatVisionFailureNote(err)
-	}
-	desc = chatSanitizeText(desc)
-	if desc == "" {
-		return "", "视觉模型没有返回图片描述（原图已保存）。"
 	}
 	return desc, ""
 }

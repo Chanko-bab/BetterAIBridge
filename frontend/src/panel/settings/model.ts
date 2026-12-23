@@ -11,8 +11,10 @@ export const modelSection = (): string => `
         <div class="form-grid">
             <label>Base URL<input id="llm-base" placeholder="https://api.openai.com/v1"/></label>
             <label>模型<input id="llm-model" placeholder="gpt-4o-mini"/></label>
+            <label>视觉模型<input id="llm-vision" placeholder="留空：DeepSeek 默认 deepseek-flash"/></label>
             <label>API Key<input id="llm-key" type="password" placeholder="留空则不修改"/></label>
         </div>
+        <div class="muted">聊天里的图片先由视觉模型读，再把描述交给主模型；DeepSeek 默认用 deepseek-flash（能识图），也可在这里换。</div>
         <div class="form-actions">
             <button class="btn" id="llm-save">保存模型设置</button>
             <button class="btn ghost" id="llm-reload">重载配置</button>
@@ -28,6 +30,7 @@ const statusText = (cfg: LLMConfig, kind: ModelStatus): string => {
 const fill = (cfg: LLMConfig, kind: ModelStatus): void => {
     (document.getElementById("llm-base") as HTMLInputElement).value = cfg.baseUrl || "";
     (document.getElementById("llm-model") as HTMLInputElement).value = cfg.model || "";
+    (document.getElementById("llm-vision") as HTMLInputElement).value = cfg.visionModel || "";
     const key = document.getElementById("llm-key") as HTMLInputElement;
     // 保存成功后清掉输入框里的明文 Key；重载只是换回来，不动用户正在输的内容。
     if (kind === "saved") key.value = "";
@@ -46,7 +49,7 @@ export const bindModel = (): void => {
     })();
     document.getElementById("llm-save")!.addEventListener("click", async () => {
         try {
-            const cfg = await AppService.SaveLLMConfig(value("llm-key"), value("llm-base"), value("llm-model")) as unknown as LLMConfig;
+            const cfg = await AppService.SaveLLMConfig(value("llm-key"), value("llm-base"), value("llm-model"), value("llm-vision")) as unknown as LLMConfig;
             fill(cfg, "saved");
             toast("模型设置已保存");
         } catch (err) {

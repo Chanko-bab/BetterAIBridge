@@ -56,10 +56,11 @@ type KernelStatus struct {
 
 // LLMConfigView is safe to return to the renderer: it never includes the key.
 type LLMConfigView struct {
-	BaseURL string `json:"baseUrl"`
-	Model   string `json:"model"`
-	HasKey  bool   `json:"hasKey"`
-	KeyHint string `json:"keyHint"`
+	BaseURL     string `json:"baseUrl"`
+	Model       string `json:"model"`
+	VisionModel string `json:"visionModel"`
+	HasKey      bool   `json:"hasKey"`
+	KeyHint     string `json:"keyHint"`
 }
 
 // ChatReply is the small result the chat page needs.
@@ -259,6 +260,9 @@ func readKernelConfig(agentDir string) KernelConfig {
 	if v := strings.TrimSpace(os.Getenv("BAB_BODY_MODEL")); v != "" {
 		c.BodyModel = v
 	}
+	if v := strings.TrimSpace(os.Getenv("BAB_VISION_MODEL")); v != "" {
+		c.VisionModel = v
+	}
 	// 这里是通用 OpenAI/第三方读配置路径：地址与模型成对回落 OpenAI 默认值。
 	// DeepSeek 新建默认见 defaults.go；不改写已保存配置，也不做旧配置迁移。
 	if strings.TrimSpace(c.BaseURL) == "" {
@@ -423,16 +427,17 @@ func (k *Kernel) ConfigView() LLMConfigView {
 		hint = "…" + k.config.APIKey[len(k.config.APIKey)-4:]
 	}
 	return LLMConfigView{
-		BaseURL: k.config.BaseURL,
-		Model:   k.config.Model,
-		HasKey:  strings.TrimSpace(k.config.APIKey) != "",
-		KeyHint: hint,
+		BaseURL:     k.config.BaseURL,
+		Model:       k.config.Model,
+		VisionModel: visionModelForConfig(k.config),
+		HasKey:      strings.TrimSpace(k.config.APIKey) != "",
+		KeyHint:     hint,
 	}
 }
 
 // SaveConfig writes llm.json for this agent and applies it to the running
 // kernel without restarting the process. An empty apiKey keeps the old key.
-func (k *Kernel) SaveConfig(apiKey, baseURL, model string) (LLMConfigView, error) {
+func (k *Kernel) SaveConfig(apiKey, baseURL, model string, visionModel ...string) (LLMConfigView, error) {
 	baseURL = strings.TrimSpace(baseURL)
 	model = strings.TrimSpace(model)
 	// 空 Base URL 走 OpenAI 路径，因此空模型也回落到 OpenAI 的 gpt-4o-mini。
@@ -453,10 +458,17 @@ func (k *Kernel) SaveConfig(apiKey, baseURL, model string) (LLMConfigView, error
 		apiKey = current.APIKey
 	}
 	cfg := KernelConfig{
-		APIKey:     strings.TrimSpace(apiKey),
-		BaseURL:    baseURL,
-		Model:      model,
-		EntityName: current.EntityName,
+		APIKey:      strings.TrimSpace(apiKey),
+		BaseURL:     baseURL,
+		Model:       model,
+		SmallModel:  current.SmallModel,
+		BodyModel:   current.BodyModel,
+		VisionModel: current.VisionModel,
+		EntityName:  current.EntityName,
+	}
+	if len(visionModel) > 0 {
+		// 显式传入（含空串=恢复默认解析）会写回 llm.json。
+		cfg.VisionModel = strings.TrimSpace(visionModel[0])
 	}
 	cfg.keyObs = k.newKeyObserver()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

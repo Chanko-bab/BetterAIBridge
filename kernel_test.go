@@ -106,7 +106,7 @@ func TestSaveLLMConfigAppliesWithoutRestart(t *testing.T) {
 	k := startTestKernel(t, st, a.Slug)
 	svc := &AppService{store: st, mode: "agent", slug: a.Slug, kernel: k}
 
-	view, err := svc.SaveLLMConfig("sk-test-1234", "https://example.com/v1", "demo-model")
+	view, err := svc.SaveLLMConfig("sk-test-1234", "https://example.com/v1", "demo-model", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestSaveLLMConfigAppliesWithoutRestart(t *testing.T) {
 		t.Fatal("llm.json should not gain a BOM")
 	}
 	// An empty key keeps the previous key.
-	view, err = svc.SaveLLMConfig("", "https://example.com/v1", "demo-model-2")
+	view, err = svc.SaveLLMConfig("", "https://example.com/v1", "demo-model-2", "")
 	if err != nil {
 		t.Fatal(err)
 	}

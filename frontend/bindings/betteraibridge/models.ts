@@ -2506,6 +2506,7 @@ export class KernelConfig {
 export class LLMConfigView {
     "baseUrl": string;
     "model": string;
+    "visionModel": string;
     "hasKey": boolean;
     "keyHint": string;
 
@@ -2516,6 +2517,9 @@ export class LLMConfigView {
         }
         if (!("model" in $$source)) {
             this["model"] = "";
+        }
+        if (!("visionModel" in $$source)) {
+            this["visionModel"] = "";
         }
         if (!("hasKey" in $$source)) {
             this["hasKey"] = false;
