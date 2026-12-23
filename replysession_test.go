@@ -80,6 +80,50 @@ func TestInterruptedReplyWritesOnlySentSegments(t *testing.T) {
 	if got := k.takeHints(); len(got) != 1 || !strings.Contains(got[0], "被打断") {
 		t.Fatalf("提示队列不对：%#v", got)
 	}
+	// 历史里只落已发出的第一段，并且 Segments 也要是 [第一段]：重开面板后
+	// 不能把被打断后剩下的段也算进来，也不能把已发段合成别的样子。
+	hist := k.History()
+	var last ChatMessage
+	for _, m := range hist {
+		if m.Role == "assistant" {
+			last = m
+		}
+	}
+	if last.Content != first || len(last.Segments) != 1 || last.Segments[0] != first {
+		t.Fatalf("被打断后的历史分段 = content %q segments %#v，want 仅第一段 %q", last.Content, last.Segments, first)
+	}
+}
+
+// 完整说完的回复：chat.jsonl/History 要保存实际发出的 segments，重开面板/刷新后
+// 按原段恢复，而不是一个 content 合并气泡（12-23 历史回显合并 bug）。
+func TestFullySpokenReplyKeepsSegmentsInHistory(t *testing.T) {
+	k, _ := newToolTestKernel(t, chatTextResponse(strings.Repeat("在吗。", 20)))
+	reply, err := k.Chat(context.Background(), strings.Repeat("在吗。", 20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reply.Segments) < 2 {
+		t.Fatalf("测试回复应至少分成两段：%#v", reply.Segments)
+	}
+	finishReplyForTest(t, k, reply)
+	hist := k.History()
+	var last ChatMessage
+	for _, m := range hist {
+		if m.Role == "assistant" {
+			last = m
+		}
+	}
+	if len(last.Segments) != len(reply.Segments) {
+		t.Fatalf("历史 segments = %#v，want %#v", last.Segments, reply.Segments)
+	}
+	for i := range reply.Segments {
+		if last.Segments[i] != reply.Segments[i] {
+			t.Fatalf("第 %d 段历史 = %q，want %q", i, last.Segments[i], reply.Segments[i])
+		}
+	}
+	if last.Content != strings.Join(reply.Segments, "") {
+		t.Fatalf("历史 content = %q，不是已发段的拼接", last.Content)
+	}
 }
 
 // 全部回执后再收尾，历史应当是完整的合并文本。

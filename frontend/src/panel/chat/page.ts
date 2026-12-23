@@ -120,7 +120,7 @@ export const renderChatPage = (ctx: PanelCtx): void => {
     startProactivePoll((items) => {
         // 进队列而不是直接插进消息流：正在说话 / 正在生成时先攒着，
         // 这一轮结束后由 drainProactive 落下（不打断、不朗读）。
-        for (const m of items) proactiveQueue.push({content: m.content});
+        for (const m of items) proactiveQueue.push({content: m.content, segments: m.segments});
         conversation.drainProactive();
     });
 };

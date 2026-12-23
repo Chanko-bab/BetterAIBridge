@@ -436,7 +436,7 @@ export type ChatFileReply = {
     attachments?: ChatAttachmentView[];
     warnings?: string[];
 };
-export type HistoryTurn = { role: string; content: string; at: string };
+export type HistoryTurn = { role: string; content: string; at: string; segments?: string[] };
 export type ChatReply = { text: string; mode: string; messageId?: string; segments?: string[] };
 export type LLMConfig = { baseUrl: string; model: string; visionModel: string; hasKey: boolean; keyHint: string };
 

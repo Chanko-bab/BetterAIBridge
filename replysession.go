@@ -131,7 +131,10 @@ func (k *Kernel) finishReply(id string, sentCount int, interrupted, timeout bool
 
 	if sent > 0 {
 		text := strings.Join(pr.segments[:sent], "")
-		k.appendAssistantWith(pr.function, text, pr.label)
+		// 只落盘已经发出去的段，并把分段一起保存：聊天页刷新/重开后按原段
+		// 恢复成多个气泡，不能把原本分断的几句话合成一条。
+		sentSegments := append([]string(nil), pr.segments[:sent]...)
+		k.appendAssistantWith(pr.function, text, pr.label, sentSegments...)
 		// 说完一轮才评估要不要主动开口：不能在回复还没说完时抢话。
 		go k.tryProactive("turn")
 	}

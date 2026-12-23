@@ -8,6 +8,7 @@ import type {ChatVoice} from "./voice";
 import {playVoiceBase64} from "./voice";
 import {sendChatWithFiles, type ChatAttachmentStore} from "./files";
 import {attachmentChipsHtml, attachmentWarningsHtml, parseChatContent} from "./attachments";
+import {replySegmentsForHistory} from "./segments";
 
 // 输出节奏：每段整段弹出（160ms 淡入）；两段之间停 1.5 秒。
 const SEG_GAP_MS = 1500;
@@ -143,8 +144,10 @@ export const createConversation = (
     const drainProactive = () => {
         if (activeReply || awaiting || !queue.length) return;
         const m = queue.shift()!;
-        messages.push({who: "agent", text: m.content, fresh: true});
-        paint();
+        for (const seg of replySegmentsForHistory(m)) {
+            messages.push({who: "agent", text: seg, fresh: true});
+            paint();
+        }
         if (queue.length) drainProactive();
     };
 
@@ -258,7 +261,9 @@ export const createConversation = (
                         warnings: parsed.warnings.length > 0 ? parsed.warnings : undefined,
                     });
                 } else if (turn.role === "assistant") {
-                    messages.push({who: "agent", text: turn.content});
+                    for (const seg of replySegmentsForHistory(turn)) {
+                        messages.push({who: "agent", text: seg});
+                    }
                 }
             }
             paint();

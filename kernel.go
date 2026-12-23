@@ -305,6 +305,13 @@ func (k *Kernel) loadHistory() {
 	if len(k.history) > 80 {
 		k.history = append([]ChatMessage(nil), k.history[len(k.history)-80:]...)
 	}
+	// 旧 chat.jsonl 的普通聊天助手行没有保存 segments；按当初生成时的同一个
+	// splitReply 规则补回分段，聊天页刷新后才能恢复成原来的多个气泡。
+	for i := range k.history {
+		if k.history[i].Role == "assistant" && len(k.history[i].Segments) == 0 {
+			k.history[i].Segments = splitReply(k.history[i].Content)
+		}
+	}
 }
 
 func (k *Kernel) persistMessage(m ChatMessage) {
@@ -1131,9 +1138,12 @@ func (k *Kernel) appendAssistant(text string) {
 // 聊天 for a normal turn, 回忆 when the turn came out of remembering. A recall
 // reply is written as a one-line summary of the episode, never as the original
 // wording, so the memory does not end up with the same conversation twice.
-func (k *Kernel) appendAssistantWith(function, text, recallLabel string) {
+func (k *Kernel) appendAssistantWith(function, text, recallLabel string, segments ...string) {
 	now := time.Now()
 	m := ChatMessage{Role: "assistant", Content: text, At: now.Format(time.RFC3339)}
+	if len(segments) > 0 {
+		m.Segments = append([]string(nil), segments...)
+	}
 	body := text
 	knowledge := KnowledgeObserved
 	if function == FuncRecall {

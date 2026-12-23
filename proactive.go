@@ -375,9 +375,6 @@ func (k *Kernel) snapshotForProactive(now time.Time) (KernelConfig, string, stri
 func (k *Kernel) appendProactive(text string) {
 	now := time.Now()
 	segments := splitReply(text)
-	if len(segments) > 2 {
-		segments = segments[:2]
-	}
 	if len(segments) == 0 {
 		return
 	}

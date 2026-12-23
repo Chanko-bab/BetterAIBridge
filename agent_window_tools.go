@@ -192,9 +192,6 @@ func (k *Kernel) deliverLocalChatText(text, source string, now time.Time) error 
 		return fmt.Errorf("写 [对话] 信息统筹失败")
 	}
 	segments := splitReply(text)
-	if len(segments) > 2 {
-		segments = segments[:2]
-	}
 	m := ChatMessage{Role: "assistant", Content: text, Segments: segments, At: now.Format(time.RFC3339)}
 	k.mu.Lock()
 	k.history = append(k.history, m)
