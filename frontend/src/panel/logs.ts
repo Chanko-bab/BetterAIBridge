@@ -5,7 +5,7 @@ import type {InfoContextSettingView} from "./info-log";
 import {mountPbabAudit} from "./pbab-audit";
 import type {PanelCtx} from "./shell";
 
-// 日志页：控制面板日志 + 信息统筹日志（全部事件）+ 信息统筹上下文设置 + 功能与桥。
+// 日志页：控制面板日志 + 信息统筹日志（全部事件）+ 信息统筹上下文设置 + 模组审计。
 let hubPollTimer: number | undefined;
 export function stopLogsPoll(): void {
     if (hubPollTimer) {
@@ -54,16 +54,6 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
                 </div>
                 <div class="hub-log" id="hub-log"><p class="muted">读取中…</p></div>
                 <p class="muted hub-log-note">最近 3 天，最多 1000 条；悬停一行看原始字段。</p>
-            </div>
-            <div class="card">
-                <div class="mod-head">
-                    <div>
-                        <h2 class="card-title">功能与桥（壳）</h2>
-                        <p class="muted">临时保留，后期删除。</p>
-                    </div>
-                    <button class="btn ghost" id="bridge-refresh">刷新</button>
-                </div>
-                <div class="bridge-view" id="bridge-view">读取中…</div>
             </div>
             <div id="mod-audit-all"></div>
         `;
@@ -275,55 +265,5 @@ export const renderLogsPage = async (ctx: PanelCtx): Promise<void> => {
     // 日志是「正在发生」的东西，停在这一页时每 2 秒自动看一次。
     hubPollTimer = window.setInterval(() => void loadHub(), 2000);
 
-    type FunctionRow = {
-        project: string; id: string; displayName: string;
-        capabilities: string[]; defaultIntent: string; memory: string;
-    };
-    type BridgeCatalog = {
-        builtin: FunctionRow[];
-        modules: { moduleId: string; projectId: string; displayName: string; version?: string; functions?: FunctionRow[] }[];
-        issues: { module: string; field: string; message: string }[];
-        note: string;
-    };
-    const bridgeView = document.getElementById("bridge-view")!;
-    const capLabel = (caps: string[]) => caps.map((c) => c === "callable" ? "可调用" : c === "replyable" ? "可回复" : c === "hint_only" ? "只提示" : c).join(" / ");
-    const paintBridge = (catalog: BridgeCatalog) => {
-        const fnRows = (rows: FunctionRow[]) => rows.map((f) => `
-            <div class="bridge-row">
-                <span class="bridge-name">${esc(f.displayName || f.id)}</span>
-                <span class="bridge-caps">${esc(capLabel(f.capabilities || []))}</span>
-                <span class="hub-intent ${esc(f.defaultIntent)}">${intentLabel(f.defaultIntent)}</span>
-                <span class="hub-badge ${esc(f.memory)}">${memoryLabel(f.memory)}</span>
-            </div>
-        `).join("");
-        const modules = (catalog.modules || []).length
-            ? catalog.modules.map((m) => `
-                <div class="bridge-module">
-                    <div class="bridge-module-head"><b>${esc(m.displayName || m.moduleId)}</b><span class="bridge-caps">${esc(m.projectId)}${m.version ? ` · v${esc(m.version)}` : ""}</span></div>
-                    ${m.functions && m.functions.length ? fnRows(m.functions) : `<div class="empty-state">这个模组还没声明功能。</div>`}
-                </div>
-            `).join("")
-            : `<div class="empty-state">还没有模组声明 bridge 块。模组桥本身排在后面，这里先留壳。</div>`;
-        const issues = (catalog.issues || []).length
-            ? `<div class="bridge-issues">${catalog.issues.map((i) => `<div class="bridge-issue">${esc(i.module)} · ${esc(i.field)}：${esc(i.message)}</div>`).join("")}</div>`
-            : "";
-        bridgeView.innerHTML = `
-            <h3 class="bridge-sub">BAB 自己的功能</h3>
-            ${fnRows(catalog.builtin || [])}
-            <h3 class="bridge-sub">模组声明（${(catalog.modules || []).length}）</h3>
-            ${modules}
-            ${issues}
-        `;
-    };
-    const loadBridge = async () => {
-        try {
-            const catalog = await AppService.BridgeCatalog() as unknown as BridgeCatalog;
-            paintBridge(catalog);
-        } catch (err) {
-            bridgeView.innerHTML = `<div class="empty-state">${esc(String(err))}</div>`;
-        }
-    };
-    document.getElementById("bridge-refresh")!.addEventListener("click", () => void loadBridge());
-    await loadBridge();
     await mountPbabAudit(document.getElementById("mod-audit-all")!);
 };

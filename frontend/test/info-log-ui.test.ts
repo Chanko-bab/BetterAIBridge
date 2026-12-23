@@ -68,7 +68,7 @@ describe("信息统筹日志页接线", () => {
         expect(logs).toContain("stopLogsPoll()");
     });
 
-    it("同时保留上下文设置栏与全部事件日志、搜索刷新、功能与桥", () => {
+    it("同时保留上下文设置栏与全部事件日志、搜索刷新；移除临时“功能与桥”占位", () => {
         for (const id of [
             'id="info-context-card"', 'id="info-context-list"', 'id="info-context-save"',
             'id="info-context-status"', 'id="info-context-refresh"',
@@ -78,6 +78,8 @@ describe("信息统筹日志页接线", () => {
         }
         expect(logs).toContain("没有全局总数上限");
         expect(logs).toContain("信息统筹 · 上下文");
+        expect(logs).not.toContain("功能与桥（壳）");
+        expect(logs).not.toContain("临时保留，后期删除");
     });
 
     it("上下文样式保留；页面标题不把灰态当主日志", () => {
