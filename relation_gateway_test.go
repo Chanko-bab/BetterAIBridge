@@ -26,6 +26,7 @@ func TestGatewayHasNoRelationOrNotesRoutes(t *testing.T) {
 }
 
 func TestAppServiceRelationAndDiaryReadOnly(t *testing.T) {
+	now := time.Now()
 	st, err := openStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +42,7 @@ func TestAppServiceRelationAndDiaryReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := st.AppendDiary(a.Slug, DiaryEntry{
-		At: "2026-12-13T05:10:00+08:00", Text: "今天她来得很早。", Importance: 4,
+		At: now.Format(time.RFC3339), Text: "今天她来得很早。", Importance: 4,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +52,12 @@ func TestAppServiceRelationAndDiaryReadOnly(t *testing.T) {
 	if err != nil || len(cards) != 1 || cards[0].Display != "库容" {
 		t.Fatalf("RelationCards: %#v %v", cards, err)
 	}
+	// 旧卡没有 slices：只读接口也要按旧数据派生出「旧数据」位置片，页面/查询才能显示。
+	if len(cards[0].Slices) != 1 || cards[0].Slices[0].PositionLabel() != "[旧数据]" {
+		t.Fatalf("legacy card should expose derived slice: %#v", cards[0].Slices)
+	}
 	days, err := svc.DiaryDays(7)
-	if err != nil || len(days) != 1 || days[0] != time.Now().Format("2006-01-02") {
+	if err != nil || len(days) != 1 || days[0] != now.Format("2006-01-02") {
 		t.Fatalf("DiaryDays: %#v %v", days, err)
 	}
 	entries, err := svc.DiaryEntries(days[0])

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -72,8 +73,10 @@ func ExtractQuery(reply string) (QueryRequest, string, bool) {
 	return req, cleaned, true
 }
 
-// QueryRelation 在关系卡里按 id/显示名/关系/感觉/facts 找对象。
-// 返回给人看的摘要（每条 ≤120 字、最多 5 条）；找不到返回 false。
+const relationQueryDetailBudgetRunes = 600
+
+// QueryRelation 在关系卡里按 id/显示名/关系/感觉/facts/位置片找对象（第二步：我对[对象]的了解）。
+// 返回命中卡的完整位置片详情（按位置逐片列出；最多 5 张卡、整段 ≤600 字）；找不到返回 false。
 func (s *Store) QueryRelation(slug, q string) (string, bool) {
 	q = strings.TrimSpace(q)
 	if q == "" {
@@ -86,16 +89,22 @@ func (s *Store) QueryRelation(slug, q string) (string, bool) {
 	}
 	out := make([]string, 0, 5)
 	for _, card := range cards {
-		hay := strings.ToLower(strings.Join([]string{
-			card.ID, card.Display, card.Kind, card.Relation, card.Feel,
-		}, "\n"))
+		ensureRelationSlices(&card)
+		hayParts := []string{card.ID, card.Display, card.Kind, card.Relation, card.Feel}
 		for _, fact := range card.Facts {
-			hay += "\n" + strings.ToLower(fact.Key) + "\n" + strings.ToLower(fact.Value)
+			hayParts = append(hayParts, fact.Key, fact.Value)
 		}
+		for _, sl := range card.Slices {
+			hayParts = append(hayParts, sl.Module, sl.Instance, sl.Function, sl.PositionLabel(), sl.Relation, sl.Feel)
+			for _, fact := range sl.Facts {
+				hayParts = append(hayParts, fact.Key, fact.Value)
+			}
+		}
+		hay := strings.ToLower(strings.Join(hayParts, "\n"))
 		if !strings.Contains(hay, lower) {
 			continue
 		}
-		out = append(out, relationCardLine(card))
+		out = append(out, relationCardDetail(card))
 		if len(out) >= 5 {
 			break
 		}
@@ -103,7 +112,7 @@ func (s *Store) QueryRelation(slug, q string) (string, bool) {
 	if len(out) == 0 {
 		return "", false
 	}
-	return strings.Join(out, "\n"), true
+	return trimRunes(strings.Join(out, "\n"), relationQueryDetailBudgetRunes), true
 }
 
 // QueryFunctions 列出一个范围内注册到该智能体的功能。启动器范围返回内置
@@ -165,26 +174,68 @@ func moduleVisibleTo(m ModuleView, slug string) bool {
 	return false
 }
 
-func relationCardLine(card RelationCard) string {
-	parts := make([]string, 0, 4)
-	if r := strings.TrimSpace(card.Relation); r != "" {
-		parts = append(parts, "关系："+r)
+func relationKindLabel(kind string) string {
+	switch strings.TrimSpace(kind) {
+	case "user":
+		return "用户"
+	case "agent":
+		return "其他智能体"
+	case "third":
+		return "第三方"
+	case "group":
+		return "群"
+	default:
+		return strings.TrimSpace(kind)
 	}
-	if f := strings.TrimSpace(card.Feel); f != "" {
-		parts = append(parts, "感觉："+f)
-	}
-	if facts := relationFactsBrief(card.Facts, 3); facts != "" {
-		parts = append(parts, "知道："+facts)
-	}
+}
+
+// relationCardDetail 是「我对[对象]的了解」：按位置片逐片列出关系/感觉/知道的事/最近见到。
+func relationCardDetail(card RelationCard) string {
+	ensureRelationSlices(&card)
 	name := strings.TrimSpace(card.Display)
 	if name == "" {
 		name = card.ID
 	}
-	line := "「" + name + "」"
-	if len(parts) > 0 {
-		line += "：" + strings.Join(parts, "；")
+	header := "「" + name + "」"
+	if kind := relationKindLabel(card.Kind); kind != "" {
+		header += "（" + kind + "）"
 	}
-	return trimRunes(line, 120)
+	lines := make([]string, 0, len(card.Slices)+1)
+	lines = append(lines, header)
+	for _, sl := range card.Slices {
+		parts := make([]string, 0, 4)
+		if r := strings.TrimSpace(sl.Relation); r != "" {
+			parts = append(parts, "关系："+r)
+		}
+		if f := strings.TrimSpace(sl.Feel); f != "" {
+			parts = append(parts, "感觉："+f)
+		}
+		if facts := relationFactsBrief(sl.Facts, relationFactLimit); facts != "" {
+			parts = append(parts, "知道："+facts)
+		}
+		if seen := relationSeenDate(sl.LastSeenAt); seen != "" {
+			parts = append(parts, "最近："+seen)
+		}
+		line := "- " + sl.PositionLabel() + "："
+		if len(parts) == 0 {
+			line += "还没形成印象"
+		} else {
+			line += strings.Join(parts, "；")
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func relationSeenDate(at string) string {
+	at = strings.TrimSpace(at)
+	if at == "" {
+		return ""
+	}
+	if len(at) >= 10 {
+		return at[:10]
+	}
+	return at
 }
 
 func relationFactsBrief(facts []RelationFact, max int) string {
@@ -269,24 +320,108 @@ func (s *Store) QueryAllFunctions(slug string) (string, bool) {
 	return "可用功能：" + strings.Join(parts, "；"), true
 }
 
-// QueryObjects lists all relation cards by display name (first step of the
-// two-step object query: list, then detail).
+// QueryObjects 列全部对象与它们出现过的位置（第一步：我认识哪些人）。
+// 同名对象各占一行、不合并；第二步用 QueryRelation 取某对象各位置片的详情。
 func (s *Store) QueryObjects(slug string) (string, bool) {
 	cards, err := s.RelationCards(slug)
 	if err != nil || len(cards) == 0 {
 		return "还没有记录任何对象。", true
 	}
-	names := make([]string, 0, len(cards))
+	var b strings.Builder
+	fmt.Fprintf(&b, "我认识的对象（共 %d 个）：", len(cards))
 	for _, c := range cards {
+		ensureRelationSlices(&c)
 		name := strings.TrimSpace(c.Display)
 		if name == "" {
 			name = c.ID
 		}
-		if name != "" {
-			names = append(names, "「"+name+"」")
+		line := "\n- 「" + name + "」"
+		if kind := relationKindLabel(c.Kind); kind != "" {
+			line += "（" + kind + "）"
+		}
+		labels := make([]string, 0, len(c.Slices))
+		seen := map[string]bool{}
+		for _, sl := range c.Slices {
+			label := sl.PositionLabel()
+			if label == "" || seen[label] {
+				continue
+			}
+			seen[label] = true
+			labels = append(labels, label)
+		}
+		if len(labels) > 0 {
+			line += "：" + strings.Join(labels, "、")
+		}
+		b.WriteString(line)
+	}
+	return b.String(), true
+}
+
+// RelationTargetMatches 精确匹配对象（id 或显示名，忽略大小写）；同名多张都返回、不合并。
+func (s *Store) RelationTargetMatches(slug, target string) []RelationCard {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return nil
+	}
+	cards, err := s.RelationCards(slug)
+	if err != nil {
+		return nil
+	}
+	out := make([]RelationCard, 0, 2)
+	for _, c := range cards {
+		if strings.EqualFold(strings.TrimSpace(c.Display), target) || strings.EqualFold(strings.TrimSpace(c.ID), target) {
+			out = append(out, c)
 		}
 	}
-	return "我认识的对象：" + strings.Join(names, "、"), true
+	return out
+}
+
+var relationQuestionLead = []string{"我想了解一下", "我想了解", "我对", "查一下", "查询一下", "查询", "查看一下", "查看", "查一查", "查查", "看看", "关于", "告诉我"}
+var relationQuestionTail = []string{"的详细信息", "的详细情况", "的详细资料", "的情况", "的资料", "的印象", "的了解", "的信息", "详细信息", "详细情况", "是什么样的人", "是谁", "详情", "吗", "呢", "？", "?", "。", "！", "!"}
+
+// ResolveRelationQuestion 把「查一下库容」「关于库容」「库容是谁」这类自然问法归一到对象查询。
+// 只有精确命中某对象的显示名/id 时才返回 ok；不命中不抢别的查询类型。
+func (s *Store) ResolveRelationQuestion(slug, question string) (target string, pending bool, ok bool) {
+	q := strings.TrimSpace(question)
+	q = strings.Trim(q, " \t\r\n「」『』\"'“”‘’")
+	stripLead := func() bool {
+		for _, p := range relationQuestionLead {
+			if strings.HasPrefix(q, p) {
+				q = strings.TrimSpace(strings.TrimPrefix(q, p))
+				q = strings.Trim(q, "：:，, ")
+				return true
+			}
+		}
+		return false
+	}
+	for stripLead() {
+	}
+	stripTail := func() bool {
+		for _, suf := range relationQuestionTail {
+			if strings.HasSuffix(q, suf) {
+				q = strings.TrimSpace(strings.TrimSuffix(q, suf))
+				q = strings.Trim(q, "：:，, ")
+				return true
+			}
+		}
+		return false
+	}
+	for stripTail() {
+	}
+	q = strings.TrimSpace(q)
+	if q == "" || q == "对象" || q == "关系网" || q == "我" {
+		return "", false, false
+	}
+	matches := s.RelationTargetMatches(slug, q)
+	if len(matches) == 0 {
+		return "", false, false
+	}
+	if len(matches) == 1 {
+		if id := strings.TrimSpace(matches[0].ID); id != "" {
+			return id, false, true
+		}
+	}
+	return q, true, true
 }
 
 // RelationTargetIdentity resolves an object query target to a stable card ID

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -17,7 +18,7 @@ import (
 // 设计见 docs/plans/2026-12-13-relation-notes-design.md。
 
 const (
-	relationFileVersion = 1
+	relationFileVersion = 2
 	relationFactLimit   = 12
 	relationTextLimit   = 60 // relation 字段字数
 	diaryTextLimit      = 200
@@ -25,10 +26,69 @@ const (
 	diaryMinImportance  = 3
 )
 
+// 本地 [对话] 的位置片： [BAB][对话]。本地只有用户对象，且用户关系常驻。
+const (
+	relationLocalModule   = ProjectBAB
+	relationLocalInstance = "chat"
+	relationLocalFunction = FuncChat
+	relationLegacyLabel   = "旧数据"
+)
+
+// relationWriteMu 串行化关系卡的读-改-写（观察器、未来用户/内容更新共用）。
+// Store 本身还会被别的模块使用，这里单独一把锁避免与它们的锁顺序纠缠。
+var relationWriteMu sync.Mutex
+
 // RelationOrigin 是对象出现过的位置（项目+实例），跨项目合并时累加。
 type RelationOrigin struct {
 	Module   string `json:"module,omitempty"`
 	Instance string `json:"instance,omitempty"`
+}
+
+// RelationSlice 是对象在某个 [模组][功能] 位置上的一片可更新数据。
+// 同一对象在不同位置各有一片；对象身份（id/display/kind）仍在 RelationCard 上全局唯一。
+type RelationSlice struct {
+	Module     string         `json:"module,omitempty"`   // [模组] 槽
+	Instance   string         `json:"instance,omitempty"` // 实例/来源标识（本地对话为 chat）
+	Function   string         `json:"function,omitempty"` // [功能] 槽
+	Relation   string         `json:"relation,omitempty"`
+	Feel       string         `json:"feel,omitempty"`
+	Facts      []RelationFact `json:"facts,omitempty"`
+	LastSeenAt string         `json:"lastSeenAt,omitempty"`
+	UpdatedAt  string         `json:"updatedAt,omitempty"`
+	Revision   int            `json:"revision,omitempty"`
+}
+
+func localDialogueSlice() RelationSlice {
+	return RelationSlice{Module: relationLocalModule, Instance: relationLocalInstance, Function: relationLocalFunction}
+}
+
+// PositionKey 是位置片的稳定标识（module|instance|function）。
+func (s RelationSlice) PositionKey() string {
+	return strings.TrimSpace(s.Module) + "\x00" + strings.TrimSpace(s.Instance) + "\x00" + strings.TrimSpace(s.Function)
+}
+
+// IsLocalDialogue 判断是否本地 [对话] 的位置片。
+func (s RelationSlice) IsLocalDialogue() bool {
+	return strings.TrimSpace(s.Module) == relationLocalModule && strings.TrimSpace(s.Function) == relationLocalFunction
+}
+
+// PositionLabel 是页面/查询里显示的位置标签：优先 [模组][功能]；旧数据退回 [模组][实例] 或 [旧数据]。
+func (s RelationSlice) PositionLabel() string {
+	module := strings.TrimSpace(s.Module)
+	function := strings.TrimSpace(s.Function)
+	instance := strings.TrimSpace(s.Instance)
+	switch {
+	case module != "" && function != "":
+		return "[" + module + "][" + function + "]"
+	case module != "" && instance != "":
+		return "[" + module + "][" + instance + "]"
+	case function != "":
+		return "[" + relationLegacyLabel + "][" + function + "]"
+	case module != "":
+		return "[" + module + "]"
+	default:
+		return "[" + relationLegacyLabel + "]"
+	}
 }
 
 // RelationFact 是带证据的一条印象。memSeq 指向记忆行，不复制正文。
@@ -47,6 +107,7 @@ type RelationCard struct {
 	Display    string           `json:"display"`
 	Kind       string           `json:"kind"`
 	Origin     []RelationOrigin `json:"origin,omitempty"`
+	Slices     []RelationSlice  `json:"slices,omitempty"`
 	Relation   string           `json:"relation,omitempty"`
 	Feel       string           `json:"feel,omitempty"`
 	Facts      []RelationFact   `json:"facts,omitempty"`
@@ -54,6 +115,16 @@ type RelationCard struct {
 	UpdatedAt  string           `json:"updatedAt,omitempty"`
 	Locked     bool             `json:"locked"`
 	Revision   int              `json:"revision"`
+}
+
+// localSlice 取本地 [对话] 的位置片（用于 user:owner 常驻关系层）。
+func (c RelationCard) localSlice() (RelationSlice, bool) {
+	for _, sl := range c.Slices {
+		if sl.IsLocalDialogue() {
+			return sl, true
+		}
+	}
+	return RelationSlice{}, false
 }
 
 type relationFile struct {
@@ -91,6 +162,58 @@ func validObjectKind(id string) bool {
 	return false
 }
 
+// normalizeRelationFacts 去重（同 k+source 取第一条）、裁剪到上限，并补 at。
+func normalizeRelationFacts(in []RelationFact, now time.Time) []RelationFact {
+	seen := map[string]bool{}
+	facts := make([]RelationFact, 0, len(in))
+	for _, f := range in {
+		f.Key = strings.TrimSpace(f.Key)
+		if f.Key == "" {
+			continue
+		}
+		key := f.Key + "\x00" + f.Source
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if f.At == "" {
+			f.At = now.Format(time.RFC3339)
+		}
+		facts = append(facts, f)
+	}
+	if len(facts) > relationFactLimit {
+		facts = facts[len(facts)-relationFactLimit:]
+	}
+	return facts
+}
+
+func normalizeRelationSlice(sl RelationSlice, now time.Time) RelationSlice {
+	sl.Module = strings.TrimSpace(sl.Module)
+	sl.Instance = strings.TrimSpace(sl.Instance)
+	sl.Function = strings.TrimSpace(sl.Function)
+	if utf8.RuneCountInString(sl.Relation) > relationTextLimit {
+		sl.Relation = string([]rune(sl.Relation)[:relationTextLimit])
+	}
+	sl.Facts = normalizeRelationFacts(sl.Facts, now)
+	if sl.LastSeenAt == "" {
+		sl.LastSeenAt = now.Format(time.RFC3339)
+	}
+	if sl.UpdatedAt == "" {
+		sl.UpdatedAt = now.Format(time.RFC3339)
+	}
+	if sl.Revision < 0 {
+		sl.Revision = 0
+	}
+	return sl
+}
+
+func cloneRelationFacts(in []RelationFact) []RelationFact {
+	if len(in) == 0 {
+		return nil
+	}
+	return append([]RelationFact(nil), in...)
+}
+
 func normalizeRelationCard(card RelationCard, now time.Time) (RelationCard, error) {
 	card.ID = strings.TrimSpace(card.ID)
 	card.Display = strings.TrimSpace(card.Display)
@@ -110,27 +233,29 @@ func normalizeRelationCard(card RelationCard, now time.Time) (RelationCard, erro
 	if utf8.RuneCountInString(card.Relation) > relationTextLimit {
 		card.Relation = string([]rune(card.Relation)[:relationTextLimit])
 	}
-	seen := map[string]bool{}
-	facts := make([]RelationFact, 0, len(card.Facts))
-	for _, f := range card.Facts {
-		f.Key = strings.TrimSpace(f.Key)
-		if f.Key == "" {
-			continue
+	card.Facts = normalizeRelationFacts(card.Facts, now)
+	if len(card.Slices) > 0 {
+		for i := range card.Slices {
+			card.Slices[i] = normalizeRelationSlice(card.Slices[i], now)
 		}
-		key := f.Key + "\x00" + f.Source
-		if seen[key] {
-			continue
+		// 只给位置片、没给卡片级字段时，用本地片（或首片）补齐旧字段，保证旧读取方不空。
+		fill := card.Slices[0]
+		if sl, ok := card.localSlice(); ok {
+			fill = sl
 		}
-		seen[key] = true
-		if f.At == "" {
-			f.At = now.Format(time.RFC3339)
+		if card.Relation == "" {
+			card.Relation = fill.Relation
 		}
-		facts = append(facts, f)
+		if card.Feel == "" {
+			card.Feel = fill.Feel
+		}
+		if len(card.Facts) == 0 {
+			card.Facts = cloneRelationFacts(fill.Facts)
+		}
+		if card.LastSeenAt == "" {
+			card.LastSeenAt = fill.LastSeenAt
+		}
 	}
-	if len(facts) > relationFactLimit {
-		facts = facts[len(facts)-relationFactLimit:]
-	}
-	card.Facts = facts
 	if card.LastSeenAt == "" {
 		card.LastSeenAt = now.Format(time.RFC3339)
 	}
@@ -139,6 +264,59 @@ func normalizeRelationCard(card RelationCard, now time.Time) (RelationCard, erro
 		card.Revision = 0
 	}
 	return card, nil
+}
+
+// deriveRelationSlices 把旧卡（无 slices）按 Origin 派生成位置片。
+// 旧 Origin 只有 module+instance（没有 function）；没有可用 Origin 时归到「旧数据」一片。
+// 旧卡内容复制到每一片，保证不丢数据。
+func deriveRelationSlices(card RelationCard) []RelationSlice {
+	base := RelationSlice{
+		Relation:   card.Relation,
+		Feel:       card.Feel,
+		Facts:      cloneRelationFacts(card.Facts),
+		LastSeenAt: card.LastSeenAt,
+		UpdatedAt:  card.UpdatedAt,
+		Revision:   card.Revision,
+	}
+	out := make([]RelationSlice, 0, len(card.Origin))
+	seen := map[string]bool{}
+	for _, o := range card.Origin {
+		module := strings.TrimSpace(o.Module)
+		instance := strings.TrimSpace(o.Instance)
+		if module == "" && instance == "" {
+			continue // 旧种子里的 {source,hubId} 之类无效 origin
+		}
+		// 旧卡里本地对话的 origin 可能写成 BAB+对话 / BAB+chat；统一归到本地对话位置片，
+		// 这样新观察器写入的 [BAB][对话] 片会与旧派生片合并，而不是出现两片同名位置。
+		if module == relationLocalModule && (instance == relationLocalFunction || instance == relationLocalInstance || instance == "local") {
+			module, instance = relationLocalModule, relationLocalInstance
+		}
+		sl := base
+		sl.Module = module
+		sl.Instance = instance
+		if module == relationLocalModule && instance == relationLocalInstance {
+			sl.Function = relationLocalFunction
+		}
+		sl.Facts = cloneRelationFacts(base.Facts)
+		key := sl.PositionKey()
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, sl)
+	}
+	if len(out) == 0 {
+		out = append(out, base)
+	}
+	return out
+}
+
+// ensureRelationSlices 保证卡片至少有一片；旧卡按 Origin 派生，不改写原字段。
+func ensureRelationSlices(card *RelationCard) {
+	if card == nil || len(card.Slices) > 0 {
+		return
+	}
+	card.Slices = deriveRelationSlices(*card)
 }
 
 // RelationCards 返回某智能体的全部对象卡，按最近更新倒序。
@@ -167,16 +345,64 @@ func (s *Store) RelationCard(slug, id string) (RelationCard, bool, error) {
 	return RelationCard{}, false, nil
 }
 
-// UpsertRelationCard 合并一张卡：facts 去重追加；locked 卡不改 relation；revision 自增。
+// mergeRelationSlices 把 incoming 的片合并进 old 的片：按位置键对齐；同片 facts 追加去重、
+// relation/feel 以新非空值为准；未出现的旧片原样保留。
+func mergeRelationSlices(old []RelationSlice, incoming []RelationSlice, now time.Time) []RelationSlice {
+	out := make([]RelationSlice, 0, len(old)+len(incoming))
+	out = append(out, old...)
+	for _, inc := range incoming {
+		inc = normalizeRelationSlice(inc, now)
+		idx := -1
+		for i := range out {
+			if out[i].PositionKey() == inc.PositionKey() {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			if inc.Revision <= 0 {
+				inc.Revision = 1
+			}
+			out = append(out, inc)
+			continue
+		}
+		cur := out[idx]
+		merged := cur
+		if inc.Relation != "" {
+			merged.Relation = inc.Relation
+		}
+		if inc.Feel != "" {
+			merged.Feel = inc.Feel
+		}
+		merged.Facts = normalizeRelationFacts(append(cloneRelationFacts(cur.Facts), inc.Facts...), now)
+		merged.LastSeenAt = pickLater(cur.LastSeenAt, inc.LastSeenAt)
+		merged.UpdatedAt = now.Format(time.RFC3339)
+		merged.Revision = cur.Revision + 1
+		if merged.Revision <= 0 {
+			merged.Revision = 1
+		}
+		out[idx] = merged
+	}
+	return out
+}
+
+// UpsertRelationCard 合并一张卡：旧字段与位置片一起合并。
+// - 旧字段：facts 去重追加；locked 卡不改 relation；revision 自增（兼容旧读取方/旧测试）。
+// - 位置片：按 (module,instance,function) 定位；同片合并 facts/relation/feel/lastSeen；旧片保留。
 func (s *Store) UpsertRelationCard(slug string, in RelationCard) (RelationCard, error) {
 	if strings.TrimSpace(slug) == "" {
 		return RelationCard{}, errors.New("智能体为空")
 	}
+	relationWriteMu.Lock()
+	defer relationWriteMu.Unlock()
 	now := time.Now()
 	card, err := normalizeRelationCard(in, now)
 	if err != nil {
 		return RelationCard{}, err
 	}
+	inputSlices := append([]RelationSlice(nil), card.Slices...)
+	inputFacts := cloneRelationFacts(card.Facts)
+	inputRelation, inputFeel := card.Relation, card.Feel
 	file, err := s.loadRelationFile(slug)
 	if err != nil {
 		return RelationCard{}, err
@@ -190,6 +416,7 @@ func (s *Store) UpsertRelationCard(slug string, in RelationCard) (RelationCard, 
 	}
 	if idx >= 0 {
 		old := file.Objects[idx]
+		ensureRelationSlices(&old)
 		if old.Locked {
 			card.Relation = old.Relation
 		}
@@ -199,11 +426,33 @@ func (s *Store) UpsertRelationCard(slug string, in RelationCard) (RelationCard, 
 		if card.Feel == "" && old.Feel != "" {
 			card.Feel = old.Feel
 		}
-		card.Facts = append(old.Facts, card.Facts...)
+		card.Facts = append(cloneRelationFacts(old.Facts), card.Facts...)
 		card.Locked = old.Locked || card.Locked
-		card.Revision = old.Revision + 1
 		card.LastSeenAt = pickLater(old.LastSeenAt, card.LastSeenAt)
-		// 合并后重新去重/裁剪
+
+		incoming := inputSlices
+		if len(incoming) == 0 {
+			// 旧调用方只给卡片级字段：把这次更新落到该卡现有的本地片/首片，
+			// 避免「旧字段更新了、位置片还是旧值」。
+			target := RelationSlice{}
+			if sl, ok := old.localSlice(); ok {
+				target = sl
+			} else if len(old.Slices) > 0 {
+				target = old.Slices[0]
+			}
+			incoming = []RelationSlice{{
+				Module: target.Module, Instance: target.Instance, Function: target.Function,
+				Relation: inputRelation, Feel: inputFeel, Facts: inputFacts,
+				LastSeenAt: card.LastSeenAt,
+			}}
+		}
+		if old.Locked {
+			for i := range incoming {
+				incoming[i].Relation = ""
+			}
+		}
+		card.Slices = mergeRelationSlices(old.Slices, incoming, now)
+		// 合并后重新去重/裁剪；revision 保持旧+1。
 		card, err = normalizeRelationCard(card, now)
 		if err != nil {
 			return RelationCard{}, err
@@ -212,6 +461,14 @@ func (s *Store) UpsertRelationCard(slug string, in RelationCard) (RelationCard, 
 		file.Objects[idx] = card
 	} else {
 		card.Revision = 1
+		if len(card.Slices) == 0 {
+			card.Slices = deriveRelationSlices(card)
+		}
+		for i := range card.Slices {
+			if card.Slices[i].Revision <= 0 {
+				card.Slices[i].Revision = 1
+			}
+		}
 		file.Objects = append(file.Objects, card)
 	}
 	file.Version = relationFileVersion
@@ -223,6 +480,8 @@ func (s *Store) UpsertRelationCard(slug string, in RelationCard) (RelationCard, 
 
 // DeleteRelationCard 删一张卡。
 func (s *Store) DeleteRelationCard(slug, id string) error {
+	relationWriteMu.Lock()
+	defer relationWriteMu.Unlock()
 	file, err := s.loadRelationFile(slug)
 	if err != nil {
 		return err
@@ -251,6 +510,10 @@ func (s *Store) loadRelationFile(slug string) (*relationFile, error) {
 	}
 	if err := json.Unmarshal(raw, file); err != nil {
 		return nil, fmt.Errorf("关系卡读取失败：%w", err)
+	}
+	// 旧 v1 卡没有 slices：读时按 Origin 派生（不写盘），保证页面/查询/提示词立即能看到位置片。
+	for i := range file.Objects {
+		ensureRelationSlices(&file.Objects[i])
 	}
 	return file, nil
 }

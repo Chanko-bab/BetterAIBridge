@@ -11,6 +11,7 @@ import (
 
 // 关系网的小模型观察器（R3）：把回合里发生的事攒起来，一次小模型调用
 // 同时产出「对象卡增量」和「当天日记」。失败整批丢弃，不写半成品。
+// 本地 [对话] 只有用户对象：写入落在 [BAB][对话] 位置片，并保留旧卡片级字段。
 // 红线：只有启动器跑它；模组没有入口。
 
 const (
@@ -142,11 +143,27 @@ func (k *Kernel) flushRelationBatch(ctx context.Context, cfg KernelConfig, batch
 		k.noteRelationObserverError(err)
 		return
 	}
+	nowStr := now.Format(time.RFC3339)
 	for _, c := range payload.Cards {
-		if strings.TrimSpace(c.ID) == "" {
+		id := strings.TrimSpace(c.ID)
+		if id == "" {
 			continue
 		}
-		card := RelationCard{ID: c.ID, Display: c.Display, Kind: relationKindOf(c.ID), Relation: c.Relation, Feel: c.Feel, Facts: c.Facts, LastSeenAt: now.Format(time.RFC3339)}
+		// 本地 [对话] 只有用户对象：位置固定 [BAB][对话]；模型给出别的 id 不写。
+		if id != "user:owner" {
+			continue
+		}
+		display := strings.TrimSpace(c.Display)
+		if nick := strings.TrimSpace(k.agent.UserNickname); nick != "" {
+			display = nick
+		}
+		if display == "" {
+			display = "对方"
+		}
+		slice := localDialogueSlice()
+		slice.Relation, slice.Feel, slice.Facts, slice.LastSeenAt = c.Relation, c.Feel, c.Facts, nowStr
+		// 旧字段照旧写（RelationLayer/旧读取方兼容），位置片同时写。
+		card := RelationCard{ID: id, Display: display, Kind: relationKindOf(id), Relation: c.Relation, Feel: c.Feel, Facts: c.Facts, LastSeenAt: nowStr, Slices: []RelationSlice{slice}}
 		if _, err := st.UpsertRelationCard(k.slug, card); err != nil {
 			k.noteRelationObserverError(err)
 		}

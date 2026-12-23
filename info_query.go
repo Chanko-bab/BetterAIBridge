@@ -177,6 +177,14 @@ func (k *Kernel) dispatchQueryWindow(msg WindowMessage, now time.Time) (WindowDi
 	if err != nil {
 		return res, err
 	}
+	// 两步查询的自然问法：分类器判不了时，若文本精确命中某对象（或「查一下X」这类），
+	// 按对象详情处理；不命中不抢其它查询类型。
+	if qi.Kind == "unknown" {
+		if target, _, ok := (&Store{Root: k.dataRoot}).ResolveRelationQuestion(k.slug, qi.Question); ok {
+			qi.Kind = "object"
+			qi.Target = target
+		}
+	}
 	reqID, ok := k.recordAgentOutbound(HubEvent{
 		Function: FuncTool, Text: qi.Question,
 		Intent: IntentReply, Knowledge: KnowledgeInteroception, Importance: 1,
@@ -369,7 +377,43 @@ func classifyQueryQuestion(content string) queryIntent {
 	if strings.Contains(q, "对象") && queryListCue(q) {
 		return queryIntent{Kind: "objects"}
 	}
+	// 关系网两步查询的自然问法（先名单，再详情）。
+	if relationListQuestion(q) {
+		return queryIntent{Kind: "objects"}
+	}
+	if target, ok := relationDetailQuestion(q); ok {
+		return queryIntent{Kind: "object", Target: target}
+	}
 	return queryIntent{Kind: "unknown"}
+}
+
+// relationListQuestion 识别「我认识谁 / 我认识哪些人 / 对象名单」这类第一步问法。
+func relationListQuestion(q string) bool {
+	q = strings.TrimSpace(q)
+	if !strings.Contains(q, "认识") && !strings.Contains(q, "对象名单") {
+		return false
+	}
+	for _, cue := range []string{"哪些", "谁", "名单", "列表", "所有", "全部", "都有"} {
+		if strings.Contains(q, cue) {
+			return true
+		}
+	}
+	return false
+}
+
+// relationDetailQuestion 识别「我对X的了解」这类第二步问法（X 是否命中对象由执行层判断）。
+func relationDetailQuestion(q string) (string, bool) {
+	q = strings.TrimSpace(q)
+	if !strings.HasPrefix(q, "我对") {
+		return "", false
+	}
+	rest := strings.TrimSpace(strings.TrimPrefix(q, "我对"))
+	rest = strings.TrimSpace(strings.TrimSuffix(rest, "的了解"))
+	rest = strings.Trim(rest, " \t「」『』\"'“”‘’")
+	if rest == "" {
+		return "", false
+	}
+	return rest, true
 }
 
 func (k *Kernel) executeQueryIntent(qi queryIntent) queryOutcome {

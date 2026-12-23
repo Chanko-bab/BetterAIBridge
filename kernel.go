@@ -640,7 +640,7 @@ func (k *Kernel) chatInWindow(ctx context.Context, target chatWindowTarget, text
 	// BodyContext 只保留给状态快照/调试，不再单独注入第二份身体层。
 	bodyContext := ""
 	// 关系网只注入当前回复对象这一层；没有卡就是空串，整层丢弃。
-	objectLayer := (&Store{Root: k.dataRoot}).RelationLayer(k.slug, "user:owner", agent.UserNickname)
+	objectLayer := k.residentUserRelationLayer(agent)
 	prompt := BuildPromptWithObjectAndBody(agent, persona, "", mood, "", "", "", hints, live, summary, "", metAt, timeExtra, "", objectLayer, bodyContext, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
@@ -1508,12 +1508,23 @@ func (k *Kernel) PromptPreview() Prompt {
 	if k.memTimeline != nil {
 		summary = k.memTimeline.PromptBlock(now)
 	}
-	p := BuildPromptWithMemoryLayers(agent, persona, "", mood, "", "", "", nil, live, summary, "", k.metAtTime(), nil, now)
+	// 本地用户关系常驻：预览也带 user:owner 的位置片（[BAB][对话]），与真实回合一致。
+	objectLayer := k.residentUserRelationLayer(agent)
+	p := BuildPromptWithObjectAndBody(agent, persona, "", mood, "", "", "", nil, live, summary, "", k.metAtTime(), nil, "", objectLayer, "", now)
 	// 预览 pending 的 [场景] 条件但不消费；Chat 成功送达模型后才消费。
 	sceneCondition, _ := k.peekSceneCondition()
 	k.applySceneConditionToPrompt(&p, sceneCondition)
 	k.applyBodyConditionToPrompt(&p)
 	return p
+}
+
+// residentUserRelationLayer 是「本地用户关系常驻」的唯一取法：user:owner 的 [BAB][对话]
+// 位置片（旧卡无片时退回卡片旧字段），没有卡返回空串。
+// 已接：本地聊天 / 模块用户窗口（chatInWindow）、模块回复（handleModuleReply）、PromptPreview。
+// runTriggeredTurn（triggers.go）与主动发言（proactive.go）若也要“始终在”，
+// 调用本函数 + objectBlock 即可（本轮不在写作用域）。
+func (k *Kernel) residentUserRelationLayer(agent Agent) string {
+	return (&Store{Root: k.dataRoot}).RelationLayer(k.slug, "user:owner", agent.UserNickname)
 }
 
 // liveContext chooses the information-hub view for this turn. Once any
@@ -1825,6 +1836,10 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 		if contextText, n := k.info.ContextText(agent); n > 0 && strings.TrimSpace(contextText) != "" {
 			system += "\n\n# 你的感知\n" + contextText
 		}
+	}
+	// 本地用户关系常驻：模块回复回合也带 user:owner 的位置片（不替代模块位置的对象层）。
+	if objectLayer := k.residentUserRelationLayer(agent); objectLayer != "" {
+		system += "\n\n" + objectBlock(objectLayer)
 	}
 	system += k.replyRosterBlock(now, turn)
 

@@ -1554,6 +1554,277 @@ export class FolderEntry {
     }
 }
 
+/**
+ * FolderV2Entry 是列表/搜索结果里的一行。
+ */
+export class FolderV2Entry {
+    "name": string;
+
+    /**
+     * 相对 files/ 根，"/" 分隔；根下即 "文档/2026/x.txt"
+     */
+    "path": string;
+    "dir": boolean;
+    "size": number;
+    "updatedAt": string;
+
+    /**
+     * folder/image/video/audio/archive/installer/document/other
+     */
+    "kind": string;
+    "childCount"?: number;
+
+    /** Creates a new FolderV2Entry instance. */
+    constructor($$source: Partial<FolderV2Entry> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("dir" in $$source)) {
+            this["dir"] = false;
+        }
+        if (!("size" in $$source)) {
+            this["size"] = 0;
+        }
+        if (!("updatedAt" in $$source)) {
+            this["updatedAt"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FolderV2Entry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FolderV2Entry {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FolderV2Entry($$parsedSource as Partial<FolderV2Entry>);
+    }
+}
+
+/**
+ * FolderV2ImportResult 是上传/导入的结果：逐项成功/被拒，不因一个文件失败整批作废。
+ */
+export class FolderV2ImportResult {
+    "added": FolderV2Entry[];
+    "rejected": FolderV2Reject[];
+
+    /** Creates a new FolderV2ImportResult instance. */
+    constructor($$source: Partial<FolderV2ImportResult> = {}) {
+        if (!("added" in $$source)) {
+            this["added"] = [];
+        }
+        if (!("rejected" in $$source)) {
+            this["rejected"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FolderV2ImportResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FolderV2ImportResult {
+        const $$createField0_0 = $$createType23;
+        const $$createField1_0 = $$createType25;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("added" in $$parsedSource) {
+            $$parsedSource["added"] = $$createField0_0($$parsedSource["added"]);
+        }
+        if ("rejected" in $$parsedSource) {
+            $$parsedSource["rejected"] = $$createField1_0($$parsedSource["rejected"]);
+        }
+        return new FolderV2ImportResult($$parsedSource as Partial<FolderV2ImportResult>);
+    }
+}
+
+/**
+ * FolderV2Listing 是一次目录浏览的结果。
+ */
+export class FolderV2Listing {
+    "path": string;
+    "entries": FolderV2Entry[];
+    "trashCount": number;
+
+    /** Creates a new FolderV2Listing instance. */
+    constructor($$source: Partial<FolderV2Listing> = {}) {
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("entries" in $$source)) {
+            this["entries"] = [];
+        }
+        if (!("trashCount" in $$source)) {
+            this["trashCount"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FolderV2Listing instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FolderV2Listing {
+        const $$createField1_0 = $$createType23;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("entries" in $$parsedSource) {
+            $$parsedSource["entries"] = $$createField1_0($$parsedSource["entries"]);
+        }
+        return new FolderV2Listing($$parsedSource as Partial<FolderV2Listing>);
+    }
+}
+
+/**
+ * FolderV2Preview 是文件预览：Mode=image（DataURL）| text（Text）| none（仅信息+Note）。
+ */
+export class FolderV2Preview {
+    "path": string;
+    "name": string;
+    "size": number;
+    "updatedAt": string;
+    "mode": string;
+    "dataUrl"?: string;
+    "text"?: string;
+    "truncated"?: boolean;
+    "note"?: string;
+
+    /** Creates a new FolderV2Preview instance. */
+    constructor($$source: Partial<FolderV2Preview> = {}) {
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("size" in $$source)) {
+            this["size"] = 0;
+        }
+        if (!("updatedAt" in $$source)) {
+            this["updatedAt"] = "";
+        }
+        if (!("mode" in $$source)) {
+            this["mode"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FolderV2Preview instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FolderV2Preview {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FolderV2Preview($$parsedSource as Partial<FolderV2Preview>);
+    }
+}
+
+export class FolderV2Reject {
+    "name": string;
+    "reason": string;
+
+    /** Creates a new FolderV2Reject instance. */
+    constructor($$source: Partial<FolderV2Reject> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FolderV2Reject instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FolderV2Reject {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FolderV2Reject($$parsedSource as Partial<FolderV2Reject>);
+    }
+}
+
+export class FolderV2SearchResult {
+    "hits": FolderV2Entry[];
+    "truncated": boolean;
+
+    /** Creates a new FolderV2SearchResult instance. */
+    constructor($$source: Partial<FolderV2SearchResult> = {}) {
+        if (!("hits" in $$source)) {
+            this["hits"] = [];
+        }
+        if (!("truncated" in $$source)) {
+            this["truncated"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FolderV2SearchResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FolderV2SearchResult {
+        const $$createField0_0 = $$createType23;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("hits" in $$parsedSource) {
+            $$parsedSource["hits"] = $$createField0_0($$parsedSource["hits"]);
+        }
+        return new FolderV2SearchResult($$parsedSource as Partial<FolderV2SearchResult>);
+    }
+}
+
+/**
+ * FolderV2TrashEntry 是回收站里的一项（也作为 meta.json 的落盘结构）。
+ */
+export class FolderV2TrashEntry {
+    "id": string;
+    "name": string;
+    "originalPath": string;
+    "isDir": boolean;
+    "size": number;
+    "fileCount": number;
+    "deletedAt": string;
+
+    /** Creates a new FolderV2TrashEntry instance. */
+    constructor($$source: Partial<FolderV2TrashEntry> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("originalPath" in $$source)) {
+            this["originalPath"] = "";
+        }
+        if (!("isDir" in $$source)) {
+            this["isDir"] = false;
+        }
+        if (!("size" in $$source)) {
+            this["size"] = 0;
+        }
+        if (!("fileCount" in $$source)) {
+            this["fileCount"] = 0;
+        }
+        if (!("deletedAt" in $$source)) {
+            this["deletedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FolderV2TrashEntry instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FolderV2TrashEntry {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FolderV2TrashEntry($$parsedSource as Partial<FolderV2TrashEntry>);
+    }
+}
+
 export class FrameworkBinding {
     "shape"?: string;
 
@@ -2170,8 +2441,8 @@ export class ImportReport {
      */
     static createFrom($$source: any = {}): ImportReport {
         const $$createField13_0 = $$createType0;
-        const $$createField14_0 = $$createType22;
-        const $$createField15_0 = $$createType22;
+        const $$createField14_0 = $$createType26;
+        const $$createField15_0 = $$createType26;
         const $$createField16_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("missing" in $$parsedSource) {
@@ -2214,9 +2485,9 @@ export class ImportResult {
      * Creates a new ImportResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ImportResult {
-        const $$createField0_0 = $$createType23;
-        const $$createField1_0 = $$createType24;
-        const $$createField2_0 = $$createType26;
+        const $$createField0_0 = $$createType27;
+        const $$createField1_0 = $$createType28;
+        const $$createField2_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("agent" in $$parsedSource) {
             $$parsedSource["agent"] = $$createField0_0($$parsedSource["agent"]);
@@ -2228,6 +2499,109 @@ export class ImportResult {
             $$parsedSource["personaCorrection"] = $$createField2_0($$parsedSource["personaCorrection"]);
         }
         return new ImportResult($$parsedSource as Partial<ImportResult>);
+    }
+}
+
+/**
+ * ImportantMemorySnapshot 是页面打开时的一份只读事实快照。
+ */
+export class ImportantMemorySnapshot {
+    /**
+     * 本地时间 YYYY-MM-DD HH:MM
+     */
+    "readAt": string;
+    "total": number;
+    "items": ImportantMemoryView[];
+
+    /** Creates a new ImportantMemorySnapshot instance. */
+    constructor($$source: Partial<ImportantMemorySnapshot> = {}) {
+        if (!("readAt" in $$source)) {
+            this["readAt"] = "";
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ImportantMemorySnapshot instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ImportantMemorySnapshot {
+        const $$createField2_0 = $$createType32;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField2_0($$parsedSource["items"]);
+        }
+        return new ImportantMemorySnapshot($$parsedSource as Partial<ImportantMemorySnapshot>);
+    }
+}
+
+/**
+ * ImportantMemoryView 是快照里的一条事实：页面只展示这些字段。
+ */
+export class ImportantMemoryView {
+    "id": string;
+
+    /**
+     * 记为重要记忆的时刻（不是事件发生时间）
+     */
+    "at": string;
+    "title"?: string;
+    "text": string;
+
+    /**
+     * 3..5
+     */
+    "importance": number;
+    "objects"?: string[];
+
+    /**
+     * 与 Objects 对齐；空 = 关系卡已不在
+     */
+    "objectNames"?: string[];
+
+    /**
+     * brain | legacy-diary
+     */
+    "origin"?: string;
+
+    /** Creates a new ImportantMemoryView instance. */
+    constructor($$source: Partial<ImportantMemoryView> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "";
+        }
+        if (!("text" in $$source)) {
+            this["text"] = "";
+        }
+        if (!("importance" in $$source)) {
+            this["importance"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ImportantMemoryView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ImportantMemoryView {
+        const $$createField5_0 = $$createType0;
+        const $$createField6_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("objects" in $$parsedSource) {
+            $$parsedSource["objects"] = $$createField5_0($$parsedSource["objects"]);
+        }
+        if ("objectNames" in $$parsedSource) {
+            $$parsedSource["objectNames"] = $$createField6_0($$parsedSource["objectNames"]);
+        }
+        return new ImportantMemoryView($$parsedSource as Partial<ImportantMemoryView>);
     }
 }
 
@@ -2318,7 +2692,7 @@ export class InfoGrayEntry {
      * Creates a new InfoGrayEntry instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoGrayEntry {
-        const $$createField0_0 = $$createType27;
+        const $$createField0_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("event" in $$parsedSource) {
             $$parsedSource["event"] = $$createField0_0($$parsedSource["event"]);
@@ -2355,7 +2729,7 @@ export class InfoLogBucket {
      * Creates a new InfoLogBucket instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoLogBucket {
-        const $$createField3_0 = $$createType29;
+        const $$createField3_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("modules" in $$parsedSource) {
             $$parsedSource["modules"] = $$createField3_0($$parsedSource["modules"]);
@@ -2393,7 +2767,7 @@ export class InfoLogFunction {
      * Creates a new InfoLogFunction instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoLogFunction {
-        const $$createField3_0 = $$createType31;
+        const $$createField3_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("entries" in $$parsedSource) {
             $$parsedSource["entries"] = $$createField3_0($$parsedSource["entries"]);
@@ -2426,7 +2800,7 @@ export class InfoLogModule {
      * Creates a new InfoLogModule instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoLogModule {
-        const $$createField2_0 = $$createType33;
+        const $$createField2_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("functions" in $$parsedSource) {
             $$parsedSource["functions"] = $$createField2_0($$parsedSource["functions"]);
@@ -2451,7 +2825,7 @@ export class InfoLogTree {
      * Creates a new InfoLogTree instance from a string or object.
      */
     static createFrom($$source: any = {}): InfoLogTree {
-        const $$createField0_0 = $$createType35;
+        const $$createField0_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("buckets" in $$parsedSource) {
             $$parsedSource["buckets"] = $$createField0_0($$parsedSource["buckets"]);
@@ -2578,7 +2952,7 @@ export class Live2DActionConfig {
      * Creates a new Live2DActionConfig instance from a string or object.
      */
     static createFrom($$source: any = {}): Live2DActionConfig {
-        const $$createField4_0 = $$createType37;
+        const $$createField4_0 = $$createType43;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
             $$parsedSource["items"] = $$createField4_0($$parsedSource["items"]);
@@ -3023,7 +3397,7 @@ export class ModuleCallResult {
      * Creates a new ModuleCallResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ModuleCallResult {
-        const $$createField3_0 = $$createType38;
+        const $$createField3_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("result" in $$parsedSource) {
             $$parsedSource["result"] = $$createField3_0($$parsedSource["result"]);
@@ -3069,11 +3443,11 @@ export class ModuleCheck {
      * Creates a new ModuleCheck instance from a string or object.
      */
     static createFrom($$source: any = {}): ModuleCheck {
-        const $$createField6_0 = $$createType40;
+        const $$createField6_0 = $$createType46;
         const $$createField7_0 = $$createType0;
-        const $$createField8_0 = $$createType42;
-        const $$createField9_0 = $$createType44;
-        const $$createField10_0 = $$createType46;
+        const $$createField8_0 = $$createType48;
+        const $$createField9_0 = $$createType50;
+        const $$createField10_0 = $$createType52;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issues" in $$parsedSource) {
             $$parsedSource["issues"] = $$createField6_0($$parsedSource["issues"]);
@@ -3241,7 +3615,7 @@ export class ModuleField {
      * Creates a new ModuleField instance from a string or object.
      */
     static createFrom($$source: any = {}): ModuleField {
-        const $$createField6_0 = $$createType48;
+        const $$createField6_0 = $$createType54;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField6_0($$parsedSource["options"]);
@@ -3276,14 +3650,14 @@ export class ModuleFramework {
      * Creates a new ModuleFramework instance from a string or object.
      */
     static createFrom($$source: any = {}): ModuleFramework {
-        const $$createField1_0 = $$createType49;
-        const $$createField2_0 = $$createType50;
-        const $$createField3_0 = $$createType51;
+        const $$createField1_0 = $$createType55;
+        const $$createField2_0 = $$createType56;
+        const $$createField3_0 = $$createType57;
         const $$createField5_0 = $$createType0;
-        const $$createField6_0 = $$createType52;
-        const $$createField7_0 = $$createType53;
-        const $$createField8_0 = $$createType54;
-        const $$createField9_0 = $$createType55;
+        const $$createField6_0 = $$createType58;
+        const $$createField7_0 = $$createType59;
+        const $$createField8_0 = $$createType60;
+        const $$createField9_0 = $$createType61;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("binding" in $$parsedSource) {
             $$parsedSource["binding"] = $$createField1_0($$parsedSource["binding"]);
@@ -3355,7 +3729,7 @@ export class ModuleFunction {
      */
     static createFrom($$source: any = {}): ModuleFunction {
         const $$createField5_0 = $$createType0;
-        const $$createField6_0 = $$createType57;
+        const $$createField6_0 = $$createType63;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("capabilities" in $$parsedSource) {
             $$parsedSource["capabilities"] = $$createField5_0($$parsedSource["capabilities"]);
@@ -3423,8 +3797,8 @@ export class ModuleFunctionView {
      * Creates a new ModuleFunctionView instance from a string or object.
      */
     static createFrom($$source: any = {}): ModuleFunctionView {
-        const $$createField10_0 = $$createType58;
-        const $$createField11_0 = $$createType59;
+        const $$createField10_0 = $$createType64;
+        const $$createField11_0 = $$createType65;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("permissions" in $$parsedSource) {
             $$parsedSource["permissions"] = $$createField10_0($$parsedSource["permissions"]);
@@ -3456,7 +3830,7 @@ export class ModuleFunctionsView {
      * Creates a new ModuleFunctionsView instance from a string or object.
      */
     static createFrom($$source: any = {}): ModuleFunctionsView {
-        const $$createField1_0 = $$createType61;
+        const $$createField1_0 = $$createType67;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("instances" in $$parsedSource) {
             $$parsedSource["instances"] = $$createField1_0($$parsedSource["instances"]);
@@ -3671,10 +4045,10 @@ export class ModuleMetricsView {
      * Creates a new ModuleMetricsView instance from a string or object.
      */
     static createFrom($$source: any = {}): ModuleMetricsView {
-        const $$createField26_0 = $$createType62;
-        const $$createField29_0 = $$createType62;
-        const $$createField32_0 = $$createType62;
-        const $$createField35_0 = $$createType62;
+        const $$createField26_0 = $$createType68;
+        const $$createField29_0 = $$createType68;
+        const $$createField32_0 = $$createType68;
+        const $$createField35_0 = $$createType68;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rejectByReason" in $$parsedSource) {
             $$parsedSource["rejectByReason"] = $$createField26_0($$parsedSource["rejectByReason"]);
@@ -3787,7 +4161,7 @@ export class ModuleRequires {
      */
     static createFrom($$source: any = {}): ModuleRequires {
         const $$createField2_0 = $$createType0;
-        const $$createField3_0 = $$createType63;
+        const $$createField3_0 = $$createType69;
         const $$createField4_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("executables" in $$parsedSource) {
@@ -3842,10 +4216,10 @@ export class ModuleSettingsView {
      * Creates a new ModuleSettingsView instance from a string or object.
      */
     static createFrom($$source: any = {}): ModuleSettingsView {
-        const $$createField2_0 = $$createType65;
-        const $$createField3_0 = $$createType38;
-        const $$createField5_0 = $$createType66;
-        const $$createField7_0 = $$createType67;
+        const $$createField2_0 = $$createType71;
+        const $$createField3_0 = $$createType44;
+        const $$createField5_0 = $$createType72;
+        const $$createField7_0 = $$createType73;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fields" in $$parsedSource) {
             $$parsedSource["fields"] = $$createField2_0($$parsedSource["fields"]);
@@ -4045,15 +4419,15 @@ export class ModuleView {
      * Creates a new ModuleView instance from a string or object.
      */
     static createFrom($$source: any = {}): ModuleView {
-        const $$createField10_0 = $$createType69;
-        const $$createField11_0 = $$createType71;
-        const $$createField12_0 = $$createType72;
-        const $$createField15_0 = $$createType74;
-        const $$createField16_0 = $$createType76;
-        const $$createField17_0 = $$createType77;
-        const $$createField18_0 = $$createType79;
-        const $$createField19_0 = $$createType81;
-        const $$createField20_0 = $$createType83;
+        const $$createField10_0 = $$createType75;
+        const $$createField11_0 = $$createType77;
+        const $$createField12_0 = $$createType78;
+        const $$createField15_0 = $$createType80;
+        const $$createField16_0 = $$createType82;
+        const $$createField17_0 = $$createType83;
+        const $$createField18_0 = $$createType85;
+        const $$createField19_0 = $$createType87;
+        const $$createField20_0 = $$createType89;
         const $$createField28_0 = $$createType0;
         const $$createField29_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
@@ -4125,7 +4499,7 @@ export class ModuleViewSlot {
 
 /**
  * NannyFact 是保姆栏的一行。
- * 
+ *
  * 保姆栏不是体检表：它只该出现「要用户动手的事」和「已经出问题的事」。
  * 正常状态一律不进来，空栏就是正常的表达。
  */
@@ -4261,7 +4635,7 @@ export class PersonaCorrectRequest {
      * Creates a new PersonaCorrectRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): PersonaCorrectRequest {
-        const $$createField1_0 = $$createType85;
+        const $$createField1_0 = $$createType91;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("changes" in $$parsedSource) {
             $$parsedSource["changes"] = $$createField1_0($$parsedSource["changes"]);
@@ -4343,7 +4717,7 @@ export class PersonaCorrection {
      * Creates a new PersonaCorrection instance from a string or object.
      */
     static createFrom($$source: any = {}): PersonaCorrection {
-        const $$createField10_0 = $$createType85;
+        const $$createField10_0 = $$createType91;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("changes" in $$parsedSource) {
             $$parsedSource["changes"] = $$createField10_0($$parsedSource["changes"]);
@@ -4417,7 +4791,7 @@ export class ProactiveActionResult {
      * Creates a new ProactiveActionResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ProactiveActionResult {
-        const $$createField3_0 = $$createType38;
+        const $$createField3_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("result" in $$parsedSource) {
             $$parsedSource["result"] = $$createField3_0($$parsedSource["result"]);
@@ -4534,7 +4908,7 @@ export class ProbeBatchReq {
      * Creates a new ProbeBatchReq instance from a string or object.
      */
     static createFrom($$source: any = {}): ProbeBatchReq {
-        const $$createField6_0 = $$createType87;
+        const $$createField6_0 = $$createType93;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField6_0($$parsedSource["files"]);
@@ -4588,6 +4962,7 @@ export class RelationCard {
     "display": string;
     "kind": string;
     "origin"?: RelationOrigin[];
+    "slices"?: RelationSlice[];
     "relation"?: string;
     "feel"?: string;
     "facts"?: RelationFact[];
@@ -4621,14 +4996,18 @@ export class RelationCard {
      * Creates a new RelationCard instance from a string or object.
      */
     static createFrom($$source: any = {}): RelationCard {
-        const $$createField3_0 = $$createType89;
-        const $$createField6_0 = $$createType91;
+        const $$createField3_0 = $$createType95;
+        const $$createField4_0 = $$createType97;
+        const $$createField7_0 = $$createType99;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("origin" in $$parsedSource) {
             $$parsedSource["origin"] = $$createField3_0($$parsedSource["origin"]);
         }
+        if ("slices" in $$parsedSource) {
+            $$parsedSource["slices"] = $$createField4_0($$parsedSource["slices"]);
+        }
         if ("facts" in $$parsedSource) {
-            $$parsedSource["facts"] = $$createField6_0($$parsedSource["facts"]);
+            $$parsedSource["facts"] = $$createField7_0($$parsedSource["facts"]);
         }
         return new RelationCard($$parsedSource as Partial<RelationCard>);
     }
@@ -4682,6 +5061,51 @@ export class RelationOrigin {
     static createFrom($$source: any = {}): RelationOrigin {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new RelationOrigin($$parsedSource as Partial<RelationOrigin>);
+    }
+}
+
+/**
+ * RelationSlice 是对象在某个 [模组][功能] 位置上的一片可更新数据。
+ * 同一对象在不同位置各有一片；对象身份（id/display/kind）仍在 RelationCard 上全局唯一。
+ */
+export class RelationSlice {
+    /**
+     * [模组] 槽
+     */
+    "module"?: string;
+
+    /**
+     * 实例/来源标识（本地对话为 chat）
+     */
+    "instance"?: string;
+
+    /**
+     * [功能] 槽
+     */
+    "function"?: string;
+    "relation"?: string;
+    "feel"?: string;
+    "facts"?: RelationFact[];
+    "lastSeenAt"?: string;
+    "updatedAt"?: string;
+    "revision"?: number;
+
+    /** Creates a new RelationSlice instance. */
+    constructor($$source: Partial<RelationSlice> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RelationSlice instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RelationSlice {
+        const $$createField5_0 = $$createType99;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField5_0($$parsedSource["facts"]);
+        }
+        return new RelationSlice($$parsedSource as Partial<RelationSlice>);
     }
 }
 
@@ -4778,7 +5202,7 @@ export class SceneState {
      * Creates a new SceneState instance from a string or object.
      */
     static createFrom($$source: any = {}): SceneState {
-        const $$createField1_0 = $$createType93;
+        const $$createField1_0 = $$createType101;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("segments" in $$parsedSource) {
             $$parsedSource["segments"] = $$createField1_0($$parsedSource["segments"]);
@@ -5026,10 +5450,10 @@ export class emotionDebug {
      * Creates a new emotionDebug instance from a string or object.
      */
     static createFrom($$source: any = {}): emotionDebug {
-        const $$createField0_0 = $$createType94;
-        const $$createField1_0 = $$createType96;
-        const $$createField5_0 = $$createType98;
-        const $$createField7_0 = $$createType38;
+        const $$createField0_0 = $$createType102;
+        const $$createField1_0 = $$createType104;
+        const $$createField5_0 = $$createType106;
+        const $$createField7_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("params" in $$parsedSource) {
             $$parsedSource["params"] = $$createField0_0($$parsedSource["params"]);
@@ -5136,7 +5560,7 @@ export class emotionDebugParams {
      */
     static createFrom($$source: any = {}): emotionDebugParams {
         const $$createField0_0 = $$createType17;
-        const $$createField1_0 = $$createType99;
+        const $$createField1_0 = $$createType107;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("halfLife" in $$parsedSource) {
             $$parsedSource["halfLife"] = $$createField0_0($$parsedSource["halfLife"]);
@@ -5249,81 +5673,89 @@ const $$createType18 = DriveValue.createFrom;
 const $$createType19 = $Create.Array($$createType18);
 const $$createType20 = ExpressionParam.createFrom;
 const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = $Create.Map($Create.Any, $Create.Any);
-const $$createType23 = AgentView.createFrom;
-const $$createType24 = ImportReport.createFrom;
-const $$createType25 = PersonaCorrection.createFrom;
-const $$createType26 = $Create.Nullable($$createType25);
-const $$createType27 = HubEvent.createFrom;
-const $$createType28 = InfoLogModule.createFrom;
-const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = InfoGrayEntry.createFrom;
-const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = InfoLogFunction.createFrom;
-const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = InfoLogBucket.createFrom;
+const $$createType22 = FolderV2Entry.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = FolderV2Reject.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = $Create.Map($Create.Any, $Create.Any);
+const $$createType27 = AgentView.createFrom;
+const $$createType28 = ImportReport.createFrom;
+const $$createType29 = PersonaCorrection.createFrom;
+const $$createType30 = $Create.Nullable($$createType29);
+const $$createType31 = ImportantMemoryView.createFrom;
+const $$createType32 = $Create.Array($$createType31);
+const $$createType33 = HubEvent.createFrom;
+const $$createType34 = InfoLogModule.createFrom;
 const $$createType35 = $Create.Array($$createType34);
-const $$createType36 = Live2DActionProb.createFrom;
+const $$createType36 = InfoGrayEntry.createFrom;
 const $$createType37 = $Create.Array($$createType36);
-const $$createType38 = $Create.Map($Create.Any, $Create.Any);
-const $$createType39 = BridgeIssue.createFrom;
-const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = ModuleRequirement.createFrom;
-const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = ModuleDepStatus.createFrom;
-const $$createType44 = $Create.Array($$createType43);
-const $$createType45 = GateConflict.createFrom;
+const $$createType38 = InfoLogFunction.createFrom;
+const $$createType39 = $Create.Array($$createType38);
+const $$createType40 = InfoLogBucket.createFrom;
+const $$createType41 = $Create.Array($$createType40);
+const $$createType42 = Live2DActionProb.createFrom;
+const $$createType43 = $Create.Array($$createType42);
+const $$createType44 = $Create.Map($Create.Any, $Create.Any);
+const $$createType45 = BridgeIssue.createFrom;
 const $$createType46 = $Create.Array($$createType45);
-const $$createType47 = ModuleOption.createFrom;
+const $$createType47 = ModuleRequirement.createFrom;
 const $$createType48 = $Create.Array($$createType47);
-const $$createType49 = FrameworkBinding.createFrom;
-const $$createType50 = FrameworkData.createFrom;
-const $$createType51 = FrameworkDelivery.createFrom;
-const $$createType52 = FrameworkMenu.createFrom;
-const $$createType53 = FrameworkPermissions.createFrom;
-const $$createType54 = FrameworkLifecycle.createFrom;
-const $$createType55 = FrameworkGates.createFrom;
-const $$createType56 = AggregatePolicy.createFrom;
-const $$createType57 = $Create.Nullable($$createType56);
-const $$createType58 = FunctionPermission.createFrom;
-const $$createType59 = ModuleFunction.createFrom;
-const $$createType60 = ModuleFunctionView.createFrom;
-const $$createType61 = $Create.Array($$createType60);
-const $$createType62 = $Create.Map($Create.Any, $Create.Any);
-const $$createType63 = $Create.Array($Create.Any);
-const $$createType64 = ModuleField.createFrom;
-const $$createType65 = $Create.Array($$createType64);
-const $$createType66 = $Create.Map($Create.Any, $Create.Any);
-const $$createType67 = $Create.Map($Create.Any, $Create.Any);
-const $$createType68 = ModuleRequires.createFrom;
-const $$createType69 = $Create.Nullable($$createType68);
-const $$createType70 = BridgeBlock.createFrom;
-const $$createType71 = $Create.Nullable($$createType70);
-const $$createType72 = ModuleAuthor.createFrom;
-const $$createType73 = PageSlot.createFrom;
-const $$createType74 = $Create.Array($$createType73);
-const $$createType75 = ModuleViewSlot.createFrom;
-const $$createType76 = $Create.Array($$createType75);
-const $$createType77 = $Create.Array($$createType59);
-const $$createType78 = ModuleFramework.createFrom;
-const $$createType79 = $Create.Nullable($$createType78);
-const $$createType80 = GateClaim.createFrom;
-const $$createType81 = $Create.Array($$createType80);
-const $$createType82 = ModuleDep.createFrom;
-const $$createType83 = $Create.Array($$createType82);
-const $$createType84 = PersonaFieldChange.createFrom;
-const $$createType85 = $Create.Array($$createType84);
-const $$createType86 = ProbeBatchFile.createFrom;
+const $$createType49 = ModuleDepStatus.createFrom;
+const $$createType50 = $Create.Array($$createType49);
+const $$createType51 = GateConflict.createFrom;
+const $$createType52 = $Create.Array($$createType51);
+const $$createType53 = ModuleOption.createFrom;
+const $$createType54 = $Create.Array($$createType53);
+const $$createType55 = FrameworkBinding.createFrom;
+const $$createType56 = FrameworkData.createFrom;
+const $$createType57 = FrameworkDelivery.createFrom;
+const $$createType58 = FrameworkMenu.createFrom;
+const $$createType59 = FrameworkPermissions.createFrom;
+const $$createType60 = FrameworkLifecycle.createFrom;
+const $$createType61 = FrameworkGates.createFrom;
+const $$createType62 = AggregatePolicy.createFrom;
+const $$createType63 = $Create.Nullable($$createType62);
+const $$createType64 = FunctionPermission.createFrom;
+const $$createType65 = ModuleFunction.createFrom;
+const $$createType66 = ModuleFunctionView.createFrom;
+const $$createType67 = $Create.Array($$createType66);
+const $$createType68 = $Create.Map($Create.Any, $Create.Any);
+const $$createType69 = $Create.Array($Create.Any);
+const $$createType70 = ModuleField.createFrom;
+const $$createType71 = $Create.Array($$createType70);
+const $$createType72 = $Create.Map($Create.Any, $Create.Any);
+const $$createType73 = $Create.Map($Create.Any, $Create.Any);
+const $$createType74 = ModuleRequires.createFrom;
+const $$createType75 = $Create.Nullable($$createType74);
+const $$createType76 = BridgeBlock.createFrom;
+const $$createType77 = $Create.Nullable($$createType76);
+const $$createType78 = ModuleAuthor.createFrom;
+const $$createType79 = PageSlot.createFrom;
+const $$createType80 = $Create.Array($$createType79);
+const $$createType81 = ModuleViewSlot.createFrom;
+const $$createType82 = $Create.Array($$createType81);
+const $$createType83 = $Create.Array($$createType65);
+const $$createType84 = ModuleFramework.createFrom;
+const $$createType85 = $Create.Nullable($$createType84);
+const $$createType86 = GateClaim.createFrom;
 const $$createType87 = $Create.Array($$createType86);
-const $$createType88 = RelationOrigin.createFrom;
+const $$createType88 = ModuleDep.createFrom;
 const $$createType89 = $Create.Array($$createType88);
-const $$createType90 = RelationFact.createFrom;
+const $$createType90 = PersonaFieldChange.createFrom;
 const $$createType91 = $Create.Array($$createType90);
-const $$createType92 = SceneSegment.createFrom;
+const $$createType92 = ProbeBatchFile.createFrom;
 const $$createType93 = $Create.Array($$createType92);
-const $$createType94 = emotionDebugParams.createFrom;
-const $$createType95 = emotionSample.createFrom;
-const $$createType96 = $Create.Array($$createType95);
-const $$createType97 = emotionMeter.createFrom;
-const $$createType98 = $Create.Array($$createType97);
-const $$createType99 = $Create.Array($Create.Any);
+const $$createType94 = RelationOrigin.createFrom;
+const $$createType95 = $Create.Array($$createType94);
+const $$createType96 = RelationSlice.createFrom;
+const $$createType97 = $Create.Array($$createType96);
+const $$createType98 = RelationFact.createFrom;
+const $$createType99 = $Create.Array($$createType98);
+const $$createType100 = SceneSegment.createFrom;
+const $$createType101 = $Create.Array($$createType100);
+const $$createType102 = emotionDebugParams.createFrom;
+const $$createType103 = emotionSample.createFrom;
+const $$createType104 = $Create.Array($$createType103);
+const $$createType105 = emotionMeter.createFrom;
+const $$createType106 = $Create.Array($$createType105);
+const $$createType107 = $Create.Array($Create.Any);

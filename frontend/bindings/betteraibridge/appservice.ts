@@ -515,11 +515,100 @@ export function FolderReveal(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * FolderV2Create 在 dir 下新建一个空文件夹；重名/固定名冲突即报错（不覆盖）。
+ */
+export function FolderV2Create(dir: string, name: string): $CancellablePromise<void> {
+    return $Call.ByID(3026059566, dir, name);
+}
+
+/**
+ * FolderV2Delete 把文件/整个文件夹移入回收站（不物理删除）；固定分类与根不能删。
+ */
+export function FolderV2Delete(rel: string): $CancellablePromise<void> {
+    return $Call.ByID(2478857093, rel);
+}
+
+/**
+ * FolderV2Import 让用户从电脑多选文件，复制进当前目录；逐项校验，重名自动 (2)，不覆盖。
+ * 目录、>256 MB、名字非法等放入 Rejected，不打断其余文件。
+ */
+export function FolderV2Import(dir: string): $CancellablePromise<$models.FolderV2ImportResult> {
+    return $Call.ByID(426874375, dir).then(($result: any) => {
+        return $$createType32($result);
+    });
+}
+
+/**
+ * FolderV2List 列出某个目录的直接子项；根 "" 会确保 8 个固定分类存在。
+ */
+export function FolderV2List(rel: string): $CancellablePromise<$models.FolderV2Listing> {
+    return $Call.ByID(1676910966, rel).then(($result: any) => {
+        return $$createType33($result);
+    });
+}
+
+/**
+ * FolderV2Move 把文件/文件夹移动到目标目录；目标重名自动 (2)；不能移进自身子目录。
+ */
+export function FolderV2Move(fromRel: string, toDir: string): $CancellablePromise<void> {
+    return $Call.ByID(1730386135, fromRel, toDir);
+}
+
+/**
+ * FolderV2Preview 返回图片/文本预览；其余类型返回元数据 + 说明（Mode=none），不假装看过。
+ */
+export function FolderV2Preview(rel: string): $CancellablePromise<$models.FolderV2Preview> {
+    return $Call.ByID(1434147510, rel).then(($result: any) => {
+        return $$createType34($result);
+    });
+}
+
+/**
+ * FolderV2Rename 重命名文件/文件夹；目标已存在返回明确冲突错误（不覆盖）。
+ */
+export function FolderV2Rename(rel: string, newName: string): $CancellablePromise<void> {
+    return $Call.ByID(1763635332, rel, newName);
+}
+
+/**
+ * FolderV2Search 在 dir（含子目录）下按名字子串搜索，不区分大小写；最多 200 条。
+ */
+export function FolderV2Search(dir: string, query: string): $CancellablePromise<$models.FolderV2SearchResult> {
+    return $Call.ByID(4014139442, dir, query).then(($result: any) => {
+        return $$createType35($result);
+    });
+}
+
+/**
+ * FolderV2TrashEmpty 永久清空回收站（只由用户显式触发，模型没有这个工具）。
+ */
+export function FolderV2TrashEmpty(): $CancellablePromise<void> {
+    return $Call.ByID(457142641);
+}
+
+/**
+ * FolderV2TrashList 列出回收站（给“最近删除”弹层）。
+ */
+export function FolderV2TrashList(): $CancellablePromise<$models.FolderV2TrashEntry[]> {
+    return $Call.ByID(595533704).then(($result: any) => {
+        return $$createType37($result);
+    });
+}
+
+/**
+ * FolderV2TrashRestore 把回收站条目还原到原路径；原路径已存在时自动加 (2)，不覆盖。
+ * 返回实际还原到的相对路径。
+ */
+export function FolderV2TrashRestore(id: string): $CancellablePromise<string> {
+    return $Call.ByID(2213264674, id);
+}
+
+/**
  * Gates 返回启动器门清单的视图；adopted 只用于模块页 badge 的“我是否采用”。
  */
 export function Gates(): $CancellablePromise<$models.GateView[]> {
     return $Call.ByID(240870754).then(($result: any) => {
-        return $$createType33($result);
+        return $$createType39($result);
     });
 }
 
@@ -540,7 +629,7 @@ export function GetAgentBySlug(slug: string): $CancellablePromise<$models.AgentV
  */
 export function GetBabStartup(): $CancellablePromise<$models.BabStartupStatus> {
     return $Call.ByID(2600807200).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType40($result);
     });
 }
 
@@ -558,13 +647,13 @@ export function GetCustomStyle(slug: string): $CancellablePromise<$models.Custom
  */
 export function GetLLMConfig(): $CancellablePromise<$models.LLMConfigView> {
     return $Call.ByID(3854013859).then(($result: any) => {
-        return $$createType35($result);
+        return $$createType41($result);
     });
 }
 
 export function HubEvents(limit: number): $CancellablePromise<{ [_ in string]?: any }[]> {
     return $Call.ByID(1689388712, limit).then(($result: any) => {
-        return $$createType36($result);
+        return $$createType42($result);
     });
 }
 
@@ -578,7 +667,7 @@ export function HubEvents(limit: number): $CancellablePromise<{ [_ in string]?: 
  */
 export function HubLog(limit: number, days: number): $CancellablePromise<{ [_ in string]?: any }[]> {
     return $Call.ByID(2890284621, limit, days).then(($result: any) => {
-        return $$createType36($result);
+        return $$createType42($result);
     });
 }
 
@@ -588,7 +677,7 @@ export function HubLog(limit: number, days: number): $CancellablePromise<{ [_ in
  */
 export function ImportArchive(path: string): $CancellablePromise<$models.ImportResult> {
     return $Call.ByID(4195976919, path).then(($result: any) => {
-        return $$createType37($result);
+        return $$createType43($result);
     });
 }
 
@@ -599,7 +688,7 @@ export function ImportArchive(path: string): $CancellablePromise<$models.ImportR
  */
 export function ImportArchiveWithDraft(path: string, patch: { [_ in string]?: string }): $CancellablePromise<$models.ImportResult> {
     return $Call.ByID(675736650, path, patch).then(($result: any) => {
-        return $$createType37($result);
+        return $$createType43($result);
     });
 }
 
@@ -609,7 +698,7 @@ export function ImportArchiveWithDraft(path: string, patch: { [_ in string]?: st
  */
 export function ImportLive2DFile(slug: string, zipPath: string): $CancellablePromise<$models.Live2DModelInfo> {
     return $Call.ByID(1255209205, slug, zipPath).then(($result: any) => {
-        return $$createType38($result);
+        return $$createType44($result);
     });
 }
 
@@ -633,12 +722,23 @@ export function ImportPackFolder(id: string, dir: string): $CancellablePromise<{
 }
 
 /**
+ * ImportantMemories 返回当前智能体重要记忆文件夹的只读快照：按时间（at）倒序；
+ * 只读，不提供任何写方法。旧 diary 的幂等迁入/兜底合并在 Store.ImportantMemories
+ * 内完成（按 id 去重、文件夹优先），这里不再写盘。
+ */
+export function ImportantMemories(): $CancellablePromise<$models.ImportantMemorySnapshot> {
+    return $Call.ByID(515032467).then(($result: any) => {
+        return $$createType45($result);
+    });
+}
+
+/**
  * InfoContextSettings lists the builtin functions' 信息统筹上下文 include/max
  * settings. Module functions are configured on their module pages, not here.
  */
 export function InfoContextSettings(): $CancellablePromise<$models.InfoContextSetting[]> {
     return $Call.ByID(2719955008).then(($result: any) => {
-        return $$createType40($result);
+        return $$createType47($result);
     });
 }
 
@@ -648,7 +748,7 @@ export function InfoContextSettings(): $CancellablePromise<$models.InfoContextSe
  */
 export function InfoGrayLog(): $CancellablePromise<$models.InfoGrayEntry[]> {
     return $Call.ByID(1401192077).then(($result: any) => {
-        return $$createType42($result);
+        return $$createType49($result);
     });
 }
 
@@ -657,7 +757,7 @@ export function InfoGrayLog(): $CancellablePromise<$models.InfoGrayEntry[]> {
  */
 export function InfoGrayTree(): $CancellablePromise<$models.InfoLogTree> {
     return $Call.ByID(2994995849).then(($result: any) => {
-        return $$createType43($result);
+        return $$createType50($result);
     });
 }
 
@@ -666,13 +766,13 @@ export function InfoGrayTree(): $CancellablePromise<$models.InfoLogTree> {
  */
 export function InspectArchivePath(path: string): $CancellablePromise<$models.ArchiveInfo> {
     return $Call.ByID(2745220971, path).then(($result: any) => {
-        return $$createType44($result);
+        return $$createType51($result);
     });
 }
 
 export function InstallModule(path: string): $CancellablePromise<$models.ModuleView> {
     return $Call.ByID(4203183729, path).then(($result: any) => {
-        return $$createType45($result);
+        return $$createType52($result);
     });
 }
 
@@ -681,7 +781,7 @@ export function InstallModule(path: string): $CancellablePromise<$models.ModuleV
  */
 export function InstallModuleDialog(): $CancellablePromise<$models.ModuleView> {
     return $Call.ByID(2609786325).then(($result: any) => {
-        return $$createType45($result);
+        return $$createType52($result);
     });
 }
 
@@ -690,7 +790,7 @@ export function InstallModuleDialog(): $CancellablePromise<$models.ModuleView> {
  */
 export function InstallModuleFile(path: string): $CancellablePromise<$models.ModuleView> {
     return $Call.ByID(3903775639, path).then(($result: any) => {
-        return $$createType45($result);
+        return $$createType52($result);
     });
 }
 
@@ -699,7 +799,7 @@ export function InstallModuleFile(path: string): $CancellablePromise<$models.Mod
  */
 export function InstallModuleFileWith(path: string, agent: string, members: string[]): $CancellablePromise<$models.ModuleView> {
     return $Call.ByID(3440252895, path, agent, members).then(($result: any) => {
-        return $$createType45($result);
+        return $$createType52($result);
     });
 }
 
@@ -740,13 +840,13 @@ export function LeaveModule(id: string): $CancellablePromise<void> {
 
 export function ListAgents(): $CancellablePromise<$models.AgentView[]> {
     return $Call.ByID(2029619840).then(($result: any) => {
-        return $$createType46($result);
+        return $$createType53($result);
     });
 }
 
 export function ListModules(): $CancellablePromise<$models.ModuleView[]> {
     return $Call.ByID(2289348595).then(($result: any) => {
-        return $$createType47($result);
+        return $$createType54($result);
     });
 }
 
@@ -755,7 +855,7 @@ export function ListModules(): $CancellablePromise<$models.ModuleView[]> {
  */
 export function Live2DActionConfig(slug: string): $CancellablePromise<$models.Live2DActionConfig> {
     return $Call.ByID(1961665050, slug).then(($result: any) => {
-        return $$createType48($result);
+        return $$createType55($result);
     });
 }
 
@@ -764,7 +864,7 @@ export function Live2DActionConfig(slug: string): $CancellablePromise<$models.Li
  */
 export function Live2DActions(slug: string): $CancellablePromise<$models.ActionSpec[]> {
     return $Call.ByID(462705549, slug).then(($result: any) => {
-        return $$createType50($result);
+        return $$createType57($result);
     });
 }
 
@@ -773,7 +873,7 @@ export function Live2DActions(slug: string): $CancellablePromise<$models.ActionS
  */
 export function Live2DExpressions(slug: string): $CancellablePromise<$models.ExpressionSpec[]> {
     return $Call.ByID(3635342709, slug).then(($result: any) => {
-        return $$createType52($result);
+        return $$createType59($result);
     });
 }
 
@@ -789,7 +889,7 @@ export function Live2DModelHash(slug: string): $CancellablePromise<string> {
  */
 export function Live2DStatus(slug: string): $CancellablePromise<$models.Live2DModelInfo> {
     return $Call.ByID(55160680, slug).then(($result: any) => {
-        return $$createType38($result);
+        return $$createType44($result);
     });
 }
 
@@ -798,7 +898,7 @@ export function Live2DStatus(slug: string): $CancellablePromise<$models.Live2DMo
  */
 export function Live2DView(slug: string): $CancellablePromise<$models.Live2DView> {
     return $Call.ByID(2070620503, slug).then(($result: any) => {
-        return $$createType53($result);
+        return $$createType60($result);
     });
 }
 
@@ -834,7 +934,7 @@ export function MemoryStats(): $CancellablePromise<{ [_ in string]?: any }> {
  */
 export function MetricsAlerts(): $CancellablePromise<$models.MetricAlert[]> {
     return $Call.ByID(1307018200).then(($result: any) => {
-        return $$createType55($result);
+        return $$createType62($result);
     });
 }
 
@@ -843,7 +943,7 @@ export function MetricsAlerts(): $CancellablePromise<$models.MetricAlert[]> {
  */
 export function MetricsHistory(id: string, days: number): $CancellablePromise<$models.MetricsDay[]> {
     return $Call.ByID(730478009, id, days).then(($result: any) => {
-        return $$createType57($result);
+        return $$createType64($result);
     });
 }
 
@@ -852,7 +952,7 @@ export function MetricsHistory(id: string, days: number): $CancellablePromise<$m
  */
 export function ModuleAudit(id: string, limit: number): $CancellablePromise<$models.ModuleAuditView> {
     return $Call.ByID(3098547409, id, limit).then(($result: any) => {
-        return $$createType58($result);
+        return $$createType65($result);
     });
 }
 
@@ -861,7 +961,7 @@ export function ModuleAudit(id: string, limit: number): $CancellablePromise<$mod
  */
 export function ModuleCall(id: string, verb: string, payload: { [_ in string]?: any }): $CancellablePromise<$models.ModuleCallResult> {
     return $Call.ByID(212995930, id, verb, payload).then(($result: any) => {
-        return $$createType59($result);
+        return $$createType66($result);
     });
 }
 
@@ -870,7 +970,7 @@ export function ModuleCall(id: string, verb: string, payload: { [_ in string]?: 
  */
 export function ModuleFunctions(id: string): $CancellablePromise<$models.ModuleFunctionsView> {
     return $Call.ByID(2583728955, id).then(($result: any) => {
-        return $$createType60($result);
+        return $$createType67($result);
     });
 }
 
@@ -879,13 +979,13 @@ export function ModuleFunctions(id: string): $CancellablePromise<$models.ModuleF
  */
 export function ModuleGates(id: string): $CancellablePromise<$models.GateView[]> {
     return $Call.ByID(3369261134, id).then(($result: any) => {
-        return $$createType33($result);
+        return $$createType39($result);
     });
 }
 
 export function ModuleGateway(): $CancellablePromise<$models.GatewayInfo> {
     return $Call.ByID(3082250632).then(($result: any) => {
-        return $$createType61($result);
+        return $$createType68($result);
     });
 }
 
@@ -894,7 +994,7 @@ export function ModuleGateway(): $CancellablePromise<$models.GatewayInfo> {
  */
 export function ModuleLog(id: string): $CancellablePromise<$models.ModuleLogView> {
     return $Call.ByID(817654396, id).then(($result: any) => {
-        return $$createType62($result);
+        return $$createType69($result);
     });
 }
 
@@ -903,7 +1003,7 @@ export function ModuleLog(id: string): $CancellablePromise<$models.ModuleLogView
  */
 export function ModuleMembers(id: string): $CancellablePromise<[$models.MemberInfo[], string]> {
     return $Call.ByID(1537880681, id).then(($result: any) => {
-        $result[0] = $$createType64($result[0]);
+        $result[0] = $$createType71($result[0]);
         return $result;
     });
 }
@@ -913,7 +1013,7 @@ export function ModuleMembers(id: string): $CancellablePromise<[$models.MemberIn
  */
 export function ModuleMetrics(id: string): $CancellablePromise<$models.ModuleMetricsView> {
     return $Call.ByID(1092562547, id).then(($result: any) => {
-        return $$createType65($result);
+        return $$createType72($result);
     });
 }
 
@@ -922,13 +1022,13 @@ export function ModuleMetrics(id: string): $CancellablePromise<$models.ModuleMet
  */
 export function ModuleMetricsAll(): $CancellablePromise<$models.ModuleMetricsView[]> {
     return $Call.ByID(3937719526).then(($result: any) => {
-        return $$createType66($result);
+        return $$createType73($result);
     });
 }
 
 export function ModulePageSlots(id: string): $CancellablePromise<$models.ModuleSlotView[]> {
     return $Call.ByID(3822740366, id).then(($result: any) => {
-        return $$createType67($result);
+        return $$createType74($result);
     });
 }
 
@@ -946,7 +1046,7 @@ export function ModulePresence(id: string): $CancellablePromise<string[]> {
  */
 export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSettingsView> {
     return $Call.ByID(2493773763, id).then(($result: any) => {
-        return $$createType68($result);
+        return $$createType75($result);
     });
 }
 
@@ -955,7 +1055,7 @@ export function ModuleSettings(id: string): $CancellablePromise<$models.ModuleSe
  */
 export function ModuleTest(id: string): $CancellablePromise<$models.ModuleCallResult[]> {
     return $Call.ByID(88721758, id).then(($result: any) => {
-        return $$createType69($result);
+        return $$createType76($result);
     });
 }
 
@@ -1094,7 +1194,7 @@ export function OpenURL(raw: string): $CancellablePromise<void> {
  */
 export function PackProgress(): $CancellablePromise<$models.PackProgress> {
     return $Call.ByID(3162282076).then(($result: any) => {
-        return $$createType70($result);
+        return $$createType77($result);
     });
 }
 
@@ -1103,7 +1203,7 @@ export function PackProgress(): $CancellablePromise<$models.PackProgress> {
  */
 export function Packs(): $CancellablePromise<{ [_ in string]?: any }[]> {
     return $Call.ByID(2042700048).then(($result: any) => {
-        return $$createType36($result);
+        return $$createType42($result);
     });
 }
 
@@ -1112,7 +1212,7 @@ export function Packs(): $CancellablePromise<{ [_ in string]?: any }[]> {
  */
 export function PickArchive(): $CancellablePromise<$models.ArchiveInfo | null> {
     return $Call.ByID(2417999843).then(($result: any) => {
-        return $$createType71($result);
+        return $$createType78($result);
     });
 }
 
@@ -1122,7 +1222,7 @@ export function PickArchive(): $CancellablePromise<$models.ArchiveInfo | null> {
  */
 export function PickChatFiles(): $CancellablePromise<$models.ChatFilePickResult> {
     return $Call.ByID(479114128).then(($result: any) => {
-        return $$createType72($result);
+        return $$createType79($result);
     });
 }
 
@@ -1222,7 +1322,7 @@ export function RegenerateCustomStyle(slug: string): $CancellablePromise<$models
  */
 export function RegisterModuleFunction(id: string, kind: string, local: string, name: string): $CancellablePromise<$models.FunctionInstance> {
     return $Call.ByID(2793934719, id, kind, local, name).then(($result: any) => {
-        return $$createType73($result);
+        return $$createType80($result);
     });
 }
 
@@ -1231,7 +1331,7 @@ export function RegisterModuleFunction(id: string, kind: string, local: string, 
  */
 export function RelationCards(): $CancellablePromise<$models.RelationCard[]> {
     return $Call.ByID(3914964425).then(($result: any) => {
-        return $$createType75($result);
+        return $$createType82($result);
     });
 }
 
@@ -1241,7 +1341,7 @@ export function RelationCards(): $CancellablePromise<$models.RelationCard[]> {
  */
 export function ReloadKernel(): $CancellablePromise<$models.LLMConfigView> {
     return $Call.ByID(4187482710).then(($result: any) => {
-        return $$createType35($result);
+        return $$createType41($result);
     });
 }
 
@@ -1250,7 +1350,7 @@ export function ReloadKernel(): $CancellablePromise<$models.LLMConfigView> {
  */
 export function RemoveLive2D(slug: string): $CancellablePromise<$models.Live2DModelInfo> {
     return $Call.ByID(1110619498, slug).then(($result: any) => {
-        return $$createType38($result);
+        return $$createType44($result);
     });
 }
 
@@ -1300,7 +1400,7 @@ export function ResetModuleFunction(id: string, instance: string): $CancellableP
  */
 export function RestartModule(id: string): $CancellablePromise<$models.ModuleView> {
     return $Call.ByID(201450821, id).then(($result: any) => {
-        return $$createType45($result);
+        return $$createType52($result);
     });
 }
 
@@ -1309,7 +1409,7 @@ export function RestartModule(id: string): $CancellablePromise<$models.ModuleVie
  */
 export function RunNannyWiring(dir: string): $CancellablePromise<$models.WiringReply> {
     return $Call.ByID(252795291, dir).then(($result: any) => {
-        return $$createType76($result);
+        return $$createType83($result);
     });
 }
 
@@ -1318,13 +1418,13 @@ export function RunNannyWiring(dir: string): $CancellablePromise<$models.WiringR
  */
 export function RunProactiveAction(id: string, instance: string, action: string, params: { [_ in string]?: any }): $CancellablePromise<$models.ProactiveActionResult> {
     return $Call.ByID(516685782, id, instance, action, params).then(($result: any) => {
-        return $$createType77($result);
+        return $$createType84($result);
     });
 }
 
 export function RuntimeInfo(): $CancellablePromise<$models.RuntimeInfo> {
     return $Call.ByID(1633320346).then(($result: any) => {
-        return $$createType78($result);
+        return $$createType85($result);
     });
 }
 
@@ -1344,7 +1444,7 @@ export function SaveBackground(dataURL: string, opacity: number): $CancellablePr
  */
 export function SaveLLMConfig(apiKey: string, baseURL: string, model: string, visionModel: string): $CancellablePromise<$models.LLMConfigView> {
     return $Call.ByID(160545752, apiKey, baseURL, model, visionModel).then(($result: any) => {
-        return $$createType35($result);
+        return $$createType41($result);
     });
 }
 
@@ -1357,7 +1457,7 @@ export function SaveLive2DActionConfig(slug: string, cfg: $models.Live2DActionCo
 
 export function SaveLive2DConfig(slug: string, cfg: $models.Live2DConfig): $CancellablePromise<$models.Live2DConfig> {
     return $Call.ByID(2647779369, slug, cfg).then(($result: any) => {
-        return $$createType79($result);
+        return $$createType86($result);
     });
 }
 
@@ -1380,7 +1480,7 @@ export function SaveLive2DWindowRect(x: number, y: number): $CancellablePromise<
  */
 export function SaveModuleSettings(id: string, values: { [_ in string]?: any }): $CancellablePromise<$models.ModuleSettingsView> {
     return $Call.ByID(3311553342, id, values).then(($result: any) => {
-        return $$createType68($result);
+        return $$createType75($result);
     });
 }
 
@@ -1390,7 +1490,7 @@ export function SaveModuleSettings(id: string, values: { [_ in string]?: any }):
  */
 export function SaveProbeBatch(req: $models.ProbeBatchReq): $CancellablePromise<$models.ProbeBatchInfo> {
     return $Call.ByID(521439877, req).then(($result: any) => {
-        return $$createType80($result);
+        return $$createType87($result);
     });
 }
 
@@ -1434,7 +1534,7 @@ export function SaveVoiceConfig(payload: { [_ in string]?: any }): $CancellableP
  */
 export function Scene(): $CancellablePromise<$models.SceneState> {
     return $Call.ByID(1809955962).then(($result: any) => {
-        return $$createType81($result);
+        return $$createType88($result);
     });
 }
 
@@ -1454,7 +1554,7 @@ export function SendChat(text: string): $CancellablePromise<$models.ChatReply> {
  */
 export function SendChatWithFiles(text: string, refs: string[]): $CancellablePromise<$models.ChatFileReply> {
     return $Call.ByID(1838586925, text, refs).then(($result: any) => {
-        return $$createType82($result);
+        return $$createType89($result);
     });
 }
 
@@ -1493,7 +1593,7 @@ export function SetAvatar(slug: string, dataURL: string): $CancellablePromise<$m
  */
 export function SetBabStartup(enabled: boolean): $CancellablePromise<$models.BabStartupStatus> {
     return $Call.ByID(4264135996, enabled).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType40($result);
     });
 }
 
@@ -1600,7 +1700,7 @@ export function SetReplying(active: boolean): $CancellablePromise<void> {
  */
 export function SetScene(slug: string, name: string): $CancellablePromise<$models.SceneState> {
     return $Call.ByID(1031368666, slug, name).then(($result: any) => {
-        return $$createType81($result);
+        return $$createType88($result);
     });
 }
 
@@ -1640,7 +1740,7 @@ export function StageBackgroundGallery(): $CancellablePromise<$models.Appearance
 
 export function StartModule(id: string): $CancellablePromise<$models.ModuleView> {
     return $Call.ByID(1494678990, id).then(($result: any) => {
-        return $$createType45($result);
+        return $$createType52($result);
     });
 }
 
@@ -1680,7 +1780,7 @@ export function TTSCacheStats(): $CancellablePromise<{ [_ in string]?: any }> {
  */
 export function TakePendingActions(slug: string): $CancellablePromise<$models.ActionSpec[]> {
     return $Call.ByID(283523267, slug).then(($result: any) => {
-        return $$createType50($result);
+        return $$createType57($result);
     });
 }
 
@@ -1729,7 +1829,7 @@ export function Uninstall(): $CancellablePromise<void> {
  */
 export function UninstallModule(id: string): $CancellablePromise<$models.ModuleUninstallResult> {
     return $Call.ByID(3456833364, id).then(($result: any) => {
-        return $$createType83($result);
+        return $$createType90($result);
     });
 }
 
@@ -1762,7 +1862,7 @@ export function UseStageBackground(name: string): $CancellablePromise<void> {
  */
 export function VisibleFunctions(slug: string): $CancellablePromise<$models.VisibleFunctionView[]> {
     return $Call.ByID(3613153861, slug).then(($result: any) => {
-        return $$createType85($result);
+        return $$createType92($result);
     });
 }
 
@@ -1833,57 +1933,64 @@ const $$createType28 = $models.DriveSnapshot.createFrom;
 const $$createType29 = $models.emotionDebug.createFrom;
 const $$createType30 = $models.FolderEntry.createFrom;
 const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = $models.GateView.createFrom;
-const $$createType33 = $Create.Array($$createType32);
-const $$createType34 = $models.BabStartupStatus.createFrom;
-const $$createType35 = $models.LLMConfigView.createFrom;
-const $$createType36 = $Create.Array($$createType4);
-const $$createType37 = $models.ImportResult.createFrom;
-const $$createType38 = $models.Live2DModelInfo.createFrom;
-const $$createType39 = $models.InfoContextSetting.createFrom;
-const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = $models.InfoGrayEntry.createFrom;
-const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = $models.InfoLogTree.createFrom;
-const $$createType44 = $models.ArchiveInfo.createFrom;
-const $$createType45 = $models.ModuleView.createFrom;
-const $$createType46 = $Create.Array($$createType14);
-const $$createType47 = $Create.Array($$createType45);
-const $$createType48 = $models.Live2DActionConfig.createFrom;
-const $$createType49 = $models.ActionSpec.createFrom;
-const $$createType50 = $Create.Array($$createType49);
-const $$createType51 = $models.ExpressionSpec.createFrom;
-const $$createType52 = $Create.Array($$createType51);
-const $$createType53 = $models.Live2DView.createFrom;
-const $$createType54 = $models.MetricAlert.createFrom;
-const $$createType55 = $Create.Array($$createType54);
-const $$createType56 = $models.MetricsDay.createFrom;
+const $$createType32 = $models.FolderV2ImportResult.createFrom;
+const $$createType33 = $models.FolderV2Listing.createFrom;
+const $$createType34 = $models.FolderV2Preview.createFrom;
+const $$createType35 = $models.FolderV2SearchResult.createFrom;
+const $$createType36 = $models.FolderV2TrashEntry.createFrom;
+const $$createType37 = $Create.Array($$createType36);
+const $$createType38 = $models.GateView.createFrom;
+const $$createType39 = $Create.Array($$createType38);
+const $$createType40 = $models.BabStartupStatus.createFrom;
+const $$createType41 = $models.LLMConfigView.createFrom;
+const $$createType42 = $Create.Array($$createType4);
+const $$createType43 = $models.ImportResult.createFrom;
+const $$createType44 = $models.Live2DModelInfo.createFrom;
+const $$createType45 = $models.ImportantMemorySnapshot.createFrom;
+const $$createType46 = $models.InfoContextSetting.createFrom;
+const $$createType47 = $Create.Array($$createType46);
+const $$createType48 = $models.InfoGrayEntry.createFrom;
+const $$createType49 = $Create.Array($$createType48);
+const $$createType50 = $models.InfoLogTree.createFrom;
+const $$createType51 = $models.ArchiveInfo.createFrom;
+const $$createType52 = $models.ModuleView.createFrom;
+const $$createType53 = $Create.Array($$createType14);
+const $$createType54 = $Create.Array($$createType52);
+const $$createType55 = $models.Live2DActionConfig.createFrom;
+const $$createType56 = $models.ActionSpec.createFrom;
 const $$createType57 = $Create.Array($$createType56);
-const $$createType58 = $models.ModuleAuditView.createFrom;
-const $$createType59 = $models.ModuleCallResult.createFrom;
-const $$createType60 = $models.ModuleFunctionsView.createFrom;
-const $$createType61 = $models.GatewayInfo.createFrom;
-const $$createType62 = $models.ModuleLogView.createFrom;
-const $$createType63 = $models.MemberInfo.createFrom;
+const $$createType58 = $models.ExpressionSpec.createFrom;
+const $$createType59 = $Create.Array($$createType58);
+const $$createType60 = $models.Live2DView.createFrom;
+const $$createType61 = $models.MetricAlert.createFrom;
+const $$createType62 = $Create.Array($$createType61);
+const $$createType63 = $models.MetricsDay.createFrom;
 const $$createType64 = $Create.Array($$createType63);
-const $$createType65 = $models.ModuleMetricsView.createFrom;
-const $$createType66 = $Create.Array($$createType65);
-const $$createType67 = $Create.Array($$createType1);
-const $$createType68 = $models.ModuleSettingsView.createFrom;
-const $$createType69 = $Create.Array($$createType59);
-const $$createType70 = $models.PackProgress.createFrom;
-const $$createType71 = $Create.Nullable($$createType44);
-const $$createType72 = $models.ChatFilePickResult.createFrom;
-const $$createType73 = $models.FunctionInstance.createFrom;
-const $$createType74 = $models.RelationCard.createFrom;
-const $$createType75 = $Create.Array($$createType74);
-const $$createType76 = $models.WiringReply.createFrom;
-const $$createType77 = $models.ProactiveActionResult.createFrom;
-const $$createType78 = $models.RuntimeInfo.createFrom;
-const $$createType79 = $models.Live2DConfig.createFrom;
-const $$createType80 = $models.ProbeBatchInfo.createFrom;
-const $$createType81 = $models.SceneState.createFrom;
-const $$createType82 = $models.ChatFileReply.createFrom;
-const $$createType83 = $models.ModuleUninstallResult.createFrom;
-const $$createType84 = $models.VisibleFunctionView.createFrom;
-const $$createType85 = $Create.Array($$createType84);
+const $$createType65 = $models.ModuleAuditView.createFrom;
+const $$createType66 = $models.ModuleCallResult.createFrom;
+const $$createType67 = $models.ModuleFunctionsView.createFrom;
+const $$createType68 = $models.GatewayInfo.createFrom;
+const $$createType69 = $models.ModuleLogView.createFrom;
+const $$createType70 = $models.MemberInfo.createFrom;
+const $$createType71 = $Create.Array($$createType70);
+const $$createType72 = $models.ModuleMetricsView.createFrom;
+const $$createType73 = $Create.Array($$createType72);
+const $$createType74 = $Create.Array($$createType1);
+const $$createType75 = $models.ModuleSettingsView.createFrom;
+const $$createType76 = $Create.Array($$createType66);
+const $$createType77 = $models.PackProgress.createFrom;
+const $$createType78 = $Create.Nullable($$createType51);
+const $$createType79 = $models.ChatFilePickResult.createFrom;
+const $$createType80 = $models.FunctionInstance.createFrom;
+const $$createType81 = $models.RelationCard.createFrom;
+const $$createType82 = $Create.Array($$createType81);
+const $$createType83 = $models.WiringReply.createFrom;
+const $$createType84 = $models.ProactiveActionResult.createFrom;
+const $$createType85 = $models.RuntimeInfo.createFrom;
+const $$createType86 = $models.Live2DConfig.createFrom;
+const $$createType87 = $models.ProbeBatchInfo.createFrom;
+const $$createType88 = $models.SceneState.createFrom;
+const $$createType89 = $models.ChatFileReply.createFrom;
+const $$createType90 = $models.ModuleUninstallResult.createFrom;
+const $$createType91 = $models.VisibleFunctionView.createFrom;
+const $$createType92 = $Create.Array($$createType91);
