@@ -69,6 +69,9 @@ func TestInterruptedReplyWritesOnlySentSegments(t *testing.T) {
 	for _, e := range k.hub.Recent(10) {
 		if e.Function == FuncBrain && strings.Contains(e.Text, "上一句话还没说完") {
 			found = true
+			if !strings.Contains(e.Text, "第 1/") || !strings.Contains(e.Text, interruptQuote(first, 20)) {
+				t.Fatalf("打断思考应带切点与已说句引文：%q", e.Text)
+			}
 			if e.Memory != MemoryDigest || e.Knowledge != KnowledgeInteroception {
 				t.Fatalf("打断事件字段不对：%+v", e)
 			}

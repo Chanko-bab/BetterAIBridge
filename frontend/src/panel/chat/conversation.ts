@@ -204,7 +204,7 @@ export const createConversation = (
         await speak(reply);
     };
 
-    const interrupt = () => {
+    const interrupt = async (): Promise<void> => {
         // 在"停一下"里说话 = 打断：丢弃还没发出的段，只落盘已发段。
         voice.stopPlayback();
         voice.stopRecording();
@@ -212,7 +212,9 @@ export const createConversation = (
         if (cur) {
             cur.cancelled = true;
             activeReply = null;
-            void AppService.FinishReply(cur.id, cur.sent, true).catch(() => {});
+            // 必须等打断收尾（[思考] 切点、cut_off、保姆栏提示）落盘后再发新消息，
+            // 否则新回合可能先构建提示词，这一轮智能体就不知道刚被打断。
+            await AppService.FinishReply(cur.id, cur.sent, true).catch(() => {});
         }
         if (awaiting) {
             turnSeq += 1; // 让在途请求的结果被丢弃
@@ -235,7 +237,7 @@ export const createConversation = (
             }
             return;
         }
-        interrupt();
+        await interrupt();
         const sentDrafts = pendingDrafts.length > 0 ? (attachments?.take() ?? []) : [];
         const userMsg: ChatMessage = {who: "user", text: value};
         if (sentDrafts.length > 0) userMsg.attachments = sentDrafts.map(draftToView);

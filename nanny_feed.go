@@ -130,6 +130,9 @@ func (s *AppService) nannyOpenFacts() []NannyFact {
 		if f, ok := s.kernel.replySilenceFact(); ok {
 			all = append(all, f)
 		}
+		if f, ok := s.kernel.interruptFact(); ok {
+			all = append(all, f)
+		}
 	}
 	dismissed := readNannyDismissed(s.store.Root)
 	out := make([]NannyFact, 0, len(all))

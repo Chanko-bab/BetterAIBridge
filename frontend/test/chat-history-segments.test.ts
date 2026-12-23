@@ -36,4 +36,11 @@ describe("聊天历史分段回显（刷新/重开不合并已分开的句子）
         const page = src("chat/page.ts");
         expect(page).toContain("proactiveQueue.push({content: m.content, segments: m.segments})");
     });
+
+    it("打断先等 FinishReply（切点/保姆提示落盘）完成，再发新消息", () => {
+        const conversation = src("chat/conversation.ts");
+        expect(conversation).toMatch(/await AppService\.FinishReply\(cur\.id, cur\.sent, true\)/);
+        expect(conversation).toContain("await interrupt();");
+        expect(conversation).not.toContain("void AppService.FinishReply(cur.id, cur.sent, true)");
+    });
 });

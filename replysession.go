@@ -140,8 +140,9 @@ func (k *Kernel) finishReply(id string, sentCount int, interrupted, timeout bool
 	}
 	if interrupted {
 		// 生成阶段就被打断（sent==0）和"说了一半"要分开说：不然她会以为
-		// 自己已经开过口。
-		k.noteInterrupted(sent == 0)
+		// 自己已经开过口。把已回执的段与切点一起传进去，让 [思考] 能写出
+		// 停在哪一句、下一句原本要说什么，而不是只有一句“被打断了”。
+		k.noteInterrupted(sent == 0, interruptDetail{Segments: pr.segments, Sent: sent})
 	}
 	if timeout && sent == 0 {
 		// 超时且一段都没回执：什么都不写，避免凭空出现一句话。
@@ -150,13 +151,15 @@ func (k *Kernel) finishReply(id string, sentCount int, interrupted, timeout bool
 	return nil
 }
 
-// noteInterrupted 写一条 [大脑] 事件，并把同一句话放进"刚刚"提示队列。
-// 它只写她当场能知道的事，不写"用户为什么打断"这种推断。
-func (k *Kernel) noteInterrupted(beforeSpeak bool) {
-	text := "我上一句话还没说完，被打断了。"
-	if beforeSpeak {
-		text = "我还没开口，对方就先说了。"
+// noteInterrupted 写一条 [思考] 事件（带切点）、施加 cut_off、挂一次性保姆提示。
+// "刚刚"提示队列仍保留（历史接口），但该层已不注入提示词。
+func (k *Kernel) noteInterrupted(beforeSpeak bool, details ...interruptDetail) {
+	detail := interruptDetail{}
+	if len(details) > 0 {
+		detail = details[0]
 	}
+	info := buildInterruptInfo(beforeSpeak, detail)
+	text := info.Text
 	k.addHint(text)
 	k.emotion.ApplyStimulus("cut_off")
 	k.record(HubEvent{
@@ -172,6 +175,7 @@ func (k *Kernel) noteInterrupted(beforeSpeak bool) {
 		Cool:       time.Minute,
 		Source:     "interrupt",
 	})
+	k.noteInterruptNotice(info, time.Now())
 }
 
 // addHint 把一句话塞进"刚刚"，最多两条、十分钟内有效。

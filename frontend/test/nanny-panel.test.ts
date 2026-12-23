@@ -238,6 +238,26 @@ describe("保姆栏折叠状态与监听生命周期（O-02）", () => {
         expect(bus.off).toEqual(["nanny:facts"]);
     });
 
+    it("打断提示（interrupt:*）会临时展开收起的保姆栏，清掉折叠偏好，让文字看得见", async () => {
+        storage.api.setItem(nannyCollapsedKey("xiaofeng"), "1");
+        const view = mountFor("xiaofeng");
+        await flush();
+        expect(view.stage.classList.contains("nanny-collapsed")).toBe(true);
+        expect(view.open.textContent).toBe("保");
+
+        fireFacts([{
+            id: "interrupt:1",
+            level: "warn",
+            title: "你打断了对方的话。",
+            note: "对方正说到「第一句」时。",
+        }]);
+        expect(view.stage.classList.contains("nanny-collapsed")).toBe(false);
+        expect(view.open.textContent).toBe("收起");
+        expect(view.log.innerHTML).toContain("你打断了对方的话。");
+        expect(storage.data.has(nannyCollapsedKey("xiaofeng"))).toBe(false);
+        view.abort.abort();
+    });
+
     it("重新挂载只保留最新监听；旧页面的注销不影响新页面", async () => {
         const oldView = mountFor("xiaofeng");
         await flush();

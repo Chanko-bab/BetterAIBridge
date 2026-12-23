@@ -58,6 +58,12 @@ export const mountNanny = (
 
     const paint = () => {
         if (disposed) return;
+        // 打断提示只有文本，收起时完全看不见；有 interrupt:* 事实时自动展开
+        // 保姆栏并清掉折叠偏好（之后用户仍可手动收起）。这是短暂提示，不是常驻。
+        if (collapsed && facts.some((f) => typeof f.id === "string" && f.id.startsWith("interrupt:"))) {
+            applyCollapsed(false);
+            saveNannyCollapsed(slug, false, page);
+        }
         if (facts.length === 0) {
             logEl.innerHTML = "";
             return;
