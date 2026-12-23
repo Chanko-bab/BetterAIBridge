@@ -52,7 +52,7 @@
 - **实际写日志时点：灰化时**（超额/关闭/调低/立即灰/迁移回填），不是 emit 时。active 事件正文持久在 `journal.jsonl`（否则崩溃会丢上下文），journal 不是“日志”，UI/脑/记忆都不从 journal 读业务日志。日志行不可改写、不删除；记忆消费后也不删。day 取 `at` 的本地日期（无则 admittedAt）；调小上限后旧日事件可能补写旧日文件，读取按 `graySeq` 排序，记忆游标也按 `graySeq`。
 - 日志桶取事件**实际** `memoryDisposition`（不是功能默认，因此某功能可能同时出现在两棵树，如权限关闭的模组事件）；路径段由 Store 对 project/function 做稳定转义（保留中文/字母数字，转义路径保留字并消除大小写碰撞）；业务键永远是原始 `(project,function)`，路径由 Store 返回，不反解析。旧 `message_hub.jsonl`、`entity/memory/**`、`chat.jsonl` 均不由此流程改写。
 - **防重复**：emit 重试靠 `dedupeKey`；cooldown 是准入前抑制、不产生日志；每个事件最多一次灰化；日志追加以 `(logPath,eventID)` 幂等；启动扫描各日志 ID（或等价索引）核对；修改策略/重启/重试不会重复落同一行。
-- **崩溃恢复**：启动时①载入内置与模组策略；②忽略 journal 末尾残行，重放全部完整批次，重建 seq/graySeq、各功能 active FIFO、灰态、dedupe 表；③扫描日志树，对“journal 已灰但日志缺行”的条目按 graySeq 顺序补写（**journal 先、日志后**，日志不会超前于状态）；④继续 pending 重试，再对外服务。残行=未 accepted，调用方重试即可。只允许 kernel 单写者（OS 锁/单进程），启动器与前端只读；模组事件必须经 kernel 的 `/v1/modules/event` 进入。
+- **崩溃恢复**：启动时①载入内置与模组策略；②忽略 journal 末尾残行，重放全部完整批次，重建 seq/graySeq、各功能 active FIFO、灰态、dedupe 表；③扫描日志树，对“journal 已灰但日志缺行”的条目按 graySeq 顺序补写（**journal 先、日志后**，日志不会超前于状态）；④继续 pending 重试，再对外服务。残行=未 accepted，调用方重试即可。只允许 kernel 单写者（OS 锁/单进程），BAB与前端只读；模组事件必须经 kernel 的 `/v1/modules/event` 进入。
 - **写记忆读取**：02 的 `MemoryLogSource.ReadWrite(afterGraySeq,limit)` 只读**已落盘**的 `写入记忆` 日志，按 graySeq 连续读取；脑模型写入记忆时记录来源 eventID（/graySeq 批次），成功后才 ack 游标；崩溃重放按来源 ID 幂等去重。至少一次消费、日志永不删；未落盘/未 ack 不丢。`不写记忆` 日志永不进写记忆分支。**允许多个独立读者**：`brain.memory.write` 是必需读者；`brain.relation`/`brain.notes` 等是否同读该日志由 02 定，若读则各自游标、幂等键、失败域与 ack，互不推进对方游标；03 不限制读者数。摘要/摘要仓库按 02 方案读已提交记忆记录，不直读灰日志；mine/recall 走各自独立数据与游标，均不因灰态变化。旧管线切源由 02 决定，本卷只保证不耦合。
 
 ## 4. Seam、服务接口与权限隔离

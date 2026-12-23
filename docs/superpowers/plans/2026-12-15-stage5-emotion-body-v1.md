@@ -127,7 +127,7 @@ Expected: PASS。再执行 `git diff --name-only` 自查无代码外意外文件
 
 ---
 
-## Task 1：Go 情绪→神态规则与纯选择器（含单元测试）
+## Task 1：Go 情绪→神态规则与纯BAB主页（含单元测试）
 
 **Files:**
 - Create: `body_emotion.go`

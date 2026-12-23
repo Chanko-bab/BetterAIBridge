@@ -27,7 +27,7 @@ describe("门总览文案", () => {
             .toBe("gate-a（未运行）");
     });
 
-    it("采用者为空 = 未选使用者；有人勾选报数", () => {
+    it("门使用者为空 = 未选使用者；有人勾选报数", () => {
         expect(gateAdoptText(view({}))).toBe("未选使用者");
         expect(gateAdoptText(view({adopted: ["a", "b"]}))).toBe("已选 2 个");
     });

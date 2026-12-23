@@ -670,9 +670,9 @@ func (s *AppService) ModuleFunctions(id string) (ModuleFunctionsView, error) {
 	return s.store.ModuleFunctionsViewFor(id, s.slug)
 }
 
-// SetModuleEnabled 是「启用」开关：让模组接入体系（可绑定/选中/占门、菜单入口
-// 生效），不代拉进程。要运行进程请另外调用 StartModule（「启动」）。
-// 停用会先停进程并释放门占用；启用本身不会启动进程。
+// SetModuleEnabled 是模组页「启用/停用」的存储层开关：启用会写 enabled=true 并按类
+// 校验绑定/选中/门使用者、占用门；它本身不拉进程，模组页启用后由前端再调 StartModule。
+// 停用会先停进程并释放门占用（由调用方/存储层负责）；「绑定/选中」不等于启用。
 func (s *AppService) SetModuleEnabled(id string, on bool) error {
 	if err := s.store.SetModuleEnabled(id, on, s.slug); err != nil {
 		return err

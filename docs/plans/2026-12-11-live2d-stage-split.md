@@ -9,7 +9,7 @@
 
 **技术栈：** TypeScript（strict）、Vite、Vitest、Go+Wails3、PowerShell 5.1。
 
-**验收基线：** `tsc` 0 错、`vitest` 31 项全绿、`build.ps1` 0（exe ≈17.4 MB）、实机选择器/面板/立绘页正常。
+**验收基线：** `tsc` 0 错、`vitest` 31 项全绿、`build.ps1` 0（exe ≈17.4 MB）、实机BAB主页/面板/立绘页正常。
 
 **每任务通用收尾：** `npx tsc --noEmit -p tsconfig.json` → `powershell -File tools\check-size.ps1 -Warn` → 单独提交（`refactor(live2d): …`）。
 
@@ -65,7 +65,7 @@
 
 - [ ] **步骤 5：验证**
 
-  `npx tsc --noEmit -p tsconfig.json` 0 错；`npx vitest run` 31 项全绿；`check-size -Warn` 正常；实机冒烟：启动 → 选择器 → 面板 → 立绘页能出现模型。
+  `npx tsc --noEmit -p tsconfig.json` 0 错；`npx vitest run` 31 项全绿；`check-size -Warn` 正常；实机冒烟：启动 → BAB主页 → 面板 → 立绘页能出现模型。
 
 - [ ] **步骤 6：提交**
 
@@ -156,7 +156,7 @@
 - [ ] **步骤 2：index.ts** — 导出 `mountLive2DStage`、`isLive2DSupported`、`prefetchLive2D` 与公共类型。
 - [ ] **步骤 3：旧路径收口** — `live2d-stage.ts` 改成 `export * from "./live2d/index";`（3 行，保留 docblock 一句话）。确认全仓库 import 不改也能编译。
 - [ ] **步骤 4：全量验证** — `npx tsc`、`npx vitest run`、`powershell -File tools\check-size.ps1`（应全部 ≤400，且无 `(no docblock)`）、`powershell -File tools\build.ps1`（0 错，exe 大小与 17.4 MB 同量级）。
-- [ ] **步骤 5：实机全流程冒烟** — 选择器 → 库蓉 → 聊天发一句 → 立绘页（模型、换背景、参数调试、手动接线、自动探测、全部归正）→ 设置详细设置 → 日志页。逐条截图确认。
+- [ ] **步骤 5：实机全流程冒烟** — BAB主页 → 库蓉 → 聊天发一句 → 立绘页（模型、换背景、参数调试、手动接线、自动探测、全部归正）→ 设置详细设置 → 日志页。逐条截图确认。
 - [ ] **步骤 6：收尾文档** — `docs/plans/2026-12-11-live2d-concept-map.md` 末尾追加"落地结果"小节（实际行数表）；`docs/panel-frontend.md` 的模块清单补一行 `live2d/` 十二文件。
 - [ ] **步骤 7：提交** — `refactor(live2d): 完成按概念拆分，stage 收口`
 

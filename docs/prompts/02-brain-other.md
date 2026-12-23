@@ -6,7 +6,7 @@
 
 > 审计对象：`E:\MyProgram\BetterAIbridge-GO版\BetterAIBridge`
 > 审计版本：分支 `feat/head-amplitude-budget`，HEAD `2924c23d80614c651843bda64ba4ab37ea7965e4`；本卷所引源码均与该 HEAD 一致。
-> 范围：脑模型／辅助判断，以及不属于「主聊天、身体动作选择器、保姆」的其它生产提示词。
+> 范围：脑模型／辅助判断，以及不属于「主聊天、身体动作BAB主页、保姆」的其它生产提示词。
 > 方法：只读静态审计生产 `.go` 源码与提示词来源；未运行模型，未改源码。
 
 **约定**
@@ -43,7 +43,7 @@
 | C10 | `relation_observer.go:125` | `callChatCompletion` | **仅 `small_model`** | **本卷 §6**；生产可达 |
 | C11 | `relation_tool.go:252` | `callChatCompletion` | `model`（主） | **本卷 §7**；查询工具第二跳，生产可达 |
 | C12 | `kernel.go:1504` | `callChatCompletion` | `model`（主） | **本卷 §9**；模组回复，生产可达 |
-| S01 | `body_model.go:116` | `callSmallModel` | `body_model → small_model → model` | 身体动作选择器；**本卷排除** |
+| S01 | `body_model.go:116` | `callSmallModel` | `body_model → small_model → model` | 身体动作BAB主页；**本卷排除** |
 | S02 | `braineval.go:325` | `callSmallModel` | `small_model → model` | **本卷 §4**；生产可达（进程开关默认打开） |
 | S03 | `kernel.go:672` | `callSmallModel` | `small_model → model` | **本卷 §3**；回忆闸门，生产可达 |
 | S04 | `memory_pipeline.go:276` | `callSmallModel` | `small_model → model` | **本卷 §2**；生产可达 |
@@ -87,7 +87,7 @@
 | `relation_view.go` | **否** | `RelationLayer` 纯字符串拼接，≤300 字，在 `kernel.go:583-584` 作为主聊天提示词的「我和这个对象」层注入；`objectBlock` 只包 `# 我和这个对象`。没有模型调用。 |
 | `relation_store.go`；`relation_tool.go:80-213` | **否** | 对象卡／日记读写、查询关系卡与功能目录都是本地数据读取；只有 `queryToolHop` 在拿到结果后做第二跳模型调用（§7）。 |
 | `brain.go`、`emotion.go`、`recall.go`、`memlayers.go`、`memstore.go` | **否** | 情绪／基质／规则召回／记忆层拼接；没有模型 HTTP。`recallgate.go` 的模型部分由 `kernel.go:672` 发起（§3）。 |
-| `live2d_prompt.go`、`live2d_actions.go`、`live2d_expr.go` | **否** | 立绘动作词表与标记解析，不调用聊天模型；身体动作选择器在 `body_model.go`（排除）。 |
+| `live2d_prompt.go`、`live2d_actions.go`、`live2d_expr.go` | **否** | 立绘动作词表与标记解析，不调用聊天模型；身体动作BAB主页在 `body_model.go`（排除）。 |
 | `nanny_feed.go`、`AppService.OpenNannyWindow`、`/wake up bab_nanny` | **否** | 保姆栏是本地事实汇总；整行命令只开窗，不写记忆、不进模型。保姆生成模型的 5 处全在 `nanny.go`（排除）。 |
 | `stt.go:145`、`tts.go:335` | **否（非聊天提示词）** | 分别调兼容 `/audio/transcriptions`、`/audio/speech`；语音服务 HTTP，不是聊天补全，也没有这里的 system/user 提示词。 |
 | `_test.go` 中的 httptest／假模型 | 仅测试 | `braineval_test.go`、`smallbrain_test.go`、`relation_observer_test.go`、`module_conversation_test.go` 等用本地假服务器验证；不构成生产提示词。 |
@@ -489,11 +489,11 @@ reason 理智 {{reason，格式 %.1f}}
 - **调用点**：`relation_tool.go:252`；`callChatCompletion`；**主模型**。
 - **状态**：**生产调用**；是主聊天内的第二次主模型调用，不是独立后台小脑。
 - **触发**：主聊天第一跳返回 `reply` 后，`kernel.go:624` 调用 `k.queryToolHop`。`ExtractQuery` 识别回复中第一个标记：
-  - 新语法 `〔查询：对象 X〕`／`[查询：对象 X]`；`〔查询：功能 启动器|模组:Y [目标]〕`（正则 `[〔\[]\s*查询\s*[：:]\s*([^〕\]]{1,80})[〕\]]`）；
+  - 新语法 `〔查询：对象 X〕`／`[查询：对象 X]`；`〔查询：功能 BAB|模组:Y [目标]〕`（正则 `[〔\[]\s*查询\s*[：:]\s*([^〕\]]{1,80})[〕\]]`）；
   - 兼容旧语法 `〔关系网：X〕`／`[关系网：X]`（正则 `[〔\[]\s*关系网\s*[：:]\s*([^〕\]]{1,60})[〕\]]`）。
   - 只处理一次，不递归；无标记直接返回原文。
 - **输入来源**：
-  - 查询目标：`Store.QueryRelation(slug, target)`（按 id/显示名/关系/感觉/facts 包含匹配，最多 5 条，每行 ≤120 runes，格式 `「显示名」：关系：…；感觉：…；知道：k：v、…`）；或 `Store.QueryFunctions(slug, scope)`（启动器：内置功能显示名用 `、` 连接；模组：`「模组名」：功能名用、连接`）。都是本机只读数据。
+  - 查询目标：`Store.QueryRelation(slug, target)`（按 id/显示名/关系/感觉/facts 包含匹配，最多 5 条，每行 ≤120 runes，格式 `「显示名」：关系：…；感觉：…；知道：k：v、…`）；或 `Store.QueryFunctions(slug, scope)`（BAB：内置功能显示名用 `、` 连接；模组：`「模组名」：功能名用、连接`）。都是本机只读数据。
   - 未命中：对象 `似乎没有这个对象的印象。`；功能 `没有查到这样的功能。`。
   - 第一次回复去掉标记后的 `cleaned`；若为空，用 `……` 作为 assistant 内容。
   - 重试消息：原 `history`（Chat 的历史快照，含本轮用户消息）+ 一条 assistant `cleaned` + 一条 user 查询结果。
@@ -675,7 +675,7 @@ reason 理智 {{reason，格式 %.1f}}
 - `TakeProactive`／`GetProactive` 等只是队列读取，不生成内容。
 - `proactiveOnUser`、`proactiveOnInterrupt`、`SetActivity` 只改状态，不调用模型。
 - `OpenNannyWindow`、保姆栏 `nanny_feed.go` 不调用模型（真正的保姆模型调用只有 `nanny.go` 5 处，排除）。
-- `body_model.go` 的 `chooseBodyAction` 是唯一动作选择器调用（S01，排除）；`live2d_prompt.go` 不调用模型。
+- `body_model.go` 的 `chooseBodyAction` 是唯一动作BAB主页调用（S01，排除）；`live2d_prompt.go` 不调用模型。
 - `queryToolHop` 第二跳是唯一一处由模型自行触发的主模型追加调用；`moduleReply` 是模块聚合触发的另一处非主聊天主模型调用；`proactive` 是定时／回复完成触发的主模型调用。除这三处外，`callChatCompletion` 的剩余生产位置就是主聊天与保姆（§0.2）。
 
 ---
@@ -691,7 +691,7 @@ reason 理智 {{reason，格式 %.1f}}
 | 角色 | 位置 | 排除依据 |
 |---|---|---|
 | 主聊天第一跳 | `kernel.go:612` `callChatCompletion` | 明确留给主聊天／主提示词卷（01） |
-| 身体动作选择器 | `body_model.go:116` `callSmallModel` | 动作选择器卷；模型顺序 `body_model → small_model → model` |
+| 身体动作BAB主页 | `body_model.go:116` `callSmallModel` | 动作BAB主页卷；模型顺序 `body_model → small_model → model` |
 | 保姆 5 个生成/检查调用 | `nanny.go:68,276,305,445,573` | 保姆卷：连通性测试、说话方式、人格四段、称呼建议、自定义性格情绪底子；模型是创建草稿配置，不是已存 agent 的 `small_model` |
 | 语音服务 | `stt.go:145`、`tts.go:335` | `/audio/transcriptions`、`/audio/speech`，无聊天提示词；如总体清单记录 HTTP 模型服务，另行标明即可 |
 
@@ -731,7 +731,7 @@ reason 理智 {{reason，格式 %.1f}}
   9. 模组事件回复（`moduleReplySystem` + batch user）——1；
   10. 主动开口（主 persona + 主动尾巴）——1。
 - **边界角色**：立绘接线视觉模型（`WIRING_PROMPT` + batch user + 图）——1 个调用点，全文在 [03-action.md](03-action.md) §2，本卷 §12 仅索引。
-- **明确排除**：主聊天 1、身体动作选择器 1、保姆 5；另有 STT/TTS 音频 HTTP 边界已注明非聊天提示词。
+- **明确排除**：主聊天 1、身体动作BAB主页 1、保姆 5；另有 STT/TTS 音频 HTTP 边界已注明非聊天提示词。
 - **已核对不调用 LLM**：`module_conversation.go`、`module_aggregate.go`、`relation_view.go`、`relation_store.go`、`relation_tool.go` 的本地查询部分、`brain.go`、`recall.go`、`memlayers.go`、`memstore.go`、`nanny_feed.go`、`probe_wiring.go`、`live2d_prompt.go`、`tts.go`、`stt.go`（后两者另走音频端点）。
 
-**归属说明**：主聊天完整系统提示词在 [01-agent.md](01-agent.md)，身体动作选择器与立绘接线视觉模型在 [03-action.md](03-action.md)，创建向导保姆五类提示在 [04-nanny.md](04-nanny.md)。除此之外，在当前生产 `.go` 中未发现未列出的聊天模型调用。
+**归属说明**：主聊天完整系统提示词在 [01-agent.md](01-agent.md)，身体动作BAB主页与立绘接线视觉模型在 [03-action.md](03-action.md)，创建向导保姆五类提示在 [04-nanny.md](04-nanny.md)。除此之外，在当前生产 `.go` 中未发现未列出的聊天模型调用。

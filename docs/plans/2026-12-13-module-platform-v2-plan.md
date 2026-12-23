@@ -37,7 +37,7 @@
 - 门禁（每个 W 收尾、每个任务至少 gofmt/vet/定向测试）：
   `gofmt -l .`、`go vet .`、`go test -count=1 -ldflags "-X betteraibridge.appVersion=0.7.0" .`、`npx tsc --noEmit`、`npx vitest run`、`tools\build.ps1`。
 - 环境变量：`GOCACHE`/`GOTMPDIR`/`TMP`/`TEMP` 指向 `E:\MyProgram\_run-data\{gocache,gotmp}`；`BAB_ARCHIVE_DIR=E:\MyProgram\_run-data\bab-archive-test`。
-- 第 1 栏（identity）不可被声明/覆盖/隐藏；`binding` 栏内容由启动器渲染，作者只能排序/隐藏。
+- 第 1 栏（identity）不可被声明/覆盖/隐藏；`binding` 栏内容由BAB渲染，作者只能排序/隐藏。
 - `gates.json` 结构不变。
 - 本轮不做真机 UI 验收；W 与 W 之间不停机测试。
 
@@ -141,7 +141,7 @@
 ### Task W1-T6: 文档与台账
 
 - [ ] Step 1: `docs/module-protocol.md` 增加「依赖（deps）」一节：清单字段表、缓存布局、离线兜底、失败语义、`installer` 只展示。
-- [ ] Step 2: `docs/module-requires.md` 顶部加一句区分：「requires = 机器上已有什么；deps = 启动器下载什么」。
+- [ ] Step 2: `docs/module-requires.md` 顶部加一句区分：「requires = 机器上已有什么；deps = BAB下载什么」。
 - [ ] Step 3: 本 W 门禁全绿后，在 `E:\MyProgram\_run-data\ledger-main-split.md` 追加「## W1 依赖安装（日期）」段，记改了什么、测试数、产物大小。
 - [ ] Step 4: 汇报并停止。
 
@@ -188,7 +188,7 @@
 **Interfaces:**
 - Consumes: `AppService.Gates() -> GateView[]`；现有字段 `Name,Kind,Slot,Version,Verb,Implemented,Description,Occupied,Owner,OwnerRunning,Adopted,AdoptersText`；本 W 新增 `Declared []string`
 
-- [ ] Step 1: 失败测试：3 行数据（system 无人占、module 有占有人、multi）→ 断言表头 8 列（名称/类型/槽位/版本/占有人/是否在跑/采用者/其他声明者）与 multi 文案「单人独占」。
+- [ ] Step 1: 失败测试：3 行数据（system 无人占、module 有占有人、multi）→ 断言表头 8 列（名称/类型/槽位/版本/占有人/是否在跑/使用者/其他声明者）与 multi 文案「单人独占」。
 - [ ] Step 2: 实现只读表（`data-testid="gate-row-<name>"`），点行跳 `#/pbab/<owner>`（无 owner 不跳）。
 - [ ] Step 3: 挂到设置页（`settings/page.ts`），`npx vitest run` + `npx tsc --noEmit`。
 
@@ -201,7 +201,7 @@
 
 - [ ] Step 1: 测试断言启用第二个时报错含「已被「gate-tts-demo」占用」与「停用」。
 - [ ] Step 2: 改文案为 `门 %s 已被「%s」占用：先到它的模组页点「停用」，或等它结束运行后重试`；跑 `go test -run Gate .`。
-- [ ] Step 3: 前端换选浮层对 `kind==="multi"` 显示「多播门：单人独占、无采用者，停用后回落系统」。
+- [ ] Step 3: 前端换选浮层对 `kind==="multi"` 显示「多播门：单人独占、无使用者，停用后回落系统」。
 
 ### Task W2-T5: 文档与汇报
 

@@ -158,7 +158,7 @@ tools/build.ps1
   - `frontend/src/panel/module/page.ts` 在日志卡与审计卡之间挂 `#mod-conversations`；`frontend/src/panel/types.ts` 加 `ModuleConversation / ModuleConversationLine / ModuleChatReply` 与 `actionCalls/actionFails/actionFailReason/actionThisMinute/actionLimit`；`frontend/public/style.css` 追加 `.conv-*` 样式。
   - `frontend/src/panel/module/audit.ts` 加「动作」格（调用/失败）与「动作 x/60」额度行，`actionFailReason` 按原因展示。
   - Go：`module_conversation.go` 的 `ConversationReply` 成功后把「用户这句 + 内核回复」`noteConversation` 回 `convBook`（否则面板看不到这一来一回）；`module_conversation_test.go` 加 `TestConversationReplyRecordsBothSides`（假 LLM + 真内核）。
-  - 真机：选择器 → 库容 → HTTP 参考实现 → 重启进程推 3 条事件 → 会话卡出现 `msg:demo-1`（3 条），点开看到 3 行；发送「收到，今晚一起把会话卡调完。」→ 内核回「好，今晚陪你调。不许调一半又跑了。」，会话变 5 条、结果行「已回复：…」，审计多一行 `read msg:demo-1`（截图 `E:\MyProgram\_run-data\ui\p1-conversation-reply.png`）。
+  - 真机：BAB主页 → 库容 → HTTP 参考实现 → 重启进程推 3 条事件 → 会话卡出现 `msg:demo-1`（3 条），点开看到 3 行；发送「收到，今晚一起把会话卡调完。」→ 内核回「好，今晚陪你调。不许调一半又跑了。」，会话变 5 条、结果行「已回复：…」，审计多一行 `read msg:demo-1`（截图 `E:\MyProgram\_run-data\ui\p1-conversation-reply.png`）。
   - 门禁：`gofmt` / `go vet .` 干净；`go test -count=1 -ldflags "-X betteraibridge.appVersion=0.7.0" .` 11.878s 绿；`tsc --noEmit` 0；vitest 33/33；`tools/build.ps1` 0 → `bin\betteraibridge.exe 17,699,840 B @ 2026-12-12 01:23:39`。
   - 边界：会话列表仍只在内存（重启后要等新事件才会重新出现）；「动作」格目前只展示计数，面板还没有触发主动动作的入口（P3 再做）。
 - 2026-12-12 P2 会话持久化 + 读审计完成：

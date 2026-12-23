@@ -1,6 +1,6 @@
 # 03 · 动作模型（Body Action）提示词审计
 
-> **后续归类说明（2026-12-21）：** 按用户正式四类模型规范，只有 §1 身体动作选择器属于动作模型；§2 的立绘 AI 接线属于**保姆的接线分支**，不是动作模型。本文件保留原按来源归档的全文；权威角色归类与差距见 [00-按四类模型重审.md](00-按四类模型重审.md)。
+> **后续归类说明（2026-12-21）：** 按用户正式四类模型规范，只有 §1 身体动作BAB主页属于动作模型；§2 的立绘 AI 接线属于**保姆的接线分支**，不是动作模型。本文件保留原按来源归档的全文；权威角色归类与差距见 [00-按四类模型重审.md](00-按四类模型重审.md)。
 
 > 审计仓库：`E:\MyProgram\BetterAIbridge-GO版\BetterAIBridge`
 > 审计版本：`2924c23`（分支 `feat/head-amplitude-budget`，2026-12-21）
@@ -11,7 +11,7 @@
 
 | # | 角色 | 唯一提示词源 | 是否真实调用 | 模型 / 通道 |
 |---|---|---|---|---|
-| A | **身体动作选择器**（动作接管模型） | `body_model.go:28` `bodyActionSystemPrompt` + `body_model.go:39-60` `buildBodyActionPrompt` | **是**（active 主动机、auto 自动机两条路径） | 纯文本 LLM；复用 `callSmallModel`（`smallbrain.go:331-391`） |
+| A | **身体动作BAB主页**（动作接管模型） | `body_model.go:28` `bodyActionSystemPrompt` + `body_model.go:39-60` `buildBodyActionPrompt` | **是**（active 主动机、auto 自动机两条路径） | 纯文本 LLM；复用 `callSmallModel`（`smallbrain.go:331-391`） |
 | B | **立绘接线视觉模型**（“保姆 AI 接线”） | `frontend/src/emotion-visual/tether/wiring/prompt.ts:6-45` `WIRING_PROMPT`（落盘为 `prompt.md` 后由 `wiring_ai.go:109-161` 读入作 system） | **是**（Live2D 标定结果页按钮，经 `SaveProbeBatch`/`RunNannyWiring`） | 视觉模型；`callChatCompletionVision`（`wiring_ai.go:318-379`） |
 | C | 旧“身体词表”主模型提示（legacy） | `body_bridge.go:311-420` `renderBodyVocabulary` / `BodyVocabularyPrompt` | **否**（无生产调用点，仅测试调用；设计文档明确已停用） | 旧主模型 `<<body:…>>` 词表模板，见附录 A |
 | — | `body_machine.go` | 无提示词文本 | — | 只做调度、门控、优先级与规则式情绪 cue；**不包含任何模型提示** |
@@ -21,7 +21,7 @@
 
 ---
 
-## 1. 角色 A：身体动作选择器（动作接管模型）
+## 1. 角色 A：身体动作BAB主页（动作接管模型）
 
 ### 1.1 角色定位
 
@@ -64,7 +64,7 @@ type BodyVocabEntry struct {
 来源：`body_model.go:28`（Go 双引号字符串，实际值如下）：
 
 ```text
-你是角色的身体动作选择器。根据给出的性格、情绪、场景、事件和当前可用形，选择最合适的一个形；不需要动作时选 none。行为用简短中文描述，不超过 24 个字。只输出一个 JSON 对象，不要 Markdown，不要解释：{"shape":"形id 或 none","behavior":"简短行为"}
+你是角色的身体动作BAB主页。根据给出的性格、情绪、场景、事件和当前可用形，选择最合适的一个形；不需要动作时选 none。行为用简短中文描述，不超过 24 个字。只输出一个 JSON 对象，不要 Markdown，不要解释：{"shape":"形id 或 none","behavior":"简短行为"}
 ```
 
 ### 1.4 user prompt 的完整拼装格式

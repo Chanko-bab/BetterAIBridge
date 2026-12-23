@@ -27,7 +27,7 @@
 
 1. 安装 gate-tts-demo → 6 个 PBAB。
 2. 点「启用」：行内出现绿点，badge 变「由「gate-tts-demo」提供」；进程 pid 58532 / port 63160。
-3. 点「换选」：浮层显示「系统门（启动器自带实现）· 已被「gate-tts-demo」占用」，勾「库容」保存 → `gates.json` `adopters:["agent-1796882681470420400"]`，badge「已选 1 个」。
+3. 点「换选」：浮层显示「系统门（BAB自带实现）· 已被「gate-tts-demo」占用」，勾「库容」保存 → `gates.json` `adopters:["agent-1796882681470420400"]`，badge「已选 1 个」。
 4. 带 token 调 `POST /v1/gates/tts`（`X-Bab-Module: pbab-http-demo`）→ 200 `{"ok":true,"gate":"tts","engine":"gate-tts-demo","path":"stub://…wav","route":"module"}`；审计 `gate tts agent=… route=module module=gate-tts-demo`。
 5. 自调用（`X-Bab-Module: gate-tts-demo`）→ 400；审计 `route=rejected reason=self-call`。
 6. 点「停用」→ 再调 → 审计 `route=system reason=error:语音还没打开…`，说明回落系统门；adopters 保留。

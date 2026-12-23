@@ -444,7 +444,7 @@ sadness 难过、shame 羞耻、disgust 厌恶、envy 嫉妒、surprise 惊讶�
 
 - 入口：聊天输入框整行恰好等于 `/wake up bab_nanny`。`frontend/src/panel/chat/conversation.ts:184-196` 在发送前拦截：清空输入、只调用 `AppService.OpenNannyWindow()`，然后 `return`；这一行不进聊天记录、不写记忆、不发给模型。多一个字符就不匹配，会按普通聊天发送。
 - `AppService.OpenNannyWindow` → `main.go:552-577` 的 `svc.openNanny`：只新建/聚焦一个 `URL: /?mode=nanny`、标题「保姆」的 560×620 只读小窗。注释明确「这一步只开窗、摆事实，不接模型回合，所以它不需要聊天上下文」；`appservice.go:114-121` 同样写「它不需要模型，也不改任何东西」。
-- 窗口代码：`frontend/src/main.ts:31-63` 的 `renderNanny()`。页面只有提示文案与 `#nanny-facts` 列表；每 5 秒调用一次 `AppService.NannyFacts()` 并把返回的 `title/note` 画出来。**没有输入框、发送按钮、会话 ID、请求模型或历史消息的代码**。页面自述「现在只能看启动器的事实；接上模型后，这里才聊得起来。」
+- 窗口代码：`frontend/src/main.ts:31-63` 的 `renderNanny()`。页面只有提示文案与 `#nanny-facts` 列表；每 5 秒调用一次 `AppService.NannyFacts()` 并把返回的 `title/note` 画出来。**没有输入框、发送按钮、会话 ID、请求模型或历史消息的代码**。页面自述「现在只能看BAB的事实；接上模型后，这里才聊得起来。」
 - `AppService.NannyFacts()`（`nanny_feed.go:66-72`）明确「不调用模型」：它汇总代码生成的 warn/bad 事实（内核、模型配置、语音、模组、桥、离线包、更新、离开期间的主动提醒等），推送给面板/窗口；`nanny_feed.jsonl` 只是提醒日志。全仓没有「保姆本体」的 system/user 文本、模型请求或会话提示词。`docs/nanny-window.md:48-52` 也把「模型回合」「会话边界」「读代码」列为「还缺什么」；`docs/change-plan.md` 里若有旧版保姆对话提示词，也都是历史/未接入，不应编写进当前清单。**因此本文件不提供独立的「保姆窗口对话提示词」；它不存在。**
 - 聊天页右侧的「保姆栏」（`frontend/src/panel/chat/nanny.ts`、`nanny_feed.go`）同样只展示纯代码事实，不调模型、不生成句子。与创建向导保姆不是同一个交互面。
 

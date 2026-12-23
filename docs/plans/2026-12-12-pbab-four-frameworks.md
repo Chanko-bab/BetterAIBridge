@@ -59,7 +59,7 @@
 └─ data/<id>/global/                 全局（unbound）
 ```
 
-写规则：注册表只由启动器写；`data/` 只由模组写；`presence` 只由启动器写、模组只读。
+写规则：注册表只由BAB写；`data/` 只由模组写；`presence` 只由BAB写、模组只读。
 
 ## 3. P0 地基（先做，其余都依赖它）
 
@@ -152,7 +152,7 @@ stopWhen(m)       // unbind / lastLeave / lastLeave / never
 - **启动**：仅当可启动（§1）；写 running 记录；失败写 `lastError`。
 - **停止**：按 `stopWhen`：bound 解绑即停；shared 成员清零即停；unbound 不启进程。
 - **幂等**：重复启用/启动不产生第二个进程；running 记录与真实 pid 不符时按"崩溃残留"清理（已有 adopt 逻辑复用）。
-- **崩溃恢复**：启动器重启后，running 记录存在且端口可达 → 收养；不可达 → 清理并置未运行。
+- **崩溃恢复**：BAB重启后，running 记录存在且端口可达 → 收养；不可达 → 清理并置未运行。
 
 ### 5.1 实现记录（2026-12-12）
 
@@ -263,21 +263,21 @@ POST /v1/modules/event {module, function, object, text, refs, mentions}
 
 ## 10. 门（定稿 2026-12-12，G0–G2 已实现 2026-12-13）
 
-实现记录见 `docs/plans/2026-12-12-pbab-gates.md` §9；协议表见 `docs/module-protocol.md` §4.8。v1 已实现：注册表 9 扇门、采用者 `gates.json`、路由七行表、`CallGate` + `/v1/gates/<name>` 转发、启用/启动占门与停用/卸载释放、PBAB 门行 badge 与换选。系统门只落了 `tts`，其余 `Implemented=false`；自调用拦截留到 G3。
+实现记录见 `docs/plans/2026-12-12-pbab-gates.md` §9；协议表见 `docs/module-protocol.md` §4.8。v1 已实现：注册表 9 扇门、使用者 `gates.json`、路由七行表、`CallGate` + `/v1/gates/<name>` 转发、启用/启动占门与停用/卸载释放、PBAB 门行 badge 与换选。系统门只落了 `tts`，其余 `Implemented=false`；自调用拦截留到 G3。
 
 ### 10.1 模型
 
-- 门 = 启动器声明的**具名能力位**：`{名字, 契约(verb + JSON 形状 + gateVersion), kind: single|multi, 默认槽位: system|placeholder}`。
+- 门 = BAB声明的**具名能力位**：`{名字, 契约(verb + JSON 形状 + gateVersion), kind: single|multi, 默认槽位: system|placeholder}`。
 - 每扇门生来带一个默认槽位：
-  - `system`：启动器自带实现（把现有路径包一层，不搬逻辑）；
+  - `system`：BAB自带实现（把现有路径包一层，不搬逻辑）；
   - `placeholder`：占位——只声明名字与契约，还没有实现（`tools.web` 就是这样，Go 侧没有内建 web 工具）。
 - 门模组 = 占住某扇门的模组，分两类：**替换型**（占 `system` 门，如 `tts`）与**填充型**（占 `placeholder` 门，如 `tools.web`）。
-- 运行时状态 `GateBook{名字 → {默认槽位, 占有人, 采用者[]}}`：**占有人不落盘**，重启后由已启用模组重新占；**采用者是用户意图**，落 `gates.json`。
+- 运行时状态 `GateBook{名字 → {默认槽位, 占有人, 使用者[]}}`：**占有人不落盘**，重启后由已启用模组重新占；**使用者是用户意图**，落 `gates.json`。
 - 四类框架与门正交：门的“写不写状态、谁提供、谁采用”是另一套，不改变绑定/共用/共处的判别。
 
 ### 10.2 路由（纯函数，单测打表）
 
-| 默认槽位 | 采用者含我 | 占有人 | 路由 |
+| 默认槽位 | 使用者含我 | 占有人 | 路由 |
 |---|---|---|---|
 | system | 否 | 任意 | 系统 |
 | system | 是 | 在跑 | 门模组 |
@@ -287,11 +287,11 @@ POST /v1/modules/event {module, function, object, text, refs, mentions}
 | placeholder | — | 没在跑/没有 | 失败：`<门> 未开放（占位门，还没有模组提供）` |
 | 任意（multi） | — | 在跑 | 按注册顺序串，全员生效 |
 
-- **采用者为空 = 全员走默认槽位**：启用门模组本身不改变任何人的行为，只有「换选」改变——“谁走新门”。
+- **使用者为空 = 全员走默认槽位**：启用门模组本身不改变任何人的行为，只有「换选」改变——“谁走新门”。
 - **不跨槽位回退**：`placeholder` 门没有系统兜底，占有人不在就是明确失败，不做静默降级。
-- **失败不重试、不缓存**：采用者回落后，下一次调用重新查表。
+- **失败不重试、不缓存**：使用者回落后，下一次调用重新查表。
 
-### 10.3 门清单（v1，启动器静态声明）
+### 10.3 门清单（v1，BAB静态声明）
 
 | 门 | kind | 默认槽位 | 备注 |
 |---|---|---|---|
@@ -307,15 +307,15 @@ POST /v1/modules/event {module, function, object, text, refs, mentions}
 
 - **只能占、不能造**：模组 `provides` 必须是清单里的名字，未知门在安装时报错并列出已有门。
 - **占位门契约未冻结**：`gateVersion` 允许 v0.x 小步走，系统实现落地时冻结 v1；`system` 门从 v1 起只增不改。
-- 门清单随启动器版本走，不允许模组动态注册门。
+- 门清单随BAB版本走，不允许模组动态注册门。
 
 ### 10.4 生命周期与失效
 
 - 启用/停用门模组：占用/释放占有人；冲突报“`tts` 已被 X 占用”。
-- 崩溃/被停：采用者回落（`system`）或失败（`placeholder`），审计 `gate <名> adopt=<slug> route=system|missing reason=owner-down`。
-- 卸载门模组：清空该门的采用者并写审计；采用者回落默认槽位。
-- 换选即时生效：内核不缓存“我的 TTS 是哪个”，每次门调用问启动器（或按 turn 刷新）。
-- 智能体被删：从所有门的 `采用者[]` 里剪掉。
+- 崩溃/被停：使用者回落（`system`）或失败（`placeholder`），审计 `gate <名> adopt=<slug> route=system|missing reason=owner-down`。
+- 卸载门模组：清空该门的使用者并写审计；使用者回落默认槽位。
+- 换选即时生效：内核不缓存“我的 TTS 是哪个”，每次门调用问BAB（或按 turn 刷新）。
+- 智能体被删：从所有门的 `使用者[]` 里剪掉。
 - 契约版本不符：启用失败并写明“`tts` 契约 v2，模组声明 v1”。
 
 ### 10.5 存储、审计与限流
@@ -326,20 +326,20 @@ POST /v1/modules/event {module, function, object, text, refs, mentions}
 
 ### 10.6 调用路径
 
-- 统一 `POST /v1/gates/<name>`，启动器转发给占有人（single）或按注册顺序串行（multi）；模组之间不直连，token 不外泄。
+- 统一 `POST /v1/gates/<name>`，BAB转发给占有人（single）或按注册顺序串行（multi）；模组之间不直连，token 不外泄。
 - 契约固定 verb + JSON 形状；模组按 `gateVersion` 校验。
 
 ### 10.7 UI
 
 - PBAB 门模组行：替换型 `门：tts（系统门）· 2/4 个智能体`；填充型 `门：tools.web（占位门，未开放）· 全员`。
 - 「换选」只对 `single` + `system` 门可用（选“哪些智能体走新门”）；`placeholder` 与 `multi` 门禁用换选，按钮置灰并说明原因。
-- 换选弹层每个智能体旁标「系统 / 新门」；设置页「门 → 默认槽位 / 占有人 / 采用者」只读展示，冲突在启用时 toast。
+- 换选弹层每个智能体旁标「系统 / 新门」；设置页「门 → 默认槽位 / 占有人 / 使用者」只读展示，冲突在启用时 toast。
 
 ### 10.8 实现时的验收
 
 - 路由打表（10.2 全部行 × 有/无系统实现）；
-- 采用者为空 = 全走默认槽位（现有四个框架包启用后行为不变）；
-- 停用/卸载 → 采用者回落 + 审计行；
+- 使用者为空 = 全走默认槽位（现有四个框架包启用后行为不变）；
+- 停用/卸载 → 使用者回落 + 审计行；
 - `multi` / `placeholder` 门的换选接口返回“不支持”；
 - 契约版本不符 → 启用失败。
 
@@ -361,7 +361,7 @@ POST /v1/modules/event {module, function, object, text, refs, mentions}
 |---|---|---|---|
 | P0-1 | schema v2 + 回退 | 结构体、读旧包 | —（2026-12-12 完成：`ModuleFramework` 全字段 + 非法 type 拒绝 + 缺省按绑定） |
 | P0-2 | Class + 四派生 | `framework.go`、单测 | P0-1（2026-12-12 完成：`module_framework.go` + `module_framework_test.go`，菜单/收件人/数据目录/停止条件四派生） |
-| P1-1 | 安装管线（四类输入） | 预览页、绑定写入 | P0（2026-12-12 完成：`InstallModuleWith` + `normalizeInstallBinding`；`InstallModuleFileWith` 绑定；安装页四类选择器；装完 enabled=false） |
+| P1-1 | 安装管线（四类输入） | 预览页、绑定写入 | P0（2026-12-12 完成：`InstallModuleWith` + `normalizeInstallBinding`；`InstallModuleFileWith` 绑定；安装页四类BAB主页；装完 enabled=false） |
 | P1-2 | 卸载与连带 | 清 presence、对象标记 | P1-1（2026-12-12 完成：卸载保留 `data/` 到备份；共处类写 `removed.json` 成员标记；结果带 `class`/`dataDir`） |
 | P2-1 | 启用/停用/启停幂等 | 状态位、崩溃恢复 | P1（2026-12-12 完成：`SetModuleEnabled` 不代拉进程 + 按类校验 + 幂等；`StartModule` 类守卫） |
 | P2-2 | 崩溃收养与残留清理 | 探活、旧记录兼容 | P2-1（2026-12-12 完成：`/health` 可达才收养；不可达清记录置未运行；旧记录无 port 保持兼容） |

@@ -11,7 +11,7 @@
 
 模组协议的核心链路（装/绑/选/启/注册/事件/会话/动作/指标/门）已经可用并做过真机验证。当前的问题不在「能不能跑」，而在「**声明了但没兑现**」与「**作者和用户缺少可解释的面**」：
 
-1. `module.json` 可以写下载型依赖，但启动器完全忽略 → 作者以为能装，用户装完缺文件。
+1. `module.json` 可以写下载型依赖，但BAB完全忽略 → 作者以为能装，用户装完缺文件。
 2. 门被占用时，安装阶段无提示、启用阶段报错生硬、无处总览「谁占了、还有谁想要」。
 3. 设置保存后不生效没有提示；校验失败只给一句话，不定位字段。
 4. `Page`/`Views` 的栏模型只存在于 manifest 与前端排序逻辑里；作者无法新增栏、无法放自己的内容。
@@ -37,7 +37,7 @@
 - 门多实现（`adopters → implementation` 映射）与门抢占/排队——B 方案单独立项。
 - 内置栏内容接管（`handover`）：只校验、只记录，不实现渲染替换（v2）。
 - `deps.kind=installer` 的执行。
-- 关系网、记事本、自我档案（启动器新功能，另立）。
+- 关系网、记事本、自我档案（BAB新功能，另立）。
 - 观测外发到 Prometheus/OTLP、跨机汇总。
 - 任何真机 UI 改动验收（最终统一验收）。
 
@@ -83,13 +83,13 @@ $env:BAB_ARCHIVE_DIR='E:\MyProgram\_run-data\bab-archive-test'
 | # | 决策 | 说明 |
 |---|---|---|
 | D1 | 第 1 栏 = 动作条 + 「重要信息」卡 | 启用/启动/停止/测试 + 名称/描述/作者/版本/类/绑定方式/注册策略/目录/端口/PID。不可声明、不可覆盖、不可隐藏 |
-| D2 | 「绑定/选中」不在第 1 栏 | 归内置栏 `binding`，**内容由启动器渲染**；作者只能排序/隐藏，不能接管（防止伪造绑定与在场事实） |
+| D2 | 「绑定/选中」不在第 1 栏 | 归内置栏 `binding`，**内容由BAB渲染**；作者只能排序/隐藏，不能接管（防止伪造绑定与在场事实） |
 | D3 | 占位栏双通道 | `views/<key>.html` 静态片段 + `iframe`（仅 `http://127.0.0.1:<port>` / `http://localhost:<port>`） |
 | D4 | 运行时加栏 | `addSlot`/`removeSlot` 持久化到 `modules/<id>/page.json`，重启恢复 |
 | D5 | handover 只记录 | 校验通过即接受，渲染仍用默认；设计文档标 v2 |
 | D6 | deps 只做 B | 下载 + sha256 + 安全解压 + 落盘；`installer` 只展示 |
 | D7 | deps 离线兜底 | 允许用户把文件放到 `data/module_cache/<sha256>/payload`，安装时按 sha 校验后使用 |
-| D8 | 门 v1 保持单占 | 先启用者赢；补安装预检 / 总览 / 文案；multi 门标注「单人独占、无采用者」 |
+| D8 | 门 v1 保持单占 | 先启用者赢；补安装预检 / 总览 / 文案；multi 门标注「单人独占、无使用者」 |
 | D9 | 设置补 1 + 3 | 重启提示/按钮 + 字段级红框；多选/分组/联动/导入导出排后 |
 | D10 | E2E 隔离用 `-data` | 不新增 `BAB_HOME`；`tools/ui-e2e.ps1` 起临时数据根 |
 | D11 | 每 W 停 | 完成即报告并等待指令，避免上下文污染与连续改坏 |
@@ -137,7 +137,7 @@ $env:BAB_ARCHIVE_DIR='E:\MyProgram\_run-data\bab-archive-test'
 - `identity` 不允许出现在 `page`；`placeholder` 必须带 `key`；`view-<key>` 必须能在 `views` 找到。
 - `page` 上限 20 栏；key 重复 → 安装校验失败（`BridgeIssue{level:"error"}`）。
 - `hidden:true` 只影响渲染，不影响校验。
-- `views.kind=iframe` 时，页面 URL 由启动器拼：`http://127.0.0.1:<module port>/<key>`；模组未运行显示「模组未运行」占位，不给 iframe。
+- `views.kind=iframe` 时，页面 URL 由BAB拼：`http://127.0.0.1:<module port>/<key>`；模组未运行显示「模组未运行」占位，不给 iframe。
 - `views.kind=handover` 本轮只接受、不渲染差异。
 
 ### 5.2 新增文件
@@ -298,11 +298,11 @@ func (s *Store) GateConflicts(m ModuleManifest) ([]GateConflict, error)
 - `AppService.Gates()` 的 `GateView.Declared`（同扫描）。
 - `gate_book.go` 冲突文案改为：
   `门 %s 已被「%s」占用：先到它的模组页点「停用」，或等它结束运行后重试`。
-- multi：`GateView.Kind=="multi"` 时前端标注 `多播门：单人独占、无采用者，停用后回落系统`。
+- multi：`GateView.Kind=="multi"` 时前端标注 `多播门：单人独占、无使用者，停用后回落系统`。
 
 **前端**：
 - `frontend/src/panel/mods/install.ts`：冲突黄条（`data-testid="gate-conflict"`）。
-- 新 `frontend/src/panel/settings/gates.ts`：设置页「门」只读表（名称/类型/槽位/占有人/版本/采用者数/其他声明者/状态），数据 `AppService.Gates()`，5s 自刷新可关。
+- 新 `frontend/src/panel/settings/gates.ts`：设置页「门」只读表（名称/类型/槽位/占有人/版本/使用者数/其他声明者/状态），数据 `AppService.Gates()`，5s 自刷新可关。
 - 设置页 `frontend/src/panel/settings/page.ts` 挂载。
 
 **测试**：`gate_conflict_test.go`
@@ -458,9 +458,9 @@ func (s *Store) GateConflicts(m ModuleManifest) ([]GateConflict, error)
 
 ## 11. 术语
 
-- **第 1 栏（identity）**：动作条 + 重要信息卡，启动器独占。
-- **内置栏**：`binding/functions/config/log/conversations/actions/audit/rpc`，启动器渲染，可排序/隐藏。
+- **第 1 栏（identity）**：动作条 + 重要信息卡，BAB独占。
+- **内置栏**：`binding/functions/config/log/conversations/actions/audit/rpc`，BAB渲染，可排序/隐藏。
 - **作者栏（view）**：`views` 声明，内容由作者提供（html/iframe）。
 - **占位栏（placeholder）**：空容器，作者后续用 `views/<key>.html` 或运行时加栏填充。
 - **接管（handover）**：作者替换内置栏内容，本轮只记录。
-- **采用者（adopter）**：选择走某门模组实现的智能体；其余走系统门。
+- **使用者（adopter）**：选择走某门模组实现的智能体；其余走系统门。
