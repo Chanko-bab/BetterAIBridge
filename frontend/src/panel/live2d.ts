@@ -356,6 +356,9 @@ export function createLive2DPage(ctx: PanelCtx) {
                 return;
             }
             discardLive2D();
+            // 初次进入/退出智能体后再回来：模型加载期间也和后端标定接线一样
+            // 隐藏立绘并覆盖「接入中...」，避免只看到半透明预览或空舞台。
+            wiringOverlay.begin();
             stage.classList.add("is-loading");
             if (caption) caption.textContent = "正在准备模型…";
             const expressions = await AppService.Live2DExpressions(target).catch(() => []);
@@ -371,6 +374,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                     if (status === "error") {
                         stage.classList.remove("is-live", "is-loading");
                         if (caption) caption.textContent = message || "模型加载失败，先显示静态预览";
+                        wiringOverlay.end();
                         return;
                     }
                     if (status === "ready") {
@@ -401,11 +405,13 @@ export function createLive2DPage(ctx: PanelCtx) {
             stage.classList.remove("is-loading");
             stage.classList.add("is-live");
             if (caption) caption.textContent = "站立 · 待机";
+            wiringOverlay.end();
             // 没有已存标定的模型：首帧之后自动接一次线（不弹模态、不调 AI）。
             if (!Object.keys(savedCalib).length) window.setTimeout(() => void autoWire(info), 120);
         } catch (err) {
             stage.classList.remove("is-live", "is-loading");
             if (caption) caption.textContent = "模型没能加载，先显示静态预览";
+            wiringOverlay.end();
             (window as unknown as { __babLive2DError?: string }).__babLive2DError = err instanceof Error ? `${err.message}\n${err.stack || ""}` : String(err);
             // 模型加载失败：别让独立窗空挂着一个旧/坏模型。
             if (mirrorOpen) void AppService.CloseLive2DWindow().catch(() => undefined);
@@ -562,7 +568,7 @@ export function createLive2DPage(ctx: PanelCtx) {
         void refreshMirrorState();
         body.innerHTML = `
             <section class="live2d-page">
-                <div class="l2d-stage"><p class="l2d-empty">正在读立绘…</p></div>
+                <div class="l2d-stage"><p class="l2d-empty">${WIRING_TEXT}</p></div>
                 <aside class="l2d-side"><div class="l2d-side-head">立绘信息</div></aside>
             </section>`;
         let info: Live2DModelInfo | null = null;

@@ -382,4 +382,14 @@ describe("立绘页旧调试 UI 清理 / 入口重命名 / 接线遮罩接线（
         expect(live2d).toContain("if (mirrorOpen && live2dStage)");
         expect(live2d).toMatch(/stopActionPoll\(\);\s*stopEmotionFeed\(\);\s*live2dScheduler\?\.reset\(\);\s*live2dStage\?\.detach\(\);/);
     });
+
+    it("初次进入/退出智能体后再回来：模型加载期间也覆盖“接入中...”，不只是接线时", () => {
+        // 还没读到立绘状态的初始占位也用“接入中...”，不是“正在读立绘…”。
+        expect(live2d).toContain('<div class="l2d-stage"><p class="l2d-empty">${WIRING_TEXT}</p></div>');
+        // attachLive2D 开始加载（is-loading）时进入遮罩；成功/失败都要 end。
+        expect(live2d).toMatch(/wiringOverlay\.begin\(\);\s*\n\s*stage\.classList\.add\("is-loading"\);/);
+        expect(live2d).toMatch(/stage\.classList\.add\("is-live"\);\s*\n\s*if \(caption\) caption\.textContent = "站立 · 待机";\s*\n\s*wiringOverlay\.end\(\);/);
+        expect(live2d).toMatch(/status === "error"[\s\S]{0,260}wiringOverlay\.end\(\);/);
+        expect(live2d).toMatch(/catch \(err\) \{[\s\S]{0,280}wiringOverlay\.end\(\);/);
+    });
 });
