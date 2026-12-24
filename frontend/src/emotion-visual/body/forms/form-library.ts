@@ -7,7 +7,7 @@ import rawLibrary from "../../../../../tether/form-library.json";
 import type { ProfileName } from "../../tether/dynamics";
 import { sampleCurve } from "../shared/curve";
 import { retimePath } from "./form-plan";
-import type { CurveKeyframe, FormMotionStyle, FormPath, FormPhase, FormSpec, TransitionSpec } from "../shared/types";
+import type { CurveKeyframe, DynamicVariationSpec, FormMotionStyle, FormPath, FormPhase, FormSpec, TransitionSpec } from "../shared/types";
 
 export { pathDurationMs, retimePath } from "./form-plan";
 
@@ -79,6 +79,7 @@ interface Modifier {
     captureGains?: Record<string, number>;
     phaseTimeScales?: Partial<Record<FormPhase, number>>;
     captureLayers?: Record<string, RawCaptureLayerSet>;
+    variation?: DynamicVariationSpec;
 }
 interface RawCaptureLayer {
     order?: number;
@@ -106,7 +107,11 @@ interface Requirement {
     phaseTimeScales?: Partial<Record<FormPhase, number>>;
     speech?: Modifier;
     actions?: Record<string, Modifier>;
-    dynamic?: Modifier & { legacyFormId?: string; curveOverride?: RawDynamicCurves };
+    dynamic?: Modifier & {
+        legacyFormId?: string;
+        curveOverride?: RawDynamicCurves;
+        profileCurves?: Partial<Record<ProfileName, RawDynamicCurves>>;
+    };
     formless?: Modifier;
 }
 interface ProfileModifier {
@@ -165,6 +170,8 @@ export interface CompiledLibraryDynamic {
     category: string;
     sourceFormId: string;
     visualSpirit: string | null;
+    /** 进入该动态形时可选的自然变体范围；缺省不抽样。 */
+    variation?: DynamicVariationSpec;
 }
 export interface LibraryPolicyOptions {
     /** 调试入口可放开神的动作策略；模板缺失/档位不存在仍会拒绝。 */
@@ -397,9 +404,33 @@ function scaledPath(
     return Object.keys(path).length > 0 ? path : undefined;
 }
 
+function validVariationRange(value: unknown): [number, number] | undefined {
+    if (!Array.isArray(value) || value.length !== 2) return undefined;
+    const [lo, hi] = value;
+    if (typeof lo !== "number" || typeof hi !== "number" || !Number.isFinite(lo) || !Number.isFinite(hi)) return undefined;
+    if (lo <= 0 || hi < lo) return undefined;
+    return [lo, hi];
+}
+
+/** 只接受有限、正的 [lo, hi] 区间；缺项/坏项忽略，不让坏数据变成每次随机抛错。 */
+function readDynamicVariation(value: unknown): DynamicVariationSpec | undefined {
+    if (!value || typeof value !== "object") return undefined;
+    const raw = value as Record<string, unknown>;
+    const out: DynamicVariationSpec = {};
+    const amplitude = validVariationRange(raw.amplitude);
+    const tempo = validVariationRange(raw.tempo);
+    const hold = validVariationRange(raw.hold);
+    if (amplitude) out.amplitude = amplitude;
+    if (tempo) out.tempo = tempo;
+    if (hold) out.hold = hold;
+    return out.amplitude || out.tempo || out.hold ? out : undefined;
+}
+
 /**
- * 编译某个神当前档位下的全局动态形。
- * 保留旧动态形 id/label（由运行时补齐），视觉层不再有神专属形。
+ * 编译某个神当前档位下的动态形。
+ * 优先取 profileCurves[profile]（13 神 × 3 档的显式曲线）；缺省回退到旧的单份
+ * curveOverride/模板。命中 profileCurves 时曲线已内含档位性格，不再叠旧的
+ * dynamic lineGains/captureGains/phaseTimeScales（那些只服务旧兜底）。
  */
 export function compileLibraryDynamic(
     spiritId: string | null,
@@ -411,7 +442,8 @@ export function compileLibraryDynamic(
     const req = spiritId ? library.spiritRequirements?.[spiritId]?.dynamic : undefined;
     const prof = library.profileModifiers?.[profile];
     const profSpirit = spiritId ? prof?.bySpirit?.[spiritId]?.dynamic : undefined;
-    const curves: RawDynamicCurves | undefined = req?.curveOverride ?? template.legacyCurves;
+    const profileCurves = req?.profileCurves?.[profile];
+    const curves: RawDynamicCurves | undefined = profileCurves ?? req?.curveOverride ?? template.legacyCurves;
     if (!curves) return null;
     const mods: Modifier[] = [];
     if (req) mods.push(req);
@@ -419,11 +451,14 @@ export function compileLibraryDynamic(
     if (profSpirit) mods.push(profSpirit);
     let lineGains: Record<string, number> = {};
     let captureGains: Record<string, number> = {};
-    for (const mod of mods) {
-        lineGains = mergeGains(lineGains, mod.lineGains);
-        captureGains = mergeGains(captureGains, mod.captureGains);
+    let timeScales: Record<FormPhase, number> = { enter: 1, stay: 1, exit: 1 };
+    if (!profileCurves) {
+        for (const mod of mods) {
+            lineGains = mergeGains(lineGains, mod.lineGains);
+            captureGains = mergeGains(captureGains, mod.captureGains);
+        }
+        timeScales = mergeTimes(mods.map((m) => m.phaseTimeScales));
     }
-    const timeScales = mergeTimes(mods.map((m) => m.phaseTimeScales));
     const baseEnter = num(curves.enter?.how?.durationMs) ?? num(template.phases?.enter?.durationMs) ?? 800;
     const baseStay = num(curves.stay?.durationMs) ?? num(template.phases?.stay?.durationMs) ?? 0;
     const baseExit = num(curves.exit?.how?.durationMs) ?? num(template.phases?.exit?.durationMs) ?? 800;
@@ -476,6 +511,7 @@ export function compileLibraryDynamic(
             path: retimePath(scaledPath(curves.exit?.path, lineGains, captureGains), durations.exit),
         },
     };
+    const variation = profileCurves ? readDynamicVariation(prof?.dynamic?.variation) : undefined;
     return {
         form,
         templateId,
@@ -484,6 +520,7 @@ export function compileLibraryDynamic(
         category: "常驻动态形",
         sourceFormId,
         visualSpirit,
+        ...(variation ? { variation } : {}),
     };
 }
 

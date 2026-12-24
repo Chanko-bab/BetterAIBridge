@@ -141,6 +141,22 @@ export interface FormSpec {
     asset?: BodyAssetSpec;
 }
 
+/** 动态形进入时抽一次的自然变体（只影响幅度、速度、停留；不是失误/事件）。 */
+export interface DynamicVariationRange {
+    amplitude?: [number, number];
+    tempo?: [number, number];
+    hold?: [number, number];
+}
+
+export type DynamicVariationSpec = DynamicVariationRange;
+
+/** 某次进入动态形时采到的值；只用于该次挂载，不改变全局缓存。 */
+export interface DynamicSample {
+    amplitude: number;
+    tempo: number;
+    hold: number;
+}
+
 export interface FaceSpec {
     id: string;
     label: string;
@@ -277,6 +293,8 @@ export interface BodySnapshot {
     formless?: boolean;
     /** 当前形库前景形（动作/说话）；底层神与下位神仍保持逻辑状态。 */
     libraryForm?: { templateId: string; kind: "action" | "speech"; label: string } | null;
+    /** 本次动态形挂载抽到的自然变体；没有动态形或未启用随机时为 null。 */
+    dynamicSample?: DynamicSample | null;
     /** 真实语音/模拟说话是否开启说话叠加层。 */
     speechActive?: boolean;
     /** 当前说话源：tts 优先于 preview；none 表示两槽皆空。 */
@@ -350,6 +368,8 @@ export interface BodyRuntimeOptions {
     dynamicForms?: boolean;
     /** 下位抽签随机源（测试注入；生产用 Math.random）。 */
     rng?: () => number;
+    /** 动态形进入时抽自然变体用的独立随机源；不与 rng / DynamicsLayer 共流。缺省不启用（测试/旧装配保持确定）。 */
+    dynamicRng?: () => number;
     /** 平静专属动作调度：空闲多久后抽一个动作，默认 45~75s。 */
     calmActionIntervalMs?: [number, number];
     /** 平静专属自动动作候选；缺省使用内置轻动作集。 */

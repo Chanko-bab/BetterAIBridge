@@ -89,6 +89,7 @@ import type {
   BodyRequestSource,
   BodyRuntimeOptions,
   BodySnapshot,
+  DynamicSample,
   EmotionSpiritSpec,
     FaceSpec,
     FormPhase,
@@ -112,6 +113,7 @@ import {
     type LibraryActionInfo,
     type LibraryFormKind,
 } from "../forms/form-library";
+import { applyDynamicSample, sampleDynamicVariation } from "../forms/dynamic-sample";
 interface ActiveForm {
     form: FormSpec;
     elapsedMs: number;
@@ -125,6 +127,8 @@ interface ActiveForm {
     pathStart?: Map<string, number>;
     /** 进入显式形前若处于情绪层，完成后恢复该选择。 */
     baseEmotion?: { emotionId: string; lowerIds: LowerSlots };
+    /** 本次动态形挂载抽到的自然变体（不包含旧动态/显式形）。 */
+    dynamicSample?: DynamicSample;
 }
 interface PendingSwitch {
     targetSpiritId: string;
@@ -209,6 +213,8 @@ export class BodyRuntime {
     private readonly assetLayer: BodyAssetLayer;
     private readonly caseRuntime: CaseRuntime;
     private readonly drawRng: () => number;
+    /** 动态形进入时抽自然变体的独立随机源；缺省不启用（测试/旧装配保持确定）。 */
+    private readonly dynamicRng?: () => number;
     private behavior: BehaviorProfile | null = null;
     private emotionValues: DebugEmotionValues | null = null;
     private autoSpiritEnabled = false;
@@ -281,6 +287,7 @@ export class BodyRuntime {
             write: (values) => this.runtime.setDirectNorms(values, !this.inspectHold),
         });
         this.drawRng = options.rng ?? Math.random;
+        this.dynamicRng = options.dynamicRng;
         this.compileSpeechFn = options.compileSpeech ?? compileLibraryForm;
         this.spiritPriority = clampPriority(options.initialSpiritPriority ?? 2);
         const initialEmotion = options.initialSpirit
@@ -341,18 +348,29 @@ export class BodyRuntime {
         if (!this.dynamicFormsEnabled) return;
         const override = this.dynamicOverride ? this.forms.get(this.dynamicOverride) : undefined;
         let form: FormSpec | null | undefined = override && isDynamicForm(override) ? override : undefined;
+        let dynamicSample: DynamicSample | undefined;
         if (!form) {
             const spiritId = this.libraryDynamicSpiritId();
             const compiled = spiritId ? compileLibraryDynamic(spiritId, this.profile, this.spiritId) : null;
             if (compiled) {
+                if (compiled.variation && this.dynamicRng) {
+                    const applied = applyDynamicSample(
+                        compiled.form,
+                        sampleDynamicVariation(compiled.variation, this.dynamicRng),
+                    );
+                    form = applied.form;
+                    dynamicSample = applied.sample;
+                } else {
+                    form = compiled.form;
+                }
                 const legacy = this.forms.get(compiled.form.id);
-                form = legacy?.label ? { ...compiled.form, label: legacy.label } : compiled.form;
+                if (legacy?.label) form = { ...form, label: legacy.label };
             } else {
                 form = findDefaultDynamicForm(this.spirits.get(this.spiritId), this.forms);
             }
         }
         if (!form) return;
-        this.activeForm = { form, elapsedMs: 0, priority };
+        this.activeForm = { form, elapsedMs: 0, priority, ...(dynamicSample ? { dynamicSample } : {}) };
         this.activeForm.capture = capture ?? this.displayedNorms();
     }
     /** 形库动态模板按逻辑神取参数；没有情绪选择时按基座风格找对应神。 */
@@ -2877,6 +2895,7 @@ export class BodyRuntime {
                     label: this.libraryForeground.label,
                 }
                 : null,
+            dynamicSample: this.activeForm?.dynamicSample ?? null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
             speechSlots: { tts: this.ttsOverlay !== null, preview: this.previewOverlay !== null },
@@ -2936,6 +2955,7 @@ export class BodyRuntime {
                     label: this.libraryForeground.label,
                 }
                 : null,
+            dynamicSample: this.activeForm?.dynamicSample ?? null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
             speechSlots: { tts: this.ttsOverlay !== null, preview: this.previewOverlay !== null },

@@ -71,7 +71,8 @@ export function createTether(deps: TetherDeps): Tether {
         {},
         new DynamicsLayer(),
     );
-    const body = new BodyRuntime(runtime, { assets: deps.assets });
+    // 动态形进入时的自然随机：独立源，不与下位抽签/DynamicsLayer 共流（测试可注入确定性种子）。
+    const body = new BodyRuntime(runtime, { assets: deps.assets, dynamicRng: Math.random });
 
     // 调试叠层：拖动每条线直接驱动 runtime；onDof 回调让右侧「参数调试」滑条跟着走
     const overlay: DebugOverlayHandle = mountDebugOverlay({

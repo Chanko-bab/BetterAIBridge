@@ -57,36 +57,25 @@ function pathKeys(form: { enter: { path?: Record<string, unknown> }; stay?: { pa
 }
 
 describe("三层形库编译", () => {
-    it("平静动态形使用 31.5s 曲线捕线且幅度/接缝不回归", () => {
-        const raw = rawLibrary as any;
-        const base = raw.templates.dynamic.legacyCurves.stay.path as Record<string, { value: number }[]>;
-        const range = (ks: { value: number }[]) =>
-            Math.max(...ks.map((k) => k.value)) - Math.min(...ks.map((k) => k.value));
-        for (const [profile, stayMs] of [["realistic", 36225], ["anime", 31500]] as const) {
+    it("平静动态形改为三档显式曲线：首尾归零、时长按档位、不再吃旧动态倍率", () => {
+        for (const [profile, stayMs] of [["realistic", 26000], ["anime", 20000], ["streamer", 23200]] as const) {
             const compiled = compileLibraryDynamic("calm", profile, "neutral")!;
             const path = compiled.form.stay!.path!;
             expect(compiled.form.stay!.durationMs).toBe(stayMs);
-            const x = path["CaptureLine.x"]!;
-            const y = path["CaptureLine.y"]!;
-            const tilt = path["CaptureLine.tilt"]!;
-            expect(x.length).toBeGreaterThanOrEqual(33);
-            expect(tilt.length).toBeGreaterThanOrEqual(33);
-            expect(x.at(-1)!.value).toBeCloseTo(x[0]!.value, 6);
-            expect(y.at(-1)!.value).toBeCloseTo(y[0]!.value, 6);
-            expect(tilt.at(-1)!.value).toBeCloseTo(tilt[0]!.value, 6);
-            const captureGains = (raw.profileModifiers[profile].dynamic?.captureGains ?? {}) as Record<string, number>;
-            for (const key of ["CaptureLine.x", "CaptureLine.y", "CaptureLine.depth", "CaptureLine.tilt"]) {
-                const gain = captureGains[key.replace("CaptureLine.", "")] ?? 1;
-                expect(range(path[key]!) / gain).toBeCloseTo(range(base[key]), 2);
+            expect(path["HeadLine.x"]!.length).toBeGreaterThan(100);
+            expect(path["HeadLine.y"]!.length).toBeGreaterThan(100);
+            expect(path["CaptureLine.x"]!.length).toBeGreaterThan(100);
+            expect(path["CaptureLine.tilt"]!.length).toBeGreaterThan(100);
+            for (const key of ["HeadLine.x", "HeadLine.y", "CaptureLine.x", "CaptureLine.y", "CaptureLine.depth", "CaptureLine.tilt"]) {
+                const curve = path[key]!;
+                expect(curve[0]!.value, `${profile}/${key} start`).toBe(0);
+                expect(curve.at(-1)!.value, `${profile}/${key} end`).toBe(0);
+                expect(Math.max(...curve.map((k) => Math.abs(k.value)))).toBeLessThanOrEqual(0.32);
             }
-            expect(path["HeadLine.x"]!.length).toBe(25);
-            const xPeak = x.reduce((a, b) => (b.value > a.value ? b : a));
-            const yPeak = y.reduce((a, b) => (b.value > a.value ? b : a));
-            expect(Math.abs(xPeak.atMs - yPeak.atMs)).toBeGreaterThan(500);
         }
     });
 
-    it("唯一动态模板按神曲线覆盖 + 档位修饰编译，并保留旧动态形 id", () => {
+    it("动态形按神按档取 profileCurves，保留旧动态形 id 与档位性格", () => {
         const calm = compileLibraryDynamic("calm", "realistic", "neutral");
         expect(calm).not.toBeNull();
         expect(calm?.form).toMatchObject({
@@ -100,14 +89,13 @@ describe("三层形库编译", () => {
             exit: { to: { kind: "spirit", id: "neutral" } },
             stay: { loop: true },
         });
-        expect(calm?.form.motion).toEqual({
-            pathScale: { head: 0.2, capture: 0.25, body: 0.75 },
-            chainGain: 1,
-        });
+        expect(calm?.form.motion).toBeUndefined();
+        expect(calm?.variation).toEqual({amplitude: [0.95, 1.05], tempo: [0.97, 1.03], hold: [1, 1.05]});
 
         const joy = compileLibraryDynamic("joy", "realistic", "playful");
         expect(joy?.form.id).toBe("bouncy_sway");
         expect(joy?.form.enter.from).toEqual({ kind: "spirit", id: "playful" });
+        expect(joy?.form.exit.to).toEqual({ kind: "spirit", id: "playful" });
         expect(joy?.form.stay?.loop).toBe(true);
         expect(joy?.form.motion).toBeUndefined();
         expect(joy?.form.enter.path?.["HeadLine.x"]?.length).toBeGreaterThan(0);
@@ -119,7 +107,10 @@ describe("三层形库编译", () => {
             ...Object.values(form.stay?.path ?? {}).flatMap((curve) => curve.map((k) => Math.abs(k.value))),
         );
         expect(peak(anime.form)).not.toBeCloseTo(peak(realistic.form), 6);
+        expect(peak(anime.form)).toBeGreaterThan(peak(realistic.form));
         expect(anime.form.stay?.durationMs).not.toBe(realistic.form.stay?.durationMs);
+        const streamer = compileLibraryDynamic("joy", "streamer", "playful")!;
+        expect(peak(streamer.form)).toBeGreaterThan(peak(anime.form));
     });
 
     it("读取唯一无形模板与档位机制参数", () => {
@@ -219,10 +210,10 @@ describe("三层形库编译", () => {
         expect(anger.form.stay?.durationMs).toBe(1200);
         expect(anger.form.exit.how.durationMs).toBe(360);
         const dynamic = compileLibraryDynamic("anger", "anime", "anger")!;
-        expect(dynamic.form.enter.how.durationMs).toBe(750);
-        expect(dynamic.form.stay?.durationMs).toBe(8500);
-        expect(dynamic.form.exit.how.durationMs).toBe(750);
-        expect(pathDurationMs(dynamic.form.enter.path)).toBe(750);
+        expect(dynamic.form.enter.how.durationMs).toBe(700);
+        expect(dynamic.form.stay?.durationMs).toBe(9000);
+        expect(dynamic.form.exit.how.durationMs).toBe(700);
+        expect(pathDurationMs(dynamic.form.enter.path)).toBe(700);
     });
 
     it("主播档说话形按 captureLayers 叠合多通道捕线", () => {
