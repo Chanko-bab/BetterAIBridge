@@ -1,9 +1,10 @@
+// #控制面板 · #模组
 // 「换选」浮层：门模组专用——选哪些智能体改走这扇门的新实现。
 // 没被选中的智能体继续走BAB 的默认槽位（系统门 / 占位门未开放）。
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
+import {esc, toast} from "../shell/core";
 import {selectionConfirmText, type CurrentAgent} from "./confirm";
-import type {AgentView, GateView, ModuleView} from "../types";
+import type {AgentView, GateView, ModuleView} from "../shell/types";
 
 let closeCurrent: (() => void) | null = null;
 

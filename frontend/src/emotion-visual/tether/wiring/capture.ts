@@ -1,9 +1,10 @@
+// #提线 · #接线
 /**
  * 拍探测包：每行拍低点/高点两帧，按差分峰值裁一块，拼成左右对照图；另拍一张参考帧。
  * 只做像素与拼图，不碰清单结构（在 manifest.ts）与分析逻辑（在 merge.ts）。
  */
-import type {ParamInfo, ProbeTable, Shot} from "../probe";
-import type {ProbeDevice} from "../probeRunner";
+import type {ParamInfo, ProbeTable, Shot} from "../probe/index";
+import type {ProbeDevice} from "../probe/runner";
 import {buildManifest, hashModel} from "./manifest";
 import type {WiringManifest} from "./manifest";
 

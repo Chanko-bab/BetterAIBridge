@@ -1,8 +1,9 @@
+// #提线 · #接线
 /**
  * 接线探测包的清单（manifest）：模型参数表 + 每个自由度的候选/量程/低高点。
  * 只描述"拍什么、怎么写盘"，不做像素与拼图。
  */
-import type {ParamInfo, ProbeTable} from "../probe";
+import type {ParamInfo, ProbeTable} from "../probe/index";
 
 /** manifest 里一行自由度的形状（见设计文档 §5.3）。 */
 export interface WiringDof {

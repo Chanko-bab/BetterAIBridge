@@ -1,7 +1,8 @@
+// #控制面板 · #聊天
 // 她主动开口：模型不往渲染层推，页面定时来取；漏掉一次历史文件里还有。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import type {HistoryTurn} from "../types";
+import type {HistoryTurn} from "../shell/types";
 
 let timer: number | undefined;
 

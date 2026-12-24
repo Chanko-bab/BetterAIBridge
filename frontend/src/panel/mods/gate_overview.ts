@@ -1,8 +1,9 @@
+// #控制面板 · #模组
 // 门总览：一扇门可能被多个模组声明，此处只做展示，不改任何状态。
 // v1 语义：单人独占——同一时刻只有一个「正在运行」的声明者占着门；占用者进程没了，空转回落系统实现。
 
-import {esc} from "../core";
-import type {GateView} from "../types";
+import {esc} from "../shell/core";
+import type {GateView} from "../shell/types";
 
 /** 门形状的中文标签：单人独占 / 多实现。 */
 export const gateKindLabel = (g: GateView): string => (g.kind === "multi" ? "多实现" : "单人独占");

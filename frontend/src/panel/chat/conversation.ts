@@ -1,9 +1,10 @@
+// #控制面板 · #聊天
 // 消息流与回合状态机：一个回合 = 一次 SendChat + 若干段的落地与发声。
 // 被打断时只落盘已发出的段；在途请求的结果直接丢弃。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {errText, esc, toast} from "../core";
-import type {ChatAttachmentView, ChatFileDraft, ChatFileReply, ChatMessage, HistoryTurn, ChatReply} from "../types";
+import {errText, esc, toast} from "../shell/core";
+import type {ChatAttachmentView, ChatFileDraft, ChatFileReply, ChatMessage, HistoryTurn, ChatReply} from "../shell/types";
 import type {ChatVoice} from "./voice";
 import {clearSpeechFailed, markSpeechFailed, playVoiceBase64, setSpeechExpected} from "./voice";
 import {sendChatWithFiles, type ChatAttachmentStore} from "./files";

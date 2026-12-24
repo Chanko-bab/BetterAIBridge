@@ -11,8 +11,8 @@
  *   - 未开朗读 / TTS 失败：主动机回退随机 1–3 秒；空闲自动动作保持原样。
  * 旧 <<act>> motion 队列不经过本门控（见 live2d.ts 的外部前景与 stop 语义）。
  */
-import type {MouthCue} from "../../../live2d/mouth-timeline";
-import {mouthStartMsForChar} from "../../../live2d/mouth-timeline";
+import type {MouthCue} from "../../../live2d/mouth/mouth-timeline";
+import {mouthStartMsForChar} from "../../../live2d/mouth/mouth-timeline";
 import {actionFormDelayMs, isDelayedActionFormCommand} from "./action-delay";
 
 export interface CueGateCommand {

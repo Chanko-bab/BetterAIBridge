@@ -1,16 +1,17 @@
+// #控制面板 · #模组
 // PBAB 页：只管装卸与绑定。
 // 模组自己的信息、配置、日志、启停在「模组页」（中菜单栏的入口），不在这里出现。
 // 绑定类走「绑定/解绑」；共享类走「选中」浮层；门模组走启用/启动/换选，设置与详情在门模组页。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
+import {esc, toast} from "../shell/core";
 import {showModuleInstall} from "./install";
 import {openSelectPopover} from "./select";
 import {openGateSelect} from "./gate_select";
 import {renderGateOverview} from "./gate_overview";
 import {bindConfirmText, unbindConfirmText, type CurrentAgent} from "./confirm";
-import type {PanelCtx} from "../shell";
-import type {GateView, ModuleCheckView, ModuleView} from "../types";
+import type {PanelCtx} from "../shell/shell";
+import type {GateView, ModuleCheckView, ModuleView} from "../shell/types";
 
 let lastCtx: PanelCtx | null = null;
 

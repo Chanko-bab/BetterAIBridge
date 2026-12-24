@@ -39,21 +39,21 @@
 | `settings/*.ts` | 分概念：`profile`（头像/资料）、`model`（LLM）、`voice`+`voice-edge`+`voice-tools`（语音）、`memory`（记忆）、`bridge`（桥权限）、`emotion`（情绪底色）、`detail`+`detail-debug`（查看详情与情绪调试）、`context`（SettingsCtx） |
 | `appearance.ts` | 外观：主题、字体、背景图册 |
 | `logs.ts` | 日志：面板日志 + 信息统筹事件 |
-| `panel/live2d.ts` | 立绘页编排：挂舞台、动作轮询、导入/替换/移除、标定接线入口 |
-| `panel/live2d-page/storage.ts` | 标定持久化（localStorage 键、按模型哈希存表） |
-| `panel/live2d-page/calib.ts` | 自动探测的入口与编排（预提取草稿 → 深提取进度 → 结果页） |
-| `panel/live2d-page/calib-saved.ts` | 已存标定的回显（清除 / 改一行 / 重新标定）；入口＝立绘页「查看标定」 |
-| `panel/live2d-page/calib-result.ts` | 深提取结果页（判定、标定表、待确认行、复制） |
-| `panel/live2d-page/calib-ai.ts` | AI 补全（保姆）：生成探测包 → 看图 → 合并回表 |
-| `panel/live2d-page/calib-table.ts` | 标定表 HTML 片段（已存与结果共用） |
-| `panel/live2d-page/calib-context.ts` | 标定弹窗的共享上下文类型 |
-| `panel/live2d-page/wiring.ts` | 手动接线弹窗（线 → 参数映射表） |
-| `panel/live2d-page/mount/background.ts` | 背景侧栏（图/视频、显隐、不透明度、适配） |
-| `panel/live2d-page/mount/tether.ts` | 提线侧栏（24 行滑条 + 参数调试抽屉 + 双向同步） |
-| `panel/live2d-page/mount/view.ts` | 显示侧栏（大小/左右/上下/表情强度/动作幅度） |
-| `panel/action-scheduler.ts` | 立绘页动作队列（顺序执行、可打断） |
+| `panel/live2d/page.ts` | 立绘页编排：挂舞台、动作轮询、导入/替换/移除、标定接线入口 |
+| `panel/live2d/storage.ts` | 标定持久化（localStorage 键、按模型哈希存表） |
+| `panel/live2d/calib.ts` | 自动探测的入口与编排（预提取草稿 → 深提取进度 → 结果页） |
+| `panel/live2d/calib-saved.ts` | 已存标定的回显（清除 / 改一行 / 重新标定）；入口＝立绘页「查看标定」 |
+| `panel/live2d/calib-result.ts` | 深提取结果页（判定、标定表、待确认行、复制） |
+| `panel/live2d/calib-ai.ts` | AI 补全（保姆）：生成探测包 → 看图 → 合并回表 |
+| `panel/live2d/calib-table.ts` | 标定表 HTML 片段（已存与结果共用） |
+| `panel/live2d/calib-context.ts` | 标定弹窗的共享上下文类型 |
+| `panel/live2d/wiring.ts` | 手动接线弹窗（线 → 参数映射表） |
+| `panel/live2d/mount/background.ts` | 背景侧栏（图/视频、显隐、不透明度、适配） |
+| `panel/live2d/mount/tether.ts` | 提线侧栏（24 行滑条 + 参数调试抽屉 + 双向同步） |
+| `panel/live2d/mount/view.ts` | 显示侧栏（大小/左右/上下/表情强度/动作幅度） |
+| `panel/shared/action-scheduler.ts` | 立绘页动作队列（顺序执行、可打断） |
 
-注意：`panel/live2d-page/` 是**页面侧**（弹窗与侧栏），`src/live2d/` 是**舞台侧**（概念模块）。两者同名只是历史，改页面 UI 看前者，改渲染/几何看后者。
+注意：`panel/live2d/` 是**页面侧**（弹窗与侧栏），`src/live2d/` 是**舞台侧**（概念模块）。两者同名只是历史，改页面 UI 看前者，改渲染/几何看后者。
 
 ## BAB主页：BAB四页（src/selector/）
 
@@ -62,10 +62,10 @@ BAB主页不是面板的一部分：它是独立窗口，模式 `selector/create
 | 文件 | 职责 |
 |---|---|
 | `selector/context.ts` | URL query 解析（`mode`/`slug`/`name`/`page`）与共享常量（`RACES`） |
-| `selector/cards.ts` | 卡片网格（1.4s 轮询刷新）、打开/右键菜单（详情/存档/删除）、卸载整个 BAB |
-| `selector/create.ts` | 创建表单：第 1 步大脑、第 2 步人设、第 3 步外观、第 4 步语音；身份字段随种族变化 |
-| `selector/detail.ts` | 只读详情窗（状态/性格/关系/创建日期/数据目录） |
-| `selector/archive.ts` | 存档导出（问是否带 Key）/导入/打包进度轮询 |
+| `selector/home/cards.ts` | 卡片网格（1.4s 轮询刷新）、打开/右键菜单（详情/存档/删除）、卸载整个 BAB |
+| `selector/create/create.ts` | 创建表单：第 1 步大脑、第 2 步人设、第 3 步外观、第 4 步语音；身份字段随种族变化 |
+| `selector/home/detail.ts` | 只读详情窗（状态/性格/关系/创建日期/数据目录） |
+| `selector/archive/archive.ts` | 存档导出（问是否带 Key）/导入/打包进度轮询 |
 
 `src/main.ts` 只保留 `boot()` 分发、保姆栏、下载器、面板窗口四件事（189 行）。
 
@@ -75,16 +75,16 @@ BAB主页不是面板的一部分：它是独立窗口，模式 `selector/create
 
 | 文件 | 概念 |
 |---|---|
-| `live2d/types.ts` | 舞台契约（动作、视图、句柄接口） |
-| `live2d/boot.ts` | 渲染器启动、嘴型参数探测、按需预取 |
-| `live2d/session.ts` | 会话：模型加载、参数表、语义 id |
-| `live2d/expression.ts` | 表达式层：语义表情 id、标准参数、权重缓动 |
-| `live2d/motion.ts` / `voice.ts` / `micro.ts` | 动作播放 / 语音电平 / 微动（眨眼、漂移） |
-| `live2d/space.ts` | 舞台空间：缩放、摆位、头部活动区、尺寸变化 |
-| `live2d/tether.ts` | 提线运行时外壳：24 行几何、校准、调试叠层 |
-| `live2d/probe.ts` | 探测渲染侧：定帧、写值快照、取像素 |
-| `live2d/frame.ts` | 帧管线：每帧调用顺序与探测期整帧让出 |
-| `live2d/shell.ts` | 宿主壳：生命周期、暂停、ResizeObserver |
+| `live2d/stage/types.ts` | 舞台契约（动作、视图、句柄接口） |
+| `live2d/stage/boot.ts` | 渲染器启动、嘴型参数探测、按需预取 |
+| `live2d/stage/session.ts` | 会话：模型加载、参数表、语义 id |
+| `live2d/stage/expression.ts` | 表达式层：语义表情 id、标准参数、权重缓动 |
+| `live2d/stage/motion.ts` / `voice.ts` / `micro.ts` | 动作播放 / 语音电平 / 微动（眨眼、漂移） |
+| `live2d/stage/space.ts` | 舞台空间：缩放、摆位、头部活动区、尺寸变化 |
+| `live2d/stage/tether.ts` | 提线运行时外壳：24 行几何、校准、调试叠层 |
+| `live2d/stage/probe.ts` | 探测渲染侧：定帧、写值快照、取像素 |
+| `live2d/stage/frame.ts` | 帧管线：每帧调用顺序与探测期整帧让出 |
+| `live2d/stage/shell.ts` | 宿主壳：生命周期、暂停、ResizeObserver |
 
 ## 接线（tether/wiring/）
 
@@ -104,7 +104,7 @@ BAB主页不是面板的一部分：它是独立窗口，模式 `selector/create
 - **不再直读闭包**：立绘侧栏三块通过 `getStage()` / `isCurrent(token)` 注入舞台与页龄，
   新加侧栏模块照此办理。
 - **旧的立绘动作/表情/概率性 UI 已下线**，实现备份在 `docs/legacy/live2d-offline-ui-2026-12-10.ts`（不参与构建）。
-- **旧的像素能力自检已废弃**：`capability.ts`（12 条 L0–L11 的能力表）归档在 `docs/legacy/capability-2026-12-11.ts`；现行探测在 `tether/probe.ts` + `live2d/probe.ts`。
+- **旧的像素能力自检已废弃**：`capability.ts`（12 条 L0–L11 的能力表）归档在 `docs/legacy/capability-2026-12-11.ts`；现行探测在 `tether/probe.ts` + `live2d/stage/probe.ts`。
 
 ## 构建与测试
 

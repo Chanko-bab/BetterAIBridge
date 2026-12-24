@@ -2,7 +2,7 @@
 
 > 规则（用户口径）：**说话形与动作形不冲突**，即使说话形有自己的身体动作。
 > 说话形期间播放动作形时，以动作形为主；此时说话形只表现为**嘴线**；动作形播完，自动回到说话形。不是谁独占谁。
-> 实现：`frontend/src/emotion-visual/body/runtime/runtime.ts`（speech 通道）、`action-delay.ts`、`bridge.ts`、`panel/live2d.ts`、`panel/voice.ts`、`panel/chat/conversation.ts`。
+> 实现：`frontend/src/emotion-visual/body/runtime/runtime.ts`（speech 通道）、`action-delay.ts`、`bridge.ts`、`panel/live2d/page.ts`、`panel/shared/voice.ts`、`panel/chat/conversation.ts`。
 
 ## 1. 共存与优先级（当前实现）
 

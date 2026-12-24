@@ -1,7 +1,8 @@
+// #控制面板 · #模组页
 // 模组页的「日志」区：只显示模组自己的 stdout/stderr，不解析、不过滤、不改写。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {toast} from "../core";
+import {toast} from "../shell/core";
 
 type LogView = {
     path: string;

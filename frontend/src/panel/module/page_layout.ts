@@ -1,7 +1,8 @@
+// #控制面板 · #模组页
 // 模组页的「栏」布局：纯函数，输入清单 + 运行时加栏，输出可直接落 DOM 的片段。
 // 与 Go 侧 resolvedPageSlots/validateModulePage 保持同一套顺序与过滤规则。
-import {esc} from "../core";
-import type {ModuleSlotView, ModuleView} from "../types";
+import {esc} from "../shell/core";
+import type {ModuleSlotView, ModuleView} from "../shell/types";
 
 export const defaultPageSlots = [
     "binding", "functions", "context", "config", "log", "conversations", "actions", "audit", "rpc",

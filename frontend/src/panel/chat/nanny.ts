@@ -1,10 +1,11 @@
+// #控制面板 · #聊天
 // 保姆栏：只放「要你动手」和「出问题」的事，空栏就是正常。
 // 数据由后端推 nanny:facts，不再每 5 秒问一遍。
 
 import {AppService} from "../../../bindings/betteraibridge";
 import {Events} from "@wailsio/runtime";
-import {esc, toast} from "../core";
-import type {NannyFact} from "../types";
+import {esc, toast} from "../shell/core";
+import type {NannyFact} from "../shell/types";
 
 export type NannyMountOptions = {
     /** 当前智能体标识；折叠状态按“智能体 + 页面”存，避免不同智能体互相串用。 */

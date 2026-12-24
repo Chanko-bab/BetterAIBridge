@@ -219,7 +219,7 @@ PBAB(项目) ─┬─ 功能类型 kind（能力声明：callable/replyable/hin
 ### P6 观测与治理（1–2 天）
 
 - [x] 指标：聚合命中率、引用完整率、拒绝率、平均延迟（`module_metrics.go`，进程内计数、重启清零；`ModuleMetrics`/`ModuleMetricsAll`）
-- [x] 审计视图（模组页 log 栏 + 全局日志页）：模组页「审计」卡（指标 6 格 + 本分钟限流额度 + `module_rpc.log` 尾部 200 行），全局日志页一张全模组指标总表（`module_audit.go`、`panel/module/audit.ts`、`panel/pbab-audit.ts`）
+- [x] 审计视图（模组页 log 栏 + 全局日志页）：模组页「审计」卡（指标 6 格 + 本分钟限流额度 + `module_rpc.log` 尾部 200 行），全局日志页一张全模组指标总表（`module_audit.go`、`panel/module/audit.ts`、`panel/logs/pbab-audit.ts`）
 - [x] 冷却/限流（审批被拒、RPC 频率）：审批被拒记连续次数、3 次转手动重置（`ResetModuleFunction`）；事件按「模组\|实例」每分钟 120 条、RPC 按模组每分钟 240 次（`module_limits.go`）
 
 ---

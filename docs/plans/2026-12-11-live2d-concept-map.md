@@ -58,17 +58,17 @@ Live2D 舞台
 
 | 文件 | 概念 | 预估行 | 依据 |
 |---|---|---|---|
-| `live2d/types.ts` | 契约 | ~150 | 原 23-162 原样搬，只加导出 |
-| `live2d/boot.ts` | 启动 | ~110 | 含常量与 `StageBoot` 返回值 |
-| `live2d/session.ts` | 会话 | ~165 | 矫正 72 + 参数 76 + 嘴型连线 17（嘴型连线属"引擎改造"） |
-| `live2d/motion.ts` | 动作 | ~100 | 队列 + handle 两个方法 |
-| `live2d/expression.ts` | 表情 | ~130 | 层 + handle 三个方法 |
-| `live2d/voice.ts` | 语音 | ~85 | 读数 + 缓动 + handle 三个方法 |
-| `live2d/micro.ts` | 微动 | ~95 | 状态 + 帧内分支 + `debugIdle` |
-| `live2d/space.ts` | 空间 | ~155 | fit/place/applySize/attach/detach/resize/applyView/metrics + headRegion |
-| `live2d/tether.ts` | 提线 | ~130 | runtime/overlay/dof/calib + handle 五个方法 |
-| `live2d/probe.ts` | 探测 | ~190 | 单概念允许长（见 §5） |
-| `live2d/frame.ts` | 每帧 | ~60 | 装配次序 + 掩码 |
+| `live2d/stage/types.ts` | 契约 | ~150 | 原 23-162 原样搬，只加导出 |
+| `live2d/stage/boot.ts` | 启动 | ~110 | 含常量与 `StageBoot` 返回值 |
+| `live2d/stage/session.ts` | 会话 | ~165 | 矫正 72 + 参数 76 + 嘴型连线 17（嘴型连线属"引擎改造"） |
+| `live2d/stage/motion.ts` | 动作 | ~100 | 队列 + handle 两个方法 |
+| `live2d/stage/expression.ts` | 表情 | ~130 | 层 + handle 三个方法 |
+| `live2d/mouth/voice.ts` | 语音 | ~85 | 读数 + 缓动 + handle 三个方法 |
+| `live2d/stage/micro.ts` | 微动 | ~95 | 状态 + 帧内分支 + `debugIdle` |
+| `live2d/stage/space.ts` | 空间 | ~155 | fit/place/applySize/attach/detach/resize/applyView/metrics + headRegion |
+| `live2d/stage/tether.ts` | 提线 | ~130 | runtime/overlay/dof/calib + handle 五个方法 |
+| `live2d/stage/probe.ts` | 探测 | ~190 | 单概念允许长（见 §5） |
+| `live2d/stage/frame.ts` | 每帧 | ~60 | 装配次序 + 掩码 |
 | `live2d/stage.ts` | 外壳 | ~150 | 组装、handle 委托、WebGL lost、dispose |
 | `live2d/index.ts` | 出口 | ~15 | `mountLive2DStage` / `isLive2DSupported` / `prefetchLive2D` / 类型 |
 

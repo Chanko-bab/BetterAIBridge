@@ -74,7 +74,7 @@
 ### P1 · `TestNanny`（连通性测试）
 
 - **调用点**：`nanny.go:59-78`（`callChatCompletion` 在 68–70 行）。
-- **触发**：创建向导弹窗第 1 步（`frontend/src/selector/create.ts`，step `0`）点「先验证一下」（`w-test`）或「下一步」（`w-next`）。前端 `testKey` 先要求昵称和 API Key；后端 `TestNanny` 自身只检查 API Key。见 `create.ts:299-318, 437-438`。
+- **触发**：创建向导弹窗第 1 步（`frontend/src/selector/create/create.ts`，step `0`）点「先验证一下」（`w-test`）或「下一步」（`w-next`）。前端 `testKey` 先要求昵称和 API Key；后端 `TestNanny` 自身只检查 API Key。见 `create.ts:299-318, 437-438`。
 - **消息顺序**：1 条 system + 1 条 user。
 
 **system（原文）**
@@ -452,7 +452,7 @@ sadness 难过、shame 羞耻、disgust 厌恶、envy 嫉妒、surprise 惊讶�
 
 `wiring_ai.go` 顶部确实写「保姆接线（AI 接线）」，UI 也写「AI 补全（保姆）」，但这属于 **Live2D 立绘标定**，不是创建向导里的保姆，也没有使用 P1–P6 的请求管道：
 
-- 入口/界面：Live2D 标定结果页的「AI 补全（保姆）」区块（`frontend/src/panel/live2d-page/calib-result.ts:25-31`、`calib-ai.ts:13-101`），先「生成探测包」再 AI 看图；不是 `/wake up bab_nanny` 小窗，也不是创建智能体向导。
+- 入口/界面：Live2D 标定结果页的「AI 补全（保姆）」区块（`frontend/src/panel/live2d/calib-result.ts:25-31`、`calib-ai.ts:13-101`），先「生成探测包」再 AI 看图；不是 `/wake up bab_nanny` 小窗，也不是创建智能体向导。
 - 调用链：`RunNannyWiring`（`wiring_ai.go:82-202`）读取探测包里的 `manifest.json`、`prompt.md`，按每个自由度（dof）的低/高对照图分组，最多 6 行一批；每批调用 `callChatCompletionVision`（`wiring_ai.go:161, 318-379`），**不是** `callChatCompletion`。
 - system 文本不是 `nanny.go` 的提示词，而是前端写入探测包的 `WIRING_PROMPT`（`frontend/src/emotion-visual/tether/wiring/prompt.ts:1-49`，经 `SaveProbeBatch` 写为 `prompt.md`；`probe_wiring.go:109-155`）。内容是判断 Live2D 自由度左右对照图的参数接线，输出 `{schema, rows:[{index,param,negate,confidence,evidence,doubt}]}`，与人格/称呼/情绪底子无关。
 - user 由 `nannyBatchPrompt`（`wiring_ai.go:214-235`）生成：批次计数 + 每行 `index/CN/candidate/range/低/高` 文本，并附对应图片（data URL 的 image_url content 数组）。模型取已保存 Agent 的 `VisionModel`（为空回退 `Model`）。请求体为 `stream:false`、`max_tokens:2000`、`thinking:{"type":"disabled"}`，未传 temperature；HTTP client 120s。成功后返回 `WiringReply{Text,Model,DurationMs}`，同时写探测包的 `result.json`；前端把 rows 合并回标定表并写入浏览器 localStorage。它不属于「所有保姆提示词」的全文范围；其完整提示词应在 Live2D/标定章节单列。

@@ -1,6 +1,7 @@
+// #提线 · #探测
 // 预提取：只读参数元信息（不渲染），按 21 个 DOF 绑定标准名/别名并填 e/f/g；
 // 同时给出深提取的作业清单（顺序 = 先位移干净的，后形变类）。
-import {cs} from "../schema";
+import {cs} from "../core/schema";
 import {finalize, PROBE_SCHEMA, type ParamLookup, type ProbeRow, type ProbeTable} from "./model";
 import {MEASURE_ORDER, STD_ALIASES} from "./facts";
 

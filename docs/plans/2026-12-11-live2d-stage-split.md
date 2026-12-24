@@ -31,7 +31,7 @@
 
 - [ ] **步骤 3：验证**
 
-  `powershell -File tools\check-size.ps1` 应报 4 个超过 200 的文件（main.ts、live2d-stage.ts、panel/settings.ts、tether/probe.ts 等），0 个超过 400，退出码 0。
+  `powershell -File tools\check-size.ps1` 应报 4 个超过 200 的文件（main.ts、live2d-stage.ts、panel/settings/page.ts、tether/probe.ts 等），0 个超过 400，退出码 0。
 
 - [ ] **步骤 4：提交**
 
@@ -42,9 +42,9 @@
 ## 任务 1：契约与地基（types → boot → session）
 
 **文件：**
-- 新建：`frontend/src/live2d/types.ts`（契约 ~150）
-- 新建：`frontend/src/live2d/boot.ts`（启动 ~110）
-- 新建：`frontend/src/live2d/session.ts`（会话 ~165）
+- 新建：`frontend/src/live2d/stage/types.ts`（契约 ~150）
+- 新建：`frontend/src/live2d/stage/boot.ts`（启动 ~110）
+- 新建：`frontend/src/live2d/stage/session.ts`（会话 ~165）
 - 改：`frontend/src/live2d-stage.ts`（删去对应段）
 
 - [ ] **步骤 1：types.ts**
@@ -76,9 +76,9 @@
 ## 任务 2：表现三件（motion → voice → micro）
 
 **文件：**
-- 新建：`frontend/src/live2d/motion.ts`（~100）
-- 新建：`frontend/src/live2d/voice.ts`（~85）
-- 新建：`frontend/src/live2d/micro.ts`（~95）
+- 新建：`frontend/src/live2d/stage/motion.ts`（~100）
+- 新建：`frontend/src/live2d/mouth/voice.ts`（~85）
+- 新建：`frontend/src/live2d/stage/micro.ts`（~95）
 - 改：`frontend/src/live2d-stage.ts`
 
 - [ ] **步骤 1：motion.ts** — `createMotion({model, actionPlayingRef})`：`actionSeq/actionPlaying`、`model.motionManager` 忙判定、`play`/`stop`（含 `startRandomMotion` 失败吞错、`stopAllMotions` 重置参数）。
@@ -93,7 +93,7 @@
 ## 任务 3：表情（expression）
 
 **文件：**
-- 新建：`frontend/src/live2d/expression.ts`（~130）
+- 新建：`frontend/src/live2d/stage/expression.ts`（~130）
 - 改：`frontend/src/live2d-stage.ts`
 
 - [ ] **步骤 1：搬层** — `ExpressionLayer`：注册表、`exp3` 异步加载、`target/from/start/dur` 状态、`tick(dt)` 混合写参、`setExpression/expressions/debugExpr`。
@@ -106,8 +106,8 @@
 ## 任务 4：空间与提线（space → tether）
 
 **文件：**
-- 新建：`frontend/src/live2d/space.ts`（~155）
-- 新建：`frontend/src/live2d/tether.ts`（~130）
+- 新建：`frontend/src/live2d/stage/space.ts`（~155）
+- 新建：`frontend/src/live2d/stage/tether.ts`（~130）
 - 改：`frontend/src/live2d-stage.ts`
 
 - [ ] **步骤 1：space.ts** — `createSpace({app, model, canvas, options, onLayout})`：`baseX/baseY/scale/fit/placeModel/applySize/headRegion`、`attach/detach/resize`、`ResizeObserver`、`applyView`、`metrics`。`onLayout` 由 stage 接 tether 的 `refresh()`。
@@ -121,7 +121,7 @@
 ## 任务 5：探测（probe）
 
 **文件：**
-- 新建：`frontend/src/live2d/probe.ts`（~190，单概念，允许较长）
+- 新建：`frontend/src/live2d/stage/probe.ts`（~190，单概念，允许较长）
 - 改：`frontend/src/live2d-stage.ts`
 
 - [ ] **步骤 1：搬层** — `createProbe({app, model, session, space, pauseTicker, resumeTicker})`：`probeDefaults`、`snapshotShot`、`paramInfo`、`paramIds`、`capabilities`、`writes`、`reset`。probe 不直接触碰 `app.ticker`，用注入的 pause/resume。
@@ -134,7 +134,7 @@
 ## 任务 6：每帧装配（frame）
 
 **文件：**
-- 新建：`frontend/src/live2d/frame.ts`（~60）
+- 新建：`frontend/src/live2d/stage/frame.ts`（~60）
 - 改：`frontend/src/live2d-stage.ts`
 
 - [ ] **步骤 1：搬层** — `createFrame({micro, voice, expression, space, tether, session})`，实现唯一的 `beforeModelUpdate`：清掩码 → `micro.tick` → `voice.tickMouth` → `expression.tick` → `runtime.tick(now)` → `placeModel()` → 清掩码。
@@ -172,8 +172,8 @@
 
 | 新文件 | 职责 |
 |---|---|
-| `live2d/frame.ts` | 每帧调用顺序（表情 → 嘴型 → 整帧），探测期整帧让出；不持数据 |
-| `live2d/shell.ts` | 宿主壳：attach/detach、暂停翻转、ResizeObserver、disposed |
+| `live2d/stage/frame.ts` | 每帧调用顺序（表情 → 嘴型 → 整帧），探测期整帧让出；不持数据 |
+| `live2d/stage/shell.ts` | 宿主壳：attach/detach、暂停翻转、ResizeObserver、disposed |
 
 **接口**：`createFrame({onUpdate, probing, tickExpression, tickVoice, tickMicro, clearMask, tickTether, placeModel}) → {stop}`；`createShell({canvas, onResize, onPause, onDetach}) → {attach, detach, resize, setPaused, paused, isDisposed, host, dispose}`。
 

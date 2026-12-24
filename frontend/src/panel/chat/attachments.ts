@@ -1,3 +1,4 @@
+// #控制面板 · #聊天
 // 聊天附件的纯展示 / 解析工具：不碰 Wails、不碰 DOM，方便单测。
 //
 // 协议（与 appservice_chat_files.go 对应）：
@@ -5,14 +6,14 @@
 //   模型在既有的信息统筹上下文里直接读到整条消息；聊天页把标记之后的部分
 //   收进附件气泡，只展示原文 + 附件 chip + 明确的降级提示。
 
-import {esc} from "../core";
+import {esc} from "../shell/core";
 import type {
     ChatAttachmentView,
     ChatFileDraft,
     ChatFileKind,
     ChatFilePolicy,
     ChatFileReject,
-} from "../types";
+} from "../shell/types";
 
 export const ATTACHMENT_MARKER = "<!--bab-attachments:";
 

@@ -1,8 +1,9 @@
+// #控制面板 · #设置
 // 设置页组装：页头动作 + 十个区，只负责拼装与接线，业务都在各 section 模块里。
 import {AppService} from "../../../bindings/betteraibridge";
-import {errText, esc, toast} from "../core";
-import type {PanelCtx} from "../shell";
-import type {PackRow} from "../types";
+import {errText, esc, toast} from "../shell/core";
+import type {PanelCtx} from "../shell/shell";
+import type {PackRow} from "../shell/types";
 import {makeSettingsCtx} from "./context";
 import {bindProfile, profileSection} from "./profile";
 import {bindScene, sceneSection} from "./scene";

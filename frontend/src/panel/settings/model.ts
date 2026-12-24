@@ -1,7 +1,8 @@
+// #控制面板 · #设置
 // 设置 · 模型区：改的是这台机器上的 LLM 连接（Base URL / 模型 / Key），只影响请求，不改人格。
 import {AppService} from "../../../bindings/betteraibridge";
-import {toast} from "../core";
-import type {LLMConfig} from "../types";
+import {toast} from "../shell/core";
+import type {LLMConfig} from "../shell/types";
 
 export type ModelStatus = "loaded" | "saved" | "reloaded";
 

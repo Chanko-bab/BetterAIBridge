@@ -1,6 +1,7 @@
+// #控制面板 · #设置
 // 语音 · edge 引擎的字段渲染：音色与语速是固定枚举（edge 只认 zh-CN-* 音色与 ±百分比语速）。
 // 其他引擎的字段是自由输入，音色名不固定，所以这里只负责「换成下拉」这一种形状。
-import {esc} from "../core";
+import {esc} from "../shell/core";
 
 const EDGE_VOICES: [string, string][] = [
     ["", "默认（晓晓）"],

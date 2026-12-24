@@ -1,9 +1,10 @@
+// #控制面板 · #设置
 // 设置 · 语音的「周边动作」：按住说话键的捕获、试听、离线语音包的下载与导入。
 // 这些都不参与保存载荷，只是围绕语音设置的三个动作，拆出来让 voice.ts 只留字段与读写。
 import {AppService} from "../../../bindings/betteraibridge";
-import {errText, toast} from "../core";
-import {keyCombo} from "../keys";
-import {playVoiceBase64} from "../voice";
+import {errText, toast} from "../shell/core";
+import {keyCombo} from "../shell/keys";
+import {playVoiceBase64} from "../shared/voice";
 
 const input = (id: string) => document.getElementById(id) as HTMLInputElement | null;
 

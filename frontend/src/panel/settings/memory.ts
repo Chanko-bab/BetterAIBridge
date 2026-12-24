@@ -1,7 +1,8 @@
+// #控制面板 · #设置
 // 设置 · 记忆区：只读统计 + 三个动作（整理一次 / 导出 / 打开目录）。
 // 统计口径来自 MemoryStats：内核没起时只有一句“还没启动”。
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, fmtBytes, toast} from "../core";
+import {esc, fmtBytes, toast} from "../shell/core";
 
 type MemoryStatsView = {
     started: boolean;

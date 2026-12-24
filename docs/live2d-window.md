@@ -9,15 +9,15 @@
 | `live2d_window.go` / `live2d_window_test.go` | 窗口大小/位置状态、尺寸夹制、屏幕工作区夹制、默认位；纯函数单测 |
 | `main.go`（`runAgent`） | 建独立窗（无边框/透明/禁拖边缩放）、单实例、关闭钩子、`live2d:window` 事件、位置/尺寸持久化、镜像兜底所需浏览器参数 |
 | `appservice.go` | `OpenLive2DWindow` / `CloseLive2DWindow` / `Live2DWindowState` / `SetLive2DWindowSize` / `SaveLive2DWindowRect` / `ResetLive2DWindowPosition` |
-| `frontend/src/live2d/mirror-window.ts` | 独立窗页面（`?mode=live2d-mirror&slug=…`）：背景、收帧、Alt 拖动、×/Esc 关闭 |
-| `frontend/src/live2d/mirror-render.ts` | 独立窗渲染端：载同一模型，只把参数帧写回并排布；没有运行时 |
-| `frontend/src/live2d/mirror-protocol.ts` | `bab.live2d.mirror` 频道、帧/hello 协议校验、背景取源规则 |
-| `frontend/src/live2d/params-snapshot.ts` | 全参数按下标读/写（`get/setParameterValueByIndex`，缺省回退 byId） |
-| `frontend/src/live2d/window-drag.ts` | Alt+左键判定、屏幕坐标位移、工作区夹制纯函数 |
-| `frontend/src/panel/live2d-page/mirror-publisher.ts` | 主窗口侧发布端：挂舞台最终帧 sink，经 BroadcastChannel 广播；hello 补发最新帧 |
-| `frontend/src/panel/live2d-page/mount/mirror-window.ts` | 主页面「窗口设置」UI 与 Go 状态同步 |
-| `frontend/src/live2d-stage.ts`、`live2d/types.ts` | 新增 `setDisplayFrameSink` / `currentView` / `pumpMirrorWhileStalled`；帧末采最终参数 |
-| `frontend/src/panel/live2d.ts` | 独立窗状态、发布端/兜底定时器的启停、离开页面仍保持唯一运行时 |
+| `frontend/src/live2d/mirror/mirror-window.ts` | 独立窗页面（`?mode=live2d-mirror&slug=…`）：背景、收帧、Alt 拖动、×/Esc 关闭 |
+| `frontend/src/live2d/mirror/mirror-render.ts` | 独立窗渲染端：载同一模型，只把参数帧写回并排布；没有运行时 |
+| `frontend/src/live2d/mirror/mirror-protocol.ts` | `bab.live2d.mirror` 频道、帧/hello 协议校验、背景取源规则 |
+| `frontend/src/live2d/stage/params-snapshot.ts` | 全参数按下标读/写（`get/setParameterValueByIndex`，缺省回退 byId） |
+| `frontend/src/live2d/mirror/window-drag.ts` | Alt+左键判定、屏幕坐标位移、工作区夹制纯函数 |
+| `frontend/src/panel/live2d/mirror-publisher.ts` | 主窗口侧发布端：挂舞台最终帧 sink，经 BroadcastChannel 广播；hello 补发最新帧 |
+| `frontend/src/panel/live2d/mount/mirror-window.ts` | 主页面「窗口设置」UI 与 Go 状态同步 |
+| `frontend/src/live2d-stage.ts`、`live2d/stage/types.ts` | 新增 `setDisplayFrameSink` / `currentView` / `pumpMirrorWhileStalled`；帧末采最终参数 |
+| `frontend/src/panel/live2d/page.ts` | 独立窗状态、发布端/兜底定时器的启停、离开页面仍保持唯一运行时 |
 | `frontend/index.html`、`frontend/public/style.css` | JS 启动前按 `mode=live2d-mirror` 给 `<html>` 加 `live2d-mirror-doc`，立即关掉 `body::before/::after` 默认背景（防开窗闪一下 bab-bg）；窗口设置、透明独立窗与拖动/关闭样式 |
 | `frontend/test/live2d-mirror.test.ts` | 拖动/夹制、协议、背景、布局、参数快照、发布端（Node BroadcastChannel）、源码契约（14 项） |
 

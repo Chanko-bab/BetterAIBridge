@@ -1,3 +1,4 @@
+// #控制面板 · #模组
 // PBAB 绑定/换选的确认文案：所有会改变“谁使用这个模组”的操作都必须先确认。
 // 尤其是解绑/换下当前正在使用它的智能体，必须指名当前智能体。
 export type CurrentAgent = { slug: string; name: string };

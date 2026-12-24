@@ -1,8 +1,9 @@
+// #控制面板 · #设置
 // 设置 · 场景：它现在“在哪”、上一次修改、以及完整历史（悬停浮层带时长）。
 // 场景是更迭性的：每改一次追加一段；同名改回也算新的一段。
 import {AppService} from "../../../bindings/betteraibridge";
 import type {SceneState} from "../../../bindings/betteraibridge/models";
-import {esc, toast} from "../core";
+import {esc, toast} from "../shell/core";
 import type {SettingsCtx} from "./context";
 
 const BAB = "BAB";

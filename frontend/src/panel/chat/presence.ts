@@ -1,8 +1,9 @@
+// #控制面板 · #聊天
 // 在线 / 忙碌按钮：用户手动切换状态（source=panel）。状态自设（设置→状态）
 // 为权威：强制在线/离线时这里禁用，切换不会覆盖用户选定的强制状态；只有
 // 成功的手动切换才可能由 Go 侧写入信息统筹的客观事实句。
 import {AppService} from "../../../bindings/betteraibridge";
-import {toast} from "../core";
+import {toast} from "../shell/core";
 
 export type PresenceBadgeView = {
     ok: boolean;

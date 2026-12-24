@@ -1,10 +1,11 @@
+// #控制面板 · #模组页
 // P6 审计卡：一个 PBAB 的本次运行指标 + 7 天历史 + module_rpc.log 尾部 + 限流状态。
 // P6 口径见 docs/plans/2026-12-11-pbab-p6.md；W6 加了导出/历史/阈值提示。
 // 这里只做展示，不重算比率（hitRate/rejectRate 都是后端算好的）。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
-import type {MetricAlert, MetricsDay, ModuleAuditView, ModuleMetrics} from "../types";
+import {esc, toast} from "../shell/core";
+import type {MetricAlert, MetricsDay, ModuleAuditView, ModuleMetrics} from "../shell/types";
 
 const pct = (v: number): string => (v > 0 ? `${Math.round(v * 100)}%` : "—");
 const ms = (v: number): string => (v > 0 ? `${v} ms` : "—");

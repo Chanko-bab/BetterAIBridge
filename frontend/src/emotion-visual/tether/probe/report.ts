@@ -1,3 +1,4 @@
+// #提线 · #探测
 // 表的持久化与展示：解析缓存文本（schema/哈希不符即视为过期）、人话摘要、Markdown 对照表。
 import {PROBE_SCHEMA, type PolSource, type ProbeRow, type ProbeTable} from "./model";
 

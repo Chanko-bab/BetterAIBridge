@@ -1,9 +1,10 @@
+// #控制面板 · #设置
 // 设置 · 状态：每个智能体自己的状态自设（跟随自动 / 强制在线 / 强制离线 +
 // 进入/离开/切换不提示）。只有用户手动切换状态（聊天页按钮、托盘单选，或
 // 这里切换强制模式）才会写信息统筹的客观事实句；启动/退出/最小化/恢复等
 // 自动生命周期变化不冒充用户。状态只做软提示，不参与行为门控。
 import {AppService} from "../../../bindings/betteraibridge";
-import {toast} from "../core";
+import {toast} from "../shell/core";
 import type {SettingsCtx} from "./context";
 
 export type PresenceView = {

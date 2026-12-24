@@ -1,8 +1,9 @@
+// #提线 · #接线
 /**
  * 分析落库：把保姆回传的 JSON 抠成行，再按「置信度 / 实测优先」并回标定表。
  * 只改参数、负号、来源与证据；量程与像素值一律不动。
  */
-import type {ProbeRow} from "../probe";
+import type {ProbeRow} from "../probe/index";
 import type {WiringManifest} from "./manifest";
 
 /** AI 回来的一行建议（对应设计文档 §6 WiringRow）。 */

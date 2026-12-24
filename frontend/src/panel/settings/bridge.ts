@@ -1,7 +1,8 @@
+// #控制面板 · #设置
 // 设置 · 桥权限：只读展示内核登记的内置功能与模组声明的 bridge 块。
 // 这里不允许勾选或保存——授权在模组自己的 manifest 与内核里决定。
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc} from "../core";
+import {esc} from "../shell/core";
 
 type PermFn = { id: string; displayName?: string; capabilities?: string[]; defaultIntent?: string; memory?: string };
 type PermMod = { moduleId: string; projectId: string; displayName?: string; functions?: PermFn[] };

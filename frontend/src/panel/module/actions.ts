@@ -1,11 +1,12 @@
+// #控制面板 · #模组页
 // P3：主动动作卡。
 // 非回复时机的一次 run（面板手动触发），走 RunProactiveAction——与智能体正文里的
 // <<act:…>>、计划任务（entity/config/action_schedule.json）同一个出口：按「实例|动作」
 // 限流 60/分钟，失败只回一句话给调用方，不写 hub 正文，指标照常记 actionCalls/actionFails。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
-import type {ModuleFunctionsView, ModuleFunctionRow, ProactiveActionResult} from "../types";
+import {esc, toast} from "../shell/core";
+import type {ModuleFunctionsView, ModuleFunctionRow, ProactiveActionResult} from "../shell/types";
 
 const parseParams = (raw: string): Record<string, unknown> | null => {
     const text = raw.trim();

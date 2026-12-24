@@ -1,9 +1,10 @@
+// #控制面板 · #模组页
 // 模组页「信息统筹 · 上下文」卡：与日志页内置功能的上下文设置同一套行/校验/保存逻辑，
 // 只列当前模组已注册的功能窗口。真正规则存在当前智能体的 InfoStore，键是 模组名|窗口名。
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
-import {normalizeMaxInput, renderContextRowsHtml} from "../info-log";
-import type {InfoContextSettingView} from "../info-log";
+import {esc, toast} from "../shell/core";
+import {normalizeMaxInput, renderContextRowsHtml} from "../logs/info-log";
+import type {InfoContextSettingView} from "../logs/info-log";
 
 export const mountModuleContext = async (el: HTMLElement, moduleID: string): Promise<void> => {
     el.innerHTML = `

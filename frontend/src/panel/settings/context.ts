@@ -1,7 +1,8 @@
+// #控制面板 · #设置
 // 设置页的上下文：PanelCtx 之外只多两件事——
 // agent 需要可写（换头像后替换），以及一个 reload 用来整页重渲染。
-import type {PanelCtx} from "../shell";
-import type {AgentView} from "../types";
+import type {PanelCtx} from "../shell/shell";
+import type {AgentView} from "../shell/types";
 
 export type SettingsCtx = {
     body: HTMLElement;

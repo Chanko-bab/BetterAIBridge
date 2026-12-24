@@ -1,8 +1,9 @@
+// #控制面板 · #模组页
 // 功能栏：一个实例一行 + 三个权力开关 + 待审批的批准/拒绝 + 每行说明。
 // 只负责“把 Go 给的实例摆出来并回写”；不判断协议，不猜数据。
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
-import type {ModuleFunctionRow, ModuleFunctionsView, ModuleView} from "../types";
+import {esc, toast} from "../shell/core";
+import type {ModuleFunctionRow, ModuleFunctionsView, ModuleView} from "../shell/types";
 
 const statusText = (s: string): string => {
     switch (s) {

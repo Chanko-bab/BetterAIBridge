@@ -1,9 +1,10 @@
+// #控制面板 · #设置
 // 设置 · 「查看详情」内联页：这是「看现在」表面，只读状态，从不写回，也不进提示词。
 // 返回设置由调用方传入的 reload 完成，避免本文件反向依赖 page.ts。
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, fmtBytes, settle} from "../core";
+import {esc, fmtBytes, settle} from "../shell/core";
 import {emotionBarGeometry, formatSigned, rawToEmotionDisplay} from "../../emotion-visual/ui/emotion-display";
-import type {PanelCtx} from "../shell";
+import type {PanelCtx} from "../shell/shell";
 import {bindDebug, debugSection} from "./detail-debug";
 
 export const showSettingsDetail = async (ctx: PanelCtx, reload: () => void): Promise<void> => {

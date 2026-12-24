@@ -1,9 +1,10 @@
+// #控制面板 · #模组
 // 安装是两步：先扫描（不碰 modules/），把包需要什么摆出来，没有阻塞项才装。
 // 装 pbab 时不显示绑定和选中：装完一律“已安装未启用、游离”，绑定/选中都回 PBAB 页做。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
-import type {ModuleCheckView, ModuleView} from "../types";
+import {esc, toast} from "../shell/core";
+import type {ModuleCheckView, ModuleView} from "../shell/types";
 import {openSheet} from "./sheet";
 
 const classLabel = (cls: string): string => {

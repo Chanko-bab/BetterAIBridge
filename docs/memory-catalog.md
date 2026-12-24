@@ -74,7 +74,7 @@
 
 - 用户明确说 `[回忆]` 和 `[回忆][我]`。实现上把 `FuncRecall` 的显示值改为 `回忆`，工具仍叫 `recall`。
 - 兼容：`displayFunction` 保留 `回想 → 回忆` 的读层映射；旧 `info_context.json` 的 `…|回想` 规则键在加载时规整到 `…|回忆`；旧灰日志 `Function=回想` 读入时规整；前端日志页 `legacy` 映射 `"回想": "回忆"`。原始 hub / 灰日志 / 时间线 JSON 不改写。
-- 影响面：`vocab.go`、`hub.go`、`prompt_system.go`、`agent_tools.go`、`info.go`、`frontend/src/panel/logs.ts` 及对应测试。
+- 影响面：`vocab.go`、`hub.go`、`prompt_system.go`、`agent_tools.go`、`info.go`、`frontend/src/panel/logs/page.ts` 及对应测试。
 
 ## 五、Memory 统计统一
 
@@ -113,7 +113,7 @@ func memoryTotalsArchiveStat(t MemoryTotals) ArchiveMemoryStat      // Lines=Ent
 | `memory_stats.go` | 统一计数 helper（目录 / 字节 / 存档映射） |
 | `memory_recall_test.go`、`memory_catalog_test.go`、`memory_stats_test.go` | 召回、总目、写回、统计 |
 | `hub_v2_test.go`、`recall_test.go`、`prompt_test.go` | 旧的回想断言更新为 `[回忆][我]` |
-| `vocab.go`、`hub.go`、`info.go`、`prompt_system.go`、`agent_tools.go`、`frontend/src/panel/logs.ts` | 命名与读层兼容 |
+| `vocab.go`、`hub.go`、`info.go`、`prompt_system.go`、`agent_tools.go`、`frontend/src/panel/logs/page.ts` | 命名与读层兼容 |
 
 ## 七、测试与验证
 

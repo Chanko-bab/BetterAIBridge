@@ -1,6 +1,7 @@
+// #提线 · #探测
 // 探测表的数据形态：一行 = 一个 DOF 的"冻结事实"；表 = 一次提取的完整产物。
 // 只放类型与不变式（summary 由行状态算出），不含测量与渲染。
-import type {LineId} from "../types";
+import type {LineId} from "../core/types";
 
 
 /** 表结构版本。4 = 头线 x 改为语义行（轮廓质心判向不可靠），旧表（≤3）须重测。 */

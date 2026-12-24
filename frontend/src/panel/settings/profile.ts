@@ -1,9 +1,10 @@
+// #控制面板 · #设置
 // 设置 · 身份区：头像是可改的唯一身份字段，其余资料创建后固定（只读展示）。
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
-import {avatarMarkup} from "../chrome";
-import type {PanelCtx} from "../shell";
-import type {AgentView} from "../types";
+import {esc, toast} from "../shell/core";
+import {avatarMarkup} from "../shell/chrome";
+import type {PanelCtx} from "../shell/shell";
+import type {AgentView} from "../shell/types";
 
 export const profileSection = (ctx: PanelCtx): string => {
     const {name} = ctx;

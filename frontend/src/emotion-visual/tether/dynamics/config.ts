@@ -1,10 +1,11 @@
+// #提线 · #动态拟真
 /**
  * 动态拟真配置：加载 `tether/dynamics.json`，加载即校验。
  * 与 coordinate-system.json 同一原则：唯一事实源在 JSON，消费层只读。
  */
 
 import raw from "../../../../../tether/dynamics.json";
-import { cs } from "../coordinateSystem";
+import { cs } from "../core/coordinateSystem";
 import { driverKindMap, parseCouplingSource } from "./couplings";
 import type {
   BlinkLayerConfig,

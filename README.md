@@ -7,7 +7,7 @@ Windows 上的本地优先 AI 陪伴程序。0.7.0 是 Go + Wails v3 重写版�
 ## 代码从哪读起
 
 - **先看路径总览**：[docs/开发树.md](docs/开发树.md)（哪是哪、要改去哪、要加放哪）；
-- 前端入口 `frontend/src/main.ts`（按 URL 决定 BAB主页 / 面板 / 新建 / 详情 / 保姆），面板装配在 `frontend/src/panel/router.ts`；
+- 前端入口 `frontend/src/main.ts`（按 URL 决定 BAB主页 / 面板 / 新建 / 详情 / 保姆），面板装配在 `frontend/src/panel/shell/router.ts`；
 - 立绘舞台入口 `frontend/src/live2d-stage.ts`，概念模块都在 `frontend/src/live2d/` 与 `frontend/src/emotion-visual/`（一个文件一个概念）；
 - 完整地图：[docs/README.md](docs/README.md) → [docs/panel-frontend.md](docs/panel-frontend.md) → [docs/概念地图.md](docs/概念地图.md)；
 - 写代码前先读 [../文档/开发约定.md](../文档/开发约定.md)（文件大小闸门、docblock、分区规则）。

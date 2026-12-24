@@ -1,9 +1,10 @@
+// #控制面板 · #设置
 // 设置 · 情绪底色：只有 style=自定义 的智能体有这一区，数值由保姆生成、界面只读。
 import {AppService} from "../../../bindings/betteraibridge";
-import {EMOTION_LABELS, esc, toast} from "../core";
+import {EMOTION_LABELS, esc, toast} from "../shell/core";
 import {formatSeedValue} from "../../emotion-visual/ui/emotion-display";
 import type {SettingsCtx} from "./context";
-import type {CustomStyleProfile} from "../types";
+import type {CustomStyleProfile} from "../shell/types";
 
 const styleOf = (ctx: SettingsCtx): string => String((ctx.agent as unknown as {style?: string})?.style || "");
 

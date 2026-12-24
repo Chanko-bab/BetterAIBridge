@@ -3,7 +3,7 @@
  * DOF 键的分类规则：legacy 脸、姿态 case、表情 case 的可控范围分开。
  * 边界：只判断键归属，不读取目录也不执行动作。
  */
-import { cs } from "../../tether/coordinateSystem";
+import { cs } from "../../tether/core/coordinateSystem";
 
 export function splitDof(key: string): { lineId: string; dofKey: string } | null {
     const dot = key.indexOf(".");

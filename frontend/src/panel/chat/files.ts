@@ -1,3 +1,4 @@
+// #控制面板 · #聊天
 // 聊天附件：本机文件选择 + 发送协议 + 输入区托盘控制器。
 //
 // 新 AppService 方法（ChatFilePolicy / PickChatFiles / SendChatWithFiles）优先走
@@ -6,14 +7,14 @@
 
 import {Call} from "@wailsio/runtime";
 import {AppService} from "../../../bindings/betteraibridge";
-import {errText, toast} from "../core";
+import {errText, toast} from "../shell/core";
 import type {
     ChatFileDraft,
     ChatFilePickResult,
     ChatFilePolicy,
     ChatFileReject,
     ChatFileReply,
-} from "../types";
+} from "../shell/types";
 import {FALLBACK_CHAT_FILE_POLICY, attachmentPolicyHint, attachmentTrayHtml} from "./attachments";
 
 const CHAT_SERVICE_PREFIX = "main.AppService.";

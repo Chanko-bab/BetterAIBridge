@@ -1,3 +1,4 @@
+// #舞台 · #装配
 /**
  * Live2D 舞台（外壳）：对外入口与装配。
  *
@@ -6,28 +7,28 @@
  * 不认智能体、不认页面、不认 AppService，立绘页怎么摆由调用方决定。
  */
 
-import { mapHeadCapture, mapGaze } from "./emotion-visual/tether/inputMap";
-import type { DofCalib } from "./emotion-visual/tether/coordinateSystem";
-import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/boot";
-import { idHandleName, openSession } from "./live2d/session";
-import { createExpression } from "./live2d/expression";
-import { createMotion, motionCapabilities } from "./live2d/motion";
+import { mapHeadCapture, mapGaze } from "./emotion-visual/tether/core/inputMap";
+import type { DofCalib } from "./emotion-visual/tether/core/coordinateSystem";
+import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/stage/boot";
+import { idHandleName, openSession } from "./live2d/stage/session";
+import { createExpression } from "./live2d/stage/expression";
+import { createMotion, motionCapabilities } from "./live2d/stage/motion";
 import { createBodyAssetPort } from "./emotion-visual/body/runtime/assets";
-import { createFrame } from "./live2d/frame";
-import { createProbe } from "./live2d/probe";
-import { createShell } from "./live2d/shell";
-import { createSpace } from "./live2d/space";
-import { createTether } from "./live2d/tether";
-import { createVoice } from "./live2d/voice";
+import { createFrame } from "./live2d/stage/frame";
+import { createProbe } from "./live2d/stage/probe";
+import { createShell } from "./live2d/stage/shell";
+import { createSpace } from "./live2d/stage/space";
+import { createTether } from "./live2d/stage/tether";
+import { createVoice } from "./live2d/mouth/voice";
 import { resolveMouthWrite } from "./emotion-visual/body/runtime/speech-layer";
-import { readCoreParams, type CoreParamsLike } from "./live2d/params-snapshot";
-import type { MouthCue } from "./live2d/mouth-timeline";
+import { readCoreParams, type CoreParamsLike } from "./live2d/stage/params-snapshot";
+import type { MouthCue } from "./live2d/mouth/mouth-timeline";
 import type {
     Live2DStageHandle,
     Live2DStageOptions,
     StageAction,
     ViewSettings,
-} from "./live2d/types";
+} from "./live2d/stage/types";
 
 export { isLive2DSupported, prefetchLive2D };
 export type {
@@ -39,14 +40,14 @@ export type {
     Live2DStageStatus,
     StageAction,
     ViewSettings,
-} from "./live2d/types";
+} from "./live2d/stage/types";
 
 export async function mountLive2DStage(options: Live2DStageOptions): Promise<Live2DStageHandle> {
     options.onStatus?.("loading");
     const {app, canvas, model, engine} = await bootRenderer(options.host, options.modelURL);
     const {internal, mouth, paramMask, verifiedParamIndex} = openSession(model);
 
-    // ---- 表情层：语义 id / 标准参数，互斥、带缓动（逻辑在 live2d/expression.ts） ----
+    // ---- 表情层：语义 id / 标准参数，互斥、带缓动（逻辑在 live2d/stage/expression.ts） ----
     const exprSpecs = options.expressions ?? [];
     const modelBase = options.modelURL.slice(0, options.modelURL.lastIndexOf("/") + 1);
 
@@ -142,7 +143,7 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         onDetach: () => tether.setVisible(false),
     });
 
-    // ---- 提线探测：渲染侧（判定与建表在 tether/probe.ts，纯函数）----
+    // ---- 提线探测：渲染侧（判定与建表在 tether/probe/index.ts，纯函数）----
     const probe = createProbe({
         internal,
         app,

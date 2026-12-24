@@ -1,6 +1,7 @@
+// #控制面板 · #设置
 // 设置 · 语音区：字段布局 + 读取/保存。edge 字段见 voice-edge.ts，试听/离线包/PTT 见 voice-tools.ts。
 import {AppService} from "../../../bindings/betteraibridge";
-import {fmtBytes, toast} from "../core";
+import {fmtBytes, toast} from "../shell/core";
 import {bindPttCapture, bindVoicePack, bindVoiceTest} from "./voice-tools";
 import {renderTTSFields} from "./voice-edge";
 

@@ -25,9 +25,9 @@ $failAt = 400
 $exceptions = @{
   'main.ts'                = '组装器：接线与壳，行数随功能增长，不承载业务概念'
   'panel/chat/voice.ts'    = '语音进出：朗读开关 + 合成取音 + 录音转写 + PTT，单概念（音频 I/O）'
-  'tether/debugOverlay.ts' = '调试叠层，临时入口，单概念'
-  'panel/live2d.ts'        = '立绘页编排：挂载/轮询/导入导出/入口接线，单页面概念'
-  'selector/create.ts'     = '选择器创建表单：人设/外观/模型/语音四段在同一张表单内联动，一个表单 = 一个概念'
+  'emotion-visual/debug/overlay.ts' = '调试叠层，临时入口，单概念'
+  'panel/live2d/page.ts'            = '立绘页编排：挂载/轮询/导入导出/入口接线，单页面概念'
+  'selector/create/create.ts'       = '选择器创建表单：人设/外观/模型/语音四段在同一张表单内联动，一个表单 = 一个概念'
 }
 
 function Get-Lines([string]$path) { return [IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8).Length }

@@ -2,7 +2,7 @@
  * #意识机 · #说话门控
  * 只负责说话段条件与到点请求；不执行神/形。
  */
-import type {MouthCue} from "../../../live2d/mouth-timeline";
+import type {MouthCue} from "../../../live2d/mouth/mouth-timeline";
 
 export interface ConsciousSpeechClock {
     playing: boolean;

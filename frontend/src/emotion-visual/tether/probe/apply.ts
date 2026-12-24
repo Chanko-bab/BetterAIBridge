@@ -1,6 +1,7 @@
+// #提线 · #探测
 // 把测量结果写回表，并把表压成运行时标定字典；再逐行验证"几何极值 → 参数极值"。
-import {cs} from "../schema";
-import {resolve, type CoordState, type DofCalib} from "../resolve";
+import {cs} from "../core/schema";
+import {resolve, type CoordState, type DofCalib} from "../core/resolve";
 import {finalize, type DirSignal, type ProbeRow, type ProbeTable} from "./model";
 import {MIN_VIS, SCREEN_EXPECT, UNMEASURABLE} from "./facts";
 

@@ -323,7 +323,7 @@ Kernel.Chat（kernel.go:529-533）
 frontend/src/emotion-visual/tether/wiring/prompt.ts:6-45  WIRING_PROMPT
         │  buildPrompt()（prompt.ts:47-49）
         ▼
-frontend/src/panel/live2d-page/calib-ai.ts:36-44  SaveProbeBatch({prompt: buildPrompt(), ...})
+frontend/src/panel/live2d/calib-ai.ts:36-44  SaveProbeBatch({prompt: buildPrompt(), ...})
         ▼
 probe_wiring.go:150-154  写入 <probe-cache>/<modelHash>/<runAt>/prompt.md
         ▼
@@ -407,7 +407,7 @@ Go 侧**没有硬编码这段提示词**；`prompt.md` 缺失时报错 `读不�
 
 ### 2.4 调用条件与触发
 
-#### 前端入口（`frontend/src/panel/live2d-page/calib-ai.ts`）
+#### 前端入口（`frontend/src/panel/live2d/calib-ai.ts`）
 
 - `mountAiWiring(ctx, deep)`（`calib-ai.ts:13-118`）绑定三个 AI 按钮：
   1. `[data-ai-pack]`：调用 `capturePairs(device, deep, {slug, modelFile, visionModel: ""}, progress)` 拍对照图；随后 `Call.ByName("main.AppService.SaveProbeBatch", {modelHash: packed.manifest.modelHash, modelFile, slug, manifest: JSON.stringify(packed.manifest, null, 2), prompt: buildPrompt(), runAt: "", files: [base.jpg, ...pairs]})`（`calib-ai.ts:20-56`）。成功后记下 `ctx.ai.dir` / `ctx.ai.manifest`。
@@ -577,7 +577,7 @@ type WiringRow struct {
 | 行为行上下文 `BodyContext.PromptBlock` | `body.go:100-176`；`prompt.go:133-139,184` |
 | 旧 `<<act:id>>` 解析 | `reply_actions.go:11-92`；`live2d_prompt.go:25-79` |
 | 立绘接线 system prompt（TS 唯一源） | `frontend/src/emotion-visual/tether/wiring/prompt.ts:6-49` |
-| 立绘接线 UI 按钮 / 调用 | `frontend/src/panel/live2d-page/calib-ai.ts:13-118` |
+| 立绘接线 UI 按钮 / 调用 | `frontend/src/panel/live2d/calib-ai.ts:13-118` |
 | 探测包落盘（含 `prompt.md`） | `probe_wiring.go:109-175` |
 | 视觉接线批量 user / 调用 / 解析 | `wiring_ai.go:82-379` |
 | 前端各响应动作的最终行为短句 | `frontend/src/emotion-visual/body/runtime/action-log.ts:42-439` |

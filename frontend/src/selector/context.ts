@@ -1,4 +1,5 @@
-import type {PageKey} from "../panel/types";
+// #BAB主页 · #共享
+import type {PageKey} from "../panel/shell/types";
 
 /** BAB主页/面板共用的一次性启动参数（URL query 解析）。 */
 export const RACES = ["正常人类", "亚兽人", "兽人", "精灵", "妖族", "机器人", "魔族", "其他"];

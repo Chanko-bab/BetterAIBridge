@@ -1,17 +1,18 @@
+// #启动 · #分发
 import {AppService} from "../bindings/betteraibridge";
 
-import type {AgentView, NannyFact, PackRow, RuntimeInfo} from "./panel/types";
-import {esc, errText, toast} from "./panel/core";
-import {bindWindowButtons, titlebarMarkup} from "./panel/chrome";
-import {mountAgentPanel} from "./panel/router";
+import type {AgentView, NannyFact, PackRow, RuntimeInfo} from "./panel/shell/types";
+import {esc, errText, toast} from "./panel/shell/core";
+import {bindWindowButtons, titlebarMarkup} from "./panel/shell/chrome";
+import {mountAgentPanel} from "./panel/shell/router";
 import {initialName, initialPage, initialSlug, mode} from "./selector/context";
-import {renderSelector} from "./selector/cards";
-import {renderCreate} from "./selector/create";
-import {renderImportArchive} from "./selector/import-archive";
-import {renderDetail} from "./selector/detail";
-import {archiveSize} from "./selector/archive";
-import {renderSystemSettings} from "./selector/system-settings";
-import {renderLive2DMirrorWindow} from "./live2d/mirror-window";
+import {renderSelector} from "./selector/home/cards";
+import {renderCreate} from "./selector/create/create";
+import {renderImportArchive} from "./selector/archive/import-archive";
+import {renderDetail} from "./selector/home/detail";
+import {archiveSize} from "./selector/archive/archive";
+import {renderSystemSettings} from "./selector/home/system-settings";
+import {renderLive2DMirrorWindow} from "./live2d/mirror/mirror-window";
 
 const app = document.getElementById("app")!;
 

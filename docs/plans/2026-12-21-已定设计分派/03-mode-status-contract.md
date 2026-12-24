@@ -112,7 +112,7 @@
 
 ### 2.1 现状：没有正式控件
 
-- 立绘页 `frontend/src/panel/live2d.ts` 是「舞台 + 右栏」结构（`443-445`）。右栏「立绘」目前只有：
+- 立绘页 `frontend/src/panel/live2d/page.ts` 是「舞台 + 右栏」结构（`443-445`）。右栏「立绘」目前只有：
   - 模型信息与操作按钮「手动接线／自动探测／查看标定；替换／移除／打开文件夹」（`live2d.ts:500-515`）；
   - 空态只有「导入模型包」（`460-490`）。
   - **没有任何主动机/自动机或模式切换按钮。**
@@ -283,7 +283,7 @@ BodyCommand（auto 来源；priority/source 的运行层映射另定）──►
 | M-10 | `body.go:56-167`；`body_bridge.go:196-234`；`kernel.go:581-584`；`prompt.go:184`；`memlayers.go:32-38` | 主提示当前的「身体」是 `BodyContext` 的两条常驻行为行（独立 `PromptBlock`，不是 `LiveWindow`）；`BodyReport` 又写一条 `[身体]` Hub 事件（仅实际形，2s 去重），但 `FuncBody` 不进 `LiveWindow` | 与 task-1 目标（`[身体]` 事件按功能额度进信息统筹、主动机回复也要记录）不一致；当前 `[身体][我]` 是行为短句而非 `[身体]目标动作`；记录/可见性边界需与 task-1 统一 |
 | M-11 | `prompt.go:126-138,166-196,434-443`；`body_bridge.go:591-634` | 主提示没有 `[身体]` 目标动作回复说明/语义动作表；`rulesBlock` 仍要求〖〗动作；`FuncBody` 为 `hint_only`；无「切到主动机追加条件提示」的编译器入口 | 主动机条件提示与回复路由需要新建；不能只改 `rulesBlock` 一句；提示词重写（task-2）与统一回复（task-1）是前置依赖 |
 | M-12 | `body_bridge.go:536-589`；`body_machine.go:140,172` | `DispatchBodyCommand` 对任何 source 接受 kind=spirit/lower/form/action/speech/face/expr/motion/profile；只做形/词汇校验；`"active"` source 只额外拒绝改 `profile`；动作来源由调用方传字符串决定 | 目标主动机必须按**语义动作目录**校验并解析成候选形；旧 kind 枚举/来源判断不是新契约；要防 `source:"active"` 仅靠自报 |
-| M-13 | `panel/live2d.ts:500-515`、`460-490`；`body-debug.ts:161`；`panel/settings/page.ts:85-94` | 立绘页没有两机按钮；设置页没有状态/模式项；调试面板的「档位（皮套自动）」是 `profile` | 正式控件缺位；不能把调试档位/内部 `Mode` 当控件或当模式 |
+| M-13 | `panel/live2d/page.ts:500-515`、`460-490`；`body-debug.ts:161`；`panel/settings/page.ts:85-94` | 立绘页没有两机按钮；设置页没有状态/模式项；调试面板的「档位（皮套自动）」是 `profile` | 正式控件缺位；不能把调试档位/内部 `Mode` 当控件或当模式 |
 | M-14 | `docs/prompt-layers.md:30`；`docs/神态-形态表.md:30,86,119`；`docs/提线完整框架.md:22,42`；`docs/superpowers/specs/2026-12-20-提线接入设计.md`；`docs/prompts/03-action.md`；`docs/plans/2026-12-21-四类模型逻辑重构方案/04-action.md` 的旧主动机段 | 旧文档仍写「模型回复 `<<body:...>>` 作主动机指令」「P0 主动机 / P3 自动机空闲」「主动机由关键词门控调动作模型」「active 也走动作模型」等；`03-action.md` 是旧提示词实况清单 | 与 21:25/21:44 新口径相反；本轮不改既有文档，实施/评审时以本契约及更新后的总方案为准，不能拿旧文档当目标依据（04-action 顶部已标旧段作废，其余仅参考） |
 | M-15 | `frontend/test/body-bridge-priority.test.ts:211-218`；`body_machine_test.go`；`body_model_test.go`；`body_regression_test.go:84-113`；`body_bridge_test.go:201-230,319-430` | 测试把旧主动机关键词/动作模型选形/非 debug=manual/死词表当预期 | 改实现后这些测试会按旧口径失败或给出假保障；必须重写/替换（见 §4） |
 
@@ -302,7 +302,7 @@ BodyCommand（auto 来源；priority/source 的运行层映射另定）──►
 | 统一回复/功能表（`reply*.go`、`hub.go`、task-1） | `FuncBody` = `hint_only`（`hub.go:76`）；`parseReplyActions` 调旧的 `<<act>>`（`kernel.go:629-634`）；`BodyReport` 的 `[身体]` 事件 | 主动机模式下 `[身体]` 必须能被统一出口识别为可回复功能、进校验/路由/记录；自动机模式下 `[身体]` 回复不得驱动化身（拒绝方式随 task-1/Q3）；`[身体]` 的事件/额度/日志按 task-1 | `FuncBody` 是否全局改为 `replyable` 还是模式条件、`[身体]` 信封语法、命中失败反馈均未定（Q2/Q3）；不得绕开 task-1 自造第二套解析 |
 | 状态相关 Go（见 §1.3） | `presence.go`、`prompt.go`、`kernel.go`、`proactive.go`、`drives.go`、`reflect.go`、`main.go` | 删 S-01…S-05；保留 S-07/S-08 显示与存档；切换提示待定 | 不能只删一处；不要误改 `module_presence.go` |
 | 模式 API / Wails 事件（`presence.go` 同层或新文件） | 当前无 | 新增 `AppService` 模式读写方法；重生成绑定（`frontend/bindings/betteraibridge/*`，勿手改生成物）；新增模式事件；切换失败语义 | 绑定生成流程按仓库现有工具；不要只改 Go 让前端调用不存在的方法 |
-| `frontend/src/panel/live2d.ts` | 立绘页右栏（`500-515`）；`body:command` 监听（`31-41`）；`startBodyBridge`（`219-248`） | 新增两机按钮、当前态高亮、读取当前模式、切换调用、失败回显/回滚；订阅模式变化；确保按钮与 bridge 是否就绪解耦；空态是否显示待定 | 无现成模式 API/事件；页面可无模型/无 bridge；独立窗口未来不得各跑一套 |
+| `frontend/src/panel/live2d/page.ts` | 立绘页右栏（`500-515`）；`body:command` 监听（`31-41`）；`startBodyBridge`（`219-248`） | 新增两机按钮、当前态高亮、读取当前模式、切换调用、失败回显/回滚；订阅模式变化；确保按钮与 bridge 是否就绪解耦；空态是否显示待定 | 无现成模式 API/事件；页面可无模型/无 bridge；独立窗口未来不得各跑一套 |
 | `frontend/src/emotion-visual/body/runtime/bridge.ts` | `applyBodyCommand`（`194-332`），尤其 source 映射（`200-208`）；`handleCommand`（`411-426`） | 不再把一切非 debug 当 manual；显式区分 active/auto（及 body-emotion 等）来源；携带/校验模式 epoch；陈旧命令不得执行；调试源仍独立 | 需与 `BodyRequestSource`、`BodyCommand`、priority/队列语义一起定；现有测试断言旧映射 |
 | `frontend/src/emotion-visual/body/shared/types.ts` | `BodyRequestSource`（`220-221`）、`PendingIntentDraft`（`234-240`） | 如引入模式/epoch/来源，扩充类型；旧 source 语义需保持调试/手动/自动可区分 | 与 runtime 队列、debug 调试兼容 |
 | `frontend/src/emotion-visual/body/runtime/runtime.ts` | `autoSpirit`/`applyPolicyChoice`（`576-633`）、calm/非 calm 自动动作（`644-720`）、`enterLibraryAction`（`2208-2211`） | 按 Q7 收口：是否随模式停用前端空闲自动动作/自动选神；切换时清理旧队列/旧意图；是否中止正在播放形未定；不得让 `source:"auto"` 旧命令在新模式启动 | 范围未定（Q7）；改动会触碰 `priority-queue`、`auto-action-scheduler`、`calm-action-scheduler` 等测试 |
@@ -515,6 +515,6 @@ npm run build
 | 身体事件写 Hub 与常驻两行 | `body_bridge.go:196-234`；`kernel.go:581-584`；`prompt.go:184`；`body.go:56-167` |
 | 前端桥/来源映射/行为句 | `emotion-visual/body/runtime/bridge.ts:83-141,194-212,411-466`；`action-log.ts:42-50,427-439`；`types.ts:220-221` |
 | 前端自动层 | `runtime.ts:576-633,644-720`；`emotion-body-cue` 相关 `emotion.go:297-310,1255,1285` |
-| 立绘页/无模式控件 | `panel/live2d.ts:31-41,219-248,375-387,389-436,443-445,460-490,500-515`；`body-debug.ts:161`；`panel/settings/page.ts:85-94` |
+| 立绘页/无模式控件 | `panel/live2d/page.ts:31-41,219-248,375-387,389-436,443-445,460-490,500-515`；`body-debug.ts:161`；`panel/settings/page.ts:85-94` |
 | 旧文档口径（非目标） | `docs/prompt-layers.md:30`；`docs/神态-形态表.md:30,86,119`；`docs/提线完整框架.md:22,42`；`docs/superpowers/specs/2026-12-20-提线接入设计.md`；`docs/prompts/03-action.md`；`docs/plans/2026-12-21-四类模型逻辑重构方案/04-action.md`（旧主动机段已标作废） |
 | 需改写的主要测试 | `presence_test.go:40-55`；`prompt_test.go:140-171,269-295`；`body_test.go:171-193`；`proactive_test.go:42-46,68-73,103-107`；`drives_test.go:113-126`；`reflect_test.go:34`；`body_machine_test.go`；`body_model_test.go`；`body_regression_test.go:84-113`；`body_bridge_test.go:201-230,319-430`；`frontend/test/body-bridge-priority.test.ts:211-218`；`frontend/test/body-log.test.ts:59-74`（保留） |

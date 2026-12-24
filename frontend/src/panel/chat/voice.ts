@@ -1,10 +1,11 @@
+// #控制面板 · #聊天
 // 聊天页的语音：朗读开关、合成取音、录音 → 转写、按住说话键。
 // 只负责"声音进出"，不碰消息流；消息流在 conversation.ts。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {toast} from "../core";
-import {comboMatches} from "../keys";
-import {VOICE_BARS, clearSpeechFailed, isSpeechFailed, markSpeechFailed, paintVoiceWave, playVoiceBase64, setSpeechExpected, showVoiceWave, stopVoicePlayback} from "../voice";
+import {toast} from "../shell/core";
+import {comboMatches} from "../shell/keys";
+import {VOICE_BARS, clearSpeechFailed, isSpeechFailed, markSpeechFailed, paintVoiceWave, playVoiceBase64, setSpeechExpected, showVoiceWave, stopVoicePlayback} from "../shared/voice";
 
 export type VoiceCfg = {
     enabled: boolean; readAloud: boolean; pttKey?: string;

@@ -1,8 +1,9 @@
+// #控制面板 · #设置
 // 设置 · 自启：每个智能体自己的开关。打开 BAB主页时，BAB 会拉起
 // 已开启自启且未在运行的智能体；已在运行的只会被叫到前面。
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
-import type {AgentView} from "../types";
+import {esc, toast} from "../shell/core";
+import type {AgentView} from "../shell/types";
 import type {SettingsCtx} from "./context";
 
 const statusText = (on: boolean): string =>

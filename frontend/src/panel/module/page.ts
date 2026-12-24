@@ -1,8 +1,9 @@
+// #控制面板 · #模组页
 // 模组页（动态页）：某个「已绑定」PBAB 自己的信息、配置与日志。
 // 装卸与绑定只发生在 PBAB 页；这一页只服务这个模组本身。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
+import {esc, toast} from "../shell/core";
 import {mountModuleAudit} from "./audit";
 import {mountModuleActions} from "./actions";
 import {mountModuleConversations} from "./conversations";
@@ -11,8 +12,8 @@ import {mountModuleSettings} from "./settings";
 import {mountFunctionArea} from "./functions";
 import {mountModuleContext} from "./context";
 import {buildModulePageHtml} from "./page_layout";
-import type {PanelCtx} from "../shell";
-import type {ModuleCallResult, ModuleSlotView, ModuleView} from "../types";
+import type {PanelCtx} from "../shell/shell";
+import type {ModuleCallResult, ModuleSlotView, ModuleView} from "../shell/types";
 
 const modeText = (view: ModuleView): string => {
     if (view.isGate) return "门模组（按选中的使用者路由）";

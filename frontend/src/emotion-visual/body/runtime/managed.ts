@@ -1,6 +1,6 @@
 // #身体 · #运行时
-import { cs } from "../../tether/coordinateSystem";
-import { restGeometry } from "../../tether/runtime";
+import { cs } from "../../tether/core/coordinateSystem";
+import { restGeometry } from "../../tether/runtime/runtime";
 import { clamp } from "../shared/curve";
 
 export interface ManagedDof {

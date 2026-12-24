@@ -89,7 +89,7 @@ tools/build.ps1
 - 改：`module_events.go`（payload 加 `allowMemory/allowEmotion`；响应结构体 `{ok,id,memory,emotion}`；按权限/结果记 mem/emotion 指标；`instancePermissions` 辅助）
 - 改：`module_metrics.go`（`memWrite/memSkip(reason)/emotionBump/emotionSkip(reason)` + 视图字段）
 - 改：`kernel.go`（`moduleEventBody` 加字段；`Memory=MemoryWrite` 当允许；响应带 `memory/emotion`；允许时 `k.emotion.NoteMessage(text,false)`）
-- 改：`frontend/src/panel/types.ts`、`panel/module/audit.ts`（新增「记忆 / 情绪」格与按原因展开）
+- 改：`frontend/src/panel/shell/types.ts`、`panel/module/audit.ts`（新增「记忆 / 情绪」格与按原因展开）
 - 测试：`module_permissions_test.go`
 
 **接口**
@@ -155,7 +155,7 @@ tools/build.ps1
 
 - 2026-12-12 P1 会话 UI 完成：
   - 新增 `frontend/src/panel/module/conversations.ts`：「会话」卡列出本模组的实例（标题 / 实例 / 最近时间 / 条数 / 最后一句），点开走 `ConversationOpen(instance, 20)`，内联 textarea +「发送」走 `ConversationReply`；回车发送、Shift+回车换行；错误原样显示在卡片里。
-  - `frontend/src/panel/module/page.ts` 在日志卡与审计卡之间挂 `#mod-conversations`；`frontend/src/panel/types.ts` 加 `ModuleConversation / ModuleConversationLine / ModuleChatReply` 与 `actionCalls/actionFails/actionFailReason/actionThisMinute/actionLimit`；`frontend/public/style.css` 追加 `.conv-*` 样式。
+  - `frontend/src/panel/module/page.ts` 在日志卡与审计卡之间挂 `#mod-conversations`；`frontend/src/panel/shell/types.ts` 加 `ModuleConversation / ModuleConversationLine / ModuleChatReply` 与 `actionCalls/actionFails/actionFailReason/actionThisMinute/actionLimit`；`frontend/public/style.css` 追加 `.conv-*` 样式。
   - `frontend/src/panel/module/audit.ts` 加「动作」格（调用/失败）与「动作 x/60」额度行，`actionFailReason` 按原因展示。
   - Go：`module_conversation.go` 的 `ConversationReply` 成功后把「用户这句 + 内核回复」`noteConversation` 回 `convBook`（否则面板看不到这一来一回）；`module_conversation_test.go` 加 `TestConversationReplyRecordsBothSides`（假 LLM + 真内核）。
   - 真机：BAB主页 → 库容 → HTTP 参考实现 → 重启进程推 3 条事件 → 会话卡出现 `msg:demo-1`（3 条），点开看到 3 行；发送「收到，今晚一起把会话卡调完。」→ 内核回「好，今晚陪你调。不许调一半又跑了。」，会话变 5 条、结果行「已回复：…」，审计多一行 `read msg:demo-1`（截图 `E:\MyProgram\_run-data\ui\p1-conversation-reply.png`）。

@@ -1,10 +1,11 @@
+// #控制面板 · #模组页
 // P7 B3：会话卡。
 // 「会话」不是内核里独立的对象，而是网关把 accepted 事件按 instance 聚起来的视图；
 // 打开会往 logs/module_rpc.log 记一条 read 审计，回复交回内核（照常写 hub/权限/指标）。
 
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
-import type {ModuleChatReply, ModuleConversation, ModuleConversationLine} from "../types";
+import {esc, toast} from "../shell/core";
+import type {ModuleChatReply, ModuleConversation, ModuleConversationLine} from "../shell/types";
 
 const actorText = (actor: string): string => {
     if (actor === "agent") return "智能体";

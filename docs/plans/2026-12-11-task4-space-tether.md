@@ -45,7 +45,7 @@ space.setRefresh(() => tether.refresh())                    // 反向注入，�
 
 ## 接口
 
-### `frontend/src/live2d/space.ts`
+### `frontend/src/live2d/stage/space.ts`
 
 ```ts
 export const FIT_RATIO = 0.94;
@@ -87,7 +87,7 @@ export interface Space {
 export function createSpace(deps: SpaceDeps): Space;
 ```
 
-### `frontend/src/live2d/tether.ts`
+### `frontend/src/live2d/stage/tether.ts`
 
 ```ts
 export interface TetherDeps {
@@ -122,8 +122,8 @@ export function createTether(deps: TetherDeps): Tether;
 
 ## 实施步骤（每步都要能编译）
 
-1. **只建 space**：新文件 `live2d/space.ts`；stage 改用 `createSpace`，`applySize` 由外壳先算宽度再调用；`refresh` 暂用空函数。`tsc` 必须 0。
-2. **只建 tether**：新文件 `live2d/tether.ts`；stage 改用 `createTether`，注入 `regionSpec` 与 `setOffset`（暂未接 space，先指向原变量）。`tsc` 必须 0。
+1. **只建 space**：新文件 `live2d/stage/space.ts`；stage 改用 `createSpace`，`applySize` 由外壳先算宽度再调用；`refresh` 暂用空函数。`tsc` 必须 0。
+2. **只建 tether**：新文件 `live2d/stage/tether.ts`；stage 改用 `createTether`，注入 `regionSpec` 与 `setOffset`（暂未接 space，先指向原变量）。`tsc` 必须 0。
 3. **接线**：`createSpace → createTether → space.setRefresh(tether.refresh)`，删掉 stage 里重复的 offset/headRegion 定义。
 4. **外壳收口**：`attach/detach/resize/applyView` 改调 `space.applySize(width)`；`ResizeObserver`/window resize 留在外壳（它们依赖宿主 DOM）。
 5. **删除旧段**：`fit/placeModel/headRegion/regionSpec/applySize/CoordRuntime/overlay` 全部移出 stage，`stage` 预计 596 → ~380 行。

@@ -1,9 +1,10 @@
+// #控制面板 · #模组
 // 「选中」浮层：共享类模组的成员多选，锚在 PBAB 行旁边。
 // 只负责勾选与回写；选中后谁能在中菜单栏看到该模组，由 Go 的 members + 菜单过滤决定。
 import {AppService} from "../../../bindings/betteraibridge";
-import {esc, toast} from "../core";
+import {esc, toast} from "../shell/core";
 import {selectionConfirmText, type CurrentAgent} from "./confirm";
-import type {AgentView, ModuleView} from "../types";
+import type {AgentView, ModuleView} from "../shell/types";
 
 let closeCurrent: (() => void) | null = null;
 

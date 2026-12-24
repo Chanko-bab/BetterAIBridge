@@ -1,9 +1,10 @@
+// #控制面板 · #聊天
 // 聊天页组装：骨架 DOM + 五个概念的接线（消息流 / 语音 / 保姆栏 / 状态 / 输入区）。
 
-import type {PanelCtx} from "../shell";
-import type {AgentView, ImportReport} from "../types";
-import {esc} from "../core";
-import {showArchiveSetup} from "../../selector/archive";
+import type {PanelCtx} from "../shell/shell";
+import type {AgentView, ImportReport} from "../shell/types";
+import {esc} from "../shell/core";
+import {showArchiveSetup} from "../../selector/archive/archive";
 import {createConversation} from "./conversation";
 import {createChatVoice} from "./voice";
 import {bindPresence} from "./presence";

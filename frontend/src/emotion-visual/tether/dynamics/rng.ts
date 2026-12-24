@@ -1,3 +1,4 @@
+// #提线 · #动态拟真
 /** 可复现的 32 位 PRNG（mulberry32）。 */
 export type Rng = () => number;
 

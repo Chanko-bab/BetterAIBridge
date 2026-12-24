@@ -7,7 +7,7 @@
  *       再翻译成具体行为短句供日志与 prompt 的“刚刚/现在”两行使用。神/风格/表情/姿态/档位等状态变化不产生事件。
  */
 
-import type {Live2DStageHandle} from "../../../live2d/types";
+import type {Live2DStageHandle} from "../../../live2d/stage/types";
 import type {ProfileName} from "../../tether/dynamics/types";
 import { isDynamicForm } from "../forms/form-plan";
 import { librarySpeechInfo, resolveLegacyFormAlias } from "../forms/form-library";
