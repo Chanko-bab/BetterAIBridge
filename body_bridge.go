@@ -42,6 +42,7 @@ type BodyVocabEntry struct {
 	Aliases    []string `json:"aliases,omitempty"`
 	FromSpirit string   `json:"fromSpirit,omitempty"`
 	ToSpirit   string   `json:"toSpirit,omitempty"`
+	Emotion    string   `json:"emotion,omitempty"`
 	Play       string   `json:"play,omitempty"`
 	Legacy     bool     `json:"legacy,omitempty"`
 }
@@ -72,6 +73,13 @@ type BodyCommand struct {
 	Source   string `json:"source"`
 	// At 可选：回复正文中读到哪个字/词时做这个动作（仅 kind=action 的字位触发用）。
 	At string `json:"at,omitempty"`
+	// 意识机/无意识自然行为：kind="conscious" 的组合指令。
+	// SpiritKind 为 spirit/lower；Spirit/Action 为内部可执行 id，由意识机按语义表解析；
+	// HoldMs>0 用于单神保持（2–3 秒），0 表示随形结束回正。
+	SpiritKind string `json:"spiritKind,omitempty"`
+	Spirit     string `json:"spirit,omitempty"`
+	Action     string `json:"action,omitempty"`
+	HoldMs     int    `json:"holdMs,omitempty"`
 }
 
 var (
@@ -555,7 +563,16 @@ func (k *Kernel) DispatchBodyCommand(cmd BodyCommand) (bool, string) {
 	if cmd.Priority > 3 {
 		cmd.Priority = 3
 	}
-	if cmd.Kind == "profile" {
+	if cmd.Kind == "conscious" {
+		if cmd.Source != "conscious" && cmd.Source != "natural" {
+			return false, "意识机指令来源不正确"
+		}
+		// 组合行为由前端意识执行器按 spiritKind/spirit/action 字段处理，不套用
+		// 旧自动机/主动机的词表校验，也不进入旧说话字位门控。
+		if cmd.Spirit == "" && cmd.Action == "" {
+			return false, "意识机指令没有选择神或形"
+		}
+	} else if cmd.Kind == "profile" {
 		if cmd.Source == "active" {
 			return false, "主动机不能改档位"
 		}
@@ -587,6 +604,9 @@ func (k *Kernel) DispatchBodyCommand(cmd BodyCommand) (bool, string) {
 		return false, "渲染器未连接"
 	}
 	emitter(cmd)
+	if k.conscious != nil && (cmd.Kind == "action" || cmd.Kind == "form" || cmd.Kind == "conscious") {
+		k.conscious.NoteAction()
+	}
 	return true, ""
 }
 

@@ -21,3 +21,16 @@ func (s *AppService) SetBodyMode(mode string) error {
 	}
 	return s.kernel.SetBodyMode(mode)
 }
+
+// ConsciousSpeechPoint is called by the frontend speech gate at an eligible
+// point inside a TTS segment. The director checks f and its own deadline; when
+// it selects a god/form it dispatches a queued "conscious" body command.
+func (s *AppService) ConsciousSpeechPoint(windowMs int, profile string) ConsciousSpeechResult {
+	if s == nil || s.kernel == nil || s.kernel.conscious == nil {
+		return ConsciousSpeechResult{}
+	}
+	if profile != "" {
+		s.kernel.conscious.SetProfile(profile)
+	}
+	return s.kernel.conscious.SpeechPoint(windowMs, profile)
+}

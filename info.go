@@ -31,12 +31,14 @@ const (
 	BucketWrite = "write"
 	BucketNone  = "none"
 
-	GrayReasonOverflow  = "overflow"
-	GrayReasonConfig    = "config"
-	GrayReasonDismiss   = "agent_dismiss"
-	GrayReasonRefreshed = "query_refreshed"
-	GrayReasonCommand   = "command_consumed"
-	GrayReasonAuto      = "auto_expire"
+	GrayReasonOverflow          = "overflow"
+	GrayReasonConfig            = "config"
+	GrayReasonDismiss           = "agent_dismiss"
+	GrayReasonRefreshed         = "query_refreshed"
+	GrayReasonCommand           = "command_consumed"
+	GrayReasonAuto              = "auto_expire"
+	GrayReasonEmotionSuperseded = "emotion_superseded"
+	GrayReasonEmotionExit       = "emotion_exit"
 
 	// QueryDismissHint is appended to a query result event's text. It is part
 	// of the event body, so it survives in the gray log after a dismissal.
@@ -165,7 +167,6 @@ func defaultInfoRules() map[string]ContextRule {
 		infoKey(LocalModuleName, FuncSmallBrain): r(true, 5),
 		infoKey(LocalModuleName, FuncTool):       r(true, 20),
 		infoKey(LocalModuleName, FuncBody):       r(true, 2),
-		infoKey(LocalModuleName, FuncEmotion):    r(false, 0),
 		infoKey(LocalModuleName, FuncPresence):   r(false, 0),
 		infoKey(LocalModuleName, FuncDebug):      r(false, 0),
 	}
@@ -340,7 +341,7 @@ func (s *InfoStore) loadConfigLocked() {
 		}
 		// 现场已退场：旧配置文件里的现场规则不再生效，也不进入 /context 列表；
 		// 其他旧规则保持不变，下一次保存会自然去掉这个键。
-		if k == infoKey(LocalModuleName, FuncSystem) {
+		if k == infoKey(LocalModuleName, FuncSystem) || k == infoKey(LocalModuleName, FuncEmotion) {
 			continue
 		}
 		if v.Max < 0 {
@@ -482,6 +483,10 @@ func (s *InfoStore) Admit(e HubEvent) {
 }
 
 func (s *InfoStore) admitLocked(e HubEvent) {
+	if e.EmotionPrompt != "" {
+		s.admitEmotionPromptLocked(e)
+		return
+	}
 	if e.AutoGrayAt > 0 {
 		if time.Now().Unix() >= e.AutoGrayAt {
 			s.grayLocked(e, GrayReasonAuto)
@@ -534,6 +539,51 @@ func (s *InfoStore) admitLocked(e HubEvent) {
 		s.grayLocked(old, GrayReasonOverflow)
 	}
 	s.active[key] = act
+}
+
+// admitEmotionPromptLocked is the dedicated [心情] channel. It is not governed
+// by info_context rules; a new prompt replaces (grays) the old one, a transient
+// prompt has an AutoGrayAt deadline, and a persistent prompt stays until the
+// next replacement or an explicit threshold-exit clear.
+func (s *InfoStore) admitEmotionPromptLocked(e HubEvent) {
+	for id, old := range s.pinned {
+		if old.EmotionPrompt == "" {
+			continue
+		}
+		delete(s.pinned, id)
+		s.grayLocked(old, GrayReasonEmotionSuperseded)
+	}
+	if e.EmotionPrompt == "clear" {
+		return
+	}
+	if e.AutoGrayAt > 0 && time.Now().Unix() >= e.AutoGrayAt {
+		s.grayLocked(e, GrayReasonAuto)
+		return
+	}
+	e.ContextState = ContextActive
+	e.GrayReason = ""
+	e.GraySeq = 0
+	s.pinned[eventKey(e)] = e
+}
+
+// ClearEmotionPrompt ends the active [心情] row (threshold exit / max change
+// while below threshold). No new prompt is created.
+func (s *InfoStore) ClearEmotionPrompt(reason string) int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for id, e := range s.pinned {
+		if e.EmotionPrompt == "" {
+			continue
+		}
+		delete(s.pinned, id)
+		s.grayLocked(e, reason)
+		n++
+	}
+	return n
 }
 
 func (s *InfoStore) grayLocked(e HubEvent, reason string) {
@@ -660,6 +710,9 @@ func (s *InfoStore) SetRule(module, function string, rule ContextRule) error {
 	}
 	module = infoModuleName(module)
 	function = displayFunction(fallback(strings.TrimSpace(function), FuncChat))
+	if module == LocalModuleName && function == FuncEmotion {
+		return fmt.Errorf("心情提示是固定生命周期，不能配置上下文")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := infoKey(module, function)
@@ -697,6 +750,9 @@ func (s *InfoStore) SetLocalRule(function string, include bool, max int) error {
 	if _, ok := functionSpecFor(function); !ok {
 		return fmt.Errorf("未知的内置功能：%s", function)
 	}
+	if function == FuncEmotion {
+		return fmt.Errorf("心情提示是固定生命周期，不能配置上下文")
+	}
 	return s.SetRule(LocalModuleName, function, ContextRule{Include: include, Max: max})
 }
 
@@ -709,6 +765,9 @@ func (s *InfoStore) Settings() []InfoContextSetting {
 	defer s.mu.Unlock()
 	out := make([]InfoContextSetting, 0, len(builtinFunctions))
 	for _, f := range builtinFunctions {
+		if f.ID == FuncEmotion {
+			continue // [心情] has a fixed lifecycle, not a configurable context row.
+		}
 		r := s.rules[infoKey(LocalModuleName, f.ID)]
 		out = append(out, InfoContextSetting{Function: f.ID, DisplayName: f.DisplayName, Include: r.Include, Max: r.Max})
 	}
@@ -786,7 +845,7 @@ func (s *InfoStore) ContextText(a Agent) (string, int) {
 		if e.Visibility == VisibilityDebug {
 			continue
 		}
-		if _, ok := functionSpecFor(infoFunctionName(e)); ok && e.AutoGrayAt == 0 {
+		if _, ok := functionSpecFor(infoFunctionName(e)); ok && e.EmotionPrompt == "" && e.AutoGrayAt == 0 {
 			r := s.ruleFor(e)
 			if !r.Include {
 				continue

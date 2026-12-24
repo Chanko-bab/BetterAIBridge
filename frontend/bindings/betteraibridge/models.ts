@@ -149,7 +149,7 @@ export class AgentView {
 
     /**
      * NeedsSetup/SetupFields/Mandatory 来自 entity/config/setup.json，
-     * 让选择器在打开前还能提醒用户补全导入时留白的字段。
+     * 让 BAB主页在打开前还能提醒用户补全导入时留白的字段。
      */
     "needsSetup"?: boolean;
     "setupFields"?: string[];
@@ -933,7 +933,7 @@ export class ChatFilePolicy {
 }
 
 /**
- * ChatFileReject 是被选择器拒掉的文件及人话原因（不打断其余文件的加入）。
+ * ChatFileReject 是被文件筛选拒掉的文件及人话原因（不打断其余文件的加入）。
  */
 export class ChatFileReject {
     "name": string;
@@ -1074,6 +1074,35 @@ export class ChatReply {
             $$parsedSource["segments"] = $$createField3_0($$parsedSource["segments"]);
         }
         return new ChatReply($$parsedSource as Partial<ChatReply>);
+    }
+}
+
+/**
+ * ConsciousSpeechResult is returned to the frontend speech gate so it knows
+ * whether to wait for a form (and retry after it ends) or move to next segment.
+ */
+export class ConsciousSpeechResult {
+    "triggered": boolean;
+    "hasForm": boolean;
+
+    /** Creates a new ConsciousSpeechResult instance. */
+    constructor($$source: Partial<ConsciousSpeechResult> = {}) {
+        if (!("triggered" in $$source)) {
+            this["triggered"] = false;
+        }
+        if (!("hasForm" in $$source)) {
+            this["hasForm"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConsciousSpeechResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConsciousSpeechResult {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConsciousSpeechResult($$parsedSource as Partial<ConsciousSpeechResult>);
     }
 }
 
@@ -2359,6 +2388,21 @@ export class HubEvent {
     "queryTarget"?: string;
     "queryPending"?: boolean;
 
+    /**
+     * AutoGrayAt (unix seconds) makes this row an active, time-limited context
+     * line: InfoStore keeps it visible until then and grays it by time, not by
+     * config/overflow. Used by the emotion-spike [心情] notice.
+     */
+    "autoGrayAt"?: number;
+
+    /**
+     * EmotionPrompt marks the dedicated [心情] prompt lifecycle:
+     * "transient" | "persistent" | "clear". Not persisted for clear rows (no
+     * hub row is written for a clear); transient/persistent rows persist as part
+     * of the raw journal so a restart can restore/replay the gray log.
+     */
+    "emotionPrompt"?: string;
+
     /** Creates a new HubEvent instance. */
     constructor($$source: Partial<HubEvent> = {}) {
         if (!("at" in $$source)) {
@@ -3011,7 +3055,7 @@ export class Live2DActionProb {
 
 /**
  * Live2DConfig 存在 live2d/<slug>/config.json，不进 agents.json：
- * 选择器每 1.4 秒轮询 Store.load，把立绘字段塞进智能体索引会让它反复整表重写。
+ * BAB主页每 1.4 秒轮询 Store.load，把立绘字段塞进智能体索引会让它反复整表重写。
  */
 export class Live2DConfig {
     "scale": number;
@@ -3703,7 +3747,7 @@ export class ModuleFramework {
 }
 
 /**
- * ModuleFunction 声明一个可被启动器调用的功能。endpoint 是相对模组 HTTP 根路径的
+ * ModuleFunction 声明一个可被 BAB调用的功能。endpoint 是相对模组 HTTP 根路径的
  * 固定动词之一：detail（读详情）/ run（跑一次）/ append（追加事件）/ execute（执行指令）。
  */
 export class ModuleFunction {
@@ -4378,7 +4422,7 @@ export class ModuleView {
     "version": string;
 
     /**
-     * 需要的启动器版本；必须与 appVersion 严格相等
+     * 需要的BAB版本；必须与 appVersion 严格相等
      */
     "app"?: string;
     "description"?: string;
@@ -4432,7 +4476,7 @@ export class ModuleView {
     "framework"?: ModuleFramework | null;
 
     /**
-     * Gates 是门模组声明要占的门（只能占启动器清单里已有的门）。
+     * Gates 是门模组声明要占的门（只能占BAB清单里已有的门）。
      */
     "gates"?: GateClaim[];
 
@@ -4450,12 +4494,12 @@ export class ModuleView {
 
     /**
      * GateUse 表示当前智能体“使用该门模组”：single+system 看 adopters，
-     * placeholder/multi 当前全员；仅门模组且已启用时由 AppService 计算。
+     * placeholder/multi 同样按选中的使用者；仅门模组且已启用时由 AppService 计算。
      */
     "gateUse"?: boolean;
 
     /**
-     * GateViews 仅门模组填充：门名/类型/占用/采用者，模组页第一栏展示。
+     * GateViews 仅门模组填充：门名/类型/占用/使用者，模组页第一栏展示。
      */
     "gateViews"?: GateView[];
     "dir": string;

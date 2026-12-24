@@ -471,18 +471,24 @@ func TestLegacySceneRetiredFromSettingsAndDefaultRules(t *testing.T) {
 		t.Fatalf("builtin catalog = %d, want 9 after [现场] retirement", len(BuiltinFunctions()))
 	}
 	settings := k.info.Settings()
-	if len(settings) != len(BuiltinFunctions()) {
-		t.Fatalf("context settings = %d, want %d", len(settings), len(BuiltinFunctions()))
+	if len(settings) != len(BuiltinFunctions())-1 {
+		t.Fatalf("context settings = %d, want %d (心情 has a fixed lifecycle)", len(settings), len(BuiltinFunctions())-1)
 	}
 	for _, s := range settings {
 		if s.Function == FuncSystem {
 			t.Fatalf("[现场] leaked into kernel context settings: %+v", s)
+		}
+		if s.Function == FuncEmotion {
+			t.Fatalf("[心情] must not be a configurable context row: %+v", s)
 		}
 	}
 	svc := &AppService{kernel: k}
 	for _, s := range svc.InfoContextSettings() {
 		if s.Function == FuncSystem {
 			t.Fatalf("[现场] leaked into /context settings: %+v", s)
+		}
+		if s.Function == FuncEmotion {
+			t.Fatalf("[心情] leaked into /context settings: %+v", s)
 		}
 	}
 	if err := k.info.SetLocalRule(FuncSystem, true, 10); err == nil {
@@ -491,8 +497,17 @@ func TestLegacySceneRetiredFromSettingsAndDefaultRules(t *testing.T) {
 	if err := svc.SetInfoContext(FuncSystem, true, 10); err == nil {
 		t.Fatal("SetInfoContext([现场]) should fail after retirement")
 	}
+	if err := k.info.SetLocalRule(FuncEmotion, true, 10); err == nil {
+		t.Fatal("SetLocalRule([心情]) should fail: fixed lifecycle")
+	}
+	if err := svc.SetInfoContext(FuncEmotion, true, 10); err == nil {
+		t.Fatal("SetInfoContext([心情]) should fail: fixed lifecycle")
+	}
 	if _, ok := defaultInfoRules()[infoKey(LocalModuleName, FuncSystem)]; ok {
 		t.Fatal("defaultInfoRules still includes [现场]")
+	}
+	if _, ok := defaultInfoRules()[infoKey(LocalModuleName, FuncEmotion)]; ok {
+		t.Fatal("defaultInfoRules still includes [心情]")
 	}
 
 	// Old config with a 现场 rule: it must not reactivate old rows or reappear

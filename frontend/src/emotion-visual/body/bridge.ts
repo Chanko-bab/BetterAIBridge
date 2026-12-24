@@ -20,6 +20,11 @@ export interface BodyCommand {
     priority?: number;
     source?: string;
     allowPreempt?: boolean;
+    at?: string;
+    spiritKind?: string;
+    spirit?: string;
+    action?: string;
+    holdMs?: number;
 }
 
 export interface BodyEvent {
@@ -34,6 +39,7 @@ export interface BodyVocabEntry {
     aliases?: string[];
     fromSpirit?: string;
     toSpirit?: string;
+    emotion?: string;
     play?: string;
     legacy?: boolean;
 }
@@ -87,7 +93,11 @@ export function buildBodyVocabulary(stage: Live2DStageHandle): BodyVocabulary {
     const emotionSpecs = catalog.emotionSpirits ?? [];
     const spirits: BodyVocabEntry[] = (emotionSpecs.length > 0 ? emotionSpecs : catalog.spirits).map((g) => {
         const aliases = aliasesOf(g);
-        return {kind: "spirit", id: g.id, label: g.label || g.id, ...(aliases ? {aliases} : {})};
+        return {
+            kind: "spirit", id: g.id, label: g.label || g.id,
+            ...(emotionSpecs.length > 0 ? {emotion: g.id} : {}),
+            ...(aliases ? {aliases} : {}),
+        };
     });
     const styles: BodyVocabEntry[] = catalog.spirits.map((g) => {
         const aliases = aliasesOf(g);
@@ -95,7 +105,10 @@ export function buildBodyVocabulary(stage: Live2DStageHandle): BodyVocabulary {
     });
     const lowerSpirits: BodyVocabEntry[] = (catalog.lowerSpirits ?? []).map((g) => {
         const aliases = aliasesOf(g);
-        return {kind: "lower", id: g.id, label: g.label || g.id, ...(aliases ? {aliases} : {})};
+        return {
+            kind: "lower", id: g.id, label: g.label || g.id, emotion: g.emotionId,
+            ...(aliases ? {aliases} : {}),
+        };
     });
     const forms: BodyVocabEntry[] = catalog.forms.filter((f) => !isDynamicForm(f)).map((f) => {
         const aliases = aliasesOf(f);

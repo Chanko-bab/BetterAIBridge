@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// 档位句只进提示词，绝不落事件：待办里“不再每轮刷事件”的回归锁。
+// 档位句进入 [心情] 专用提示通道：它不再走旧的“此刻”层，也不是普通事件。
 func TestBandLineStaysPromptOnly(t *testing.T) {
 	now := time.Date(2026, 12, 13, 18, 0, 0, 0, time.UTC)
 	e := newBandEngine(t, &now)
@@ -14,8 +14,9 @@ func TestBandLineStaysPromptOnly(t *testing.T) {
 	if got := e.PromptBlock(); !strings.Contains(got, "生气") {
 		t.Fatalf("档位句没进提示词：%q", got)
 	}
-	if n := e.TakeNotices(); len(n) != 0 {
-		t.Fatalf("档位句不该落事件：%+v", n)
+	notices := e.TakeNotices()
+	if len(notices) != 1 || notices[0].EmotionPrompt != "persistent" || notices[0].Text != "我有点生气。" {
+		t.Fatalf("档位句应进入 [心情] 常驻提示：%+v", notices)
 	}
 }
 

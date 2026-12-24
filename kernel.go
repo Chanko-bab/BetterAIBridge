@@ -126,6 +126,7 @@ type Kernel struct {
 	bodyLastCommand *BodyCommand
 	bodyLastReject  string
 	bodyDirector    *BodyDirector
+	conscious       *ConsciousDirector
 	hub             *Hub
 	info            *InfoStore
 	mem             *MemStore
@@ -230,6 +231,7 @@ func NewKernel(st *Store, slug string) (*Kernel, error) {
 	k.memTimeline = newMemoryTimeline(agentDir, agent)
 	k.memTimeline.Prime(k.info, k.agent)
 	k.bodyDirector = NewBodyDirector(k)
+	k.conscious = NewConsciousDirector(k)
 	k.loadHistory()
 	k.config.keyObs = k.newKeyObserver()
 	k.keyHealth = loadKeyHealth(agentDir)
@@ -624,6 +626,9 @@ func (k *Kernel) chatInWindow(ctx context.Context, target chatWindowTarget, text
 	k.lastUserEvent = userEventID
 	k.mu.Unlock()
 	k.emotion.NoteMessage(text, true)
+	if k.conscious != nil {
+		k.conscious.ObserveUserText(text)
+	}
 	k.proactiveOnUser(now)
 	// 小脑裁判（阴影模式）：判断这句话对她的影响。后台跑，不阻塞本回合。
 	k.noteBrainRound(text)
@@ -636,6 +641,9 @@ func (k *Kernel) chatInWindow(ctx context.Context, target chatWindowTarget, text
 		}
 	}
 	k.drainNotices()
+	if k.conscious != nil {
+		k.conscious.HandleEmotionEvents(k.emotion.TakeBehaviorEvents())
+	}
 	hints := k.takeHints()
 	metAt := k.metAtTime()
 	live := k.liveContext(agent, now)
@@ -1013,6 +1021,12 @@ func (k *Kernel) drainNotices() {
 		return
 	}
 	for _, n := range k.emotion.TakeNotices() {
+		if n.EmotionPrompt == "clear" {
+			if k.info != nil {
+				k.info.ClearEmotionPrompt(GrayReasonEmotionExit)
+			}
+			continue
+		}
 		autoGrayAt := int64(0)
 		if n.AutoGray > 0 {
 			autoGrayAt = time.Now().Add(n.AutoGray).Unix()
@@ -1023,6 +1037,7 @@ func (k *Kernel) drainNotices() {
 			Visibility: n.Visibility, Memory: n.Memory,
 			Cooldown: n.Cooldown, Source: "emotion",
 			Cool: n.Cool, AutoGrayAt: autoGrayAt,
+			EmotionPrompt: n.EmotionPrompt,
 		})
 	}
 }

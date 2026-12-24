@@ -31,6 +31,7 @@ export {
     ChatFileReply,
     ChatMessage,
     ChatReply,
+    ConsciousSpeechResult,
     ConversationView,
     CreateDraft,
     CustomStyleProfile,

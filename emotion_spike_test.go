@@ -13,7 +13,7 @@ func TestEmotionSpikeOneMinuteGlobalCooldownAndFreshWindow(t *testing.T) {
 	e := newBandEngine(t, &now)
 
 	e.state.Values["anger"] = 5500
-	e.state.Values["joy"] = 5500
+	e.state.Values["joy"] = 5000
 	e.state.Deltas = []emotionDelta{{At: now.Unix(), Key: "anger", Sum: 900}}
 	e.state.UpdatedAt = float64(now.Unix())
 	if got := e.PromptBlock(); !strings.Contains(got, "我现在很生气。") {
@@ -69,6 +69,11 @@ func TestEmotionSpikeOneMinuteGlobalCooldownAndFreshWindow(t *testing.T) {
 	}
 
 	// A fresh spike after cooldown works again and starts another 1m cooldown.
+	e.state.Values["joy"] = 5600 // joy becomes the current maximum subject
+	now = now.Add(time.Second)
+	e.state.UpdatedAt = float64(now.Unix())
+	_ = e.PromptBlock() // max-subject change clears old prompt/window
+	_ = e.TakeNotices()
 	e.state.Deltas = append(e.state.Deltas, emotionDelta{At: now.Unix(), Key: "joy", Sum: 900})
 	now = now.Add(time.Second)
 	e.state.UpdatedAt = float64(now.Unix())

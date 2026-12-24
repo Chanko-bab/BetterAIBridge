@@ -34,11 +34,14 @@ import {createMirrorPublisher, type MirrorPublisher} from "./live2d-page/mirror-
 import {readViewSettings} from "../live2d/view-settings";
 import {getVoicePlaybackClock, isSpeechExpected, isSpeechFailed, onVoicePlaybackChange} from "./voice";
 import {ActionCueGate, type CueGateCommand} from "../emotion-visual/body/action-cue-gate";
+import {ConsciousSpeechGate, createConsciousExecutor} from "./live2d-conscious";
 import {syncVoicePlaybackToStage} from "./voice-stage-sync";
 import type {MouthCue} from "../live2d/mouth-timeline";
 
 let activeBodyBridge: BodyBridge | null = null;
 let activeActionGate: ActionCueGate | null = null;
+let activeConsciousGate: ConsciousSpeechGate | null = null;
+let activeConsciousExecutor: ReturnType<typeof createConsciousExecutor> | null = null;
 let bodyCommandBound = false;
 const ensureBodyCommandListener = () => {
     if (bodyCommandBound) return;
@@ -48,6 +51,10 @@ const ensureBodyCommandListener = () => {
         if (!cmd || !activeBodyBridge) return;
         const kind = String(cmd.kind || "").toLowerCase().trim();
         const id = String(cmd.id || "").toLowerCase().trim();
+        if (kind === "conscious" || cmd.source === "conscious" || cmd.source === "natural") {
+            if (activeConsciousExecutor) void activeConsciousExecutor.handle(cmd);
+            return;
+        }
         const clear = (kind === "action" || kind === "form") && (id === "none" || id === "off" || id === "cancel");
         if (activeActionGate && (kind === "action" || clear)) {
             activeActionGate.submit(cmd as CueGateCommand);
@@ -267,6 +274,10 @@ export function createLive2DPage(ctx: PanelCtx) {
             if (activeBodyBridge === bridge) activeBodyBridge = null;
             activeActionGate?.stop();
             activeActionGate = null;
+            activeConsciousGate?.stop();
+            activeConsciousGate = null;
+            activeConsciousExecutor?.stop();
+            activeConsciousExecutor = null;
             bridge.stop();
         }
         // 只重置调度器，不要置空：动作条挂载时刚创建，置空会让按钮彻底失效。
@@ -318,6 +329,10 @@ export function createLive2DPage(ctx: PanelCtx) {
         live2dBodyBridge?.stop();
         activeActionGate?.stop();
         activeActionGate = null;
+        activeConsciousGate?.stop();
+        activeConsciousGate = null;
+        activeConsciousExecutor?.stop();
+        activeConsciousExecutor = null;
         if (live2dVoiceUnsub) live2dVoiceUnsub();
         live2dVoiceUnsub = onVoicePlaybackChange((playing, state) => {
             live2dVoicePlaying = playing;
@@ -356,6 +371,26 @@ export function createLive2DPage(ctx: PanelCtx) {
             isSpeechFailed,
             getClock: () => getVoicePlaybackClock(),
         });
+        const consciousExecutor = createConsciousExecutor({stage: handle, bridge});
+        activeConsciousExecutor = consciousExecutor;
+        const consciousGate = new ConsciousSpeechGate({
+            getClock: () => getVoicePlaybackClock(),
+            isForeground: () => {
+                try {
+                    const snap = handle.body().snapshot() as unknown as {libraryForm?: unknown; form?: unknown};
+                    return !!(snap.libraryForm || snap.form);
+                } catch {
+                    return false;
+                }
+            },
+            request: async (windowMs) => {
+                const profile = String((handle.body().snapshot() as unknown as {profile?: string}).profile || "");
+                const res = await AppService.ConsciousSpeechPoint(windowMs, profile) as unknown as {triggered?: boolean; hasForm?: boolean};
+                return {triggered: !!res?.triggered, hasForm: !!res?.hasForm};
+            },
+        });
+        activeConsciousGate = consciousGate;
+        consciousGate.start();
         bridge.start();
     };
 

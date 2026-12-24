@@ -184,6 +184,11 @@ type HubEvent struct {
 	// line: InfoStore keeps it visible until then and grays it by time, not by
 	// config/overflow. Used by the emotion-spike [心情] notice.
 	AutoGrayAt int64 `json:"autoGrayAt,omitempty"`
+	// EmotionPrompt marks the dedicated [心情] prompt lifecycle:
+	// "transient" | "persistent" | "clear". Not persisted for clear rows (no
+	// hub row is written for a clear); transient/persistent rows persist as part
+	// of the raw journal so a restart can restore/replay the gray log.
+	EmotionPrompt string `json:"emotionPrompt,omitempty"`
 }
 
 // Line renders one event the way the timeline shows it:
