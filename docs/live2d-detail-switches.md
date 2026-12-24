@@ -27,17 +27,12 @@
 ## 界面
 
 - **立绘信息卡**：`.l2d-info` 之后、档位之前新增“细节开关”折叠区（2 列、已开数、重置）；`toggle` 显示为开关，`choice` 显示下拉；仅展示已校准开关。
-- **调试区**：立绘信息标题旁“调试”入口；或聊天栏整行输入 `/live2d debug`（切立绘页并打开；不进聊天/记忆/模型）。右侧抽屉显示：
-  - 细节开关（同源 controller，可切换）；
-  - 原始参数（搜索、ID/中文名/组/min~max/默认/当前值，只读）；
-  - 目录（cdi3 全部分组与参数，含伪参数）；
-  - 部件（Parts，只读）；
-  - 运行时状态（细节层状态/冲突、form、headBudget/heldHead/headBand、tether 快照）。
-- 新 UI 类名使用 `l2d-detail-*`，不恢复已删除的旧调试 UI；旧清理契约测试保持通过。
+- **独立调试抽屉/`/live2d debug`**：按用户最终决定已整体移除（含侧栏“调试”入口、右侧“模型细节调试”抽屉、聊天整行 `/live2d debug` 与 `bab.live2dDebug` 标志）。本轮不再另起第二套调试 UI；旧调试区（a08c87a 删除的皮套动作/参数抽屉）也未恢复。
+- 新 UI 类名使用 `l2d-detail-*`，只在信息卡；旧清理契约测试保持通过。
 
 ## 未做 / 后续
 
-- 手工校准编辑器（没有 VTS/exp3 证据的模型）：调试区仍只读展示候选/原始参数，后续再支持人工提升为开关；有作者 VTS 的模型已通过上面的回退规则自动校准。
+- 手工校准编辑器（没有 VTS/exp3 证据的模型）：目前没有可提升候选的 UI（独立调试抽屉已删）；有作者 VTS 的模型已通过上面的回退规则自动校准，其他模型仅保留自动结果。
 - PartOpacity 开关：P1 只读展示 cdi Parts，不持久化；若要做需扩展镜像帧（部件不透明度不进参数帧）。
 - 自动机 P3（见下）：自动动作模型可在动作之外选一个**瞬时**表现型细节；只白名单、不持久化、6 秒自动恢复。意识模型仍未接入；`ActiveBodyActions` 不变，自动动作模型动作表不变。
 - 本实现按需解析 cdi3/exp3（不新增 `details.json` 缓存），保证换模型或手改 cdi 立即生效。
@@ -46,7 +41,7 @@
 
 - 工具 `body_detail({detail, state})`，只在 `BodyModeActive` 且当前模型有开关时提供；自动/意识模型不提供。
 - `detail`/`state` 只使用作者标签：toggle 用 `开/关`，choice 用选项名（如 `细节选择=圈圈眼`、`大小变=体型1`）；**原始参数 id/数值不进工具、prompt、聊天或记忆**。
-- `runBodyDetailTool` 在 Go 侧解析标签 → 内部开关/选项 id，再经 `BodyCommand{kind:"detail", id, value, source:"detail-tool"}` 交立绘页；页面的 `body:command` 监听调用 `AppService.SetLive2DSwitch` 落盘并广播，细节层/信息卡/调试区随 `live2d:details` 更新。
+- `runBodyDetailTool` 在 Go 侧解析标签 → 内部开关/选项 id，再经 `BodyCommand{kind:"detail", id, value, source:"detail-tool"}` 交立绘页；页面的 `body:command` 监听调用 `AppService.SetLive2DSwitch` 落盘并广播，细节层/信息卡随 `live2d:details` 更新。
 - 不占动作槽、不走 ActionCueGate、不写 Hub/记忆/聊天记录；只做显式 set，不做 toggle 或 read-then-write（工具结果不回灌模型）。
 - 主动机条件提示在原有 `## [身体]` 后追加短 `## 细节开关` 段：只写当前非默认项 + 调用约束；可用细节/状态表只放在 `body_detail` 的 description 里，避免 prompt 膨胀。
 - 测试：`live2d_details_test.go` 增标签解析、工具定义不泄露内部 id、主动机 prompt/工具与 detail 命令、原始参数名拒绝。

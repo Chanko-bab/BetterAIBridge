@@ -147,10 +147,6 @@ export const renderChatPage = (ctx: PanelCtx): void => {
     const conversation = createConversation({
         messages, logEl: log, input, queue: proactiveQueue, attachments: files ?? undefined,
         onDraftChanged: (value) => saveChatDraftText(draftSlug, value),
-        onLive2DDebug: () => {
-            sessionStorage.setItem("bab.live2dDebug", "1");
-            ctx.navigate("live2d");
-        },
     }, voice);
     conversation.loadHistory();
 
