@@ -271,13 +271,17 @@ type emotionState struct {
 	Bands          map[string]int          `json:"bands,omitempty"`
 	Deltas         []emotionDelta          `json:"deltas,omitempty"`
 	DeltaAt        map[string]int64        `json:"delta_at,omitempty"`
-	Day            string                  `json:"day,omitempty"`
-	EventsToday    int                     `json:"events_today,omitempty"`
-	Started        bool                    `json:"started"`
-	SeedStyle      string                  `json:"seed_style,omitempty"`
-	Load           map[string]float64      `json:"load,omitempty"`
-	Activation     map[string]float64      `json:"activation,omitempty"`
-	LeaveLocked    bool                    `json:"leave_locked,omitempty"`
+	// 情绪突变后的全局冷却/新窗口起点：冷却 1 分钟内不再检测任何情绪；
+	// 冷却结束后的 10 分钟重新作为下一次突变的统计窗口。
+	DeltaCooldownUntil int64              `json:"delta_cooldown_until,omitempty"`
+	DeltaWindowStart   int64              `json:"delta_window_start,omitempty"`
+	Day                string             `json:"day,omitempty"`
+	EventsToday        int                `json:"events_today,omitempty"`
+	Started            bool               `json:"started"`
+	SeedStyle          string             `json:"seed_style,omitempty"`
+	Load               map[string]float64 `json:"load,omitempty"`
+	Activation         map[string]float64 `json:"activation,omitempty"`
+	LeaveLocked        bool               `json:"leave_locked,omitempty"`
 }
 
 type EmotionEngine struct {
@@ -409,6 +413,11 @@ type EngineNotice struct {
 	Visibility string
 	Memory     string
 	Cooldown   string
+	// Cool overrides the hub cooldown window for this notice only.
+	Cool time.Duration
+	// AutoGray is the information-hub lifetime: after this long the notice is
+	// grayed by time (not by config/overflow), so it stays visible while fresh.
+	AutoGray time.Duration
 }
 
 func (e *EmotionEngine) pushNoticeLocked(n EngineNotice) {
@@ -1122,7 +1131,7 @@ const (
 	// rule is about 2200 unit points, so 600 is "something happened".
 	emotionDeltaWindow   = 10 * time.Minute
 	emotionDeltaRise     = 600.0
-	emotionDeltaCooldown = 10 * time.Minute
+	emotionDeltaCooldown = time.Minute
 	emotionDeltaKeep     = 64
 )
 
@@ -1177,6 +1186,9 @@ func deltaLine(key string, rising bool) string {
 
 func (e *EmotionEngine) pruneDeltasLocked(now time.Time) {
 	cut := now.Add(-emotionDeltaWindow).Unix()
+	if e.state.DeltaWindowStart > cut {
+		cut = e.state.DeltaWindowStart
+	}
 	keep := e.state.Deltas[:0]
 	for _, d := range e.state.Deltas {
 		if d.At >= cut {
@@ -1199,7 +1211,7 @@ func (e *EmotionEngine) recordDeltaLocked(key string, sum float64, now time.Time
 func (e *EmotionEngine) deltaSumLocked(key string) float64 {
 	sum := 0.0
 	for _, d := range e.state.Deltas {
-		if d.Key == key {
+		if d.Key == key && d.At >= e.state.DeltaWindowStart {
 			sum += d.Sum
 		}
 	}
@@ -1260,23 +1272,24 @@ func (e *EmotionEngine) PromptBlock() string {
 	}
 
 	// Change channel: rising only. Below the first band (and not in a band),
-	// positive cumulative movement >= 600 over the window earns one line per
-	// cooldown. Falls never trigger this channel.
+	// positive cumulative movement >= 600 over the 10-minute window earns one
+	// line. A trigger starts a 1-minute global cooldown; during that minute no
+	// other emotion may trigger, and the [心情] notice is pinned for the same
+	// minute. After it expires, a fresh 10-minute window begins.
 	var deltaEmo string
 	var deltaSum float64
-	for _, k := range emotionKeys {
-		if e.state.Values[k] >= emotionBandLowEnter || e.state.Bands[k] != 0 {
-			continue
-		}
-		sum := e.deltaSumLocked(k)
-		if sum < emotionDeltaRise {
-			continue
-		}
-		if last := e.state.DeltaAt[k]; last > 0 && now.Unix()-last < int64(emotionDeltaCooldown.Seconds()) {
-			continue
-		}
-		if sum > deltaSum {
-			deltaEmo, deltaSum = k, sum
+	if now.Unix() >= e.state.DeltaCooldownUntil {
+		for _, k := range emotionKeys {
+			if e.state.Values[k] >= emotionBandLowEnter || e.state.Bands[k] != 0 {
+				continue
+			}
+			sum := e.deltaSumLocked(k)
+			if sum < emotionDeltaRise {
+				continue
+			}
+			if sum > deltaSum {
+				deltaEmo, deltaSum = k, sum
+			}
 		}
 	}
 	if deltaEmo != "" {
@@ -1286,7 +1299,15 @@ func (e *EmotionEngine) PromptBlock() string {
 		e.pushNoticeLocked(EngineNotice{
 			Kind: "emotion", Text: line, Knowledge: KnowledgeInteroception, Importance: 2,
 			Visibility: VisibilityAgent, Memory: MemoryDigest, Cooldown: "emotion:" + line,
+			Cool: emotionDeltaCooldown, AutoGray: emotionDeltaCooldown,
 		})
+		// Trigger: reset the accumulation and hold a global cooldown. The new
+		// 10-minute window starts only after the cooldown ends, so changes during
+		// the protected minute cannot immediately re-trigger on expiry.
+		until := now.Add(emotionDeltaCooldown).Unix()
+		e.state.DeltaCooldownUntil = until
+		e.state.DeltaWindowStart = until
+		e.state.Deltas = nil
 		if e.state.DeltaAt == nil {
 			e.state.DeltaAt = map[string]int64{}
 		}

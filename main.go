@@ -605,6 +605,7 @@ func runAgent(st *Store, slug string) error {
 	// P4：同时记下内核属于谁，投递时据此判断"本机收件人"。
 	st.SetKernelAgent(slug)
 	kernel.StartMemory()
+	kernel.StartInfoExpiry()
 	// 历史大块后台慢慢拆：每次启动最多 200 块，拆过的不再拆。
 	go func() {
 		if n, err := kernel.SplitMineMemory(200); err == nil && n > 0 {

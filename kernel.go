@@ -1013,11 +1013,16 @@ func (k *Kernel) drainNotices() {
 		return
 	}
 	for _, n := range k.emotion.TakeNotices() {
+		autoGrayAt := int64(0)
+		if n.AutoGray > 0 {
+			autoGrayAt = time.Now().Add(n.AutoGray).Unix()
+		}
 		k.record(HubEvent{
 			Function: noticeFunction(n), Actor: ActorAgent, Text: n.Text,
 			Knowledge: n.Knowledge, Importance: n.Importance,
 			Visibility: n.Visibility, Memory: n.Memory,
 			Cooldown: n.Cooldown, Source: "emotion",
+			Cool: n.Cool, AutoGrayAt: autoGrayAt,
 		})
 	}
 }
@@ -1050,6 +1055,21 @@ func (k *Kernel) StartMemory() {
 		_, _ = k.tickMemory(time.Now())
 		for range t.C {
 			_, _ = k.tickMemory(time.Now())
+		}
+	}()
+}
+
+// StartInfoExpiry ticks the information store so time-limited [心情] spike
+// notices auto-gray after their minute even when no turn is running.
+func (k *Kernel) StartInfoExpiry() {
+	if k == nil || k.info == nil {
+		return
+	}
+	go func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for range t.C {
+			k.info.Expire(time.Now())
 		}
 	}()
 }

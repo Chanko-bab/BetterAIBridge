@@ -36,6 +36,7 @@ const (
 	GrayReasonDismiss   = "agent_dismiss"
 	GrayReasonRefreshed = "query_refreshed"
 	GrayReasonCommand   = "command_consumed"
+	GrayReasonAuto      = "auto_expire"
 
 	// QueryDismissHint is appended to a query result event's text. It is part
 	// of the event body, so it survives in the gray log after a dismissal.
@@ -107,10 +108,14 @@ type InfoStore struct {
 	hub      *Hub
 	rules    map[string]ContextRule
 	active   map[string][]HubEvent
-	grayIDs  map[string]bool
-	gray     []InfoGrayEntry
-	graySeq  int64
-	managed  bool
+	// pinned holds time-limited rows (AutoGrayAt) that are exempt from normal
+	// rule/config gray and from overflow while they are fresh. They are still
+	// part of ActiveEntries/ContextText; Expire grays them with GrayReasonAuto.
+	pinned  map[string]HubEvent
+	grayIDs map[string]bool
+	gray    []InfoGrayEntry
+	graySeq int64
+	managed bool
 }
 
 // NewInfoStore loads saved context rules and the gray log, then rebuilds the
@@ -123,6 +128,7 @@ func NewInfoStore(agentDir string, hub *Hub) *InfoStore {
 		hub:      hub,
 		rules:    defaultInfoRules(),
 		active:   map[string][]HubEvent{},
+		pinned:   map[string]HubEvent{},
 		grayIDs:  map[string]bool{},
 	}
 	s.loadConfigLocked()
@@ -476,6 +482,17 @@ func (s *InfoStore) Admit(e HubEvent) {
 }
 
 func (s *InfoStore) admitLocked(e HubEvent) {
+	if e.AutoGrayAt > 0 {
+		if time.Now().Unix() >= e.AutoGrayAt {
+			s.grayLocked(e, GrayReasonAuto)
+			return
+		}
+		e.ContextState = ContextActive
+		e.GrayReason = ""
+		e.GraySeq = 0
+		s.pinned[eventKey(e)] = e
+		return
+	}
 	module := infoModuleScope(e)
 	function := infoFunctionName(e)
 	key := infoKey(module, function)
@@ -524,6 +541,7 @@ func (s *InfoStore) grayLocked(e HubEvent, reason string) {
 	if s.grayIDs[id] {
 		return
 	}
+	delete(s.pinned, id)
 	e.ContextState = ContextGrayed
 	e.GrayReason = reason
 	s.graySeq++
@@ -704,9 +722,13 @@ func (s *InfoStore) ActiveEntries() []HubEvent {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireLocked(time.Now())
 	out := make([]HubEvent, 0)
 	for _, act := range s.active {
 		out = append(out, act...)
+	}
+	for _, pin := range s.pinned {
+		out = append(out, pin)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Seq != out[j].Seq {
@@ -715,6 +737,44 @@ func (s *InfoStore) ActiveEntries() []HubEvent {
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// Expire grays pinned rows whose AutoGrayAt has passed. Safe to call on a
+// timer and from read paths (which also makes tests independent of a ticker).
+func (s *InfoStore) Expire(now time.Time) int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.expireLocked(now)
+}
+
+func (s *InfoStore) expireLocked(now time.Time) int {
+	if len(s.pinned) == 0 {
+		return 0
+	}
+	due := make([]HubEvent, 0, len(s.pinned))
+	for id, e := range s.pinned {
+		if e.AutoGrayAt > 0 && now.Unix() >= e.AutoGrayAt {
+			due = append(due, e)
+			delete(s.pinned, id)
+		}
+	}
+	if len(due) == 0 {
+		return 0
+	}
+	// Gray in creation order for a stable log/UI sequence.
+	sort.SliceStable(due, func(i, j int) bool {
+		if due[i].Seq != due[j].Seq {
+			return due[i].Seq < due[j].Seq
+		}
+		return due[i].ID < due[j].ID
+	})
+	for _, e := range due {
+		s.grayLocked(e, GrayReasonAuto)
+	}
+	return len(due)
 }
 
 // ContextText renders the active information-hub layer for the agent. Only
@@ -726,7 +786,7 @@ func (s *InfoStore) ContextText(a Agent) (string, int) {
 		if e.Visibility == VisibilityDebug {
 			continue
 		}
-		if _, ok := functionSpecFor(infoFunctionName(e)); ok {
+		if _, ok := functionSpecFor(infoFunctionName(e)); ok && e.AutoGrayAt == 0 {
 			r := s.ruleFor(e)
 			if !r.Include {
 				continue

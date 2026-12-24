@@ -180,6 +180,10 @@ type HubEvent struct {
 	// logged but never kept in the active context. Not persisted to the raw
 	// Hub row.
 	GrayOnAdmit string `json:"-"`
+	// AutoGrayAt (unix seconds) makes this row an active, time-limited context
+	// line: InfoStore keeps it visible until then and grays it by time, not by
+	// config/overflow. Used by the emotion-spike [心情] notice.
+	AutoGrayAt int64 `json:"autoGrayAt,omitempty"`
 }
 
 // Line renders one event the way the timeline shows it:
