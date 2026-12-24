@@ -189,7 +189,7 @@ func buildPrompt(a Agent, persona, memory, mood, recall, _ string, drive string,
 	// 旧 "# 所在场景" 已退出，由 [场景] 条件提示替代；自动机不再有常驻身体提示，
 	// 主动机条件走 WithActiveBody；body 参数仅为旧调用方保留为隔离的记录块。
 	post = append(post,
-		newLayer("body", "近来的身体记录", bodyBlock(body)),
+		newLayer("body", "近来的化身记录", bodyBlock(body)),
 		newLayer("hub", "你的感知", hubBlock(hub)),
 		newLayer("summary", "最近摘要", summaryBlock(summary)),
 		newLayer("mine", "我的记忆", mineBlock(mine)),

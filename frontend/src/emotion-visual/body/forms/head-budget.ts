@@ -13,6 +13,8 @@ export const HEAD_FACTOR_CEILING = 0.80;
 /** 5000~7000（平静区）的线性上限，先按 spec 暂定 0.08，实机再调。 */
 export const HEAD_CALM_CAP = 0.08;
 export const HEAD_PHYSICAL_LIMIT = { x: 30, y: 20 } as const;
+/** 前景动作形的头线上限：按“动漫档情绪值 7500”的自动头线预算取值（p=0.40）。 */
+export const ACTION_HEAD_CAP_VALUE = 7500;
 
 /** 7000 起的分段折线锚点，段内线性插值；0..5000=0，5000..7000=0..0.08。 */
 const HEAD_FACTOR_ANCHORS: ReadonlyArray<readonly [number, number]> = [
@@ -62,6 +64,23 @@ export function computeHeadBudget(
 ): HeadBudget | null {
     if (!behavior) return null;
     const factor = headAmplitudeFactor(primaryValueOverride ?? behavior.primaryValue);
+    return {
+        factor,
+        p: factor,
+        min: { x: -factor, y: -factor },
+        max: { x: factor, y: factor },
+        degrees: {
+            x: HEAD_PHYSICAL_LIMIT.x * factor,
+            y: HEAD_PHYSICAL_LIMIT.y * factor,
+        },
+    };
+}
+
+export const ACTION_HEAD_CAP_FACTOR = headAmplitudeFactor(ACTION_HEAD_CAP_VALUE);
+
+/** 前景动作形期间的固定头线预算：不随当前情绪高低放宽，也不改变其他线的规则。 */
+export function actionHeadCapBudget(): HeadBudget {
+    const factor = ACTION_HEAD_CAP_FACTOR;
     return {
         factor,
         p: factor,

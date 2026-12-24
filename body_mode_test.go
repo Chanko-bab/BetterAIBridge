@@ -60,7 +60,7 @@ func TestBodyModeDefaultPersistenceAndConditionPrompt(t *testing.T) {
 		t.Fatalf("模式文件内容不对: %s", b)
 	}
 	prompt := k.BodyConditionPrompt()
-	for _, want := range []string{"## 身体", "屏幕上的化身", "轻点头", "应和", "歪头向左", "好奇/卖萌", "目标动作", "动作名"} {
+	for _, want := range []string{"## [身体]", "这是你在荧幕上的化身", "轻点头", "应和", "歪头向左", "好奇/卖萌", "目标动作", "动作名"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("主动机条件提示缺少 %q:\n%s", want, prompt)
 		}
@@ -227,7 +227,7 @@ func TestRunBodyActionRejectsWhenNoSemanticActions(t *testing.T) {
 	if _, err := k.RunBodyAction("轻点头"); err == nil {
 		t.Fatal("无可用动作时应失败")
 	}
-	if p := k.BodyConditionPrompt(); !strings.Contains(p, "没有可用的身体动作") {
+	if p := k.BodyConditionPrompt(); !strings.Contains(p, "没有可用的动作") {
 		t.Fatalf("主动机无动作时条件提示应说明没有可用动作: %q", p)
 	}
 }

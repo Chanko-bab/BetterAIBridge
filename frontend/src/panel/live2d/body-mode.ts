@@ -19,11 +19,11 @@ export type BodyModeOption = {id: BodyMode; label: string; title: string};
 
 export const BODY_MODE_OPTIONS: readonly BodyModeOption[] = [
     {id: "auto", label: "自动机", title: "自动机：动作模型独立判断，自己选动作"},
-    {id: "active", label: "主动机", title: "主动机：由主模型在身体窗口行动"},
+    {id: "active", label: "主动机", title: "主动机：由主模型在 [身体] 窗口行动"},
 ];
 
 /** 一句中性说明（条件提示/自述禁令由后端 prompt 负责，这里不写）。 */
-export const BODY_MODE_HINT = "自动机：动作模型独立选动作；主动机：主模型在身体窗口行动。";
+export const BODY_MODE_HINT = "自动机：动作模型独立选动作；主动机：主模型在 [身体] 窗口行动。";
 
 export function isBodyMode(value: unknown): value is BodyMode {
     return value === "auto" || value === "active";

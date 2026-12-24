@@ -683,7 +683,7 @@ func TestBodyToolOfferedOnlyInActiveMode(t *testing.T) {
 	}
 	// The new resident system guide mentions the [身体] window in general, so
 	// check the active-only condition wording instead.
-	if strings.Contains(cap.rawAt(0), "现在由你直接控制") || strings.Contains(cap.rawAt(0), "可用动作（动作名：说明）：") {
+	if strings.Contains(cap.rawAt(0), "这是你在荧幕上的化身") || strings.Contains(cap.rawAt(0), "可用动作（动作名：说明）：") {
 		t.Fatalf("auto mode leaked body condition prompt")
 	}
 	// active: body tool appears with semantic action names only.
@@ -691,7 +691,7 @@ func TestBodyToolOfferedOnlyInActiveMode(t *testing.T) {
 	if err := k.SetBodyMode(BodyModeActive); err != nil {
 		t.Fatal(err)
 	}
-	if p := k.PromptPreview(); !strings.Contains(p.System, "现在由你直接控制") || strings.Contains(p.System, "严禁任何形式的自述行为") {
+	if p := k.PromptPreview(); !strings.Contains(p.System, "这是你在荧幕上的化身") || strings.Contains(p.System, "严禁任何形式的自述行为") {
 		t.Fatalf("PromptPreview should reflect the active body turn: %s", p.System)
 	}
 	r2, err := k.Chat(context.Background(), "在吗")
@@ -722,7 +722,7 @@ func TestBodyToolOfferedOnlyInActiveMode(t *testing.T) {
 		t.Fatalf("active request leaked internal shape ids: %s", cap.rawAt(1))
 	}
 	msgs := requestMessages(t, req)
-	if !strings.Contains(msgs[0]["content"], "现在由你直接控制") ||
+	if !strings.Contains(msgs[0]["content"], "这是你在荧幕上的化身") ||
 		!strings.Contains(msgs[0]["content"], "轻点头") {
 		t.Fatalf("active body condition prompt missing from system: %s", msgs[0]["content"])
 	}

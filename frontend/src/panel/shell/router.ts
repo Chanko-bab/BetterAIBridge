@@ -151,7 +151,7 @@ export function mountAgentPanel(input: AgentMountInput): void {
             desc.textContent = "";
             run(renderSettings);
         } else if (fixed === "live2d") {
-            desc.textContent = "给这个智能体一个能动的身体";
+            desc.textContent = "给这个智能体一个能动的化身";
             run(() => renderLive2DPage(ctx));
         } else if (fixed === "appearance") {
             desc.textContent = "这个控制面板的外观";

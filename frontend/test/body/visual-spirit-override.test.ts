@@ -23,11 +23,11 @@ describe("形库 visualSpirit 覆盖", () => {
         expect(body.enterLibraryAction("laugh_big", { priority: 0, ignorePolicy: true })).toBe(true);
         expect(body.snapshot().emotionSpirit).toBe("calm");
         expect(body.snapshot().visualEmotionSpirit).toBe("joy");
-        // spec §8.3：覆盖期 visualSpirit 是当前视觉神，自动预算不得套用到显式动作/说话形；
-        // 显式动作 headBudget=null、motionHeadGain=1、无头带。
-        expect(body.debugState().headBudget).toBeNull();
-        expect(rt.debugDynamics()?.motionHeadGain).toBe(1);
-        expect(rt.debugDynamics()?.headBand ?? null).toBeNull();
+        // 覆盖期显式动作不再套当前视觉神的自动 p，改为固定 7500 动作头线上限：
+        // headBudget=0.40、motionHeadGain=0.40，并保留 ±0.40 头带（不随 joy 8000 的 p=.5 放宽）。
+        expect(body.debugState().headBudget?.factor).toBeCloseTo(0.40, 6);
+        expect(rt.debugDynamics()?.motionHeadGain).toBeCloseTo(0.40, 6);
+        expect(rt.debugDynamics()?.headBand ?? null).not.toBeNull();
         body.tick(duration + 1);
         body.tick(10_000);
         expect(body.snapshot().emotionSpirit).toBe("calm");

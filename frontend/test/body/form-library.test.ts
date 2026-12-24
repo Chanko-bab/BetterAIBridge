@@ -366,7 +366,7 @@ describe("BodyRuntime 形库前景形", () => {
         expect((body.debugState().pendingQueue as unknown[]).length).toBe(1);
     });
 
-    it("显式动作形不受 p 头线预算截断，小点头能带动头线上下", () => {
+    it("显式动作形套固定 7500 头线上限（0.40），小点头仍能带动头线上下", () => {
         const rt = fakeRuntime();
         const body = new BodyRuntime(rt, { profile: "anime", formlessMs: 50, dynamicForms: true });
         body.setEmotions(createDebugEmotionValues());
@@ -375,7 +375,8 @@ describe("BodyRuntime 形库前景形", () => {
         expect(body.debugState().headBudget?.factor).toBeCloseTo(0, 6);
 
         expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
-        expect(body.debugState().headBudget).toBeNull();
+        expect(body.debugState().headBudget?.factor).toBeCloseTo(0.40, 6);
+        expect(body.debugState().headBudget?.degrees).toEqual({x: 12, y: 8});
         const ys: number[] = [];
         for (let i = 0; i < 160; i += 1) {
             body.tick(16);
@@ -383,6 +384,7 @@ describe("BodyRuntime 形库前景形", () => {
             ys.push(rt.debugDynamics()?.values["HeadLine.y"] ?? 0);
         }
         expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.15);
+        expect(Math.max(...ys.map((v) => Math.abs(v)))).toBeLessThanOrEqual(0.40 + 1e-5);
     });
 
     it("调试动作选择可绕过神策略直接进入前景", () => {

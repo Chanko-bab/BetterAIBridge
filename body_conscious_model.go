@@ -42,7 +42,7 @@ type naturalChoice struct {
 	Action string `json:"action"`
 }
 
-const consciousSystemPrompt = `你是意识行为选择器。根据当前对话与情绪，判断此刻是否要做一个有意识的身体行为；要的话从神表选神、从形表选形，或二者都选；不需要就都填 none。
+const consciousSystemPrompt = `你是意识行为选择器。根据当前对话与情绪，判断此刻是否要做一个有意识的化身行为；要的话从神表选神、从形表选形，或二者都选；不需要就都填 none。
 
 规则：
 1. spirit 只能填神表里的语义神名或 none；action 只能填形表里的语义形名或 none。不要写内部 id、编号、描述或台词。

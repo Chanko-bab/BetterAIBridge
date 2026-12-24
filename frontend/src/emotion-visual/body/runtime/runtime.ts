@@ -54,7 +54,7 @@ import { CaseRuntime } from "../forms/case-runtime";
 import { caseExpressionAsset, syncExpressionCandidates } from "../forms/expression-plan";
 import { syncDynamicsLocks } from "./lock-sync";
 import { fillCatalogMaps, fillEmotionMaps } from "../catalog/catalog-maps";
-import { computeHeadBudget, headAmplitudeFactor, isHeadLineKey, type HeadBudget } from "../forms/head-budget";
+import { actionHeadCapBudget, computeHeadBudget, headAmplitudeFactor, isHeadLineKey, type HeadBudget } from "../forms/head-budget";
 import {
     createSpeechOverlay,
     previewMouthLevel as previewMouthAt,
@@ -168,6 +168,42 @@ interface NormalizedBodyRequest {
     /** 仅 source === "debug" 且显式 allowPreempt 时才允许抢占。 */
     debugPreempt: boolean;
 }
+
+/** 动作形三个相位里 HeadLine.x/y 的偏移极值（用于按头线余量等比压缩动作头线路径）。 */
+function headPathExtents(form: FormSpec): {minX: number; maxX: number; minY: number; maxY: number} {
+    const ext = {minX: 0, maxX: 0, minY: 0, maxY: 0};
+    for (const path of [form.enter.path, form.stay?.path, form.exit.path]) {
+        if (!path) continue;
+        for (const k of path["HeadLine.x"] ?? []) {
+            const v = Number(k.value);
+            if (!Number.isFinite(v)) continue;
+            if (v < ext.minX) ext.minX = v;
+            if (v > ext.maxX) ext.maxX = v;
+        }
+        for (const k of path["HeadLine.y"] ?? []) {
+            const v = Number(k.value);
+            if (!Number.isFinite(v)) continue;
+            if (v < ext.minY) ext.minY = v;
+            if (v > ext.maxY) ext.maxY = v;
+        }
+    }
+    return ext;
+}
+
+/**
+ * 前景动作的头线路径增益：把“神基线 + 整条动作 HeadLine 路径”收进 ±cap，x/y 共用一个系数保持头线比例。
+ * 只压头线；不改变时长/相位，也不压其他线。
+ */
+function actionHeadPathGain(form: FormSpec, baseX: number, baseY: number, cap: number): number {
+    if (!(cap > 0)) return 0;
+    const e = headPathExtents(form);
+    let gain = 1;
+    if (e.maxX > 0) gain = Math.min(gain, (cap - baseX) / e.maxX);
+    if (e.minX < 0) gain = Math.min(gain, (cap + baseX) / -e.minX);
+    if (e.maxY > 0) gain = Math.min(gain, (cap - baseY) / e.maxY);
+    if (e.minY < 0) gain = Math.min(gain, (cap + baseY) / -e.minY);
+    return Math.max(0, Math.min(1, gain));
+}
 export class BodyRuntime {
     catalog: BodyCatalog;
     private readonly runtime: CoordRuntime;
@@ -204,6 +240,8 @@ export class BodyRuntime {
     private traitBias: number;
     private currentScale = 0;
     private headBudget: HeadBudget | null = null;
+    /** 当前帧是否处于前景动作形：动作形用固定的 7500 头线预算（p=0.40），并等比收动作头线路径。 */
+    private actionHeadCapped = false;
     /** 头线带外沿（扣说话后的显示绝对值与预算带取 max）；无带时为 null。 */
     private heldHead: { x: number; y: number } | null = null;
     private lockKeys = new Set<string>();
@@ -1035,19 +1073,22 @@ export class BodyRuntime {
         const dynamic = active && isDynamicForm(active.form) ? active.form : null;
         const style = dynamic?.motion;
         const explicitForm = !!active && !isDynamicForm(active.form) && this.behavior !== null;
-        // 自动头线幅度只看行为 p，对所有自动来源（动态形/姿态/表情/换神）同源生效；
-        // 显式动作/说话形是“形”，不受情绪 p 预算与头线带截断；只保留物理量程限幅。
+        // 自动头线幅度只看行为 p，对所有自动来源（动态形/姿态/表情/换神）同源生效。
+        // 前景动作形不套自动 p（不随情绪高于 7500 放宽），但套固定动作头线上限：
+        // 7500 对应 p=0.40（HeadLine.x ±12° / y ±8°），只在 HeadLine 上生效；其他线规则不变。
         // 参数直调走 direct 层，不经过这里，因此仍可使用 100% 物理量程。
-        // spec §8.3：visualSpirit 覆盖期显式动作/说话形仍不受 p 预算与头带约束（headBudget=null、
-        // motionHeadGain=1、无头带）；换神过渡/无形由过渡接管，预算同样为空。覆盖清除/过渡落定后恢复自动预算。
-        const budget = this.inspectHold || this.lowState
+        // 换神过渡/无形/独显/静态核对：预算为空，由各自控制器接管。
+        const nonAuto = this.inspectHold || this.lowState
             || this.soloLayer !== null
-            || this.libraryForeground
-            || explicitForm
             || this.spiritTransition !== null
-            || this.formless
+            || this.formless;
+        const actionHeadCap = !nonAuto && (!!this.libraryForeground || explicitForm);
+        this.actionHeadCapped = actionHeadCap;
+        const budget = nonAuto
             ? null
-            : computeHeadBudget(this.behavior, this.visualEmotionValue());
+            : actionHeadCap
+                ? actionHeadCapBudget()
+                : computeHeadBudget(this.behavior, this.visualEmotionValue());
         this.headBudget = budget;
         this.runtime.setDynamicsMotionGain(style?.chainGain ?? 1);
         this.runtime.setDynamicsMotionHeadGain(budget?.factor ?? 1);
@@ -1420,10 +1461,19 @@ export class BodyRuntime {
             x: norms.get("HeadLine.x") ?? 0,
             y: norms.get("HeadLine.y") ?? 0,
         };
+        let actionHeadGain = 1;
+        if (this.actionHeadCapped) {
+            const cap = this.headBudget?.factor ?? 0;
+            const baseForCap = form.mode === "absolute" ? {x: 0, y: 0} : headBase;
+            actionHeadGain = actionHeadPathGain(form, baseForCap.x, baseForCap.y, cap);
+        }
         const keyScale = !libraryActive && isDynamicForm(form) && form.motion?.pathScale
             ? (key: string) => motionPathScale(form.motion, key)
             : undefined;
-        const scaleForKey = (key: string) => explicitForm ? 1 : (isHeadLineKey(key) ? headScale : s);
+        const scaleForKey = (key: string) => {
+            if (explicitForm) return isHeadLineKey(key) ? actionHeadGain : 1;
+            return isHeadLineKey(key) ? headScale : s;
+        };
         if (active.pathPhase !== phase) {
             active.pathPhase = phase;
             active.pathStart = undefined;

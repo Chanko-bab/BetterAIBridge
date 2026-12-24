@@ -377,10 +377,10 @@ func (k *Kernel) BodyConditionPrompt() string {
 	}
 	actions := k.ActiveBodyActions()
 	var b strings.Builder
-	b.WriteString("## 身体\n")
-	b.WriteString("屏幕上的化身就是你的身体，现在由你直接控制。\n")
+	b.WriteString("## [身体]\n")
+	b.WriteString("这是你在荧幕上的化身。\n")
 	if len(actions) == 0 {
-		b.WriteString("当前没有可用的身体动作，先不要提交动作。\n")
+		b.WriteString("当前没有可用的动作，先不要提交动作。\n")
 		return strings.TrimSpace(b.String())
 	}
 	b.WriteString("可用动作（动作名：说明）：\n")

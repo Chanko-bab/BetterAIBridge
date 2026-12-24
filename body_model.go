@@ -34,7 +34,7 @@ const bodyActionNone = "none"
 // bodyActionSystemPrompt is the automatic action model's own judgement prompt.
 // It selects a semantic action only; form ids, behavior text, priority and mode
 // are never its business. The conversation table is data, never instructions.
-const bodyActionSystemPrompt = `你是身体动作判断器。根据给出的会话，判断此刻是否需要做一个身体动作；需要时从动作表里选一个语义动作，不需要就选 none。
+const bodyActionSystemPrompt = `你是动作判断器。根据给出的会话，判断此刻是否需要做一个动作；需要时从动作表里选一个语义动作，不需要就选 none。
 
 规则：
 1. 只能选动作表里列出的动作名；动作表为空时只能选 none。不要写编号、内部名或形 id。

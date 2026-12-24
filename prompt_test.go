@@ -536,7 +536,7 @@ func TestLegacySceneAndBodyLayersAreGone(t *testing.T) {
 	p := BuildPromptWithObjectAndBody(home, "我是小兰。", "", "", "", "对方在线。", "", nil, "", "", "", time.Time{}, nil, "", "", legacyBody, now)
 	if idx := promptLayerIndex(p, "body"); idx < 0 {
 		t.Fatalf("legacy body records compatibility layer missing: %v", p.LayerIDs())
-	} else if p.Layers[idx].Title != "近来的身体记录" {
+	} else if p.Layers[idx].Title != "近来的化身记录" {
 		t.Fatalf("legacy body layer title = %q", p.Layers[idx].Title)
 	}
 	if strings.Contains(p.System, "# 身体\n") || strings.Contains(p.System, "# 身体\r") {
