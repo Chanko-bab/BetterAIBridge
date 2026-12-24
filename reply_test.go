@@ -100,3 +100,27 @@ func TestSplitReplyMergeShortTail(t *testing.T) {
 		t.Fatalf("尾段太短：%q", last)
 	}
 }
+
+func TestSplitReplyKeepsQuotedPoemTogether(t *testing.T) {
+	// 图1：一首带「」的诗不能因为句末“。”被分段切成两个气泡（被中断）。
+	text := "主人喵~ 那您听着——「花间一壶酒，独酌无相亲。举杯邀明月，对影成三人。」 唔...背完了，我尾巴都还是悬着没敢放下喵。这首诗挑得合不合您心意？夜里一个人对着影子，我猜着倒像在说您，也像在说我呢。"
+	got := splitReply(text)
+	if len(got) == 0 || len(got) > replyMaxParts {
+		t.Fatalf("段数 %d：%#v", len(got), got)
+	}
+	poemLine := ""
+	for _, p := range got {
+		if strings.Count(p, "「") != strings.Count(p, "」") {
+			t.Fatalf("引号被劈开：%q", p)
+		}
+		if strings.Contains(p, "花间一壶酒") {
+			poemLine = p
+		}
+	}
+	if poemLine == "" || !strings.Contains(poemLine, "对影成三人。」") {
+		t.Fatalf("整首诗应在同一段：%#v", got)
+	}
+	if joined := strings.Join(got, ""); strings.ReplaceAll(joined, " ", "") != strings.ReplaceAll(text, " ", "") {
+		t.Fatalf("拼接后丢了字：%q", joined)
+	}
+}

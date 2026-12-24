@@ -18,6 +18,28 @@ var replySentenceEnd = map[rune]bool{
 	'。': true, '！': true, '？': true, '!': true, '?': true, '…': true, '～': true,
 }
 
+// 成对引号/书名号内的句子不在句末切开：一首诗、一段引文保持在同一气泡里，
+// 不因分段逻辑被“拦腰截断”。（动作 〖〗 仍由 insideAction 保护。）
+var replyQuotePairs = map[rune]rune{
+	'「': '」', '『': '』', '“': '”', '‘': '’', '《': '》',
+}
+
+var replyQuoteClosers = map[rune]bool{
+	'」': true, '』': true, '”': true, '’': true, '》': true,
+}
+
+func replyQuoteDepthAt(runes []rune, upto int) int {
+	depth := 0
+	for i := 0; i < upto && i < len(runes); i++ {
+		if _, ok := replyQuotePairs[runes[i]]; ok {
+			depth++
+		} else if replyQuoteClosers[runes[i]] && depth > 0 {
+			depth--
+		}
+	}
+	return depth
+}
+
 func splitReply(text string) []string {
 	clean := strings.Join(strings.Fields(strings.ReplaceAll(text, "\n", " ")), " ")
 	if clean == "" {
@@ -35,6 +57,7 @@ func splitReply(text string) []string {
 	var parts []string
 	var buf []rune
 	insideAction := false
+	quoteDepth := 0
 
 	flush := func(s string) {
 		if s = strings.TrimSpace(s); s != "" {
@@ -50,10 +73,15 @@ func splitReply(text string) []string {
 		case '〗':
 			insideAction = false
 		}
+		if _, ok := replyQuotePairs[ch]; ok {
+			quoteDepth++
+		} else if replyQuoteClosers[ch] && quoteDepth > 0 {
+			quoteDepth--
+		}
 		if insideAction {
 			continue
 		}
-		if replySentenceEnd[ch] && len(buf) >= 12 {
+		if replySentenceEnd[ch] && quoteDepth == 0 && len(buf) >= 12 {
 			flush(string(buf))
 			buf = buf[:0]
 			continue
@@ -61,12 +89,16 @@ func splitReply(text string) []string {
 		if len(buf) >= hard {
 			cut := -1
 			for i := len(buf) - 1; i >= 11; i-- {
-				if replySentenceEnd[buf[i]] {
+				if replySentenceEnd[buf[i]] && replyQuoteDepthAt(buf, i+1) == 0 {
 					cut = i + 1
 					break
 				}
 			}
 			if cut < 0 {
+				// 仍在引号/书名号内部：先不拦腰切；引文极长时才按硬上限切。
+				if quoteDepth > 0 && len(buf) < hard*2 {
+					continue
+				}
 				cut = hard
 			}
 			flush(string(buf[:cut]))

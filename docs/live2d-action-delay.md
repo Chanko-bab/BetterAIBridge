@@ -22,24 +22,28 @@
   - `motion-stop.test.ts`：`stop()`/新动作顶掉旧动作时旧 `play` 立即结束。
   - 独显/低态/无形/换神等硬暂停路径的既有测试。
 
-## 2. 动作形时机：音频门控 + 触发词
+## 2. 动作形时机：每段中段槽 + 音频门控
 
-- 新路径（body 工具动作）：`ActionCueGate`（`frontend/src/emotion-visual/body/action-cue-gate.ts`）统一管时机：
-  - `conversation.ts` 在 `runTurn()` 开始发请求前就按朗读配置设置 `speechExpected`，body 工具动作命令到达时门控已知道本轮会不会朗读；
-  - 有朗读：命令先挂起，**音频起播前绝不执行**；音频 `playing` 后按 `at` 触发词在当前 TTS 段文本中定位字符，用 `mouthStartMsForChar()`（`mouth-timeline.ts`，已补 char 下标）换算目标时间，`audio.currentTime*1000 >= targetMs` 才执行；
-  - 无 `at`：音频起播后立即执行（仍不早于音频）；
-  - `at` 当前段找不到：等下一段 cue；音频结束仍未找到 → 作废，不补到无声期；
-  - 音频结束/打断：待播作废，并取消音频期间的动作形（新形库 `cancelLibraryForeground` + 旧 motion `stopAction`），不留到无声期；
-  - 没开朗读 / TTS 失败（`isSpeechFailed()`）：新模型动作回退随机 **1000–3000ms**（`action-delay.ts`）；`source="body-auto"` 的空闲自动动作保持原有即时行为。
+12-24 纠偏：不是“整轮只做一个”，而是**每一段（TTS segment / 一个气泡）都有概率在中间做一个动作形**；主动机（自发）与自动机（下意识）按同一套段槽协作。
+
+- `ActionCueGate`（`frontend/src/emotion-visual/body/action-cue-gate.ts`）按 `cue.segmentIndex/segmentCount` 管理**每段独立槽位**：
+  - 有朗读：命令先挂起，**音频起播前绝不执行**；
+  - 主动机（`kind=action`, 模型/身体工具）：`at` 锚点命中哪一段就属于哪一段；无 `at` 时落在整轮**中段那一段**的中点；同一段多个主动机只留最靠近中段的一个；
+  - 自动机（`source="body-auto"`）：朗读期间触发时补**当前段的中点**，不再打在音头；同一段已有主动机则让位；无朗读/空闲时保持原有即时行为；
+  - 每段最多一个动作；段与段之间 `playing=false` 只是段间隔，**不是整轮结束**，不清后段待播、不取消动作（修复图1多段长回复丢动作）；
+  - 整轮结束（`speechExpected: true→false`）/打断/失败：待播作废并取消音频期间的动作形；
+  - 没开朗读/TTS 失败：主动机回退随机 **1000–3000ms**；TTS 失败时已挂起且未锁定音频段的动作也转随机回退；
+  - `at` 当前段找不到会等下一段；整轮结束仍找不到作废；`mouthStartMsForChar()` 负责字位→音频时间。
 - body 工具 schema 已加可选 `at`（回复原句里的连续字/词）；`BodyCommand` 透传 `at`。
-- 旧的 `<<act>>` 回复动作队列仍是旧路（1.5 秒轮询、无字位锚点）：它没有被纳入 `ActionCueGate`；只保留外部前景让位与音频结束时 `stopAction`。**它尚不满足“音频门控+字位触发”。**
+- **图1的“诗被中断”另有一个分段 BUG**：`reply.go` 的 `splitReply()` 在「」引文内部遇到“。”也会切气泡，把一首诗劈成两段；已改为成对引号/书名号（「」『』“”‘’《》）内不在句末切，且硬切时不在引号内下刀（极长引文才硬切）。新增 `TestSplitReplyKeepsQuotedPoemTogether`。
+- 旧的 `<<act>>` 回复动作队列仍是旧路（1.5 秒轮询、无字位锚点）：未被纳入 `ActionCueGate`；只保留外部前景让位与整轮结束 `stopAction`。
 
 ## 3. 尚未做 / 已知边界
 
 - 旧 `<<act>>` 路径没有接入音频门控与字位触发（仍按 ActionScheduler 轮询；仅执行音频结束取消与外部前景让位）。
 - `at` 目前取当前 TTS 段的**第一次**匹配；重复词/跨段锚点的选择规则还没有更细的配置。
 - 音频时长非法时退到“音频起点”执行，而不是字位时间。
-- 音频结束时新形库动作走 `cancelLibraryForeground()` 的优雅退出，exit 过渡仍可能延续一小段；若要求瞬间硬切需再改。
+- 整轮结束/打断时新形库动作走 `cancelLibraryForeground()` 的优雅退出，exit 过渡仍可能延续一小段；若要求瞬间硬切需再改。
 - 说话形与动作形共存的让位/恢复（`speechBodyGain`）已存在，旧 motion 的外部前景也已接入。
 
 ## 4. 测试
