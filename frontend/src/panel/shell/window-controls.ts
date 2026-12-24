@@ -84,6 +84,43 @@ export async function restoreWindowedWindow(): Promise<void> {
     await WailsWindow.SetPosition(target.x, target.y);
 }
 
+/** 通用窗口标题栏：一个按钮在“最大化 / 窗口化”之间切换。 */
+export async function toggleMaximizedWindow(): Promise<void> {
+    const wasMaximised = await WailsWindow.IsMaximised();
+    if (wasMaximised) {
+        await restoreWindowedWindow();
+    } else {
+        await maximizeWindow();
+    }
+    // Wails 的 Maximise/UnMaximise 返回时系统状态可能晚一拍；等状态真的翻转后再换按钮文案。
+    for (let i = 0; i < 12; i++) {
+        try {
+            if ((await WailsWindow.IsMaximised()) !== wasMaximised) break;
+        } catch {
+            break;
+        }
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 40));
+    }
+    await syncWindowToggleButtons();
+}
+
+/** 按当前窗口状态刷新单个切换按钮的文案（最大化 ↔ 窗口化）。 */
+export async function syncWindowToggleButtons(): Promise<void> {
+    let maximised = false;
+    try {
+        maximised = await WailsWindow.IsMaximised();
+    } catch {
+        return;
+    }
+    const label = maximised ? "窗口化" : "最大化";
+    const title = maximised ? "窗口化（标准 / 上次非全屏大小）" : "最大化（全屏）";
+    document.querySelectorAll<HTMLElement>('[data-win="toggle"]').forEach((btn) => {
+        if (btn.textContent !== label) btn.textContent = label;
+        if (btn.title !== title) btn.title = title;
+        if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
+    });
+}
+
 let memoryInstalled = false;
 
 /** 记住用户上一次非全屏大小；窗口最大化期间绝不覆盖它。 */
