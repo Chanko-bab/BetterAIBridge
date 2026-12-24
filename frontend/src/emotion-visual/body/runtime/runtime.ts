@@ -214,6 +214,13 @@ function actionHeadPathGain(form: FormSpec, baseX: number, baseY: number, cap: n
     if (e.minY < 0) gain = Math.min(gain, (cap + baseY) / -e.minY);
     return Math.max(0, Math.min(1, gain));
 }
+/**
+ * 主播档的固定“演员基座”：13 个情绪神仍按情绪突变切换，但它们都落在
+ * 同一个 neutral 基座体态上，不再随神换 baseStyle 的身体/基础姿态；
+ * 下位姿态、表情、动态形与动作仍按各自的神解析，各神基础脸也保留。
+ */
+const STREAMER_ACTOR_STYLE = "neutral";
+
 export class BodyRuntime {
     catalog: BodyCatalog;
     private readonly runtime: CoordRuntime;
@@ -340,6 +347,9 @@ export class BodyRuntime {
         this.drawRng = options.rng ?? Math.random;
         this.dynamicRng = options.dynamicRng;
         this.compileSpeechFn = options.compileSpeech ?? compileLibraryForm;
+        const profile = options.profile ?? (dynamicsConfig.defaultProfile as ProfileName);
+        if (!dynamicsConfig.profiles[profile]) throw new Error(`未知档位：${profile}`);
+        this.profile = profile;
         this.spiritPriority = clampPriority(options.initialSpiritPriority ?? 2);
         const initialEmotion = options.initialSpirit
             ? this.emotions.get(options.initialSpirit)
@@ -359,9 +369,6 @@ export class BodyRuntime {
             const initialCase = spirit.cases?.length ? resolveCase(spirit) : null;
             if (initialCase) this.activeCases = [initialCase];
         }
-        const profile = options.profile ?? (dynamicsConfig.defaultProfile as ProfileName);
-        if (!dynamicsConfig.profiles[profile]) throw new Error(`未知档位：${profile}`);
-        this.profile = profile;
         this.emotionIntensity = clamp(Number.isFinite(options.emotionIntensity) ? (options.emotionIntensity as number) : 0, 0, 1);
         this.traitBias = clamp(Number.isFinite(options.traitBias) ? (options.traitBias as number) : 0, -1, 1);
         if (options.emotions) {
@@ -467,7 +474,7 @@ export class BodyRuntime {
         }
         const emotion = this.emotions.get(id);
         if (!emotion) return;
-        const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, defaultLowerIds(emotion));
+        const selection = this.selectEmotionForProfile(emotion, defaultLowerIds(emotion));
         if (!selection) return;
         if (this.visualEmotionId === null) {
             this.visualPrevSpiritId = this.spiritId;
@@ -484,7 +491,7 @@ export class BodyRuntime {
         this.visualEmotionId = null;
         const emotion = this.emotionId ? this.emotions.get(this.emotionId) : undefined;
         const selection = emotion
-            ? resolveEmotionSelection(this.spirits, this.lowers, emotion, this.lowerIds)
+            ? this.selectEmotionForProfile(emotion, this.lowerIds)
             : null;
         if (selection) {
             this.spiritId = selection.styleId;
@@ -515,7 +522,7 @@ export class BodyRuntime {
         const lowerIds: LowerSlots = {};
         if (roll.postureId) lowerIds.posture = roll.postureId;
         if (roll.expressionId) lowerIds.expression = roll.expressionId;
-        const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, lowerIds);
+        const selection = this.selectEmotionForProfile(emotion, lowerIds);
         if (!selection) return null;
         return { selection, stackId: roll.stackId, memory };
     }
@@ -537,11 +544,33 @@ export class BodyRuntime {
     private applyEmotionSelection(selection: EmotionSelection): void {
         this.emotionId = selection.emotion.id;
         this.stackId = null;
-        this.spiritId = selection.styleId;
+        // 主播档无论选择是在何档解析的，落到当前演员时都使用固定基座。
+        this.spiritId = this.profile === "streamer" && this.spirits.has(STREAMER_ACTOR_STYLE)
+            ? STREAMER_ACTOR_STYLE
+            : selection.styleId;
         this.lowerIds = { ...selection.lowerIds };
         this.dynamicOverride = selection.dynamicId;
         this.activeCases = selection.cases;
         if (selection.cases.length === 0) this.caseRuntime.clear();
+    }
+    /** 主播档固定 neutral 演员基座；其他档沿用 emotion.baseStyle。 */
+    private selectEmotionForProfile(emotion: EmotionSpiritSpec, lowerIds: LowerSlots): EmotionSelection | null {
+        return resolveEmotionSelection(
+            this.spirits,
+            this.lowers,
+            emotion,
+            lowerIds,
+            this.profile === "streamer" ? STREAMER_ACTOR_STYLE : undefined,
+        );
+    }
+    /**
+     * 主播档只固定演员的 base 体态；各神的基础脸仍取自该神原 baseStyle，
+     * 否则悲伤的垂眼、羞赧的泛红等会被 neutral 基座抹掉。
+     */
+    private faceSpiritForStreamerActor(): SpiritSpec | undefined {
+        if (this.profile !== "streamer" || !this.emotionId) return undefined;
+        const emotion = this.emotions.get(this.emotionId);
+        return emotion ? this.spirits.get(emotion.baseStyle) : undefined;
     }
     private readActualNorm(key: string): number {
         const m = this.managedByKey.get(key);
@@ -1316,9 +1345,7 @@ export class BodyRuntime {
         if (!target.targetEmotionId) return false;
         const emotion = this.emotions.get(target.targetEmotionId);
         if (!emotion) return false;
-        const selection = resolveEmotionSelection(
-            this.spirits,
-            this.lowers,
+        const selection = this.selectEmotionForProfile(
             emotion,
             target.targetLowerIds ?? defaultLowerIds(emotion),
         );
@@ -1391,12 +1418,7 @@ export class BodyRuntime {
         const target = trans.target;
         const emotion = this.emotions.get(target.targetEmotionId);
         const selection = emotion
-            ? resolveEmotionSelection(
-                this.spirits,
-                this.lowers,
-                emotion,
-                target.targetLowerIds,
-            )
+            ? this.selectEmotionForProfile(emotion, target.targetLowerIds)
             : null;
         this.spiritTransition = null;
         this.releaseTransitionEyeOverrides();
@@ -1484,7 +1506,14 @@ export class BodyRuntime {
         const face = this.faceId ? this.faces.get(this.faceId) : undefined;
         let norms: Map<string, number>;
         if (spirit) {
-            norms = buildSpiritBaseNorms({ managed: this.managed, spirit, face, scale: s, headScale });
+            norms = buildSpiritBaseNorms({
+                managed: this.managed,
+                spirit,
+                face,
+                faceSpirit: this.faceSpiritForStreamerActor(),
+                scale: s,
+                headScale,
+            });
             for (const c of this.activeCases) {
                 const factor = this.caseScale(c);
                 const targets = caseTargetsForScale(c, (_item, key) =>
@@ -1618,6 +1647,7 @@ export class BodyRuntime {
                 managed: this.managed,
                 spirit: spirit!,
                 face,
+                faceSpirit: this.faceSpiritForStreamerActor(),
                 scale: s,
                 headScale: this.headScaleNow(),
             });
@@ -1638,6 +1668,7 @@ export class BodyRuntime {
             managed: this.managed,
             spirit,
             face,
+            faceSpirit: this.faceSpiritForStreamerActor(),
             cases: this.activeCases,
             active,
             scale: s,
@@ -1689,7 +1720,7 @@ export class BodyRuntime {
             if (hadVisualOverride && logicalEmotionId) {
                 const emotion = this.emotions.get(logicalEmotionId);
                 const selection = emotion
-                    ? resolveEmotionSelection(this.spirits, this.lowers, emotion, logicalLowerIds)
+                    ? this.selectEmotionForProfile(emotion, logicalLowerIds)
                     : null;
                 if (emotion && selection) {
                     const target: PendingSwitch = {
@@ -1742,7 +1773,7 @@ export class BodyRuntime {
             const emotion = this.emotions.get(active.baseEmotion.emotionId);
             const drawn = emotion ? this.drawLowerForEntry(emotion, active.baseEmotion.lowerIds) : null;
             const selection = drawn?.selection
-                ?? (emotion ? resolveEmotionSelection(this.spirits, this.lowers, emotion, active.baseEmotion.lowerIds) : null);
+                ?? (emotion ? this.selectEmotionForProfile(emotion, active.baseEmotion.lowerIds) : null);
             if (selection) {
                 this.applyEmotionSelection(selection);
                 if (drawn) this.stackId = drawn.stackId;
@@ -1834,9 +1865,7 @@ export class BodyRuntime {
         if (target?.targetEmotionId) {
             const emotion = this.emotions.get(target.targetEmotionId);
             if (emotion) {
-                selection = resolveEmotionSelection(
-                    this.spirits,
-                    this.lowers,
+                selection = this.selectEmotionForProfile(
                     emotion,
                     target.targetLowerIds ?? defaultLowerIds(emotion),
                 );
@@ -2042,7 +2071,7 @@ export class BodyRuntime {
             ? { ...this.lowerIds }
             : defaultLowerIds(emotion);
         slots[lower.technicalDimension] = lower.id;
-        const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, slots);
+        const selection = this.selectEmotionForProfile(emotion, slots);
         if (!selection) return false;
         const inspectHold = options.staticPose === true;
         if (inspectHold) this.pauseAutoSpirit();
@@ -2072,7 +2101,7 @@ export class BodyRuntime {
         const priority = clampPriority(0);
         const slots: LowerSlots = { ...this.lowerIds };
         delete slots[dimension];
-        const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, slots);
+        const selection = this.selectEmotionForProfile(emotion, slots);
         if (!selection) return false;
         this.beginManualOverride();
         this.clearActiveMotion(true);
@@ -2785,6 +2814,7 @@ export class BodyRuntime {
     }
     setProfile(profile: ProfileName): boolean {
         if (!dynamicsConfig.profiles[profile]) return false;
+        const previousProfile = this.profile;
         this.profile = profile;
         this.manualOverride = false;
         this.policyBaseline = null;
@@ -2792,6 +2822,14 @@ export class BodyRuntime {
         this.streamerEvaluated = false;
         this.runtime.setDynamicsProfile(profile);
         if (this.visualEmotionId !== null) this.clearVisualSpiritOverride();
+        // 主播档的演员基座固定为 neutral；切入/切出主播档时把当前神按新基座
+        // 重新解析一次（不换神、不新增抽签），之后切神仍按情绪突变规则。
+        if ((previousProfile === "streamer") !== (profile === "streamer")
+            && this.emotionId && !this.spiritTransition && !this.formless && !this.lowState && !this.inspectHold) {
+            const emotion = this.emotions.get(this.emotionId);
+            const selection = emotion ? this.selectEmotionForProfile(emotion, { ...this.lowerIds }) : null;
+            if (selection) this.applyEmotionSelection(selection);
+        }
         if (this.autoSpiritEnabled) {
             if (this.profile === "streamer") {
                 this.streamerEvaluated = true;
@@ -3171,7 +3209,7 @@ export class BodyRuntime {
             } else {
                 lowerIds = defaultLowerIds(emotion);
             }
-            const selection = resolveEmotionSelection(this.spirits, this.lowers, emotion, lowerIds);
+            const selection = this.selectEmotionForProfile(emotion, lowerIds);
             if (!selection) return false;
             this.applyEmotionSelection(selection);
             this.spiritPriority = clampPriority(state.spiritPriority);

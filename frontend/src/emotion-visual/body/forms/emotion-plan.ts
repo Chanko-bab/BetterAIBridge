@@ -51,6 +51,8 @@ export function resolveEmotionSelection(
     lowers: Map<string, LowerSpiritSpec>,
     emotion: EmotionSpiritSpec,
     lowerIds: LowerSlots,
+    /** 档位指定的固定演员基座；缺省沿用 emotion.baseStyle。下位 case 仍从各自 style 解析。 */
+    styleOverride?: string,
 ): EmotionSelection | null {
     const posture = lowerIds.posture ? lowers.get(lowerIds.posture) : undefined;
     const expression = lowerIds.expression ? lowers.get(lowerIds.expression) : undefined;
@@ -62,7 +64,7 @@ export function resolveEmotionSelection(
         }
     }
     // 基座只来自情绪神自身；下位神的旧风格只是它 case 的宿主，不能把旧脸/旧体态带进基座。
-    const styleId = emotion.baseStyle;
+    const styleId = styleOverride && spirits.has(styleOverride) ? styleOverride : emotion.baseStyle;
     if (!spirits.has(styleId)) return null;
     const cases: ResolvedCase[] = [];
     for (const lower of [posture, expression]) {

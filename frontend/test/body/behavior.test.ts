@@ -402,7 +402,39 @@ describe("身体运行时接入", () => {
         body.tick(600);
         body.tick(1000);
         expect(body.snapshot().spirit).toBe("love");
-        expect(body.snapshot().style).toBe("intimate");
+        // 主播档固定 neutral 演员基座；love 只切换情绪/下位/动态/动作，不换演员基座。
+        expect(body.snapshot().style).toBe("neutral");
+        expect(body.snapshot().lowerSpirits?.some((id) => id.startsWith("love_"))).toBe(true);
+    });
+
+    it("主播档固定 neutral 演员基座：切神只换情绪层，切出主播档恢复该神的 baseStyle", () => {
+        const { body } = createRuntime(bodyCatalog, { formlessMs: 100, profile: "anime" });
+        body.setProfile("streamer");
+        body.setEmotionSpirit("joy", { priority: 0 });
+        expect(body.snapshot()).toMatchObject({ spirit: "joy", style: "neutral", emotionSpirit: "joy" });
+        expect(body.snapshot().lowerSpirits?.some((id) => id.startsWith("joy_"))).toBe(true);
+        // 主播档下切神：情绪神换、下位换，但演员基座仍是 neutral。
+        body.setEmotionSpirit("love", { priority: 0 });
+        expect(body.snapshot()).toMatchObject({ spirit: "love", style: "neutral", emotionSpirit: "love" });
+        expect(body.snapshot().lowerSpirits?.some((id) => id.startsWith("love_"))).toBe(true);
+        // 切出主播档：恢复普通档的神 baseStyle（love → intimate），不保留 neutral。
+        body.setProfile("anime");
+        expect(body.snapshot()).toMatchObject({ spirit: "love", style: "intimate", emotionSpirit: "love" });
+    });
+
+    it("主播档固定基座后，神仍由情绪突变（applied changes）切换", () => {
+        const { body } = createRuntime(bodyCatalog, { formlessMs: 100, profile: "streamer" });
+        body.setEmotions(values({ joy: 6500 }));
+        body.setAutoSpirit(true);
+        body.tick(600);
+        body.tick(1000);
+        expect(body.snapshot()).toMatchObject({ spirit: "joy", style: "neutral" });
+        expect(body.setBrainEval(1, { love: 3 })).toBe(true);
+        body.setEmotions(values({ joy: 6500, love: 7000 }));
+        body.tick(600);
+        body.tick(1000);
+        expect(body.snapshot()).toMatchObject({ spirit: "love", style: "neutral", emotionSpirit: "love" });
+        expect(body.snapshot().lowerSpirits?.some((id) => id.startsWith("love_"))).toBe(true);
     });
 
     it("调试手动选神后重新开启自动选神，可按当前情绪值切神", () => {
