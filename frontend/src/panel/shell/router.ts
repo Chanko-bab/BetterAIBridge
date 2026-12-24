@@ -166,7 +166,7 @@ export function mountAgentPanel(input: AgentMountInput): void {
     };
 
     // 统一转场：旧页先完整显示着淡出（同时先 flush/清理旧页状态），再替换 DOM，新页淡入。
-    // 淡出/淡入各 150ms（保姆栏收起 300ms 的一半）；中途点别的页只保留最新目标，绝不叠页或留下旧定时器。
+    // 淡出/淡入各 100ms；中途点别的页只保留最新目标，绝不叠页或留下旧定时器。
     const transitionTo = async (target: NavTarget): Promise<void> => {
         if (!hasRendered) {
             performPage(target);

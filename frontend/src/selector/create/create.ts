@@ -333,7 +333,7 @@ export function renderCreate() {
 
     let stepPaintTimer = 0;
     let stepPaintSeq = 0;
-    // 步骤切换：旧页淡出 150ms → 重建新步骤（新 .create-shell 自动淡入 150ms）。
+    // 步骤切换：旧页淡出 100ms → 重建新步骤（新 .create-shell 自动淡入 100ms）。
     // 同一步内的 busy/错误重绘仍即时刷新，不制造整页闪烁。
     const paint = (): void => {
         const root = app.querySelector<HTMLElement>(".create-shell");
