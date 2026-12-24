@@ -3304,11 +3304,11 @@ html.panel-window .chat-stage.nanny-collapsed {
     grid-template-columns: minmax(0, 1fr) 31px;
 }
 
-/* ---- 顶栏：比旧目标图抬高约 1.15 倍，容纳窗口化/最大化按钮 ---- */
+/* ---- 顶栏：按用户红线约 66px（全屏 1.5× 下）→ 44px 逻辑高 ---- */
 html.panel-window .winbar {
-    height: 29px;
-    flex: 0 0 29px;
-    padding: 0 8px 0 12px;
+    height: 44px;
+    flex: 0 0 44px;
+    padding: 0 10px 0 12px;
     gap: 8px;
 }
 html.panel-window .panel-shell > .winbar .winbar-left {
@@ -3319,9 +3319,9 @@ html.panel-window .panel-shell > .winbar .winbar-left {
     padding-left: 8px;
     overflow: visible;
 }
-html.panel-window .winbar-brand { font-size: 10px; }
-html.panel-window .winbtn { width: 22px; height: 20px; font-size: 10px; border-radius: 5px; }
-html.panel-window .winbtn.wide { width: auto; min-width: 38px; padding: 0 6px; font-size: 9px; white-space: nowrap; }
+html.panel-window .winbar-brand { font-size: 13px; }
+html.panel-window .winbtn { width: 28px; height: 26px; font-size: 12px; border-radius: 7px; }
+html.panel-window .winbtn.wide { width: auto; min-width: 54px; padding: 0 8px; font-size: 11px; white-space: nowrap; }
 html.panel-window .winlink { font-size: 8px; }
 
 /* ---- 菜单栏：物理宽 196；头像约 106、菜单约 14~15px，对齐目标图 ---- */
