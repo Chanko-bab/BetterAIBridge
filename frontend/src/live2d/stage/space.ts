@@ -73,8 +73,7 @@ export function createSpace(deps: SpaceDeps): Space {
     let tetherOffsetY = 0;
     let refresh: () => void = () => {};
 
-    const fit = () => {
-        const width = app.screen.width;
+    const fit = (width = app.screen.width) => {
         if (!width) return;
         // 固定宽度：只按宽度铺满，高度随模型走（纵向滚动）0.94 = 不裁切、留边
         const byWidth = (width / baseWidth) * FIT_RATIO;
@@ -134,7 +133,9 @@ export function createSpace(deps: SpaceDeps): Space {
         // 画布宽 = 舞台宽；画布高 = 模型绘制高（Pixi model.height 已乘缩放），
         // 模型多高画布多高，页面竖向滚动。「大小」只作为模型缩放倍率，在 fit() 里应用
         const w = Math.max(160, Math.round(width));
-        fit();
+        // 必须用本次宿主宽度算 fit：app.screen.width 还是旧画布宽度，
+        // 窗口缩小时会先按旧宽缩放模型，随后画布已缩小 → 模型过大、错位。
+        fit(w);
         let drawnH = Math.max(240, Math.round(model.height));
         // 极端素材兜底：有的包基准尺寸极大（实测一个 width 2.2e4 的模型，按宽拟合后画布高
         // 19 万像素），画布本身能画，但像素提取要 1.8 GB，深提取直接 RangeError
