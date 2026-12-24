@@ -124,6 +124,8 @@ export interface FormSpec {
     mode?: "offset" | "absolute";
     /** 逐提线的应用口径覆盖：absolute 为绝对目标值（不叠 rest/基线），缺省沿用 mode。 */
     valueModes?: Record<string, "absolute" | "offset">;
+    /** 动态形每循环重采样目标点的范围；只在动态 stay.loop 上生效。 */
+    cycleTargets?: DynamicCycleTargetSpec;
     /** 缺省时按 mode 推断：absolute→transition，其余→delta。 */
     basis?: FormBasis;
     /** 旧格式入端点；三段格式用 from。 */
@@ -155,6 +157,25 @@ export interface DynamicSample {
     amplitude: number;
     tempo: number;
     hold: number;
+}
+
+/**
+ * 每循环目标点采样：回到 0 后，在神的“方向范围 × 距离范围”内重新找一个点。
+ * 最终通道倍率 = distance × channels[通道]；channels 必须是正倍率，方向符号由 raw 曲线自身携带。
+ */
+export interface DynamicCycleTargetSpec {
+    /** 整体距离倍率；省略为 1。最终走多远是 distance 与通道倍率的乘积。 */
+    distance?: [number, number];
+    /** 逐通道方向比例（必须 >0）；未列出的通道保持 1。 */
+    channels?: Record<string, [number, number]>;
+}
+
+/** 某次循环实际抽到的目标点；channels 已乘上 distance 并受动态 raw 上限约束。 */
+export interface DynamicCycleSample {
+    /** 第几个循环（进入后的首个循环为 0）。 */
+    index: number;
+    distance: number;
+    channels: Record<string, number>;
 }
 
 export interface FaceSpec {
@@ -296,6 +317,8 @@ export interface BodySnapshot {
     libraryForm?: { templateId: string; kind: "action" | "speech"; label: string } | null;
     /** 本次动态形挂载抽到的自然变体；没有动态形或未启用随机时为 null。 */
     dynamicSample?: DynamicSample | null;
+    /** 当前循环的目标点（每次回到 0 后重新抽样）；未启用时为 null。 */
+    dynamicCycle?: DynamicCycleSample | null;
     /** 真实语音/模拟说话是否开启说话叠加层。 */
     speechActive?: boolean;
     /** 当前说话源：tts 优先于 preview；none 表示两槽皆空。 */

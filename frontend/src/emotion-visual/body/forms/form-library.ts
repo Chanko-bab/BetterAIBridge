@@ -7,7 +7,7 @@ import rawLibrary from "../../../../../tether/form-library.json";
 import type { ProfileName } from "../../tether/dynamics";
 import { sampleCurve } from "../shared/curve";
 import { retimePath } from "./form-plan";
-import type { CurveKeyframe, DynamicVariationSpec, FormMotionStyle, FormPath, FormPhase, FormSpec, TransitionSpec } from "../shared/types";
+import type { CurveKeyframe, DynamicCycleTargetSpec, DynamicVariationSpec, FormMotionStyle, FormPath, FormPhase, FormSpec, TransitionSpec } from "../shared/types";
 
 export { pathDurationMs, retimePath } from "./form-plan";
 
@@ -60,6 +60,7 @@ interface RawDynamicCurves {
     basis?: "delta" | "transition";
     default?: boolean;
     motion?: FormMotionStyle;
+    cycleTargets?: DynamicCycleTargetSpec;
     enter?: { from?: FormSpec["enter"]["from"]; how?: TransitionSpec; path?: FormPath };
     stay?: { durationMs?: number; loop?: boolean; path?: FormPath };
     exit?: { to?: FormSpec["exit"]["to"]; how?: TransitionSpec; path?: FormPath };
@@ -527,6 +528,7 @@ export function compileLibraryDynamic(
         layer: "base",
         default: curves.default ?? true,
         ...(curves.motion ? { motion: curves.motion } : {}),
+        ...(curves.cycleTargets ? { cycleTargets: curves.cycleTargets } : {}),
         mode: curves.mode ?? template.mode ?? "offset",
         basis: curves.basis ?? template.basis ?? "transition",
         enter: {

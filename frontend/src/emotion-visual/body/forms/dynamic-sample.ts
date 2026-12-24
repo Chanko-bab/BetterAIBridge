@@ -1,11 +1,19 @@
 // #身体 · #动态形
 /**
- * 职责：进入动态形时抽一次自然变体（幅度/速度/保持），并把采样应用到本次 FormSpec。
- * 边界：只在 mount 时调用；不逐帧抽，不碰语义方向/主通道，不制造失误；
+ * 职责：进入动态形时抽一次自然变体（幅度/速度/保持）；每个 stay 循环回到 0 后
+ *       再抽一个目标点（距离 × 通道比例，方向范围来自数据的 cycleTargets）。
+ * 边界：只在 mount / 循环边界抽，不逐帧；目标点不换母题方向、不越出范围，不制造失误；
  *       不共享 BodyRuntime.drawRng / DynamicsLayer 的随机流（由调用方注入专用源）。
  */
 import type { CurveKeyframe } from "../shared/types";
-import type { DynamicSample, DynamicVariationSpec, FormPath, FormSpec } from "../shared/types";
+import type {
+    DynamicCycleSample,
+    DynamicCycleTargetSpec,
+    DynamicSample,
+    DynamicVariationSpec,
+    FormPath,
+    FormSpec,
+} from "../shared/types";
 
 function unit(rng: () => number): number {
     const v = Number(rng());
@@ -49,7 +57,7 @@ function maxAbsPath(path: FormPath | undefined): number {
     return max;
 }
 
-const RAW_DYNAMIC_LIMIT = 0.35;
+export const RAW_DYNAMIC_LIMIT = 0.35;
 
 /**
  * 把一次采样应用到编译后的动态 FormSpec（返回新对象）。
@@ -95,4 +103,78 @@ export function applyDynamicSample(
         },
     };
     return { form: next, sample: {...sample, amplitude, tempo, hold} };
+}
+
+/**
+ * 给下一次循环抽一个目标点：距离 × 各通道的“方向比例”。
+ * 没有配置任何区间时返回 undefined，表示该动态形仍走旧的固定轨迹。
+ */
+export function sampleDynamicCycle(
+    spec: DynamicCycleTargetSpec | undefined,
+    rng: () => number,
+    index = 0,
+): DynamicCycleSample | undefined {
+    if (!spec || (!spec.distance && !spec.channels)) return undefined;
+    const distance = sampleRange(spec.distance, rng, 1);
+    const channels: Record<string, number> = {};
+    for (const [key, range] of Object.entries(spec.channels ?? {})) {
+        channels[key] = sampleRange(range, rng, 1) * distance;
+    }
+    return { index, distance, channels };
+}
+
+function maxAbsScaled(
+    path: FormPath | undefined,
+    scaleFor: (key: string) => number,
+): number {
+    let max = 0;
+    for (const [key, curve] of Object.entries(path ?? {})) {
+        const factor = scaleFor(key);
+        for (const frame of curve) {
+            if (Number.isFinite(frame.value)) max = Math.max(max, Math.abs(frame.value * factor));
+        }
+    }
+    return max;
+}
+
+/**
+ * 把一次目标点采样应用到 stay 路径（只缩放通道值，不改时长/相位/enter/exit）。
+ * - channels 都是正倍率，只改变幅度/通道相对比例，不改变 raw 曲线的符号方向；
+ * - 未在 channels 里的通道不缩放；没有 channels 时距离作用于全部通道；
+ * - 目标点整体超过 RAW_DYNAMIC_LIMIT 时等比缩小并回写到 sample；
+ * - start/end 仍为 0，所以每次返回后换点不会破坏 loop 接缝。
+ */
+export function applyDynamicCycleTargets(
+    form: FormSpec,
+    sample: DynamicCycleSample | undefined,
+): { form: FormSpec; sample: DynamicCycleSample | undefined } {
+    if (!sample || !form.stay?.path) return { form, sample };
+    const hasChannels = Object.keys(sample.channels).length > 0;
+    const rawFactor = (key: string): number => (hasChannels ? (sample.channels[key] ?? 1) : sample.distance);
+    const peak = maxAbsScaled(form.stay.path, rawFactor);
+    const capScale = peak > RAW_DYNAMIC_LIMIT ? RAW_DYNAMIC_LIMIT / peak : 1;
+    const channels: Record<string, number> = {};
+    if (hasChannels) {
+        for (const [key, value] of Object.entries(sample.channels)) channels[key] = value * capScale;
+    }
+    const path: FormPath = {};
+    for (const [key, curve] of Object.entries(form.stay.path)) {
+        const factor = rawFactor(key) * capScale;
+        path[key] = curve.map((frame) => {
+            const value = frame.value * factor;
+            return { ...frame, value: value === 0 ? 0 : value };
+        });
+    }
+    const next: FormSpec = {
+        ...form,
+        stay: { ...form.stay, path },
+    };
+    return {
+        form: next,
+        sample: {
+            ...sample,
+            distance: sample.distance * capScale,
+            channels,
+        },
+    };
 }

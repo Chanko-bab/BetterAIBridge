@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import rawLibrary from "../../../tether/form-library.json";
 import { compileLibraryDynamic, pathDurationMs } from "../../src/emotion-visual/body/forms/form-library";
 import { sampleCurve } from "../../src/emotion-visual/body/shared/curve";
-import { applyDynamicSample, sampleDynamicVariation } from "../../src/emotion-visual/body/forms/dynamic-sample";
+import {
+    applyDynamicCycleTargets,
+    applyDynamicSample,
+    RAW_DYNAMIC_LIMIT,
+    sampleDynamicCycle,
+    sampleDynamicVariation,
+} from "../../src/emotion-visual/body/forms/dynamic-sample";
 import { mulberry32 } from "../../src/emotion-visual/tether/dynamics/rng";
 import type { FormSpec } from "../../src/emotion-visual/body/shared/types";
 
@@ -128,6 +134,28 @@ describe("13 神 × 3 档动态形数据", () => {
         expect(lib.profileModifiers.streamer.dynamic.variation.amplitude[1])
             .toBeGreaterThan(lib.profileModifiers.realistic.dynamic.variation.amplitude[1]);
     });
+
+    it("每循环目标点范围齐全：距离 + 通道方向区间，sign 保留母题方向", () => {
+        for (const spirit of SPIRITS) {
+            for (const profile of PROFILES) {
+                const form = compiled(spirit, profile);
+                const ct = form.cycleTargets;
+                expect(ct, `${profile}/${spirit}`).toBeDefined();
+                expect(ct!.distance).toEqual([expect.any(Number), expect.any(Number)]);
+                expect(ct!.distance![0]).toBeGreaterThan(0);
+                expect(ct!.distance![0]).toBeLessThanOrEqual(ct!.distance![1]);
+                expect(new Set(Object.keys(ct!.channels ?? {}))).toEqual(new Set(Object.keys(form.stay!.path!)));
+                for (const [key, range] of Object.entries(ct!.channels ?? {})) {
+                    expect(ALLOWED.has(key), `${profile}/${spirit}/${key}`).toBe(true);
+                    expect(form.stay!.path![key], `${profile}/${spirit}/${key}: stay path`).toBeDefined();
+                    expect(range).toHaveLength(2);
+                    // 方向比例永远是正倍率；符号由 raw 曲线自身携带，不能把负向通道反号。
+                    expect(range[0], `${profile}/${spirit}/${key}: positive factor`).toBeGreaterThan(0);
+                    expect(range[0]).toBeLessThanOrEqual(range[1]);
+                }
+            }
+        }
+    });
 });
 
 describe("动态形进入时自然随机（无失误/救赎逻辑）", () => {
@@ -176,5 +204,83 @@ describe("动态形进入时自然随机（无失误/救赎逻辑）", () => {
         expect(sampleDynamicVariation(undefined, mulberry32(1))).toBeUndefined();
         expect(sampleDynamicVariation({}, mulberry32(1))).toBeUndefined();
         expect(applyDynamicSample(form, undefined)).toEqual({form, sample: undefined});
+    });
+});
+
+describe("每循环目标点重采样（方向范围内走一段，回 0 后重找点）", () => {
+    it("同一 seed 复现；不同 seed / 不同循环得到不同目标点；值落在范围内", () => {
+        const spec = compiled("joy", "streamer").cycleTargets!;
+        const a = sampleDynamicCycle(spec, mulberry32(11), 0)!;
+        const b = sampleDynamicCycle(spec, mulberry32(11), 0)!;
+        const c = sampleDynamicCycle(spec, mulberry32(12), 0)!;
+        const next = sampleDynamicCycle(spec, mulberry32(11), 1)!;
+        expect(a).toEqual(b);
+        expect(a).not.toEqual(c);
+        expect(a.index).toBe(0);
+        expect(next.index).toBe(1);
+        expect(a.distance).toBeGreaterThanOrEqual(spec.distance![0]);
+        expect(a.distance).toBeLessThanOrEqual(spec.distance![1]);
+        for (const [key, range] of Object.entries(spec.channels!)) {
+            expect(a.channels[key]).toBeGreaterThanOrEqual(range[0] * spec.distance![0] - 1e-9);
+            expect(a.channels[key]).toBeLessThanOrEqual(range[1] * spec.distance![1] + 1e-9);
+        }
+    });
+
+    it("apply 只改 stay 通道值：方向/距离生效、首尾仍为 0、整体不超 0.35", () => {
+        for (const spirit of SPIRITS) {
+            for (const profile of PROFILES) {
+                const form = compiled(spirit, profile);
+                const sample = sampleDynamicCycle(form.cycleTargets, mulberry32(21 + spirit.length), 0)!;
+                const applied = applyDynamicCycleTargets(form, sample);
+                const stay = applied.form.stay!;
+                expect(stay.durationMs).toBe(form.stay!.durationMs);
+                expect(pathPeak(applied.form)).toBeLessThanOrEqual(RAW_DYNAMIC_LIMIT + 1e-9);
+                for (const key of Object.keys(stay.path!)) {
+                    expect(stay.path![key]!.at(-1)!.value).toBe(0);
+                    expect(stay.path![key]!.at(0)!.atMs).toBe(0);
+                    // 应用后每通道的有符号峰值方向必须与 raw 相同（正倍率不反号）。
+                    const rawCurve = form.stay!.path![key]!;
+                    const rawPeak = [...rawCurve].sort((a, b) => Math.abs(b.value) - Math.abs(a.value))[0]!;
+                    if (rawPeak.value !== 0) {
+                        const appliedAt = stay.path![key]!.find((k) => k.atMs === rawPeak.atMs)!;
+                        expect(Math.sign(appliedAt.value), `${spirit}/${profile}/${key}`).toBe(Math.sign(rawPeak.value));
+                    }
+                }
+                expect(applied.form.enter).toEqual(form.enter);
+                expect(applied.form.exit).toEqual(form.exit);
+                expect(applied.sample!.index).toBe(0);
+            }
+        }
+    });
+
+    it("超过 0.35 时等比封顶并回写实际 sample；不污染原 form", () => {
+        const form = compiled("joy", "streamer");
+        const before = JSON.stringify(form.stay!.path);
+        const keys = Object.keys(form.stay!.path!);
+        const sample = {index: 0, distance: 2, channels: Object.fromEntries(keys.map((k) => [k, 2]))};
+        const applied = applyDynamicCycleTargets(form, sample);
+        expect(JSON.stringify(form.stay!.path)).toBe(before);
+        expect(pathPeak(applied.form)).toBeCloseTo(RAW_DYNAMIC_LIMIT, 8);
+        expect(applied.sample!.distance).toBeLessThan(sample.distance);
+        const cap = applied.sample!.distance / sample.distance;
+        for (const key of keys) expect(applied.sample!.channels[key]).toBeCloseTo(2 * cap, 8);
+        for (const curve of Object.values(applied.form.stay!.path!)) {
+            expect(curve.at(-1)!.value).toBe(0);
+        }
+        const noop = applyDynamicCycleTargets(form, undefined);
+        expect(noop.form).toBe(form);
+        expect(noop.sample).toBeUndefined();
+    });
+
+    it("给定目标点可复现：不同目标点产生不同的 stay 路径", () => {
+        const form = compiled("shame", "anime");
+        const s1 = sampleDynamicCycle(form.cycleTargets, mulberry32(1), 0)!;
+        const s2 = sampleDynamicCycle(form.cycleTargets, mulberry32(2), 0)!;
+        const a1 = applyDynamicCycleTargets(form, s1).form;
+        const a2 = applyDynamicCycleTargets(form, s2).form;
+        expect(a1.stay!.path).not.toEqual(a2.stay!.path);
+        const p1 = a1.stay!.path!["HeadLine.x"]!.map((k) => k.value);
+        const p2 = a2.stay!.path!["HeadLine.x"]!.map((k) => k.value);
+        expect(p1).not.toEqual(p2);
     });
 });

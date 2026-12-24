@@ -89,6 +89,7 @@ import type {
   BodyRequestSource,
   BodyRuntimeOptions,
   BodySnapshot,
+  DynamicCycleSample,
   DynamicSample,
   EmotionSpiritSpec,
     FaceSpec,
@@ -113,7 +114,12 @@ import {
     type LibraryActionInfo,
     type LibraryFormKind,
 } from "../forms/form-library";
-import { applyDynamicSample, sampleDynamicVariation } from "../forms/dynamic-sample";
+import {
+    applyDynamicCycleTargets,
+    applyDynamicSample,
+    sampleDynamicCycle,
+    sampleDynamicVariation,
+} from "../forms/dynamic-sample";
 interface ActiveForm {
     form: FormSpec;
     elapsedMs: number;
@@ -129,6 +135,10 @@ interface ActiveForm {
     baseEmotion?: { emotionId: string; lowerIds: LowerSlots };
     /** 本次动态形挂载抽到的自然变体（不包含旧动态/显式形）。 */
     dynamicSample?: DynamicSample;
+    /** 当前循环的目标点；回到 0 后重新采样。 */
+    dynamicCycle?: DynamicCycleSample;
+    /** 每循环重采样的基准 form（已含挂载时的 amplitude/tempo/hold）。 */
+    cycleBaseForm?: FormSpec;
 }
 interface PendingSwitch {
     targetSpiritId: string;
@@ -411,7 +421,17 @@ export class BodyRuntime {
             }
         }
         if (!form) return;
-        this.activeForm = { form, elapsedMs: 0, priority, ...(dynamicSample ? { dynamicSample } : {}) };
+        // 初始目标点不在 mount 里抢抽：首次 apply 会按当前 elapsed 的
+        // cycle index 采样。这样 setProfile 在 mount 后恢复旧 elapsed 时，
+        // 不会先浪费一个 index=0 抽样、再跳到历史 index。
+        const cycleBaseForm = form.cycleTargets && this.dynamicRng ? form : undefined;
+        this.activeForm = {
+            form,
+            elapsedMs: 0,
+            priority,
+            ...(dynamicSample ? { dynamicSample } : {}),
+            ...(cycleBaseForm ? { cycleBaseForm } : {}),
+        };
         this.activeForm.capture = capture ?? this.displayedNorms();
     }
     /** 形库动态模板按逻辑神取参数；没有情绪选择时按基座风格找对应神。 */
@@ -1421,9 +1441,29 @@ export class BodyRuntime {
         if (active.forcedExit) return Math.max(0, active.elapsedMs - (active.exitStartMs ?? 0));
         return Math.max(0, active.elapsedMs - enter - stay);
     }
+    /**
+     * 动态形每完成一次 stay 循环（回到 0）就在原地重抽一个目标点。
+     * 只换 form 的 stay 路径值，不改时长/相位，因此接缝仍从 0 起、回到 0 止。
+     */
+    private maybeAdvanceDynamicCycle(active: ActiveForm): void {
+        if (active.forcedExit || !active.cycleBaseForm || !this.dynamicRng) return;
+        const spec = active.cycleBaseForm.cycleTargets;
+        if (!spec || !active.form.stay?.loop) return;
+        const stay = stayDurationMs(active.form);
+        if (stay <= 0) return;
+        const elapsedInStay = active.elapsedMs - enterDurationMs(active.form);
+        const index = elapsedInStay < 0 ? 0 : Math.floor(elapsedInStay / stay);
+        if (index <= (active.dynamicCycle?.index ?? -1)) return;
+        const sampled = sampleDynamicCycle(spec, this.dynamicRng, index);
+        if (!sampled) return;
+        const applied = applyDynamicCycleTargets(active.cycleBaseForm, sampled);
+        active.form = applied.form;
+        active.dynamicCycle = applied.sample;
+    }
     private applyThreePhaseForm(): void {
         const active = this.activeForm;
         if (!active) return;
+        this.maybeAdvanceDynamicCycle(active);
         const form = active.form;
         const spirit = this.spirits.get(this.spiritId);
         const phase = this.activePhase(active);
@@ -2978,6 +3018,7 @@ export class BodyRuntime {
                 }
                 : null,
             dynamicSample: this.activeForm?.dynamicSample ?? null,
+            dynamicCycle: this.activeForm?.dynamicCycle ?? null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
             speechSlots: { tts: this.ttsOverlay !== null, preview: this.previewOverlay !== null },
@@ -3038,6 +3079,7 @@ export class BodyRuntime {
                 }
                 : null,
             dynamicSample: this.activeForm?.dynamicSample ?? null,
+            dynamicCycle: this.activeForm?.dynamicCycle ?? null,
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
             speechSlots: { tts: this.ttsOverlay !== null, preview: this.previewOverlay !== null },

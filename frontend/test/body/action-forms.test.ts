@@ -40,13 +40,14 @@ describe("新增三档动作形第一批（14 个）", () => {
         for (const id of [...SHARED, ...REALISTIC_ONLY, ...ANIME_ONLY, ...STREAMER_ONLY]) {
             expect(oldIds.has(id), id).toBe(false);
         }
-        // 通用动作三档的 allowed 神集合必须相同；专属不越档。
+        // 通用动作三档的 allowed 神集合必须相同，且必须是全部 13 神（通用=三档全神）；专属不越档。
         for (const id of SHARED) {
             const sets = PROFILES.map((p) =>
                 lib.spirits.filter((s: string) => lib.actionPolicies[p]?.[s]?.[id]?.allowed === true).sort().join(","),
             );
             expect(new Set(sets).size, `${id}: ${sets.join(" | ")}`).toBe(1);
-            expect(sets[0].split(",").length).toBeGreaterThan(0);
+            expect(sets[0].split(","), `${id}: 通用=三档全神`).toHaveLength(lib.spirits.length);
+            expect(sets[0]).toBe([...lib.spirits].sort().join(","));
         }
         for (const [id, profiles] of [
             ...REALISTIC_ONLY.map((id) => [id, ["realistic"]] as const),
@@ -89,15 +90,35 @@ describe("新增三档动作形第一批（14 个）", () => {
     });
 
     it("默认允许：显式策略；未列神、未列档、低态均拒绝；ignorePolicy 只在所属档内放开", () => {
-        expect(compileLibraryForm("action", "double_take", "realistic", "surprise")).not.toBeNull();
-        expect(compileLibraryForm("action", "double_take", "realistic", "joy")).toBeNull();
+        // 通用 5 个：三档 × 13 神全部可编译（ALL_SPIRITS），不再是只对 3–8 个神开放。
+        for (const profile of PROFILES) {
+            for (const spirit of lib.spirits as string[]) {
+                for (const id of SHARED) {
+                    expect(compileLibraryForm("action", id, profile, spirit), `${profile}/${spirit}/${id}`).not.toBeNull();
+                }
+            }
+        }
         expect(compileLibraryForm("action", "double_take", "realistic", null)).toBeNull();
+        // 非通用的拟真专属仍按逐神 allowed 拒绝未列神。
+        expect(compileLibraryForm("action", "yawn_suppress", "realistic", "joy")).toBeNull();
+        expect(compileLibraryForm("action", "yawn_suppress", "realistic", "calm")).not.toBeNull();
         expect(compileLibraryForm("action", "read_chat", "streamer", "joy")).not.toBeNull();
         expect(compileLibraryForm("action", "read_chat", "anime", "joy")).toBeNull();
         expect(compileLibraryForm("action", "read_chat", "realistic", "joy")).toBeNull();
         expect(compileLibraryForm("action", "read_chat", "anime", "joy", { ignorePolicy: true })).toBeNull();
-        const badSpirit = listLibraryActions("anime", "joy").find((a) => a.id === "double_take");
+        // 通用形已全神放开；未列神拒绝仍在专属动作上成立（动漫专属 victory_freeze 不列 love）。
+        expect(listLibraryActions("anime", "joy").find((a) => a.id === "double_take")?.allowed).toBe(true);
+        const badSpirit = listLibraryActions("anime", "love").find((a) => a.id === "victory_freeze");
         expect(badSpirit?.allowed).toBe(false);
+    });
+
+    it("通用 5 个全神放开后，每 (档, 神) 的 allowed 总数仍 ≤ 120（Go 128 硬上限留 8 余量）", () => {
+        for (const profile of PROFILES) {
+            for (const spirit of lib.spirits as string[]) {
+                const allowed = listLibraryActions(profile, spirit).filter((a) => a.allowed);
+                expect(allowed.length, `${profile}/${spirit}`).toBeLessThanOrEqual(120);
+            }
+        }
     });
 
     it("共享动作的档位参数是真差异：拟真缩小、动漫基准、主播放大并延长 stay；不叠旧 requirement 增益", () => {

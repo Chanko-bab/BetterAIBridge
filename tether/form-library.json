@@ -96105,762 +96105,55 @@
  },
  "actionPolicies": {
   "realistic": {
-   "surprise": {
-    "double_take": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 0.55,
-      "HeadLine.y": 0.55,
-      "BodyLine.x": 0.55,
-      "BodyLine.y": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。"
-    }
-   },
-   "confusion": {
-    "double_take": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 0.55,
-      "HeadLine.y": 0.55,
-      "BodyLine.x": 0.55,
-      "BodyLine.y": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。"
-    }
-   },
-   "anxiety": {
-    "double_take": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 0.55,
-      "HeadLine.y": 0.55,
-      "BodyLine.x": 0.55,
-      "BodyLine.y": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "HeadLine.x": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "EyeLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "HeadLine.x": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "yawn_suppress": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。"
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。"
-    }
-   },
-   "anger": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "HeadLine.x": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "EyeLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "HeadLine.x": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。"
-    }
-   },
-   "fear": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "HeadLine.x": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。"
-    }
-   },
-   "sadness": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "HeadLine.x": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "EyeLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "HeadLine.x": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "yawn_suppress": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。"
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。"
-    }
-   },
-   "shame": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "HeadLine.x": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "suppress_laugh": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 0.55,
-      "HeadLine.y": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "BreathLine.y": 0.55,
-      "BodyLine.x": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "EyeLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "HeadLine.x": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。"
-    }
-   },
-   "love": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "HeadLine.x": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "suppress_laugh": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 0.55,
-      "HeadLine.y": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "BreathLine.y": 0.55,
-      "BodyLine.x": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "yawn_suppress": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。"
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。"
-    }
-   },
-   "envy": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "HeadLine.x": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "EyeLine.y": 0.55,
-      "BreathLine.y": 0.55,
-      "HeadLine.x": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。"
-    }
-   },
-   "pride": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 0.55,
-      "HeadLine.y": 0.55,
-      "HeadLine.x": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "suppress_laugh": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 0.55,
-      "HeadLine.y": 0.55,
-      "LeftEyeLine.y": 0.55,
-      "RightEyeLine.y": 0.55,
-      "BrowLine.L": 0.55,
-      "BrowLine.R": 0.55,
-      "MouthCornerLine.corner": 0.55,
-      "BreathLine.y": 0.55,
-      "BodyLine.x": 0.55
-     },
-     "captureGains": {
-      "x": 0.55,
-      "y": 0.55,
-      "depth": 0.55,
-      "tilt": 0.55
-     },
-     "phaseTimeScales": {
-      "enter": 1.15,
-      "stay": 0.95,
-      "exit": 1.15
-     }
-    },
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。"
-    }
-   },
    "joy": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/joy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/joy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
     "suppress_laugh": {
      "allowed": true,
      "auto": false,
@@ -96888,6 +96181,59 @@
       "exit": 1.15
      }
     },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/joy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/joy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
     "sneeze_stifle": {
      "allowed": true,
      "auto": false,
@@ -96899,7 +96245,1610 @@
      "reason": "新增动作第一批：realistic/joy 已启用；auto 默认关闭。"
     }
    },
+   "love": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "yawn_suppress": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。"
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/love 已启用；auto 默认关闭。"
+    }
+   },
+   "pride": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/pride 已启用；auto 默认关闭。"
+    }
+   },
+   "anger": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anger 已启用；auto 默认关闭。"
+    }
+   },
+   "anxiety": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "yawn_suppress": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。"
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/anxiety 已启用；auto 默认关闭。"
+    }
+   },
+   "fear": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/fear 已启用；auto 默认关闭。"
+    }
+   },
+   "sadness": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "yawn_suppress": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。"
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/sadness 已启用；auto 默认关闭。"
+    }
+   },
+   "shame": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/shame 已启用；auto 默认关闭。"
+    }
+   },
+   "disgust": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/disgust 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/disgust 已启用；auto 默认关闭。"
+    }
+   },
+   "envy": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/envy 已启用；auto 默认关闭。"
+    }
+   },
+   "surprise": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/surprise 已启用；auto 默认关闭。"
+    }
+   },
+   "confusion": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BreathLine.y": 0.55,
+      "BodyLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "EyeLine.y": 0.55,
+      "BreathLine.y": 0.55,
+      "HeadLine.x": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "sneeze_stifle": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。"
+    },
+    "seat_offload": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/confusion 已启用；auto 默认关闭。"
+    }
+   },
    "calm": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/calm 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 0.55,
+      "HeadLine.y": 0.55,
+      "BodyLine.x": 0.55,
+      "BodyLine.y": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：realistic/calm 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 0.55,
+      "HeadLine.y": 0.55,
+      "HeadLine.x": 0.55,
+      "MouthCornerLine.corner": 0.55,
+      "LeftEyeLine.y": 0.55,
+      "RightEyeLine.y": 0.55,
+      "BrowLine.L": 0.55,
+      "BrowLine.R": 0.55
+     },
+     "captureGains": {
+      "x": 0.55,
+      "y": 0.55,
+      "depth": 0.55,
+      "tilt": 0.55
+     },
+     "phaseTimeScales": {
+      "enter": 1.15,
+      "stay": 0.95,
+      "exit": 1.15
+     }
+    },
     "suppress_laugh": {
      "allowed": true,
      "auto": false,
@@ -96995,38 +97944,150 @@
      "auto": false,
      "reason": "新增动作第一批：realistic/calm 已启用；auto 默认关闭。"
     }
-   },
-   "disgust": {
-    "sneeze_stifle": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/disgust 已启用；auto 默认关闭。"
-    },
-    "seat_offload": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：realistic/disgust 已启用；auto 默认关闭。"
-    }
    }
   },
   "anime": {
-   "surprise": {
+   "joy": {
     "double_take": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/surprise 已启用；auto 默认关闭。"
-    }
-   },
-   "confusion": {
-    "double_take": {
+     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+    },
+    "restrain_response": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/confusion 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
     },
     "listen_digest": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/confusion 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+    },
+    "praise_delayed_glee": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+    },
+    "tears_turn_to_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+    },
+    "victory_freeze": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+    }
+   },
+   "love": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+    },
+    "praise_delayed_glee": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+    },
+    "tears_turn_to_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+    }
+   },
+   "pride": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+    },
+    "praise_delayed_glee": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+    },
+    "victory_freeze": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+    }
+   },
+   "anger": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/anger 已启用；auto 默认关闭。"
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/anger 已启用；auto 默认关闭。"
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/anger 已启用；auto 默认关闭。"
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/anger 已启用；auto 默认关闭。"
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/anger 已启用；auto 默认关闭。"
     }
    },
    "anxiety": {
@@ -97040,6 +98101,11 @@
      "auto": false,
      "reason": "新增动作第一批：anime/anxiety 已启用；auto 默认关闭。"
     },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/anxiety 已启用；auto 默认关闭。"
+    },
     "listen_digest": {
      "allowed": true,
      "auto": false,
@@ -97051,27 +98117,45 @@
      "reason": "新增动作第一批：anime/anxiety 已启用；auto 默认关闭。"
     }
    },
-   "anger": {
+   "fear": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/fear 已启用；auto 默认关闭。"
+    },
     "restrain_response": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/anger 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/fear 已启用；auto 默认关闭。"
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/fear 已启用；auto 默认关闭。"
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/fear 已启用；auto 默认关闭。"
     },
     "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：anime/anger 已启用；auto 默认关闭。"
-    }
-   },
-   "fear": {
-    "restrain_response": {
      "allowed": true,
      "auto": false,
      "reason": "新增动作第一批：anime/fear 已启用；auto 默认关闭。"
     }
    },
    "sadness": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/sadness 已启用；auto 默认关闭。"
+    },
     "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/sadness 已启用；auto 默认关闭。"
+    },
+    "suppress_laugh": {
      "allowed": true,
      "auto": false,
      "reason": "新增动作第一批：anime/sadness 已启用；auto 默认关闭。"
@@ -97093,6 +98177,11 @@
     }
    },
    "shame": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/shame 已启用；auto 默认关闭。"
+    },
     "restrain_response": {
      "allowed": true,
      "auto": false,
@@ -97114,35 +98203,50 @@
      "reason": "新增动作第一批：anime/shame 已启用；auto 默认关闭。"
     }
    },
-   "love": {
+   "disgust": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/disgust 已启用；auto 默认关闭。"
+    },
     "restrain_response": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/disgust 已启用；auto 默认关闭。"
     },
     "suppress_laugh": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/disgust 已启用；auto 默认关闭。"
     },
     "listen_digest": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/disgust 已启用；auto 默认关闭。"
     },
-    "praise_delayed_glee": {
+    "bitter_smile": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
-    },
-    "tears_turn_to_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：anime/love 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/disgust 已启用；auto 默认关闭。"
     }
    },
    "envy": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/envy 已启用；auto 默认关闭。"
+    },
     "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/envy 已启用；auto 默认关闭。"
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/envy 已启用；auto 默认关闭。"
+    },
+    "listen_digest": {
      "allowed": true,
      "auto": false,
      "reason": "新增动作第一批：anime/envy 已启用；auto 默认关闭。"
@@ -97153,51 +98257,71 @@
      "reason": "新增动作第一批：anime/envy 已启用；auto 默认关闭。"
     }
    },
-   "pride": {
+   "surprise": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/surprise 已启用；auto 默认关闭。"
+    },
     "restrain_response": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/surprise 已启用；auto 默认关闭。"
     },
     "suppress_laugh": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/surprise 已启用；auto 默认关闭。"
     },
-    "praise_delayed_glee": {
+    "listen_digest": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/surprise 已启用；auto 默认关闭。"
     },
-    "victory_freeze": {
+    "bitter_smile": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/pride 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/surprise 已启用；auto 默认关闭。"
     }
    },
-   "joy": {
+   "confusion": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/confusion 已启用；auto 默认关闭。"
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/confusion 已启用；auto 默认关闭。"
+    },
     "suppress_laugh": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/confusion 已启用；auto 默认关闭。"
     },
-    "praise_delayed_glee": {
+    "listen_digest": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/confusion 已启用；auto 默认关闭。"
     },
-    "tears_turn_to_smile": {
+    "bitter_smile": {
      "allowed": true,
      "auto": false,
-     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
-    },
-    "victory_freeze": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：anime/joy 已启用；auto 默认关闭。"
+     "reason": "新增动作第一批：anime/confusion 已启用；auto 默认关闭。"
     }
    },
    "calm": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/calm 已启用；auto 默认关闭。"
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：anime/calm 已启用；auto 默认关闭。"
+    },
     "suppress_laugh": {
      "allowed": true,
      "auto": false,
@@ -97221,797 +98345,55 @@
    }
   },
   "streamer": {
-   "surprise": {
-    "double_take": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 1.2,
-      "HeadLine.y": 1.2,
-      "BodyLine.x": 1.2,
-      "BodyLine.y": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.5,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。"
-    }
-   },
-   "confusion": {
-    "double_take": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 1.2,
-      "HeadLine.y": 1.2,
-      "BodyLine.x": 1.2,
-      "BodyLine.y": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.5,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.55,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。"
-    }
-   },
-   "anxiety": {
-    "double_take": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 1.2,
-      "HeadLine.y": 1.2,
-      "BodyLine.x": 1.2,
-      "BodyLine.y": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.5,
-      "exit": 1.15
-     }
-    },
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "HeadLine.x": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.55,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "EyeLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "HeadLine.x": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。"
-    }
-   },
-   "anger": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "HeadLine.x": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "EyeLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "HeadLine.x": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。"
-    }
-   },
-   "fear": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "HeadLine.x": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。"
-    }
-   },
-   "sadness": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "HeadLine.x": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.55,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "EyeLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "HeadLine.x": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。"
-    }
-   },
-   "shame": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "HeadLine.x": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "suppress_laugh": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 1.2,
-      "HeadLine.y": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "BreathLine.y": 1.2,
-      "BodyLine.x": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.55,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.55,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "EyeLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "HeadLine.x": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。"
-    }
-   },
-   "love": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "HeadLine.x": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "suppress_laugh": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 1.2,
-      "HeadLine.y": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "BreathLine.y": 1.2,
-      "BodyLine.x": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.55,
-      "exit": 1.15
-     }
-    },
-    "listen_digest": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。",
-     "lineGains": {
-      "EyeLine.y": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.55,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。"
-    }
-   },
-   "envy": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "HeadLine.x": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "bitter_smile": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。",
-     "lineGains": {
-      "MouthCornerLine.corner": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "EyeLine.y": 1.2,
-      "BreathLine.y": 1.2,
-      "HeadLine.x": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。"
-    }
-   },
-   "pride": {
-    "restrain_response": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。",
-     "lineGains": {
-      "BreathLine.y": 1.2,
-      "HeadLine.y": 1.2,
-      "HeadLine.x": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.45,
-      "exit": 1.15
-     }
-    },
-    "suppress_laugh": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。",
-     "lineGains": {
-      "HeadLine.x": 1.2,
-      "HeadLine.y": 1.2,
-      "LeftEyeLine.y": 1.2,
-      "RightEyeLine.y": 1.2,
-      "BrowLine.L": 1.2,
-      "BrowLine.R": 1.2,
-      "MouthCornerLine.corner": 1.2,
-      "BreathLine.y": 1.2,
-      "BodyLine.x": 1.2
-     },
-     "captureGains": {
-      "x": 1.2,
-      "y": 1.2,
-      "depth": 1.2,
-      "tilt": 1.2
-     },
-     "phaseTimeScales": {
-      "enter": 1.0,
-      "stay": 1.55,
-      "exit": 1.15
-     }
-    },
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。"
-    }
-   },
    "joy": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/joy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/joy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
     "suppress_laugh": {
      "allowed": true,
      "auto": false,
@@ -98039,6 +98421,59 @@
       "exit": 1.15
      }
     },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/joy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/joy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
     "read_chat": {
      "allowed": true,
      "auto": false,
@@ -98055,7 +98490,1650 @@
      "reason": "新增动作第一批：streamer/joy 已启用；auto 默认关闭。"
     }
    },
+   "love": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/love 已启用；auto 默认关闭。"
+    }
+   },
+   "pride": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/pride 已启用；auto 默认关闭。"
+    }
+   },
+   "anger": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anger 已启用；auto 默认关闭。"
+    }
+   },
+   "anxiety": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/anxiety 已启用；auto 默认关闭。"
+    }
+   },
+   "fear": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/fear 已启用；auto 默认关闭。"
+    }
+   },
+   "sadness": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/sadness 已启用；auto 默认关闭。"
+    }
+   },
+   "shame": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/shame 已启用；auto 默认关闭。"
+    }
+   },
+   "disgust": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。"
+    }
+   },
+   "envy": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/envy 已启用；auto 默认关闭。"
+    }
+   },
+   "surprise": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/surprise 已启用；auto 默认关闭。"
+    }
+   },
+   "confusion": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "suppress_laugh": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BreathLine.y": 1.2,
+      "BodyLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "listen_digest": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "EyeLine.y": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.55,
+      "exit": 1.15
+     }
+    },
+    "bitter_smile": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。",
+     "lineGains": {
+      "MouthCornerLine.corner": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "EyeLine.y": 1.2,
+      "BreathLine.y": 1.2,
+      "HeadLine.x": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
+    "read_chat": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。"
+    },
+    "on_air_brighten": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。"
+    },
+    "callout_brow_ping": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/confusion 已启用；auto 默认关闭。"
+    }
+   },
    "calm": {
+    "double_take": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/calm 已启用；auto 默认关闭。",
+     "lineGains": {
+      "HeadLine.x": 1.2,
+      "HeadLine.y": 1.2,
+      "BodyLine.x": 1.2,
+      "BodyLine.y": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.5,
+      "exit": 1.15
+     }
+    },
+    "restrain_response": {
+     "allowed": true,
+     "auto": false,
+     "reason": "新增动作第一批：streamer/calm 已启用；auto 默认关闭。",
+     "lineGains": {
+      "BreathLine.y": 1.2,
+      "HeadLine.y": 1.2,
+      "HeadLine.x": 1.2,
+      "MouthCornerLine.corner": 1.2,
+      "LeftEyeLine.y": 1.2,
+      "RightEyeLine.y": 1.2,
+      "BrowLine.L": 1.2,
+      "BrowLine.R": 1.2
+     },
+     "captureGains": {
+      "x": 1.2,
+      "y": 1.2,
+      "depth": 1.2,
+      "tilt": 1.2
+     },
+     "phaseTimeScales": {
+      "enter": 1.0,
+      "stay": 1.45,
+      "exit": 1.15
+     }
+    },
     "suppress_laugh": {
      "allowed": true,
      "auto": false,
@@ -98150,23 +100228,6 @@
      "allowed": true,
      "auto": false,
      "reason": "新增动作第一批：streamer/calm 已启用；auto 默认关闭。"
-    }
-   },
-   "disgust": {
-    "read_chat": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。"
-    },
-    "on_air_brighten": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。"
-    },
-    "callout_brow_ping": {
-     "allowed": true,
-     "auto": false,
-     "reason": "新增动作第一批：streamer/disgust 已启用；auto 默认关闭。"
     }
    }
   }
@@ -98627,6 +100688,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -114133,6 +116230,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -122499,6 +124632,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -134694,6 +136863,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -151908,6 +154113,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -162318,6 +164559,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -176893,6 +179170,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -192399,6 +194712,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -202809,6 +205158,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -217384,6 +219769,46 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "BodyLine.y": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -232188,6 +234613,46 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "BodyLine.y": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -241168,6 +243633,46 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "BodyLine.y": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -254065,6 +256570,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -267023,6 +269564,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -276593,6 +279170,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -290216,6 +292829,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -303174,6 +305823,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -313584,6 +316269,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -328159,6 +330880,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -347053,6 +349810,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -362559,6 +365352,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -383070,6 +385899,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -398576,6 +401441,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -407726,6 +410627,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -420845,6 +423782,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -436351,6 +439324,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -446761,6 +449770,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -461336,6 +464381,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -478550,6 +481631,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -490248,6 +493365,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -506335,6 +509488,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -521841,6 +525030,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -533091,6 +536316,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -548674,6 +551935,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -567568,6 +570865,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -579686,6 +583019,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -598189,6 +601558,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.78,
+        1.08
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.depth": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.tilt": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.x": [
+         0.68,
+         1.1
+        ],
+        "CaptureLine.y": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.x": [
+         0.68,
+         1.1
+        ],
+        "HeadLine.y": [
+         0.68,
+         1.1
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -620471,6 +623876,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.68,
+        1.1
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.depth": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.tilt": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.x": [
+         0.58,
+         1.14
+        ],
+        "CaptureLine.y": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.x": [
+         0.58,
+         1.14
+        ],
+        "HeadLine.y": [
+         0.58,
+         1.14
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -637685,6 +641126,42 @@
       "mode": "offset",
       "basis": "transition",
       "default": true,
+      "cycleTargets": {
+       "distance": [
+        0.64,
+        1.12
+       ],
+       "channels": {
+        "BodyLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.depth": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.tilt": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.x": [
+         0.55,
+         1.16
+        ],
+        "CaptureLine.y": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.x": [
+         0.55,
+         1.16
+        ],
+        "HeadLine.y": [
+         0.55,
+         1.16
+        ]
+       }
+      },
       "enter": {
        "from": {
         "kind": "spirit",
@@ -755854,56 +759331,93 @@
    },
    "firstBatchSharedSpirits": {
     "double_take": [
+     "anger",
      "anxiety",
+     "calm",
      "confusion",
+     "disgust",
+     "envy",
+     "fear",
+     "joy",
+     "love",
+     "pride",
+     "sadness",
+     "shame",
      "surprise"
     ],
     "restrain_response": [
      "anger",
      "anxiety",
+     "calm",
+     "confusion",
+     "disgust",
      "envy",
      "fear",
-     "love",
-     "pride",
-     "sadness",
-     "shame"
-    ],
-    "suppress_laugh": [
-     "calm",
      "joy",
      "love",
      "pride",
-     "shame"
+     "sadness",
+     "shame",
+     "surprise"
     ],
-    "listen_digest": [
+    "suppress_laugh": [
+     "anger",
      "anxiety",
      "calm",
      "confusion",
+     "disgust",
+     "envy",
+     "fear",
+     "joy",
      "love",
+     "pride",
      "sadness",
-     "shame"
+     "shame",
+     "surprise"
+    ],
+    "listen_digest": [
+     "anger",
+     "anxiety",
+     "calm",
+     "confusion",
+     "disgust",
+     "envy",
+     "fear",
+     "joy",
+     "love",
+     "pride",
+     "sadness",
+     "shame",
+     "surprise"
     ],
     "bitter_smile": [
      "anger",
      "anxiety",
      "calm",
+     "confusion",
+     "disgust",
      "envy",
+     "fear",
+     "joy",
+     "love",
+     "pride",
      "sadness",
-     "shame"
+     "shame",
+     "surprise"
     ]
    },
    "profiles": {
     "realistic": {
      "templatesVisible": 8,
-     "allowedPairs": 58
+     "allowedPairs": 95
     },
     "anime": {
      "templatesVisible": 8,
-     "allowedPairs": 37
+     "allowedPairs": 74
     },
     "streamer": {
      "templatesVisible": 8,
-     "allowedPairs": 67
+     "allowedPairs": 104
     }
    }
   },
