@@ -7,22 +7,22 @@ import {Screens, Window as WailsWindow} from "@wailsio/runtime";
 import {
     LAST_WINDOWED_KEY,
     fitWindowToScreen,
-    normalizeWindowedSize,
+    normalizeWindowedRect,
     windowedTargetSize,
     type WindowRect,
-    type WindowSize,
+    type WindowedMemory,
 } from "./window-size";
 
-const readLast = (): WindowSize | null => {
+const readLast = (): WindowedMemory | null => {
     try {
-        return normalizeWindowedSize(JSON.parse(localStorage.getItem(LAST_WINDOWED_KEY) || "null"));
+        return normalizeWindowedRect(JSON.parse(localStorage.getItem(LAST_WINDOWED_KEY) || "null"));
     } catch {
         return null;
     }
 };
 
-const writeLast = (size: WindowSize): void => {
-    const normalized = normalizeWindowedSize(size);
+const writeLast = (memory: WindowedMemory): void => {
+    const normalized = normalizeWindowedRect(memory);
     if (!normalized) return;
     try {
         localStorage.setItem(LAST_WINDOWED_KEY, JSON.stringify(normalized));
@@ -47,8 +47,11 @@ async function readWorkAreas(): Promise<WindowRect[]> {
 async function rememberCurrentWindowedSize(): Promise<void> {
     try {
         if (await WailsWindow.IsMaximised()) return;
-        const size = await WailsWindow.Size();
-        writeLast({width: Number(size.width), height: Number(size.height)});
+        const [size, pos] = await Promise.all([WailsWindow.Size(), WailsWindow.Position()]);
+        writeLast({
+            x: Number(pos.x), y: Number(pos.y),
+            width: Number(size.width), height: Number(size.height),
+        });
     } catch {
         // 浏览器预览/旧运行时没有 Wails 桥：忽略。
     }
@@ -68,7 +71,14 @@ export async function restoreWindowedWindow(): Promise<void> {
         readWorkAreas(),
     ]);
     const current = {x: Number(pos.x), y: Number(pos.y), width: Number(size.width), height: Number(size.height)};
-    const target = fitWindowToScreen(current, windowedTargetSize(readLast()), areas);
+    const last = readLast();
+    const start = {
+        x: Number.isFinite(last?.x) ? Number(last!.x) : current.x,
+        y: Number.isFinite(last?.y) ? Number(last!.y) : current.y,
+        width: current.width,
+        height: current.height,
+    };
+    const target = fitWindowToScreen(start, windowedTargetSize(last), areas);
     if (maximised) await WailsWindow.UnMaximise();
     await WailsWindow.SetSize(target.width, target.height);
     await WailsWindow.SetPosition(target.x, target.y);

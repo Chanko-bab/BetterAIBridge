@@ -26,6 +26,8 @@ export const WINDOW_PRESETS: readonly WindowPreset[] = [
 export const STANDARD_WINDOW_SIZE: WindowSize = {width: 1180, height: 780};
 export const LAST_WINDOWED_KEY = "bab.window.last-windowed";
 
+export type WindowedMemory = WindowSize & {x?: number; y?: number};
+
 /** 只接受合理、非全屏尺寸的“上次窗口化大小”；旧缓存/坏值一律丢弃。 */
 export function normalizeWindowedSize(raw: unknown): WindowSize | null {
     if (!raw || typeof raw !== "object") return null;
@@ -44,6 +46,20 @@ export function normalizeWindowedSize(raw: unknown): WindowSize | null {
 export function windowedTargetSize(last: WindowSize | null): WindowSize {
     const normalized = normalizeWindowedSize(last);
     return normalized ?? {...STANDARD_WINDOW_SIZE};
+}
+
+/** 窗口化记忆含位置（旧版只有 width/height 的记录仍可用于恢复大小）。 */
+export function normalizeWindowedRect(raw: unknown): WindowedMemory | null {
+    const size = normalizeWindowedSize(raw);
+    if (!size) return null;
+    const o = raw as {x?: unknown; y?: unknown};
+    const x = Number(o.x);
+    const y = Number(o.y);
+    return {
+        ...size,
+        ...(Number.isFinite(x) ? {x: Math.round(x)} : {}),
+        ...(Number.isFinite(y) ? {y: Math.round(y)} : {}),
+    };
 }
 
 export function formatWindowSize(width: number, height: number): string {

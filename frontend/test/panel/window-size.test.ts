@@ -6,6 +6,7 @@ import {
     fitWindowToScreen,
     formatWindowSize,
     normalizeWindowedSize,
+    normalizeWindowedRect,
     pickWorkArea,
     STANDARD_WINDOW_SIZE,
     windowedTargetSize,
@@ -42,6 +43,13 @@ describe("窗口化恢复：标准 / 上一次非全屏大小", () => {
         expect(normalizeWindowedSize({width: 1920, height: 1080})).toBeNull();
         expect(normalizeWindowedSize({width: 1920, height: 1040})).toBeNull();
         expect(windowedTargetSize({width: 1920, height: 1040})).toEqual(STANDARD_WINDOW_SIZE);
+    });
+
+    it("窗口化位置随上次非全屏记忆；旧的无位置记录仍保留大小", () => {
+        expect(normalizeWindowedRect({x: 320, y: 140, width: 1180, height: 780}))
+            .toEqual({x: 320, y: 140, width: 1180, height: 780});
+        expect(normalizeWindowedRect({width: 1440, height: 900})).toEqual({width: 1440, height: 900});
+        expect(normalizeWindowedRect({x: 5, y: 5, width: 1920, height: 1040})).toBeNull();
     });
 });
 
