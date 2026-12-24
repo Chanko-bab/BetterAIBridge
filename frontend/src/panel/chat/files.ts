@@ -81,9 +81,14 @@ export type ChatFilesController = ChatAttachmentStore & {
     policy: () => ChatFilePolicy;
 };
 
-export function createChatFiles(opts: {trayEl: HTMLElement; button: HTMLButtonElement}): ChatFilesController {
-    const {trayEl, button} = opts;
-    let drafts: ChatFileDraft[] = [];
+export function createChatFiles(opts: {
+    trayEl: HTMLElement;
+    button: HTMLButtonElement;
+    initialDrafts?: ChatFileDraft[];
+    onChange?: () => void;
+}): ChatFilesController {
+    const {trayEl, button, onChange} = opts;
+    let drafts: ChatFileDraft[] = (opts.initialDrafts || []).map((d) => ({...d}));
     let rejects: ChatFileReject[] = [];
     let policy: ChatFilePolicy = FALLBACK_CHAT_FILE_POLICY;
     let picking = false;
@@ -99,6 +104,7 @@ export function createChatFiles(opts: {trayEl: HTMLElement; button: HTMLButtonEl
     const clear = () => {
         drafts = [];
         paint();
+        onChange?.();
     };
 
     const pick = async () => {
@@ -124,7 +130,10 @@ export function createChatFiles(opts: {trayEl: HTMLElement; button: HTMLButtonEl
             if (!disposed) toast(errText(err));
         } finally {
             picking = false;
-            if (!disposed) paint();
+            if (!disposed) {
+                paint();
+                onChange?.();
+            }
         }
     };
 
@@ -150,6 +159,7 @@ export function createChatFiles(opts: {trayEl: HTMLElement; button: HTMLButtonEl
             if (Number.isInteger(idx) && idx >= 0 && idx < drafts.length) {
                 drafts.splice(idx, 1);
                 paint();
+                onChange?.();
             }
         }
     };
@@ -173,6 +183,7 @@ export function createChatFiles(opts: {trayEl: HTMLElement; button: HTMLButtonEl
             drafts = [];
             rejects = [];
             paint();
+            onChange?.();
             return out;
         },
         restore: (items: ChatFileDraft[]) => {
@@ -181,6 +192,7 @@ export function createChatFiles(opts: {trayEl: HTMLElement; button: HTMLButtonEl
             const back = items.filter((d) => !known.has(d.ref));
             drafts = [...back, ...drafts];
             paint();
+            onChange?.();
         },
         dispose: () => {
             if (disposed) return;

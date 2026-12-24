@@ -12,6 +12,7 @@
 
 import type { RegionSpec } from "../../emotion-visual/tether/core/inputMap";
 import type { ViewSettings } from "./types";
+import { STAGE_BASE_OFFSET_Y } from "../view/view-settings";
 
 /** 模型缩到舞台的 94%，留一点呼吸空间 */
 export const FIT_RATIO = 0.94;
@@ -80,7 +81,7 @@ export function createSpace(deps: SpaceDeps): Space {
         const base = Math.max(0.05, byWidth);
         model.scale.set(base * view().scale);
         baseX = width / 2 + view().offsetX;
-        // baseY 由 applySize 按「绘制高 + offsetY」定，模型底部贴画布底
+        // baseY 由 applySize 按「绘制高 + offsetY + 默认下移基线」定
     };
 
     // 活动区按模型上半身算：三个头宽、头顶到胸口，换模型/改大小都跟着走
@@ -145,7 +146,7 @@ export function createSpace(deps: SpaceDeps): Space {
             baseX = w / 2 + view().offsetX;
             drawnH = Math.max(240, Math.round(model.height));
         }
-        baseY = drawnH + view().offsetY;
+        baseY = drawnH + view().offsetY + STAGE_BASE_OFFSET_Y;
         model.position.set(baseX, baseY);
         app.renderer.resize(w, drawnH);
         canvas.style.width = `${w}px`;

@@ -15,6 +15,9 @@ export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
     idleMotion: true,
 };
 
+/** 「上下=0」的默认视觉基线：立绘整体再向下 100（滑杆值仍保持 0..±100 语义）。 */
+export const STAGE_BASE_OFFSET_Y = 100;
+
 function finiteOr(value: unknown, fallback: number): number {
     const n = Number(value);
     return Number.isFinite(n) ? n : fallback;

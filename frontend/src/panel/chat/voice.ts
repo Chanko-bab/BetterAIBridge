@@ -122,6 +122,7 @@ export const createChatVoice = (getInput: () => HTMLTextAreaElement | null): Cha
             const input = getInput();
             if (input) {
                 input.value = input.value ? `${input.value} ${text}` : text;
+                input.dispatchEvent(new Event("input", {bubbles: true}));
                 input.focus();
             }
         } catch (err) {

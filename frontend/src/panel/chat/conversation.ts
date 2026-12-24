@@ -41,10 +41,16 @@ export const createConversation = (
         queue: { content: string; segments?: string[] }[];
         /** 输入区托盘；带附件发送时从这里取走草稿，失败时放回。 */
         attachments?: ChatAttachmentStore;
+        /** 程序改写了输入框（发送清空/失败放回）时同步聊天草稿。 */
+        onDraftChanged?: (value: string) => void;
     },
     voice: ChatVoice,
 ): Conversation => {
     const {messages, logEl, input, queue, attachments} = opts;
+    const setDraftInput = (value: string): void => {
+        input.value = value;
+        opts.onDraftChanged?.(value);
+    };
     let awaiting = false;
     let turnSeq = 0;
     let activeReply: ReplyState | null = null;
@@ -189,7 +195,7 @@ export const createConversation = (
                 const idx = messages.lastIndexOf(userMsg);
                 if (idx >= 0) messages.splice(idx, 1);
                 attachments?.restore(sentDrafts);
-                if (input.value.trim() === "") input.value = value;
+                if (input.value.trim() === "") setDraftInput(value);
                 messages.push({who: "agent", text: raw});
                 paint();
                 toast("附件没有发出，已放回输入区");
@@ -247,7 +253,7 @@ export const createConversation = (
         if (!value && pendingDrafts.length === 0) return;
         // 整行 /wake up bab_nanny 不是聊天：它只打开保姆本体的小窗，不写记忆、不进模型。
         if (value === "/wake up bab_nanny" && pendingDrafts.length === 0) {
-            input.value = "";
+            setDraftInput("");
             try {
                 await AppService.OpenNannyWindow();
             } catch (err) {
@@ -260,7 +266,7 @@ export const createConversation = (
         const userMsg: ChatMessage = {who: "user", text: value};
         if (sentDrafts.length > 0) userMsg.attachments = sentDrafts.map(draftToView);
         messages.push(userMsg);
-        input.value = "";
+        setDraftInput("");
         paint();
         void runTurn(value, userMsg, sentDrafts);
     };

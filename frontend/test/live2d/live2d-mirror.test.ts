@@ -21,6 +21,7 @@ import {
     type MirrorFrame,
 } from "../../src/live2d/mirror/mirror-protocol";
 import {mirrorPlacement, MIRROR_FIT_RATIO} from "../../src/live2d/mirror/mirror-render";
+import {STAGE_BASE_OFFSET_Y} from "../../src/live2d/view/view-settings";
 import {readCoreParams, writeCoreParams} from "../../src/live2d/stage/params-snapshot";
 import {createMirrorPublisher} from "../../src/panel/live2d/mirror-publisher";
 
@@ -107,27 +108,27 @@ describe("O-09 镜像协议与布局", () => {
         const p = mirrorPlacement({windowWidth: 360, windowHeight: 520, baseWidth: 720, baseHeight: 1040, view: {scale: 1, offsetX: 0, offsetY: 0}});
         expect(p.scale).toBeCloseTo(0.5 * MIRROR_FIT_RATIO, 6);
         expect(p.x).toBe(180);
-        expect(p.y).toBe(520);
+        expect(p.y).toBe(520 + STAGE_BASE_OFFSET_Y);
         const zoom = mirrorPlacement({windowWidth: 360, windowHeight: 520, baseWidth: 720, baseHeight: 1040, view: {scale: 1.5, offsetX: 20, offsetY: -10}});
         expect(zoom.scale).toBeCloseTo(0.5 * MIRROR_FIT_RATIO * 1.5, 6);
         expect(zoom.x).toBe(200);
-        expect(zoom.y).toBe(1040 * zoom.scale - 10);
+        expect(zoom.y).toBe(1040 * zoom.scale - 10 + STAGE_BASE_OFFSET_Y);
         // 与窗口比例不等的素材：按较大的比值放大（cover），默认左右、上下都铺满，不留旧的6%空边。
         const wider = mirrorPlacement({windowWidth: 360, windowHeight: 520, baseWidth: 720, baseHeight: 1800, view: {scale: 1, offsetX: 0, offsetY: 0}});
         expect(wider.scale).toBeCloseTo(360 / 720, 6);
         expect(720 * wider.scale).toBeGreaterThanOrEqual(360);
         expect(1800 * wider.scale).toBeGreaterThanOrEqual(520);
         expect(wider.x).toBe(180);
-        expect(wider.y).toBeCloseTo(1800 * wider.scale, 6);
+        expect(wider.y).toBeCloseTo(1800 * wider.scale + STAGE_BASE_OFFSET_Y, 6);
         const bad = mirrorPlacement({windowWidth: 0, windowHeight: 0, baseWidth: 0, baseHeight: 0, view: {scale: Number.NaN, offsetX: Number.NaN, offsetY: 9999}});
         expect(Number.isFinite(bad.scale)).toBe(true);
         expect(bad.x).toBe(0.5);
-        expect(bad.y).toBe(101);
+        expect(bad.y).toBe(101 + STAGE_BASE_OFFSET_Y);
         // 捕线：整身位置偏移不在 coreModel 参数里，单独按绘制高度归一化后随帧传来。
         const captured = mirrorPlacement({windowWidth: 360, windowHeight: 520, baseWidth: 720, baseHeight: 1040,
             view: {scale: 1, offsetX: 0, offsetY: 0}, capture: {x: 0.1, y: -0.05}});
         expect(captured.x).toBeCloseTo(180 + 0.1 * 1040 * captured.scale, 6);
-        expect(captured.y).toBeCloseTo(520 - 0.05 * 1040 * captured.scale, 6);
+        expect(captured.y).toBeCloseTo(520 + STAGE_BASE_OFFSET_Y - 0.05 * 1040 * captured.scale, 6);
     });
 
     it("参数快照读写：全参数按下标对应；数量不符整帧忽略；缺 byIndex 时回退 byId", () => {

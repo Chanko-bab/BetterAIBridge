@@ -10,6 +10,7 @@ import {bootRenderer} from "../stage/boot";
 import {openSession} from "../stage/session";
 import {writeCoreParams, type CoreParamsLike} from "../stage/params-snapshot";
 import type {ViewSettings} from "../stage/types";
+import {STAGE_BASE_OFFSET_Y} from "../view/view-settings";
 
 /** 满幅覆盖：不再预留 6% 空边；按较短边都铺满的方式放大，保持比例、允许纵向裁掉超出部分。 */
 export const MIRROR_FIT_RATIO = 1;
@@ -47,8 +48,8 @@ export function mirrorPlacement(input: {
     const capX = Number.isFinite(rawCapX) ? Math.max(-1, Math.min(1, rawCapX)) : 0;
     const capY = Number.isFinite(rawCapY) ? Math.max(-1, Math.min(1, rawCapY)) : 0;
     const drawnH = bh * scale;
-    // 顶边 = offsetY（与主舞台明确可调的上下位移同义）；底边放到 drawnH+offsetY，超过窗口的部分裁掉。
-    return {scale, x: w / 2 + offsetX + capX * drawnH, y: drawnH + offsetY + capY * drawnH};
+    // 顶边 = 默认下移基线 + offsetY（与主舞台同义）；底边放到 drawnH + 基线 + offsetY，超过窗口的部分裁掉。
+    return {scale, x: w / 2 + offsetX + capX * drawnH, y: drawnH + STAGE_BASE_OFFSET_Y + offsetY + capY * drawnH};
 }
 
 export type MirrorModelHandle = {
