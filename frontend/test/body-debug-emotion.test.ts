@@ -3,8 +3,8 @@ import {
     DEBUG_EMOTION_KEYS,
     createDebugEmotionValues,
     projectEmotionSpirit,
-} from "../src/emotion-visual/body/debug-emotion";
-import type { SpiritSpec } from "../src/emotion-visual/body/types";
+} from "../src/emotion-visual/body/shared/debug-emotion";
+import type { SpiritSpec } from "../src/emotion-visual/body/shared/types";
 
 const spirits: SpiritSpec[] = [
     { id: "neutral", label: "自然", targets: {}, emotion: [] },

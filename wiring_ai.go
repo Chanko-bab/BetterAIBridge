@@ -50,14 +50,14 @@ type nannyParam struct {
 }
 
 type nannyDof struct {
-	Index     int       `json:"index"`
-	LineID    string    `json:"lineId"`
-	CN        string    `json:"cn"`
-	Candidate string    `json:"candidate"`
+	Index     int        `json:"index"`
+	LineID    string     `json:"lineId"`
+	CN        string     `json:"cn"`
+	Candidate string     `json:"candidate"`
 	Range     [2]float64 `json:"range"`
-	Pair      string    `json:"pair"`
-	Low       float64   `json:"low"`
-	High      float64   `json:"high"`
+	Pair      string     `json:"pair"`
+	Low       float64    `json:"low"`
+	High      float64    `json:"high"`
 	Current   struct {
 		Param  string `json:"param"`
 		Negate bool   `json:"negate"`
@@ -65,10 +65,10 @@ type nannyDof struct {
 }
 
 type nannyManifest struct {
-	Schema  int          `json:"schema"`
-	Slug    string       `json:"slug"`
-	Params  []nannyParam `json:"params"`
-	Dofs    []nannyDof   `json:"dofs"`
+	Schema int          `json:"schema"`
+	Slug   string       `json:"slug"`
+	Params []nannyParam `json:"params"`
+	Dofs   []nannyDof   `json:"dofs"`
 }
 
 type nannyResultFile struct {

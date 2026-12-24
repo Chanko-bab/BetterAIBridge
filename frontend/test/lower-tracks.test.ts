@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
-import { buildManagedDofs } from "../src/emotion-visual/body/managed";
-import { resolveCase } from "../src/emotion-visual/body/case-plan";
-import { splitLowerTrackKeys, lowerTrackProgress } from "../src/emotion-visual/body/lower-tracks";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { buildManagedDofs } from "../src/emotion-visual/body/runtime/managed";
+import { resolveCase } from "../src/emotion-visual/body/forms/case-plan";
+import { splitLowerTrackKeys, lowerTrackProgress } from "../src/emotion-visual/body/forms/lower-tracks";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 
 function fakeHost(): RuntimeHost {
     return { hasParam: () => true, writeParam: () => undefined };

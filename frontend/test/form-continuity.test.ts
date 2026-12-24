@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { BodyRuntime } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
-import { DEBUG_EMOTION_KEYS } from "../src/emotion-visual/body/debug-emotion";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
+import { DEBUG_EMOTION_KEYS } from "../src/emotion-visual/body/shared/debug-emotion";
 import {
     compileLibraryDynamic,
     compileLibraryForm,
     listLibraryActions,
     pathDurationMs,
-} from "../src/emotion-visual/body/form-library";
-import { retimePath } from "../src/emotion-visual/body/form-plan";
-import type { FormPath, FormSpec } from "../src/emotion-visual/body/types";
+} from "../src/emotion-visual/body/forms/form-library";
+import { retimePath } from "../src/emotion-visual/body/forms/form-plan";
+import type { FormPath, FormSpec } from "../src/emotion-visual/body/shared/types";
 import { cs } from "../src/emotion-visual/tether/coordinateSystem";
 import { DynamicsLayer, type ProfileName } from "../src/emotion-visual/tether/dynamics";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";

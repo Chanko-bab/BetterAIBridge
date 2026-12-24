@@ -5,7 +5,7 @@ import {
     HEAD_COUPLING_LINKS,
     captureArc,
     headCouplingOffsets,
-} from "../src/emotion-visual/body/head-coupling";
+} from "../src/emotion-visual/body/forms/head-coupling";
 import type { ProfileName } from "../src/emotion-visual/tether/dynamics";
 
 const profiles: ProfileName[] = ["realistic", "anime", "streamer"];

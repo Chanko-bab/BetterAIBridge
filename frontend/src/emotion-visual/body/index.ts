@@ -1,21 +1,22 @@
-export { BodyRuntime } from "./runtime";
-export { DEBUG_ACTION_OPTIONS, DEBUG_BASE_OPTIONS } from "./types";
-export { createBodyAssetPort } from "./assets";
-export { bodyCatalog, loadBodyCatalog, validateBodyCatalog } from "./catalog";
-export { profileGain, solveIntensity } from "./intensity";
+// #身体
+export { BodyRuntime } from "./runtime/runtime";
+export { DEBUG_ACTION_OPTIONS, DEBUG_BASE_OPTIONS } from "./shared/types";
+export { createBodyAssetPort } from "./runtime/assets";
+export { bodyCatalog, loadBodyCatalog, validateBodyCatalog } from "./catalog/catalog";
+export { profileGain, solveIntensity } from "./forms/intensity";
 export {
     computeBehaviorProfile,
     resolveEmotionSpirit,
     resolveVisualEmotionSpirit,
     EmotionSelector,
-} from "./behavior";
+} from "./forms/behavior";
 export {
     defaultLowerIds,
     makeLowerSlots,
     resolveEmotionSelection,
-} from "./emotion-plan";
-export { IdleLayer } from "./idle-layer";
-export { findDefaultDynamicForm, formKind, formLayer, isDynamicForm } from "./form-plan";
+} from "./forms/emotion-plan";
+export { IdleLayer } from "./forms/idle-layer";
+export { findDefaultDynamicForm, formKind, formLayer, isDynamicForm } from "./forms/form-plan";
 export {
     HEAD_FACTOR_CEILING,
     HEAD_FACTOR_FLOOR,
@@ -23,8 +24,8 @@ export {
     computeHeadBudget,
     headAmplitudeFactor,
     isHeadLineKey,
-} from "./head-budget";
-export type { HeadBudget } from "./head-budget";
+} from "./forms/head-budget";
+export type { HeadBudget } from "./forms/head-budget";
 export type {
     BodyAssetPort,
     BodyAssetSpec,
@@ -52,4 +53,4 @@ export type {
     LowerSpiritSpec,
     TransitionSpec,
     TransitionType,
-} from "./types";
+} from "./shared/types";

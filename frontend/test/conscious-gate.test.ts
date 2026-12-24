@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
-import {ConsciousSpeechGate} from "../src/panel/live2d-conscious";
+import {ConsciousSpeechGate} from "../src/emotion-visual/body/conscious/gate";
 import type {MouthCue} from "../src/live2d/mouth-timeline";
 
 type Cue = MouthCue;

@@ -265,8 +265,8 @@ describe("立绘页旧调试 UI 清理 / 入口重命名 / 接线遮罩接线（
             expect(text, name).not.toMatch(/\.bd-/);
         }
         // 保留底层数据与兼容入口（不要为了删 UI 顺手重构）。
-        const runtime = src("emotion-visual/body/runtime.ts");
-        const bridge = src("emotion-visual/body/bridge.ts");
+        const runtime = src("emotion-visual/body/runtime/runtime.ts");
+        const bridge = src("emotion-visual/body/runtime/bridge.ts");
         const stage = src("live2d-stage.ts");
         const catalog = JSON.parse(readFileSync(fileURLToPath(new URL("../../tether/body-catalog.json", import.meta.url)), "utf8")) as {
             spirits: Array<{id: string}>;

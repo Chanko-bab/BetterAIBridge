@@ -9,10 +9,10 @@ import {
     resolveVisualEmotionSpirit,
     validateBodyCatalog,
 } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 import type { BodyCatalog, BodyDebugRestore, LowerSpiritSpec } from "../src/emotion-visual/body";
-import { fillCatalogMaps, fillEmotionMaps } from "../src/emotion-visual/body/catalog-maps";
-import { applyBodyCommand, buildBodySnapshot, buildBodyVocabulary } from "../src/emotion-visual/body/bridge";
+import { fillCatalogMaps, fillEmotionMaps } from "../src/emotion-visual/body/catalog/catalog-maps";
+import { applyBodyCommand, buildBodySnapshot, buildBodyVocabulary } from "../src/emotion-visual/body/runtime/bridge";
 import type { Live2DStageHandle } from "../src/live2d/types";
 
 function fakeHost(): RuntimeHost {

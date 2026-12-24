@@ -2,7 +2,7 @@
 
 > 规则（用户口径）：**说话形与动作形不冲突**，即使说话形有自己的身体动作。
 > 说话形期间播放动作形时，以动作形为主；此时说话形只表现为**嘴线**；动作形播完，自动回到说话形。不是谁独占谁。
-> 实现：`frontend/src/emotion-visual/body/runtime.ts`（speech 通道）、`action-delay.ts`、`bridge.ts`、`panel/live2d.ts`、`panel/voice.ts`、`panel/chat/conversation.ts`。
+> 实现：`frontend/src/emotion-visual/body/runtime/runtime.ts`（speech 通道）、`action-delay.ts`、`bridge.ts`、`panel/live2d.ts`、`panel/voice.ts`、`panel/chat/conversation.ts`。
 
 ## 1. 共存与优先级（当前实现）
 
@@ -26,7 +26,7 @@
 
 12-24 纠偏：不是“整轮只做一个”，而是**每一段（TTS segment / 一个气泡）都有概率在中间做一个动作形**；主动机（自发）与自动机（下意识）按同一套段槽协作。
 
-- `ActionCueGate`（`frontend/src/emotion-visual/body/action-cue-gate.ts`）按 `cue.segmentIndex/segmentCount` 管理**每段独立槽位**：
+- `ActionCueGate`（`frontend/src/emotion-visual/body/runtime/action-cue-gate.ts`）按 `cue.segmentIndex/segmentCount` 管理**每段独立槽位**：
   - 有朗读：命令先挂起，**音频起播前绝不执行**；
   - 主动机（`kind=action`, 模型/身体工具）：`at` 锚点命中哪一段就属于哪一段；无 `at` 时落在整轮**中段那一段**的中点；同一段多个主动机只留最靠近中段的一个；
   - 自动机（`source="body-auto"`）：朗读期间触发时补**当前段的中点**，不再打在音头；同一段已有主动机则让位；无朗读/空闲时保持原有即时行为；

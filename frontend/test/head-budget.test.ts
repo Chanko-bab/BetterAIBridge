@@ -7,7 +7,7 @@ import {
     headAmplitudeFactor,
     isHeadLineKey,
 } from "../src/emotion-visual/body";
-import type { BehaviorProfile } from "../src/emotion-visual/body/behavior";
+import type { BehaviorProfile } from "../src/emotion-visual/body/forms/behavior";
 
 function behavior(primaryValue: number): BehaviorProfile {
     return { primaryValue } as BehaviorProfile;

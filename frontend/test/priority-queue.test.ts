@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 
 function fakeRuntime(): CoordRuntime {
     const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };

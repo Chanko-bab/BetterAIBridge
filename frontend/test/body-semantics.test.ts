@@ -3,7 +3,7 @@ import {
   pullGazeByHead,
   resolveHeadGaze,
   semanticDofTargets,
-} from '../src/emotion-visual/body/semantics';
+} from '../src/emotion-visual/body/forms/semantics';
 
 describe('head/gaze semantics', () => {
   it('keeps the head still while the gaze stays within reach', () => {

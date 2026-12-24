@@ -7,7 +7,7 @@ import {
     expressionLineLabels,
     parsePoseCase,
     postureVisualCount,
-} from "../src/emotion-visual/body/visual-layer";
+} from "../src/emotion-visual/body/runtime/visual-layer";
 
 describe("调试抽屉视觉层姿态分组", () => {
     const lowers = bodyCatalog.lowerSpirits ?? [];

@@ -133,7 +133,7 @@ type BodyVocabEntry struct {
 
 ### 1.6 候选形从哪来、怎么拼
 
-1. **前端词汇表**：`frontend/src/emotion-visual/body/bridge.ts:84-141` `buildBodyVocabulary(stage)`：
+1. **前端词汇表**：`frontend/src/emotion-visual/body/runtime/bridge.ts:84-141` `buildBodyVocabulary(stage)`：
    ```ts
    const actions: BodyVocabEntry[] = body.libraryActionList().filter((a) => a.allowed).map((a) => ({
        kind: "action",
@@ -276,7 +276,7 @@ Kernel.Chat（kernel.go:529-533）
 ### 1.9 选形之后：`behavior` 的去向与行为行来源
 
 - `HandleUserText`/`HandleHubEvent` 只使用 `choice.ShapeID` 下发 `BodyCommand{Kind:"action", ID:…}`（`body_machine.go:140,172`）。`BodyActionChoice.Behavior` 在 `body_model.go` 之外没有任何读取（全仓搜索 `.Behavior` 仅测试与解析处）；**它不进入 BodyCommand、不进入 Hub、不进入主提示词**。
-- 渲染端 `applyBodyCommand` 执行 `action`（`frontend/src/emotion-visual/body/bridge.ts:278-292`）→ `body.enterLibraryAction` → 形真正开始后，从 `BodyRuntime` 的形起点队列取 `ShapeStart`；`shapeEvent()` 由前端措辞表生成 `{id:"action:<id>", label:"<行为短句>"}`（`frontend/src/emotion-visual/body/action-log.ts:427-439`）。例：`small_nod` 的默认句是 `轻轻点了点头。`，在 `joy` 下为 `高兴地点了点头。`（`action-log.ts:44-47`）；未登记模板用 `summary`/`label` 兜底（`action-log.ts:417-424`）。
+- 渲染端 `applyBodyCommand` 执行 `action`（`frontend/src/emotion-visual/body/runtime/bridge.ts:278-292`）→ `body.enterLibraryAction` → 形真正开始后，从 `BodyRuntime` 的形起点队列取 `ShapeStart`；`shapeEvent()` 由前端措辞表生成 `{id:"action:<id>", label:"<行为短句>"}`（`frontend/src/emotion-visual/body/runtime/action-log.ts:427-439`）。例：`small_nod` 的默认句是 `轻轻点了点头。`，在 `joy` 下为 `高兴地点了点头。`（`action-log.ts:44-47`）；未登记模板用 `summary`/`label` 兜底（`action-log.ts:417-424`）。
 - 桥把 `event` 随 `POST /body/report` 上报（`bridge.ts:438-451`）；Go `BodyReport` 仅接受 `ID` 以 `action:`/`form:` 开头等真实前景形事件（`body.go:31-54`、`body_bridge.go:196-233`），写入两条行为行并记一条 `Function=FuncBody` 的 Hub 事件（Memory=MemorySkip）。
 - 主提示词只看到 `BodyContext.PromptBlock()` 生成的行为行，格式固定（`body.go:155-167`）：
 
@@ -580,4 +580,4 @@ type WiringRow struct {
 | 立绘接线 UI 按钮 / 调用 | `frontend/src/panel/live2d-page/calib-ai.ts:13-118` |
 | 探测包落盘（含 `prompt.md`） | `probe_wiring.go:109-175` |
 | 视觉接线批量 user / 调用 / 解析 | `wiring_ai.go:82-379` |
-| 前端各响应动作的最终行为短句 | `frontend/src/emotion-visual/body/action-log.ts:42-439` |
+| 前端各响应动作的最终行为短句 | `frontend/src/emotion-visual/body/runtime/action-log.ts:42-439` |

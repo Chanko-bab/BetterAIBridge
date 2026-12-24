@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime } from "../src/emotion-visual/body";
-import { BodyBridge } from "../src/emotion-visual/body/bridge";
+import { BodyBridge } from "../src/emotion-visual/body/runtime/bridge";
 import {
     ACTION_LOG_PHRASES,
     registerActionLogPhrases,
     shapeEvent,
     shapePhrase,
-} from "../src/emotion-visual/body/action-log";
+} from "../src/emotion-visual/body/runtime/action-log";
 import type { Live2DStageHandle } from "../src/live2d/types";
 
 type RuntimeOptions = NonNullable<ConstructorParameters<typeof BodyRuntime>[1]>;

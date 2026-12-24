@@ -9,7 +9,7 @@ import {
     type BodyCatalog,
     type BodyAssetPort,
 } from "../src/emotion-visual/body";
-import { applyBodyCommand } from "../src/emotion-visual/body/bridge";
+import { applyBodyCommand } from "../src/emotion-visual/body/runtime/bridge";
 import type { Live2DStageHandle } from "../src/live2d/types";
 
 function fakeHost(): RuntimeHost {

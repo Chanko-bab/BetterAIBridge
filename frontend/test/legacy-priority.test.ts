@@ -3,7 +3,7 @@ import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/run
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
 import type { BodyCatalog } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 
 function fakeHost(): { host: RuntimeHost; values: Map<string, number> } {
     const values = new Map<string, number>();

@@ -3,7 +3,7 @@ import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/run
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { cs } from "../src/emotion-visual/tether/coordinateSystem";
 import { BodyRuntime } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 import rawLibrary from "../../tether/form-library.json";
 import {
     compileLibraryDynamic,
@@ -14,9 +14,9 @@ import {
     resolveLibraryVisualSpirit,
     sampleFormlessCurve,
     FORM_LIBRARY_SCHEMA_VERSION,
-} from "../src/emotion-visual/body/form-library";
-import { applyFormPath } from "../src/emotion-visual/body/form-plan";
-import { buildManagedDofs } from "../src/emotion-visual/body/managed";
+} from "../src/emotion-visual/body/forms/form-library";
+import { applyFormPath } from "../src/emotion-visual/body/forms/form-plan";
+import { buildManagedDofs } from "../src/emotion-visual/body/runtime/managed";
 
 function fakeRuntime(): CoordRuntime {
     const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };

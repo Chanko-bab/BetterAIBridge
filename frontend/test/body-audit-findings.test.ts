@@ -7,8 +7,8 @@ import {
     bodyCatalog,
     type BodyCatalog,
 } from "../src/emotion-visual/body";
-import { applyBodyCommand } from "../src/emotion-visual/body/bridge";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { applyBodyCommand } from "../src/emotion-visual/body/runtime/bridge";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 
 function fakeHost(): RuntimeHost {
     return { hasParam: () => true, writeParam: () => undefined };

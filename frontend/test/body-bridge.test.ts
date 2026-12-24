@@ -7,7 +7,7 @@ import {
     applyBodyCommand,
     buildBodySnapshot,
     buildBodyVocabulary,
-} from "../src/emotion-visual/body/bridge";
+} from "../src/emotion-visual/body/runtime/bridge";
 import type { Live2DStageHandle } from "../src/live2d/types";
 
 function fakeHost(): RuntimeHost {

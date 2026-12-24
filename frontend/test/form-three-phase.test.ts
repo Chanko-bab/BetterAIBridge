@@ -4,7 +4,7 @@ import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { cs } from "../src/emotion-visual/tether/coordinateSystem";
 import { BodyRuntime, bodyCatalog, validateBodyCatalog } from "../src/emotion-visual/body";
 import type { BodyCatalog, BodyDebugRestore } from "../src/emotion-visual/body";
-import { compileLibraryForm } from "../src/emotion-visual/body/form-library";
+import { compileLibraryForm } from "../src/emotion-visual/body/forms/form-library";
 
 function fakeHost(): { host: RuntimeHost; values: Map<string, number> } {
     const values = new Map<string, number>();

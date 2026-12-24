@@ -3,8 +3,8 @@ import {CoordRuntime, restGeometry, type RuntimeHost} from "../src/emotion-visua
 import {DynamicsLayer} from "../src/emotion-visual/tether/dynamics";
 import {cs} from "../src/emotion-visual/tether/coordinateSystem";
 import {BodyRuntime, bodyCatalog} from "../src/emotion-visual/body";
-import {applyBodyCommand} from "../src/emotion-visual/body/bridge";
-import {createDebugEmotionValues, type DebugEmotionValues} from "../src/emotion-visual/body/debug-emotion";
+import {applyBodyCommand} from "../src/emotion-visual/body/runtime/bridge";
+import {createDebugEmotionValues, type DebugEmotionValues} from "../src/emotion-visual/body/shared/debug-emotion";
 import {applyEmotionFeed, parseEmotionState} from "../src/panel/live2d-page/emotion-feed";
 import {resetTetherToRest, type TetherResetStage} from "../src/panel/live2d-page/tether-reset";
 

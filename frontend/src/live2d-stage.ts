@@ -12,14 +12,14 @@ import { bootRenderer, isLive2DSupported, prefetchLive2D } from "./live2d/boot";
 import { idHandleName, openSession } from "./live2d/session";
 import { createExpression } from "./live2d/expression";
 import { createMotion, motionCapabilities } from "./live2d/motion";
-import { createBodyAssetPort } from "./emotion-visual/body/assets";
+import { createBodyAssetPort } from "./emotion-visual/body/runtime/assets";
 import { createFrame } from "./live2d/frame";
 import { createProbe } from "./live2d/probe";
 import { createShell } from "./live2d/shell";
 import { createSpace } from "./live2d/space";
 import { createTether } from "./live2d/tether";
 import { createVoice } from "./live2d/voice";
-import { resolveMouthWrite } from "./emotion-visual/body/speech-layer";
+import { resolveMouthWrite } from "./emotion-visual/body/runtime/speech-layer";
 import { readCoreParams, type CoreParamsLike } from "./live2d/params-snapshot";
 import type { MouthCue } from "./live2d/mouth-timeline";
 import type {

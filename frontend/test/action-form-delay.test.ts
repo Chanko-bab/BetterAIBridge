@@ -2,13 +2,13 @@ import {afterEach, describe, expect, it, vi} from "vitest";
 import {CoordRuntime, type RuntimeHost} from "../src/emotion-visual/tether/runtime";
 import {DynamicsLayer} from "../src/emotion-visual/tether/dynamics";
 import {BodyRuntime, type BodyAssetPort} from "../src/emotion-visual/body";
-import {BodyBridge} from "../src/emotion-visual/body/bridge";
+import {BodyBridge} from "../src/emotion-visual/body/runtime/bridge";
 import {
     ACTION_FORM_DELAY_MAX_MS,
     ACTION_FORM_DELAY_MIN_MS,
     actionFormDelayMs,
     isDelayedActionFormCommand,
-} from "../src/emotion-visual/body/action-delay";
+} from "../src/emotion-visual/body/runtime/action-delay";
 import type {Live2DStageHandle} from "../src/live2d/types";
 
 function fakeStage() {

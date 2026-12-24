@@ -7,7 +7,7 @@
  * 抽成纯函数便于用 BodyRuntime 单测覆盖这条自动运行路径。
  */
 import type {BodyRuntime} from "../../emotion-visual/body";
-import {DEBUG_EMOTION_KEYS, type DebugEmotionValues} from "../../emotion-visual/body/debug-emotion";
+import {DEBUG_EMOTION_KEYS, type DebugEmotionValues} from "../../emotion-visual/body/shared/debug-emotion";
 
 export type EmotionBrainEval = {seq?: number; changes?: Record<string, number>};
 

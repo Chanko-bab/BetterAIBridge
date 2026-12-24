@@ -3,8 +3,8 @@ import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/run
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { cs } from "../src/emotion-visual/tether/coordinateSystem";
 import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
-import { caseTargetsForScale, resolveCase } from "../src/emotion-visual/body/case-plan";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { caseTargetsForScale, resolveCase } from "../src/emotion-visual/body/forms/case-plan";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 import type { SpiritSpec } from "../src/emotion-visual/body";
 
 function fakeHost(): { host: RuntimeHost; values: Map<string, number> } {

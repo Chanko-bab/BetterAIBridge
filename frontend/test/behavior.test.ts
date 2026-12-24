@@ -9,11 +9,11 @@ import {
     resolveStreamerSpirit,
     rollLowerSpirit,
     EmotionSelector,
-} from "../src/emotion-visual/body/behavior";
-import { IdleLayer } from "../src/emotion-visual/body/idle-layer";
-import { CaseRuntime } from "../src/emotion-visual/body/case-runtime";
-import { resolveCase } from "../src/emotion-visual/body/case-plan";
-import { createDebugEmotionValues, type DebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+} from "../src/emotion-visual/body/forms/behavior";
+import { IdleLayer } from "../src/emotion-visual/body/forms/idle-layer";
+import { CaseRuntime } from "../src/emotion-visual/body/forms/case-runtime";
+import { resolveCase } from "../src/emotion-visual/body/forms/case-plan";
+import { createDebugEmotionValues, type DebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 
 function values(overrides: Partial<DebugEmotionValues> = {}): DebugEmotionValues {
     return { ...createDebugEmotionValues(), ...overrides };

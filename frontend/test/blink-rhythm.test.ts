@@ -11,7 +11,7 @@ import type {
 } from "../src/emotion-visual/tether/dynamics/types";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { BodyRuntime } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 
 /**
  * O-10 三档眨眼 / 头线差异回归。

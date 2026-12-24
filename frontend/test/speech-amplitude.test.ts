@@ -2,16 +2,16 @@ import {describe, expect, it} from "vitest";
 import {CoordRuntime, type RuntimeHost} from "../src/emotion-visual/tether/runtime";
 import {DynamicsLayer} from "../src/emotion-visual/tether/dynamics";
 import {BodyRuntime} from "../src/emotion-visual/body";
-import {createDebugEmotionValues} from "../src/emotion-visual/body/debug-emotion";
-import {compileLibraryForm, type CompiledLibraryForm} from "../src/emotion-visual/body/form-library";
-import {sampleCurve} from "../src/emotion-visual/body/curve";
+import {createDebugEmotionValues} from "../src/emotion-visual/body/shared/debug-emotion";
+import {compileLibraryForm, type CompiledLibraryForm} from "../src/emotion-visual/body/forms/form-library";
+import {sampleCurve} from "../src/emotion-visual/body/shared/curve";
 import {
     createSpeechOverlay,
     SPEECH_BODY_FADE,
     SPEECH_OVERLAY,
     speechOverlayNorms,
     tickSpeechOverlay,
-} from "../src/emotion-visual/body/speech-layer";
+} from "../src/emotion-visual/body/runtime/speech-layer";
 
 function fakeAnalyser(amplitude: number): AnalyserNode {
     return {

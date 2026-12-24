@@ -3,9 +3,9 @@ import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/run
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { cs } from "../src/emotion-visual/tether/coordinateSystem";
 import { BodyRuntime } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
-import { compileLibraryForm } from "../src/emotion-visual/body/form-library";
-import { createSpeechOverlay, speechOverlayNorms, tickSpeechOverlay } from "../src/emotion-visual/body/speech-layer";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
+import { compileLibraryForm } from "../src/emotion-visual/body/forms/form-library";
+import { createSpeechOverlay, speechOverlayNorms, tickSpeechOverlay } from "../src/emotion-visual/body/runtime/speech-layer";
 
 function fakeRuntime(): CoordRuntime {
     const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };

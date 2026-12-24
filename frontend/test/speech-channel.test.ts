@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
-import { previewMouthLevel, SPEECH_PREVIEW } from "../src/emotion-visual/body/speech-layer";
-import { compileLibraryForm } from "../src/emotion-visual/body/form-library";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
+import { previewMouthLevel, SPEECH_PREVIEW } from "../src/emotion-visual/body/runtime/speech-layer";
+import { compileLibraryForm } from "../src/emotion-visual/body/forms/form-library";
 
 function fakeRuntime(): CoordRuntime {
     const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };

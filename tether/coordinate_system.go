@@ -36,18 +36,18 @@ type ParamRef struct {
 
 // Dof 自由度。
 type Dof struct {
-	Key      string      `json:"key"`
-	Kind     string      `json:"kind"`
-	Range    [2]float64  `json:"range"`
-	Positive string      `json:"positive"`
-	Param    ParamRef    `json:"param"`
+	Key      string     `json:"key"`
+	Kind     string     `json:"kind"`
+	Range    [2]float64 `json:"range"`
+	Positive string     `json:"positive"`
+	Param    ParamRef   `json:"param"`
 }
 
 // LineSpec 线。
 type LineSpec struct {
-	ID        string `json:"id"`
-	CN        string `json:"cn"`
-	Shape     string `json:"shape"`
+	ID    string `json:"id"`
+	CN    string `json:"cn"`
+	Shape string `json:"shape"`
 	// Size 形状尺寸：圆/点=半径（数字）、矩形=宽×高（{x,y}）、横杆=宽（数字）；臂链/边缘条缺省。
 	Size      any    `json:"size,omitempty"`
 	Container string `json:"container"`

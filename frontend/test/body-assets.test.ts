@@ -3,7 +3,7 @@ import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/run
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime, loadBodyCatalog, validateBodyCatalog, type BodyAssetPort, type BodyCatalog } from "../src/emotion-visual/body";
 import { createExpression } from "../src/live2d/expression";
-import { createBodyAssetPort } from "../src/emotion-visual/body/assets";
+import { createBodyAssetPort } from "../src/emotion-visual/body/runtime/assets";
 import { motionCapabilities, parseMotionId } from "../src/live2d/motion";
 import type { ExpressionSpec } from "../src/live2d/types";
 

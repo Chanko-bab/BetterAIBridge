@@ -3,8 +3,8 @@ import {
     SPIRIT_TRANSITION_NEAR_EYE_MS,
     computeSpiritTransitionFrame,
     type TransitionSnapshot,
-} from "../src/emotion-visual/body/spirit-transition";
-import { libraryFormlessConfig } from "../src/emotion-visual/body/form-library";
+} from "../src/emotion-visual/body/forms/spirit-transition";
+import { libraryFormlessConfig } from "../src/emotion-visual/body/forms/form-library";
 
 const start: TransitionSnapshot = {
     head: { x: 0, y: 0 },

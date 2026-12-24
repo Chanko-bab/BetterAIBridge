@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { BodyRuntime, bodyCatalog, validateBodyCatalog } from "../src/emotion-visual/body";
-import { applyFormPath, motionPathScale } from "../src/emotion-visual/body/form-plan";
-import { buildSpiritBaseNorms } from "../src/emotion-visual/body/legacy-plan";
-import { buildManagedDofs } from "../src/emotion-visual/body/managed";
+import { applyFormPath, motionPathScale } from "../src/emotion-visual/body/forms/form-plan";
+import { buildSpiritBaseNorms } from "../src/emotion-visual/body/forms/legacy-plan";
+import { buildManagedDofs } from "../src/emotion-visual/body/runtime/managed";
 import type { BodyCatalog, FaceSpec, FormSpec, SpiritSpec } from "../src/emotion-visual/body";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";

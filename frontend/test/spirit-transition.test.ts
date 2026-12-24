@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 import {
     SPIRIT_TRANSITION_NEAR_EYE_MS,
     classifySpiritDistance,
     computeSpiritTransitionFrame,
     transitionBlinkScale,
     type TransitionSnapshot,
-} from "../src/emotion-visual/body/spirit-transition";
+} from "../src/emotion-visual/body/forms/spirit-transition";
 
 function fakeHost(): RuntimeHost {
     return { hasParam: () => true, writeParam: () => undefined };

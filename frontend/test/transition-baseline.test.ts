@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BodyRuntime } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 import { cs } from "../src/emotion-visual/tether/coordinateSystem";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";

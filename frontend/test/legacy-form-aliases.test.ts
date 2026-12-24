@@ -3,9 +3,9 @@ import rawLibrary from "../../tether/form-library.json";
 import { CoordRuntime, type RuntimeHost } from "../src/emotion-visual/tether/runtime";
 import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { BodyRuntime } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
-import { BodyBridge, applyBodyCommand, buildBodySnapshot, buildBodyVocabulary } from "../src/emotion-visual/body/bridge";
-import { resolveLegacyFormAlias, resolveLibraryForm } from "../src/emotion-visual/body/form-library";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
+import { BodyBridge, applyBodyCommand, buildBodySnapshot, buildBodyVocabulary } from "../src/emotion-visual/body/runtime/bridge";
+import { resolveLegacyFormAlias, resolveLibraryForm } from "../src/emotion-visual/body/forms/form-library";
 import type { Live2DStageHandle } from "../src/live2d/types";
 
 function fakeRuntime(): CoordRuntime {

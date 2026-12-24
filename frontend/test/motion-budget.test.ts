@@ -4,7 +4,7 @@ import { DynamicsLayer } from "../src/emotion-visual/tether/dynamics";
 import { cs } from "../src/emotion-visual/tether/coordinateSystem";
 import { BodyRuntime, bodyCatalog } from "../src/emotion-visual/body";
 import type { BodyCatalog } from "../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../src/emotion-visual/body/debug-emotion";
+import { createDebugEmotionValues } from "../src/emotion-visual/body/shared/debug-emotion";
 
 function fakeRuntime(): CoordRuntime {
     const host: RuntimeHost = { hasParam: () => true, writeParam: () => undefined };

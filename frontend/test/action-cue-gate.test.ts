@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {ActionCueGate, type CueGateCommand} from "../src/emotion-visual/body/action-cue-gate";
+import {ActionCueGate, type CueGateCommand} from "../src/emotion-visual/body/runtime/action-cue-gate";
 import {mouthStartMsForChar} from "../src/live2d/mouth-timeline";
 
 type Cue = {id: string; text: string; durationMs: number; segmentIndex?: number; segmentCount?: number};
