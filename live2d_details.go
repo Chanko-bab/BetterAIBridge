@@ -112,9 +112,11 @@ type live2DDetailHotkey struct {
 }
 
 var (
-	cdiSwitchGroupPattern = regexp.MustCompile(`(?i)(开关|按键|switch|toggle)`)
-	cdiDividerIDPattern   = regexp.MustCompile(`(?i)^Divider\d*$`)
-	cdiLabelPrefixPattern = regexp.MustCompile(`^\s*\d+\s*[\.、．)]\s*`)
+	cdiSwitchGroupPattern         = regexp.MustCompile(`(?i)(开关|按键|switch|toggle)`)
+	cdiDetailFallbackGroupPattern = regexp.MustCompile(`(?i)(表情|手势|服装|服饰|配饰|饰品|道具|特效|细节)`)
+	cdiDividerIDPattern           = regexp.MustCompile(`(?i)^Divider\d*$`)
+	cdiLabelPrefixPattern         = regexp.MustCompile(`^\s*\d+\s*[\.、．)]\s*`)
+	cdiGenericLabelPattern        = regexp.MustCompile(`^\s*\d+\s*$`)
 )
 
 func cdiParamPseudo(id, name string) bool {
@@ -149,6 +151,19 @@ func cdiLabel(raw string) string {
 	s := strings.TrimSpace(raw)
 	s = cdiLabelPrefixPattern.ReplaceAllString(s, "")
 	return strings.TrimSpace(s)
+}
+
+// genericDetailLabel 是“1”“2”这类只有编号、无法让模型/用户理解的标签；不能作为可选细节名。
+func genericDetailLabel(label string) bool {
+	s := strings.TrimSpace(label)
+	if s == "" || cdiGenericLabelPattern.MatchString(s) {
+		return true
+	}
+	switch strings.ToLower(s) {
+	case "default", "none", "on", "off", "默认", "开", "关":
+		return true
+	}
+	return false
 }
 
 func live2DDetailModel3Path(root string, meta live2DMeta) string {
@@ -313,10 +328,23 @@ func buildLive2DDetailSwitchesFromHotkeys(
 	exp3Files map[string]string,
 ) []Live2DSwitch {
 	candidates := map[string]bool{}
+	// 优先以作者命名的开关组为准；没有开关组的模型（如小幽灵）回退到表情/手势/配饰等
+	// “细节组”，仍只接受 VTS ToggleExpression + exp3 有写入证据的参数，避免误把物理/九轴当开关。
+	selectedGroups := make([]Live2DDetailGroup, 0, len(groups))
 	for _, g := range groups {
 		if !cdiSwitchGroupPattern.MatchString(g.Name) {
 			continue
 		}
+		selectedGroups = append(selectedGroups, g)
+	}
+	if len(selectedGroups) == 0 {
+		for _, g := range groups {
+			if cdiDetailFallbackGroupPattern.MatchString(g.Name) {
+				selectedGroups = append(selectedGroups, g)
+			}
+		}
+	}
+	for _, g := range selectedGroups {
 		for _, p := range g.Params {
 			if !p.Pseudo {
 				candidates[p.ID] = true
@@ -455,6 +483,9 @@ func buildLive2DDetailSwitchesFromHotkeys(
 			if len(keys) != 1 || label == "" {
 				label = optionLabel(rec)
 			}
+			if genericDetailLabel(label) {
+				continue
+			}
 			id := primary
 			if len(keys) != 1 {
 				id = fmt.Sprintf("switch_%d_%s", ci, primary)
@@ -503,12 +534,16 @@ func buildLive2DDetailSwitchesFromHotkeys(
 			if seen[k] {
 				continue
 			}
-			seen[k] = true
-			opts = append(opts, Live2DSwitchOption{
+			opt := Live2DSwitchOption{
 				ID:     fmt.Sprintf("opt%d", len(opts)),
 				Label:  optionLabel(rec),
 				Params: on,
-			})
+			}
+			if genericDetailLabel(opt.Label) {
+				continue
+			}
+			seen[k] = true
+			opts = append(opts, opt)
 		}
 		if len(opts) <= 1 {
 			continue

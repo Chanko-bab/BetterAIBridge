@@ -330,3 +330,55 @@ func TestActiveBodyDetailToolAndPrompt(t *testing.T) {
 		t.Fatal("原始参数名不应被工具接受")
 	}
 }
+
+func TestLive2DDetailsFallsBackToDetailGroups(t *testing.T) {
+	root := newDetailFixture(t)
+	writeDetailFixture(t, root, "live2d/t/model/t.cdi3.json", `{
+		"Version": 3,
+		"ParameterGroups": [
+			{"Id":"g1","Name":"表情"},
+			{"Id":"g2","Name":"手势"},
+			{"Id":"g3","Name":"九轴"},
+			{"Id":"g4","Name":"未分组"}
+		],
+		"Parameters": [
+			{"Id":"Param111","Name":"脸红","GroupId":"g1"},
+			{"Id":"Param143","Name":"头纱","GroupId":"g1"},
+			{"Id":"Param54","Name":"1","GroupId":"g2"},
+			{"Id":"ParamAngleY2","Name":"DY","GroupId":"g3"},
+			{"Id":"Param91","Name":"水印","GroupId":"g4"}
+		],
+		"Parts": []
+	}`)
+	writeDetailFixture(t, root, "live2d/t/model/t.vtube.json", `{
+		"Hotkeys": [
+			{"Name":"脸红","Action":"ToggleExpression","File":"脸红.exp3.json"},
+			{"Name":"头纱","Action":"ToggleExpression","File":"头纱.exp3.json"},
+			{"Name":"","Action":"ToggleExpression","File":"按下.exp3.json"},
+			{"Name":"隐藏水印","Action":"ToggleExpression","File":"隐藏水印.exp3.json"},
+			{"Name":"大前倾","Action":"ToggleExpression","File":"大前倾.exp3.json"}
+		]
+	}`)
+	for name, param := range map[string]string{
+		"脸红": "Param111", "头纱": "Param143", "按下": "Param54", "隐藏水印": "Param91", "大前倾": "ParamAngleY2",
+	} {
+		writeDetailFixture(t, root, "live2d/t/model/exp/"+name+".exp3.json", `{"Parameters":[{"Id":"`+param+`","Value":1}]}`)
+	}
+	d := (&AppService{store: &Store{Root: root}}).Live2DDetails("t")
+	if !d.Available {
+		t.Fatalf("fallback unavailable: %s", d.Reason)
+	}
+	labels := map[string]string{}
+	for _, sw := range d.Switches {
+		labels[sw.ID] = sw.Label
+	}
+	if len(labels) != 2 || labels["Param111"] != "脸红" || labels["Param143"] != "头纱" {
+		t.Fatalf("细节组回退开关=%v", labels)
+	}
+	// 空名/数字编号、未分组水印、九轴前倾不能进信息卡。
+	for _, banned := range []string{"Param54", "Param91", "ParamAngleY2"} {
+		if _, ok := labels[banned]; ok {
+			t.Fatalf("不应暴露 %s: %v", banned, labels)
+		}
+	}
+}
