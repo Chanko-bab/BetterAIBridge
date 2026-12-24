@@ -124,7 +124,7 @@ export function buildBodyVocabulary(stage: Live2DStageHandle): BodyVocabulary {
         };
     });
     const body = stage.body();
-    const actions: BodyVocabEntry[] = body.libraryActionList().filter((a) => a.allowed).map((a) => ({
+    const actions: BodyVocabEntry[] = body.libraryActionList().filter((a) => a.allowed && a.executable).map((a) => ({
         kind: "action",
         id: a.id,
         label: a.label,
@@ -268,7 +268,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
             }
             const legacy = resolveLegacyFormAlias(id);
             if (legacy?.kind === "action") {
-                const action = body.libraryActionList().find((a) => a.id === legacy.targetId && a.allowed);
+                const action = body.libraryActionList().find((a) => a.id === legacy.targetId && a.allowed && a.executable);
                 if (!action) return reject("unknown_action", "当前神/档位没有这个动作");
                 if (!body.enterLibraryAction(action.id, requestOptions)) {
                     return reject("action_rejected", "当前无法进入该动作");
@@ -297,7 +297,7 @@ export function applyBodyCommand(stage: Live2DStageHandle, cmd: BodyCommand): Ap
                 if (!body.cancelLibraryForeground()) return {ok: false};
                 return {ok: true};
             }
-            const action = body.libraryActionList().find((a) => a.id === id && a.allowed);
+            const action = body.libraryActionList().find((a) => a.id === id && a.allowed && a.executable);
             if (!action) return reject("unknown_action", "当前神/档位没有这个动作");
             if (!body.enterLibraryAction(action.id, requestOptions)) {
                 return reject("action_rejected", "当前无法进入该动作");

@@ -110,7 +110,8 @@ describe("身体命令应用", () => {
     it("形库动作与说话进入词表并可通过命令进入/结束", () => {
         const { stage, body } = fakeStage();
         const vocab = buildBodyVocabulary(stage);
-        expect(vocab.actions).toHaveLength(78);
+        // neutral 下旧 78 个动作按 available 门禁去掉 14 个 unavailable；新动作默认按神 opt-in，neutral 无资格。
+        expect(vocab.actions).toHaveLength(64);
         expect(vocab.actions.find((a) => a.id === "small_nod")?.label).toContain("轻点头");
         expect(vocab.speech.map((s) => s.id)).toEqual(["on", "off"]);
 

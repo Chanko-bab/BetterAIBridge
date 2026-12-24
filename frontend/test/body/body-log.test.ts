@@ -56,10 +56,10 @@ function recordingBridge(stage: Live2DStageHandle, options: { failAttempts?: num
 }
 
 describe("形日志文案", () => {
-    it("形库全部 78 个动作都有自然、具体、以句号结尾且不超长的行为短句", () => {
+    it("形库全部 86 个可见动作都有自然、具体、以句号结尾且不超长的行为短句", () => {
         const { body } = fakeStage();
         const actions = body.libraryActionList({ ignorePolicy: true });
-        expect(actions).toHaveLength(78);
+        expect(actions).toHaveLength(86);
         for (const action of actions) {
             const phrase = ACTION_LOG_PHRASES[action.id];
             expect(phrase, `缺少形日志文案：${action.id}（${action.label}）`).toBeDefined();

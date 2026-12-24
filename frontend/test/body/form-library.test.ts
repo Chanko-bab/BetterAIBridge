@@ -124,10 +124,10 @@ describe("三层形库编译", () => {
         expect(streamer.verticalTimeScale).toBeLessThan(1);
     });
 
-    it("读取 form-library/1.0，并按神/档位过滤动作", () => {
-        expect(FORM_LIBRARY_SCHEMA_VERSION).toBe("form-library/1.0");
+    it("读取 form-library/1.1，并按神/档位过滤动作", () => {
+        expect(FORM_LIBRARY_SCHEMA_VERSION).toBe("form-library/1.1");
         const actions = listLibraryActions("realistic", "calm");
-        expect(actions).toHaveLength(78);
+        expect(actions).toHaveLength(86);
         expect(actions.find((a) => a.id === "small_nod")?.allowed).toBe(true);
         expect(actions.find((a) => a.id === "chin_raise")?.allowed).toBe(false);
 
@@ -249,10 +249,10 @@ describe("三层形库编译", () => {
         expect(streamer.form.exit.path?.["CaptureLine.y"]?.length).toBeGreaterThan(20);
     });
 
-    it("调试入口可以忽略神的动作策略，78 个动作全部可编译", () => {
+    it("调试入口可以忽略神的动作策略，86 个可见动作全部可编译", () => {
         expect(compileLibraryForm("action", "chin_raise", "realistic", "calm", { ignorePolicy: true })).not.toBeNull();
         const actions = listLibraryActions("realistic", "calm", { ignorePolicy: true });
-        expect(actions).toHaveLength(78);
+        expect(actions).toHaveLength(86);
         expect(actions.every((a) => a.allowed)).toBe(true);
     });
 

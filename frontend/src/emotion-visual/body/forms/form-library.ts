@@ -49,6 +49,10 @@ interface RawTemplate {
     mechanism?: { nearEyeMs?: number } & Rec;
     curves?: Partial<FormlessCurves>;
 }
+/** 新册动作：与旧 RawTemplate 同构，额外声明可见档位；三档全有=通用，单档=专属。 */
+interface RawActionForm extends RawTemplate {
+    profiles: ProfileName[];
+}
 interface RawDynamicCurves {
     id?: string;
     label?: string;
@@ -80,6 +84,8 @@ interface Modifier {
     phaseTimeScales?: Partial<Record<FormPhase, number>>;
     captureLayers?: Record<string, RawCaptureLayerSet>;
     variation?: DynamicVariationSpec;
+    /** 仅新增动作使用：是否进入 BodyRuntime 的空闲自动动作池；缺省 false，旧 78 视为 true。 */
+    auto?: boolean;
 }
 interface RawCaptureLayer {
     order?: number;
@@ -130,7 +136,10 @@ interface FormLibraryRaw {
         formless?: RawTemplate;
         speech?: RawTemplate;
         actions?: Record<string, RawTemplate>;
+        actionForms?: Record<string, RawActionForm>;
     };
+    /** 新增动作的稀疏显式允许：profile → spirit → actionId → modifier。缺失即拒绝。 */
+    actionPolicies?: Partial<Record<ProfileName, Record<string, Record<string, Modifier>>>>;
     spiritRequirements?: Record<string, Requirement>;
     profileModifiers?: Record<string, ProfileModifier>;
     legacyFormAliases?: {
@@ -151,6 +160,12 @@ export interface LibraryActionInfo {
     allowed: boolean;
     reason: string;
     durationMs: number;
+    /** 当前模型/提线是否可执行；旧 78 的 unavailable 为 false；新册均为 true。 */
+    executable: boolean;
+    /** 是否允许进入空闲自动机；旧 78 为 true，新册由 actionPolicies.auto 决定（默认 false）。 */
+    auto: boolean;
+    /** 来源：旧 78 共用基座 or 新册（通用/档位专属）。 */
+    source: "legacy" | "new";
 }
 export interface CompiledLibraryForm {
     form: FormSpec;
@@ -257,6 +272,25 @@ function policyFor(kind: LibraryFormKind, templateId: string, spiritId: string |
         if (mod.allowed === false) reasons.push(mod.reason || "当前倾向不允许");
     }
     return { allowed: reasons.length === 0, reason: reasons.join("；") };
+}
+
+function newActionTemplateFor(profile: ProfileName, templateId: string): RawActionForm | undefined {
+    const form = library.templates.actionForms?.[templateId];
+    return form && Array.isArray(form.profiles) && form.profiles.includes(profile) ? form : undefined;
+}
+
+/** 新册动作没有“缺记录默认允许”：必须显式 allowed:true；无神/低态一律拒绝。 */
+function newActionModifierFor(profile: ProfileName, spiritId: string | null, templateId: string): Modifier | undefined {
+    if (!spiritId) return undefined;
+    const mod = library.actionPolicies?.[profile]?.[spiritId]?.[templateId];
+    return mod && mod.allowed === true ? mod : undefined;
+}
+
+/** 当前模型上是否真的能演；旧 78 的 14 个 unavailable 不再是可执行候选。 */
+function actionExecutable(template: RawTemplate): boolean {
+    const availability = template.availability;
+    if (!availability) return true;
+    return availability.status !== "unavailable" && availability.implementableOnCurrentModel !== false;
 }
 
 function collectCaptureLayers(mods: Modifier[]): Record<string, RawCaptureLayer[]> {
@@ -655,10 +689,16 @@ export function compileLibraryForm(
     spiritId: string | null,
     options: LibraryPolicyOptions = {},
 ): CompiledLibraryForm | null {
-    const template = templateFor(kind, templateId);
+    const newForm = kind === "action" ? newActionTemplateFor(profile, templateId) : undefined;
+    const newPolicy = newForm ? newActionModifierFor(profile, spiritId, templateId) : undefined;
+    const template = newForm ?? templateFor(kind, templateId);
     if (!template) return null;
-    if (!options.ignorePolicy && !policyFor(kind, templateId, spiritId, profile).allowed) return null;
-    const mods = modifiersFor(kind, templateId, spiritId, profile);
+    if (newForm) {
+        if (!options.ignorePolicy && !newPolicy) return null;
+    } else if (!options.ignorePolicy && !policyFor(kind, templateId, spiritId, profile).allowed) {
+        return null;
+    }
+    const mods = newForm ? (newPolicy ? [newPolicy] : []) : modifiersFor(kind, templateId, spiritId, profile);
     let lineGains: Record<string, number> = {};
     let captureGains: Record<string, number> = {};
     for (const mod of mods) {
@@ -670,11 +710,18 @@ export function compileLibraryForm(
     const baseEnter = num(template.phases?.enter?.durationMs) ?? num(template.durationMs) ?? 0;
     const baseStay = num(template.phases?.stay?.durationMs) ?? num(template.durationMs) ?? 0;
     const baseExit = num(template.phases?.exit?.durationMs) ?? num(template.durationMs) ?? 0;
-    const durations: Record<FormPhase, number> = {
-        enter: Math.max(1, baseEnter, Math.round(baseEnter * timeScales.enter)),
-        stay: Math.max(1, baseStay, Math.round(baseStay * timeScales.stay)),
-        exit: Math.max(1, baseExit, Math.round(baseExit * timeScales.exit)),
-    };
+    const durations: Record<FormPhase, number> = newForm
+        ? {
+            // 新动作的 phaseTimeScales 是真倍率（可 <1）；旧 78 保持原 max(base,…) 兼容语义。
+            enter: Math.max(1, Math.round(baseEnter * timeScales.enter)),
+            stay: Math.max(1, Math.round(baseStay * timeScales.stay)),
+            exit: Math.max(1, Math.round(baseExit * timeScales.exit)),
+        }
+        : {
+            enter: Math.max(1, baseEnter, Math.round(baseEnter * timeScales.enter)),
+            stay: Math.max(1, baseStay, Math.round(baseStay * timeScales.stay)),
+            exit: Math.max(1, baseExit, Math.round(baseExit * timeScales.exit)),
+        };
     const enterPath = retimePath(buildPath(template, kind, "enter", lineGains, captureGains, captureLayers), durations.enter);
     const stayPath = retimePath(buildPath(template, kind, "stay", lineGains, captureGains, captureLayers), durations.stay);
     const exitPath = retimePath(buildPath(template, kind, "exit", lineGains, captureGains, captureLayers), durations.exit);
@@ -737,6 +784,27 @@ export function listLibraryActions(
             allowed: options.ignorePolicy ? true : policy.allowed,
             reason: policy.reason,
             durationMs: num(template.durationMs) ?? 0,
+            executable: actionExecutable(template),
+            auto: true,
+            source: "legacy",
+        });
+    }
+    for (const [id, template] of Object.entries(library.templates.actionForms ?? {})) {
+        if (!Array.isArray(template.profiles) || !template.profiles.includes(profile)) continue;
+        const policy = spiritId ? library.actionPolicies?.[profile]?.[spiritId]?.[id] : undefined;
+        const ok = options.ignorePolicy ? true : policy?.allowed === true;
+        const denyReason = spiritId ? "当前档位/神未启用该动作" : "当前无神/低态下不启用该动作";
+        out.push({
+            id,
+            label: template.label || id,
+            category: template.category || "未分类",
+            summary: template.summary || "",
+            allowed: ok,
+            reason: ok ? (policy?.reason ?? "") : (policy?.reason || denyReason),
+            durationMs: num(template.durationMs) ?? 0,
+            executable: actionExecutable(template),
+            auto: policy?.auto === true,
+            source: "new",
         });
     }
     return out;
@@ -765,7 +833,7 @@ export function resolveLibraryForm(id: string, expected: "action" | "speech"): s
         return speech && (key === speech.id || key === "speech") ? speech.id : null;
     }
     const target = library.legacyFormAliases?.actions?.[key] ?? key;
-    return library.templates.actions?.[target] ? target : null;
+    return library.templates.actions?.[target] || library.templates.actionForms?.[target] ? target : null;
 }
 
 /** 旧 20 动作形 / 旧 12 动态形统一兼容入口。 */

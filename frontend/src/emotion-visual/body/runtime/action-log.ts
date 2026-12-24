@@ -395,6 +395,61 @@ export const ACTION_LOG_PHRASES: Readonly<Record<string, ActionLogPhrase>> = {
         text: "歪着头，俏皮地单眼眨了眨。",
         tones: { playful: "歪着头，俏皮地眨了眨右眼。", joy: "高兴地歪着头，俏皮地眨了眨眼。" },
     },
+    // ── 新增三档动作形（第一批）────────────────────────────────────────────
+    double_take: {
+        text: "愣了一下，又回头看了一眼。",
+        tones: { surprise: "吃了一惊，又回头多看了一眼。", confusion: "怔了怔，回头又看了一眼。" },
+    },
+    restrain_response: {
+        text: "张了张嘴，把话咽了回去。",
+        tones: { shame: "欲言又止，最后还是低下了头。", anger: "咬着牙，把话咽了回去。" },
+    },
+    suppress_laugh: {
+        text: "憋着笑，嘴角还是轻轻动了一下。",
+        tones: { joy: "憋着笑，还是没忍住漏出一点笑意。" },
+    },
+    listen_digest: {
+        text: "安静听完，轻轻点了一下头。",
+        tones: { calm: "安静地听完，缓缓点了一下头。", sadness: "沉默地听完，轻轻垂了垂眼。" },
+    },
+    bitter_smile: {
+        text: "苦笑了一下，又把嘴角放平。",
+        tones: { sadness: "苦涩地笑了一下，又垂下了眼。" },
+    },
+    yawn_suppress: {
+        text: "刚张开嘴，又把哈欠憋了回去。",
+        tones: { calm: "困意上来了，还是把哈欠憋了回去。" },
+    },
+    sneeze_stifle: {
+        text: "猛地仰头，把喷嚏硬压了回去。",
+    },
+    seat_offload: {
+        text: "悄悄把重心挪到另一侧。",
+    },
+    praise_delayed_glee: {
+        text: "愣了半拍，才忍不住笑开了。",
+        tones: { joy: "被夸得愣了一下，才忍不住笑开了。", pride: "先是端着，随后还是忍不住笑了。" },
+    },
+    tears_turn_to_smile: {
+        text: "红着眼眶，慢慢破涕为笑。",
+        tones: { sadness: "原本还挂着泪，被安慰得破涕为笑。", love: "委屈散去，红着眼眶笑了起来。" },
+    },
+    victory_freeze: {
+        text: "蓄力一弹，神气地定格在胜利一刻。",
+        tones: { joy: "高兴地一弹，神气地定格在胜利一刻。", pride: "得意地一弹，定格在胜利一刻。" },
+    },
+    read_chat: {
+        text: "侧过头，认真读起侧边的弹幕。",
+        tones: { calm: "安静地侧过头，读起弹幕。", confusion: "偏过头，认真读起那条弹幕。" },
+    },
+    on_air_brighten: {
+        text: "轻眨一下眼，亮起精神看向观众。",
+        tones: { joy: "轻眨一下眼，笑着亮起精神看向观众。", pride: "轻眨一下眼，神气地看向观众。" },
+    },
+    callout_brow_ping: {
+        text: "眉毛一挑，朝那条弹幕点了点头。",
+        tones: { joy: "眉毛一挑，朝那条弹幕笑着点了点头。" },
+    },
 };
 
 const actionPhrases = new Map<string, ActionLogPhrase>(Object.entries(ACTION_LOG_PHRASES));

@@ -737,11 +737,11 @@ export class BodyRuntime {
         const [minMs, maxMs] = this.calmActionRange;
         this.calmActionDueMs = minMs + (maxMs - minMs) * clamp(this.drawRng(), 0, 0.999999);
         const allowed = this.libraryActionList().filter(
-            (a) => a.allowed && this.calmActionIds.includes(a.id) && a.id !== this.calmLastActionId,
+            (a) => a.allowed && a.executable && a.auto && this.calmActionIds.includes(a.id) && a.id !== this.calmLastActionId,
         );
         const pool = allowed.length > 0
             ? allowed
-            : this.libraryActionList().filter((a) => a.allowed && this.calmActionIds.includes(a.id));
+            : this.libraryActionList().filter((a) => a.allowed && a.executable && a.auto && this.calmActionIds.includes(a.id));
         if (pool.length === 0) return;
         const picked = pool[Math.floor(clamp(this.drawRng(), 0, 0.999999) * pool.length)];
         if (picked && this.enterLibraryAction(picked.id, { priority: 2, source: "auto" })) {
@@ -778,13 +778,14 @@ export class BodyRuntime {
         this.autoActionDueMs = this.sampleAutoActionInterval();
         const actions = this.libraryActionList();
         const allowed = actions.filter(
-            (a) => a.allowed &&
+            (a) => a.allowed && a.executable && a.auto &&
                 (this.autoActionIds === null || this.autoActionIds.includes(a.id)) &&
                 a.id !== this.lastAutoActionId,
         );
         const pool = allowed.length > 0
             ? allowed
-            : actions.filter((a) => a.allowed && (this.autoActionIds === null || this.autoActionIds.includes(a.id)));
+            : actions.filter((a) => a.allowed && a.executable && a.auto &&
+                (this.autoActionIds === null || this.autoActionIds.includes(a.id)));
         if (pool.length === 0) return;
         const picked = pool[Math.floor(clamp(this.drawRng(), 0, 0.999999) * pool.length)];
         if (picked && this.enterLibraryAction(picked.id, { priority: 2, source: "auto" })) {
