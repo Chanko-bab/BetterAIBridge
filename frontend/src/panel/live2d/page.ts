@@ -373,6 +373,27 @@ export function createLive2DPage(ctx: PanelCtx) {
             isSpeechExpected,
             isSpeechFailed,
             getClock: () => getVoicePlaybackClock(),
+            isFormPlayed: (id) => {
+                try {
+                    return handle.body().actionPlayedThisRound(id);
+                } catch {
+                    return false;
+                }
+            },
+            beginRound: () => {
+                try {
+                    handle.body().beginActionRound();
+                } catch {
+                    // 舞台尚未挂好：本轮去重退化为门控本地记录。
+                }
+            },
+            endRound: () => {
+                try {
+                    handle.body().endActionRound();
+                } catch {
+                    // 同上
+                }
+            },
         });
         const consciousExecutor = createConsciousExecutor({stage: handle, bridge});
         activeConsciousExecutor = consciousExecutor;

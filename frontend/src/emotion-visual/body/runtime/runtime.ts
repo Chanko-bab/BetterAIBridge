@@ -260,6 +260,9 @@ export class BodyRuntime {
     private autoActionDueMs = 0;
     private lastAutoActionId: string | null = null;
     private autoActionOn = false;
+    /** 本轮（一次朗读回复）已真正开始的前景形 ID：轮内不重复，轮结束清空。 */
+    private actionRoundActive = false;
+    private actionRoundUsed = new Set<string>();
     private readonly emotionSelector = new EmotionSelector();
     private behaviorClockMs = 0;
     private readonly dynamicFormsEnabled: boolean;
@@ -2240,6 +2243,12 @@ export class BodyRuntime {
             this.recordReject("solo", "独显中不能启动动作形", { priority: req.priority, source: req.source });
             return false;
         }
+        if (this.actionRoundActive && this.actionRoundUsed.has(compiled.templateId)) {
+            this.recordReject("round_replay", "本轮已播放过这个形，避免动作复播", {
+                priority: req.priority, source: req.source, id: compiled.templateId,
+            });
+            return false;
+        }
         const busy = this.hasForegroundForm() || this.isSpiritBusy();
         if (busy) {
             if (fromQueue) return false;
@@ -2447,6 +2456,20 @@ export class BodyRuntime {
         this.apply();
         return true;
     }
+    /** 一次朗读回复开始：清空本轮已播集合；由 ActionCueGate 按 speechExpected 起止调用。 */
+    beginActionRound(): void {
+        this.actionRoundActive = true;
+        this.actionRoundUsed.clear();
+    }
+    /** 整轮结束 / 打断 / 失败：清空本轮已播集合，下一轮可重新播放同一形。 */
+    endActionRound(): void {
+        this.actionRoundActive = false;
+        this.actionRoundUsed.clear();
+    }
+    /** 该前景形本轮是否已真正开始过（门控用于提前避让，避免浪费段槽）。 */
+    actionPlayedThisRound(id: string): boolean {
+        return this.actionRoundActive && this.actionRoundUsed.has(String(id || "").trim());
+    }
     cancelLibraryForeground(): boolean {
         // 显式取消：立即丢弃所有待执行意图（不执行积压），当前前景形走优雅退出。
         this.clearQueue("cancel-library");
@@ -2514,6 +2537,7 @@ export class BodyRuntime {
             priority,
             wasLowState,
         };
+        if (this.actionRoundActive) this.actionRoundUsed.add(compiled.templateId);
         this.applyVisualSpiritOverride(compiled.visualSpirit ?? null);
         this.apply();
         this.beginFormMotion(this.activeForm);
@@ -2552,6 +2576,12 @@ export class BodyRuntime {
         if (!form) return false;
         if (this.soloLayer) {
             this.recordReject("solo", "独显中不能启动形", { priority: req.priority, source: req.source });
+            return false;
+        }
+        if (this.actionRoundActive && this.actionRoundUsed.has(form.id)) {
+            this.recordReject("round_replay", "本轮已播放过这个形，避免动作复播", {
+                priority: req.priority, source: req.source, id: form.id,
+            });
             return false;
         }
         const from = formFromEndpoint(form);
@@ -2613,6 +2643,7 @@ export class BodyRuntime {
             ...(baseEmotion ? { baseEmotion } : {}),
         };
         this.activeForm.capture = capture;
+        if (this.actionRoundActive) this.actionRoundUsed.add(form.id);
         this.assetLayer.clearDegradedMotion();
         this.caseRuntime.clear();
         this.clearReject();

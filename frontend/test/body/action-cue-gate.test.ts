@@ -1,10 +1,10 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
-import {ActionCueGate, type CueGateCommand} from "../../src/emotion-visual/body/runtime/action-cue-gate";
+import {ActionCueGate, type ActionCueGateDeps, type CueGateCommand} from "../../src/emotion-visual/body/runtime/action-cue-gate";
 import {mouthStartMsForChar} from "../../src/live2d/mouth/mouth-timeline";
 
 type Cue = {id: string; text: string; durationMs: number; segmentIndex?: number; segmentCount?: number};
 
-function makeGate(initialExpected = false) {
+function makeGate(initialExpected = false, extra: Partial<ActionCueGateDeps> = {}) {
     const state = {
         expected: initialExpected,
         failed: false,
@@ -22,6 +22,7 @@ function makeGate(initialExpected = false) {
         getClock: () => ({playing: state.playing, cue: state.cue, currentTimeMs: state.currentTimeMs}),
         fallbackDelayMs: () => 1500,
         tickMs: 40,
+        ...extra,
     });
     return {gate, state, executed, cancelActive};
 }
@@ -216,6 +217,78 @@ describe("动作形音频门控 / 每段中段槽", () => {
             state.cue = {id: "v6", text: "你好", durationMs: 1000};
             await vi.advanceTimersByTimeAsync(100);
             expect(executed.map((c) => c.id)).toEqual(["none"]);
+        } finally {
+            gate.stop();
+        }
+    });
+
+    it("同形一段播出后，本轮后续段不再播；不同形可继续，轮结束才重置", async () => {
+        vi.useFakeTimers();
+        const {gate, state, executed} = makeGate(true);
+        try {
+            const cue0: Cue = {id: "m0", text: "第一段先点点头。", durationMs: 2400, segmentIndex: 0, segmentCount: 2};
+            const cue1: Cue = {id: "m1", text: "第二段又点点头。", durationMs: 2400, segmentIndex: 1, segmentCount: 2};
+            gate.submit({kind: "action", id: "small_nod", source: "active", at: "第一段"});
+            gate.submit({kind: "action", id: "small_nod", source: "active", at: "第二段"});
+            gate.submit({kind: "action", id: "nod_deep", source: "active", at: "第二段"});
+            state.playing = true;
+            state.cue = cue0;
+            state.currentTimeMs = 0;
+            await vi.advanceTimersByTimeAsync(100);
+            expect(executed.map((c) => c.id)).toEqual(["small_nod"]);
+
+            // 段间 gap 不是轮结束：同形的第二条命令已被作废，不同形保留。
+            state.playing = false;
+            state.cue = null;
+            await vi.advanceTimersByTimeAsync(200);
+            state.playing = true;
+            state.cue = cue1;
+            state.currentTimeMs = 3000;
+            await vi.advanceTimersByTimeAsync(100);
+            expect(executed.map((c) => c.id)).toEqual(["small_nod", "nod_deep"]);
+
+            // 本轮内迟到再提交同形也不执行。
+            gate.submit({kind: "action", id: "small_nod", source: "active"});
+            await vi.advanceTimersByTimeAsync(100);
+            expect(executed.filter((c) => c.id === "small_nod")).toHaveLength(1);
+
+            // 整轮结束再开新一轮：同一形可重新出现。
+            state.playing = false;
+            state.expected = false;
+            await vi.advanceTimersByTimeAsync(100);
+            state.expected = true;
+            await vi.advanceTimersByTimeAsync(100);
+            state.playing = true;
+            state.cue = {id: "m2", text: "新一轮又点点头。", durationMs: 2400, segmentIndex: 0, segmentCount: 1};
+            state.currentTimeMs = 3000;
+            gate.submit({kind: "action", id: "small_nod", source: "active"});
+            await vi.advanceTimersByTimeAsync(100);
+            expect(executed.filter((c) => c.id === "small_nod")).toHaveLength(2);
+        } finally {
+            gate.stop();
+        }
+    });
+
+    it("外部来源（空闲自动/意识机）已播过的同形：门控跳过，不同形补上该段槽", async () => {
+        vi.useFakeTimers();
+        const played = new Set<string>(["small_nod"]);
+        const executed: CueGateCommand[] = [];
+        const state = {expected: true, failed: false, playing: true, cue: {id: "e0", text: "你好世界", durationMs: 2000, segmentIndex: 0, segmentCount: 1} as Cue, currentTimeMs: 2000};
+        const gate = new ActionCueGate({
+            execute: (cmd) => { executed.push(cmd); played.add(cmd.id); },
+            cancelActive: vi.fn(),
+            isSpeechExpected: () => state.expected,
+            isSpeechFailed: () => state.failed,
+            getClock: () => ({playing: state.playing, cue: state.cue, currentTimeMs: state.currentTimeMs}),
+            fallbackDelayMs: () => 1500,
+            tickMs: 40,
+            isFormPlayed: (id) => played.has(id),
+        });
+        try {
+            gate.submit({kind: "action", id: "small_nod", source: "body-auto"});
+            gate.submit({kind: "action", id: "nod_deep", source: "body-auto"});
+            await vi.advanceTimersByTimeAsync(100);
+            expect(executed.map((c) => c.id)).toEqual(["nod_deep"]);
         } finally {
             gate.stop();
         }

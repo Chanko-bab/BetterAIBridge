@@ -246,7 +246,8 @@ export type BodyRejectCode =
     | "solo"
     | "library_unavailable"
     | "speech_compile"
-    | "superseded";
+    | "superseded"
+    | "round_replay";
 
 /** 待执行意图（入队前形态，seq 由 runtime 赋）：前景动作/legacy 形、基底换神/情绪/低态共用同一队列。 */
 export type PendingIntentDraft =

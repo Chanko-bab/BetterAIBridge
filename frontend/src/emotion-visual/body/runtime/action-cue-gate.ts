@@ -32,6 +32,11 @@ export interface ActionCueGateDeps {
     getClock: () => {playing: boolean; cue: MouthCue | null; currentTimeMs: number};
     fallbackDelayMs?: () => number;
     tickMs?: number;
+    /** 本轮已播形查询（BodyRuntime 统一事实）；无此口子时用门控本地记录。 */
+    isFormPlayed?: (id: string) => boolean;
+    /** 一轮开始/结束通知：BodyRuntime 清空/重置本轮已播集合。 */
+    beginRound?: () => void;
+    endRound?: () => void;
 }
 
 type Pending = {
@@ -97,6 +102,9 @@ export class ActionCueGate {
     /** 本轮每段已占用的动作与已播标记（段间保持；整轮结束清空）。 */
     private choices = new Map<number, SegmentChoice>();
     private occupied = new Set<number>();
+    /** 门控自己发过的形（独立测试/无运行时查询时的事实来源）。 */
+    private playedIds = new Set<string>();
+    private roundActive = false;
     private prevExpected: boolean;
     private lastPlaying = false;
     private seq = 0;
@@ -107,6 +115,7 @@ export class ActionCueGate {
         this.fallbackDelay = deps.fallbackDelayMs ?? (() => actionFormDelayMs());
         this.tickMs = deps.tickMs ?? 40;
         this.prevExpected = deps.isSpeechExpected();
+        if (this.prevExpected) this.startRound();
         this.timer = setInterval(() => this.tick(), this.tickMs);
     }
 
@@ -114,6 +123,7 @@ export class ActionCueGate {
         this.stopped = true;
         clearInterval(this.timer);
         this.clearAllPending();
+        this.endRound();
     }
 
     /** 旧路径/非动作指令清空时，也撤掉待播动作形。 */
@@ -132,6 +142,7 @@ export class ActionCueGate {
             void this.deps.execute(cmd);
             return;
         }
+        if (this.isPlayed(this.idOf(cmd))) return;
         const at = typeof cmd.at === "string" ? cmd.at.trim() : "";
         const source: "active" | "auto" = cmd.source === "body-auto" ? "auto" : "active";
         const p: Pending = {
@@ -159,6 +170,44 @@ export class ActionCueGate {
         this.scheduleFallback(p);
     }
 
+    private idOf(cmd: CueGateCommand): string {
+        return String(cmd.id || "").trim();
+    }
+
+    private startRound(): void {
+        this.roundActive = true;
+        this.playedIds.clear();
+        this.deps.beginRound?.();
+    }
+
+    private endRound(): void {
+        this.roundActive = false;
+        this.playedIds.clear();
+        this.deps.endRound?.();
+    }
+
+    /** 本轮是否已播过该形：门控本地记录 + BodyRuntime 统一记录（跨过门控来源）。 */
+    private isPlayed(id: string): boolean {
+        if (!this.roundActive || !id) return false;
+        if (this.playedIds.has(id)) return true;
+        try {
+            return !!this.deps.isFormPlayed?.(id);
+        } catch {
+            return false;
+        }
+    }
+
+    /** 同形首个已播出后，同 ID 的其余待播/已选目标全部作废。 */
+    private dropPendingId(id: string, keep?: Pending): void {
+        if (!id) return;
+        for (const p of [...this.pending]) {
+            if (p !== keep && this.idOf(p.cmd) === id) this.removePending(p);
+        }
+        for (const [seg, choice] of [...this.choices]) {
+            if (choice.p !== keep && this.idOf(choice.p.cmd) === id) this.choices.delete(seg);
+        }
+    }
+
     private tick(): void {
         if (this.stopped) return;
         const clock = this.deps.getClock();
@@ -166,9 +215,14 @@ export class ActionCueGate {
         const expected = this.deps.isSpeechExpected() && !this.deps.isSpeechFailed();
         const failed = this.deps.isSpeechFailed();
 
+        // 新一轮开始：清空上一轮（或空闲期）记录，开启整轮同形去重。
+        if (!this.prevExpected && expected) {
+            this.startRound();
+        }
         // 整轮结束 / 用户打断 / TTS 失败：此前 expected=true，现在 false。
         if (this.prevExpected && !expected) {
             this.cancelActiveAndReset(failed);
+            this.endRound();
         }
         // 没有预期朗读但音频意外停了（兜底）：同样不留动作形。
         if (!expected && this.lastPlaying && !playing) {
@@ -192,6 +246,13 @@ export class ActionCueGate {
         const seg = Number.isFinite(cue.segmentIndex) ? Number(cue.segmentIndex) : 0;
         const count = Number.isFinite(cue.segmentCount) && (cue.segmentCount ?? 0) > 0 ? Number(cue.segmentCount) : 1;
         const midMs = midMsForCue(cue);
+        // 其它来源（空闲自动/意识机等）已在本轮播过的同形：从待播与已选中一起撤掉。
+        for (const p of [...this.pending]) {
+            if (this.isPlayed(this.idOf(p.cmd))) this.removePending(p);
+        }
+        for (const [segNo, ch] of [...this.choices]) {
+            if (this.isPlayed(this.idOf(ch.p.cmd))) this.choices.delete(segNo);
+        }
 
         // 给未分配的动作找归属段：at 命中本段才分配；无 at 的主动机放中段，auto 放当前段。
         for (const p of this.pending) {
@@ -220,7 +281,9 @@ export class ActionCueGate {
         // 当前段选一个动作：主动机优先；同一类里选最靠近中点的；每段最多一个。
         let chosen = this.choices.get(seg);
         if (!this.occupied.has(seg)) {
-            const candidates = this.pending.filter((p) => p.assignedSegment === seg && p.targetMs !== null && !p.fallback);
+            const candidates = this.pending.filter((p) =>
+                p.assignedSegment === seg && p.targetMs !== null && !p.fallback && !this.isPlayed(this.idOf(p.cmd)),
+            );
             const active = candidates.filter((p) => p.source === "active");
             // 还没到点时，主动机可以顶掉同段已选中的自动机（自动机只补空槽）。
             if (!chosen || (chosen.p.source === "auto" && active.length > 0)) {
@@ -244,7 +307,6 @@ export class ActionCueGate {
         }
         if (!chosen || this.occupied.has(seg)) return;
         if (nowMs >= chosen.targetMs) {
-            this.occupied.add(seg);
             this.choices.delete(seg);
             this.fire(chosen.p, true);
         }
@@ -280,9 +342,16 @@ export class ActionCueGate {
     }
 
     private fire(p: Pending, fromAudio: boolean): void {
+        const id = this.idOf(p.cmd);
         this.removePending(p);
-        if (fromAudio && p.assignedSegment !== null) this.occupied.add(p.assignedSegment);
+        if (this.isPlayed(id)) return;
         void this.deps.execute(p.cmd);
+        // 无运行时查询时（单测）按已执行处理；生产由 BodyRuntime 在实际开始后标记。
+        const started = !this.deps.isFormPlayed || this.isPlayed(id);
+        if (!started) return;
+        if (this.roundActive && id) this.playedIds.add(id);
+        if (fromAudio && p.assignedSegment !== null) this.occupied.add(p.assignedSegment);
+        this.dropPendingId(id, p);
     }
 
     private removePending(p: Pending): void {
