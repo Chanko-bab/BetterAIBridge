@@ -13,7 +13,7 @@
 
 .fv2-shell {
     display: grid;
-    grid-template-columns: 178px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
     align-items: start;
     min-height: 420px;
@@ -31,61 +31,6 @@ body[data-theme="dark"] .fv2-modal-root {
     --fv2-danger: #ef8a8a;
 }
 
-/* ---------- 左栏：平铺快捷入口（不是目录树） ---------- */
-.fv2-side {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 12px 10px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: var(--fv2-radius);
-    box-shadow: 0 10px 28px rgba(29, 48, 84, .06);
-    backdrop-filter: blur(14px);
-}
-
-.fv2-side-title {
-    padding: 3px 10px 7px;
-    color: var(--muted);
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: .08em;
-}
-
-.fv2-nav-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 100%;
-    padding: 7px 10px;
-    border: 0;
-    border-radius: 9px;
-    background: transparent;
-    color: var(--ink);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background .14s, color .14s;
-}
-
-.fv2-nav-item:hover { background: var(--fv2-soft); }
-
-.fv2-nav-item.is-active {
-    background: var(--fv2-soft-2);
-    color: var(--blue);
-    font-weight: 700;
-}
-
-.fv2-side-sep {
-    height: 1px;
-    margin: 8px 6px;
-    background: var(--line);
-}
-
 .fv2-trash-badge {
     min-width: 18px;
     padding: 0 6px;
@@ -99,13 +44,6 @@ body[data-theme="dark"] .fv2-modal-root {
 }
 
 .fv2-trash-badge.is-zero { opacity: .45; }
-
-.fv2-side-tip {
-    margin: 8px 6px 2px;
-    color: var(--muted);
-    font-size: 10px;
-    line-height: 1.65;
-}
 
 /* ---------- 主区：常驻文件列表区（不是弹窗） ---------- */
 .fv2-main {
@@ -763,23 +701,12 @@ body[data-theme="dark"] .fv2-mini { background: rgba(255, 255, 255, .06); }
 body[data-theme="dark"] .fv2-row-icon { background: rgba(255, 255, 255, .07); }
 body[data-theme="dark"] .fv2-modal { background: #18222f; }
 body[data-theme="dark"] .fv2-list,
-body[data-theme="dark"] .fv2-side,
 body[data-theme="dark"] .fv2-toolbar { background: rgba(26, 35, 48, .94); }
 body[data-theme="dark"] .fv2-mini.danger:hover:not(:disabled) { background: rgba(239, 138, 138, .14); }
 
-/* 窄窗：左栏折叠为横向快捷 chips；行内信息让位给名称 */
+/* 窄窗：列表占满宽度；行内信息让位给名称 */
 @media (max-width: 860px) {
     .fv2-shell { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-    .fv2-side {
-        position: static;
-        flex-direction: row;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 3px;
-        padding: 7px;
-    }
-    .fv2-side-title, .fv2-side-tip, .fv2-side-sep { display: none; }
-    .fv2-nav-item { width: auto; padding: 5px 9px; font-size: 11px; }
     .fv2-row-meta { display: none; }
     .fv2-row-actions { opacity: 1; }
     .fv2-check { opacity: 1; }

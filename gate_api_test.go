@@ -89,6 +89,14 @@ func TestCallGateRoutesToGateModule(t *testing.T) {
 		t.Fatalf("没转发到门模组：%+v", res)
 	}
 	// 未采用的智能体仍走系统门（本机语音没开 → 具体报错，但不是 stub）。
+	// 新智能体默认启用 Edge TTS；这里显式关掉当前 AppService 使用的语音，隔离网络并保留断言。
+	voiceDir := st.AgentDir(agent.Slug)
+	if err := os.MkdirAll(filepath.Join(voiceDir, "entity", "config"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveVoiceConfig(voiceDir, VoiceConfig{Enabled: false}); err != nil {
+		t.Fatalf("save voice config: %v", err)
+	}
 	if _, err := svc.CallGate("tts", map[string]any{"agent": other.Slug, "text": "你好"}); err == nil {
 		t.Fatal("未使用者不该走门模组")
 	}

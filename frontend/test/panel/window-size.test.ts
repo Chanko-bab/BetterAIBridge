@@ -5,7 +5,10 @@ import {
     findWindowPreset,
     fitWindowToScreen,
     formatWindowSize,
+    normalizeWindowedSize,
     pickWorkArea,
+    STANDARD_WINDOW_SIZE,
+    windowedTargetSize,
 } from "../../src/panel/shell/window-size";
 
 const work = (x: number, y: number, width: number, height: number) => ({x, y, width, height});
@@ -24,6 +27,21 @@ describe("窗口尺寸预设", () => {
         expect(findWindowPreset(1180, 780)?.id).toBe("standard");
         expect(findWindowPreset(1200, 800)).toBeUndefined();
         expect(formatWindowSize(960, 620)).toBe("960 × 620");
+    });
+});
+
+describe("窗口化恢复：标准 / 上一次非全屏大小", () => {
+    it("没有有效上次大小时回标准", () => {
+        expect(windowedTargetSize(null)).toEqual(STANDARD_WINDOW_SIZE);
+        expect(windowedTargetSize({width: 100, height: 100})).toEqual(STANDARD_WINDOW_SIZE);
+    });
+
+    it("紧凑/标准/宽屏可作为上次非全屏大小；整屏/最大化历史尺寸被丢弃", () => {
+        expect(normalizeWindowedSize({width: 960, height: 620})).toEqual({width: 960, height: 620});
+        expect(normalizeWindowedSize({width: 1440, height: 900})).toEqual({width: 1440, height: 900});
+        expect(normalizeWindowedSize({width: 1920, height: 1080})).toBeNull();
+        expect(normalizeWindowedSize({width: 1920, height: 1040})).toBeNull();
+        expect(windowedTargetSize({width: 1920, height: 1040})).toEqual(STANDARD_WINDOW_SIZE);
     });
 });
 

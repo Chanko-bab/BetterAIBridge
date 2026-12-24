@@ -344,7 +344,8 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         expect(publisher).toContain("setDisplayFrameSink");
         expect(publisher).toContain("currentView");
         expect(publisher).toContain("let pending: MirrorFrame | null = null");
-        expect(publisher).toContain("if (next) send(next)");
+        expect(publisher).toContain("const deliver = () =>");
+        expect(publisher).toContain("minIntervalMs");
         for (const text of [mirrorWindow, mirrorRender, readSrc("live2d/mirror/mirror-protocol.ts"), publisher]) {
             expect(stripComments(text)).not.toContain("BroadcastChannel");
         }
@@ -413,7 +414,8 @@ describe("O-09 唯一运行时与安全生命周期（源码契约）", () => {
         expect(mirrorWindow).toContain("resizeRectByWheel(wheelRect, deltaPixels, wheelLimits)");
         expect(mirrorWindow).toContain("WailsWindow.SetSize(next.width, next.height)");
         expect(mirrorWindow).toContain("WailsWindow.SetPosition(placed.x, placed.y)");
-        expect(mirrorWindow).toContain("const actual = await WailsWindow.Size()");
+        expect(mirrorWindow).toContain("wheelPendingDelta += deltaPixels");
+        expect(mirrorWindow).toContain("new LatestTaskQueue<WindowPoint>");
         expect(mirrorWindow).toContain("AppService.SaveLive2DWindowRect(Math.round(final.x), Math.round(final.y))");
         expect(mirrorWindow).toContain("window.removeEventListener(\"wheel\", onWheel)");
         expect(mirrorWindow).toContain("WailsWindow.Close()");

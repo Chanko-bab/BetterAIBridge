@@ -13,23 +13,27 @@ import (
 func TestVoiceConfigNormalizeDefaults(t *testing.T) {
 	var cfg VoiceConfig
 	normalizeVoiceConfig(&cfg)
-	if cfg.TTS.Engine != ttsEngineSystem {
-		t.Fatalf("tts engine = %q, want system", cfg.TTS.Engine)
+	if cfg.TTS.Engine != ttsEngineEdge {
+		t.Fatalf("tts engine = %q, want edge", cfg.TTS.Engine)
 	}
 	if cfg.ASR.Engine != asrEngineSystem {
 		t.Fatalf("asr engine = %q, want system", cfg.ASR.Engine)
-	}
-	if cfg.PTTKey != defaultPTTKey {
-		t.Fatalf("ptt = %q, want %q", cfg.PTTKey, defaultPTTKey)
 	}
 	if cfg.TTS.Rate != "+0%" || cfg.ASR.Language != "zh" {
 		t.Fatalf("rate/lang = %q/%q", cfg.TTS.Rate, cfg.ASR.Language)
 	}
 }
 
+func TestLoadVoiceConfigDefaultsEdgeWithoutReadAloud(t *testing.T) {
+	cfg := loadVoiceConfig(t.TempDir())
+	if !cfg.Enabled || cfg.ReadAloud || cfg.TTS.Engine != ttsEngineEdge {
+		t.Fatalf("fresh voice config = enabled:%v readAloud:%v engine:%q, want true/false/edge", cfg.Enabled, cfg.ReadAloud, cfg.TTS.Engine)
+	}
+}
+
 func TestVoiceConfigRoundTripKeepsOpenAI(t *testing.T) {
 	dir := t.TempDir()
-	cfg := VoiceConfig{Enabled: true, ReadAloud: true, PTTKey: "Ctrl+Shift+V"}
+	cfg := VoiceConfig{Enabled: true, ReadAloud: true}
 	cfg.TTS.Engine = ttsEngineOpenAI
 	cfg.TTS.OpenAI.Base = "https://example.com/v1/"
 	cfg.TTS.OpenAI.Key = "sk-secret"
@@ -44,7 +48,7 @@ func TestVoiceConfigRoundTripKeepsOpenAI(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 	got := loadVoiceConfig(dir)
-	if got.PTTKey != "Ctrl+Shift+V" || !got.Level.Enabled || !got.ReadAloud {
+	if !got.Level.Enabled || !got.ReadAloud {
 		t.Fatalf("round trip lost flags: %+v", got)
 	}
 	if got.TTS.OpenAI.Base != "https://example.com/v1" {

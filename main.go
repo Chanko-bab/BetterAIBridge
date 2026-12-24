@@ -1008,6 +1008,11 @@ func runAgent(st *Store, slug string) error {
 		if win == nil {
 			return
 		}
+		// 最大化/全屏时系统尺寸覆盖整屏，不是用户选择的窗口大小；保留上一次
+		// 非全屏尺寸，窗口化与应用重启才能回到标准或用户上次选择。
+		if win.IsMaximised() || win.IsFullscreen() {
+			return
+		}
 		w, h := win.Size()
 		x, y := win.Position()
 		_ = saveWindowState(agentDir, windowState{Width: w, Height: h, X: x, Y: y})

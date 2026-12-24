@@ -2,6 +2,7 @@
 import {Window as WailsWindow} from "@wailsio/runtime";
 import {esc} from "./core";
 import type {AgentView} from "./types";
+import {maximizeWindow, restoreWindowedWindow} from "./window-controls";
 
 // 三个窗口骨架共用的小块：头像、标题栏、窗口按钮绑定。
 // 从 main.ts 原样搬出，行为不变。
@@ -18,7 +19,9 @@ export function avatarMarkup(a: Pick<AgentView, "name" | "avatarData">, classNam
     return `<div class="${className}">${esc(avatarLetter(a.name))}</div>`;
 }
 
-export function titlebarMarkup(title: string, subtitle = "", leftHtml = ""): string {
+export type TitlebarOptions = {windowControls?: boolean};
+
+export function titlebarMarkup(title: string, subtitle = "", leftHtml = "", options: TitlebarOptions = {}): string {
     return `
         <div class="winbar" style="--wails-draggable: drag">
             <div class="winbar-left">${leftHtml}</div>
@@ -27,6 +30,9 @@ export function titlebarMarkup(title: string, subtitle = "", leftHtml = ""): str
                 ${subtitle ? `<span class="winbar-sub">${esc(subtitle)}</span>` : ""}
             </div>
             <div class="winbar-actions" style="--wails-draggable: no-drag">
+                ${options.windowControls ? `
+                <button class="winbtn wide" data-win="windowed" title="窗口化（标准 / 上次非全屏大小）" aria-label="窗口化">窗口化</button>
+                <button class="winbtn wide" data-win="maximize" title="最大化（全屏）" aria-label="最大化">最大化</button>` : ""}
                 <button class="winbtn" data-win="min" title="最小化">–</button>
                 <button class="winbtn close" data-win="close" title="关闭">×</button>
             </div>
@@ -52,6 +58,8 @@ export function bindWindowButtons(): void {
             const action = btn.dataset.win;
             try {
                 if (action === "min") void WailsWindow.Minimise();
+                if (action === "windowed") void restoreWindowedWindow().catch(() => undefined);
+                if (action === "maximize") void maximizeWindow().catch(() => undefined);
                 if (action === "close") void WailsWindow.Close();
             } catch {
                 // Browser preview without the Wails bridge: keep the layout usable.

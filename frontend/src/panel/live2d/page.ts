@@ -217,6 +217,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 onError: (message) => {
                     void AppService.ReportLive2DMirror(live2dSlug(), message).catch(() => undefined);
                 },
+                maxFps: 30,
             });
             mirrorPublisher.attach(live2dStage);
             // 主窗口隐藏/最小化/被完全遮挡时 rAF 会停；独立窗仍开就约 30fps 探测并兜底推进同一个运行时。

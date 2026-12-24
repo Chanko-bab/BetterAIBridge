@@ -24,7 +24,7 @@ function chatPlaceholder(agent: AgentView | null): string {
     return `跟${subject}说点什么…（Enter 发送，Shift+Enter 换行）`;
 }
 
-// window 级监听（PTT、失焦、主动轮询）不会随 DOM 一起消失，切页时由路由统一 abort。
+// window 级监听（失焦、主动轮询等）不会随 DOM 一起消失，切页时由路由统一 abort。
 let pageAbort: AbortController | null = null;
 let pageFiles: ChatFilesController | null = null;
 
@@ -63,7 +63,7 @@ export const renderChatPage = (ctx: PanelCtx): void => {
                     <div class="chat-composer">
                         <div class="chat-actions">
                             <button class="btn ghost" id="chat-file-btn" title="选择本机文件（图片 / 视频 / 文档，可多选）">文件</button>
-                            <button class="btn ghost" id="chat-mic" title="按住说话（默认 Alt）">按住说话</button>
+                            <button class="btn ghost" id="chat-mic" title="按住说话">按住说话</button>
                         </div>
                         <textarea id="chat-input" rows="1" placeholder="${esc(chatPlaceholder(agent))}"></textarea>
                         <button class="btn" id="chat-send">发送</button>
@@ -111,7 +111,6 @@ export const renderChatPage = (ctx: PanelCtx): void => {
     voice.bindReadToggle(document.getElementById("read-toggle") as HTMLInputElement);
     const micBtn = document.getElementById("chat-mic") as HTMLButtonElement | null;
     if (micBtn) voice.bindMicButton(micBtn);
-    voice.bindPtt(abort.signal);
 
     const conversation = createConversation({messages, logEl: log, input, queue: proactiveQueue, attachments: files ?? undefined}, voice);
     conversation.loadHistory();

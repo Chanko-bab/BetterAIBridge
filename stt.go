@@ -179,6 +179,5 @@ func (s *AppService) VoiceLimits() map[string]any {
 		"sampleRate": 16000,
 		"channels":   1,
 		"format":     "wav",
-		"pttKey":     loadVoiceConfig(s.store.AgentDir(s.slug)).PTTKey,
 	}
 }

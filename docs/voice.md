@@ -8,8 +8,7 @@
 {
   "enabled": true,
   "read_aloud": false,
-  "ptt_key": "Alt",
-  "tts": {"engine": "system", "voice": "", "rate": "+0%", "volume": "+0%",
+  "tts": {"engine": "edge", "voice": "", "rate": "+0%", "volume": "+0%",
           "openai": {"base": "", "key": "", "model": "tts-1", "voice": "alloy"},
           "local": {"pack": "", "port": 0}},
   "asr": {"enabled": true, "engine": "system", "language": "zh",
@@ -23,7 +22,7 @@
 - `engine` 取值：TTS `system|edge|openai|local`；ASR `system|openai|local`。
 - `system` = Windows 自带（SAPI 合成 / 系统听写），零下载、离线可用。
 - `openai` = 任意 OpenAI 兼容服务（`/audio/speech`、`/audio/transcriptions`）。
-- `edge` = 微软在线语音，**暂时不可用**：微软已要求 v2 防滥用令牌，Go 侧还没移植，选中会明确报错，不会静默失败。
+- `edge` = 微软在线语音（免费、不用 Key、需要联网）；新智能体默认启用 Edge，且 `read_aloud` 默认 false。
 - `local` = 离线包槽位，**下载器还没做**（`packs.go` 只留了接口），选中会提示「离线包还没下载」。
 - API Key 只进不出：`VoiceConfig()` 只回 `ttsKeySet`/`asrKeySet`，不回明文；保存时留空表示不改。
 
@@ -37,7 +36,7 @@
 
 ## 3. 按住说话
 
-- 触发：按住麦克风按钮，或在窗口内按住 `ptt_key`（默认 `Alt`，可在设置里改）；松开结束。
+- 触发：按住聊天页的「按住说话」按钮；松开结束（不再有 Alt 等键盘触发的按住说话设置）。
 - 录音：`getUserMedia`（单声道、回声消除、降噪）→ 4096 帧 `ScriptProcessor` → 线性重采样到 16 kHz、16-bit 单声道 WAV。
 - 限制：最短 0.5 s、最长 90 s、上传上限 25 MB；太短提示「说话太短」。
 - 结果：文字填进输入框，**不自动发送**；失败只提示原因，不吞录音。

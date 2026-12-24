@@ -70,7 +70,7 @@ describe("菜单栏贴左 / 菜单页向右拉伸", () => {
 
 describe("场景标签在菜单栏上，不在菜单页 / 标题栏左墙", () => {
     it("外栏左侧 .winbar-left 渲染场景内容；不出现“场景”二字标签，也不放进菜单页/侧栏", () => {
-        expect(shellSrc).toContain("titlebarMarkup(\"\", \"\", '<span class=\"winbar-brand\">BetterAIBridge</span>')");
+        expect(shellSrc).toContain("titlebarMarkup(\"\", \"\", '<span class=\"winbar-brand\">BetterAIBridge</span>', {windowControls: true})");
         expect(shellSrc).not.toContain("menu-scene");
         expect(shellSrc).not.toContain(">场景<");
         // 品牌不在菜单栏 aside 内，也不在 <main> 里。

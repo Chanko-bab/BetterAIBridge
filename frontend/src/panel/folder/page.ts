@@ -173,27 +173,20 @@ export function fvBreadcrumb(path: string): FolderCrumb[] {
     return out;
 }
 
-/** 导航状态：当前目录 + 本次会话的返回历史；没有被展开/折叠的子树状态。 */
-export type FolderNav = {path: string; history: string[]};
+/** 导航状态：当前目录；不保存返回历史或展开/折叠子树状态。 */
+export type FolderNav = {path: string};
 
 export function fvNewNav(path = ""): FolderNav {
-    return {path, history: []};
+    return {path};
 }
 
-/** 进入下一级（push）；重复进入同一目录不产生历史。 */
+/** 进入目标目录；重复进入同一目录不变。 */
 export function fvNavEnter(nav: FolderNav, path: string): FolderNav {
     if (path === nav.path) return nav;
-    return {path, history: [...nav.history, nav.path]};
+    return {path};
 }
 
-/** 返回上一处访问的目录（pop）；没有历史则原地不动。 */
-export function fvNavBack(nav: FolderNav): FolderNav {
-    if (nav.history.length === 0) return nav;
-    const prev = nav.history[nav.history.length - 1];
-    return {path: prev, history: nav.history.slice(0, -1)};
-}
-
-/** 上一级：到父目录，并把原目录压入返回历史。 */
+/** 上一级：到父目录。 */
 export function fvNavUp(nav: FolderNav): FolderNav {
     if (nav.path === "") return nav;
     return fvNavEnter(nav, fvParentPath(nav.path));
@@ -381,24 +374,15 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
 
     body.innerHTML = `
         <div class="fv2-shell" id="fv-shell">
-            <aside class="fv2-side" aria-label="文件夹快捷入口">
-                <div class="fv2-side-title">快捷入口</div>
-                <button type="button" class="fv2-nav-item" data-fv-dir="">全部文件</button>
-                ${FOLDER_V2_FIXED_DIRS.map((d) => `<button type="button" class="fv2-nav-item" data-fv-dir="${esc(d)}">${esc(d)}</button>`).join("")}
-                <div class="fv2-side-sep"></div>
-                <button type="button" class="fv2-nav-item fv2-trash-link" id="fv-trash-open">
-                    <span>回收站</span><span class="fv2-trash-badge" id="fv-trash-count">0</span>
-                </button>
-                <p class="fv2-side-tip">点击文件夹进入下一级；返回 / 面包屑在列表上方。删除先进回收站。</p>
-            </aside>
             <section class="fv2-main" aria-label="文件列表区">
                 <div class="fv2-toolbar">
                     <div class="fv2-navbtns">
-                        <button type="button" class="fv2-iconbtn" id="fv-back" title="返回上一处访问的目录">← 返回</button>
+                        <button type="button" class="fv2-iconbtn" id="fv-root" title="回到根目录">⌂ 根目录</button>
                         <button type="button" class="fv2-iconbtn" id="fv-up" title="到上一级目录">↑ 上一级</button>
                     </div>
                     <nav class="fv2-breadcrumb" id="fv-breadcrumb" aria-label="当前位置"></nav>
                     <div class="fv2-tools">
+                        <button type="button" class="fv2-iconbtn" id="fv-trash-open" title="打开回收站">回收站 <span class="fv2-trash-badge" id="fv-trash-count">0</span></button>
                         <div class="fv2-searchbox">
                             <span aria-hidden="true">🔍</span>
                             <input id="fv-search" type="search" placeholder="搜索当前目录（含子文件夹）" autocomplete="off" spellcheck="false" aria-label="搜索文件名"/>
@@ -429,13 +413,13 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
         return el;
     };
     const shell = q<HTMLDivElement>("#fv-shell");
-    const sideEl = q<HTMLElement>(".fv2-side");
     const listEl = q<HTMLDivElement>("#fv-list");
     const emptyEl = q<HTMLDivElement>("#fv-empty");
     const errorEl = q<HTMLDivElement>("#fv-error");
     const breadcrumbEl = q<HTMLElement>("#fv-breadcrumb");
-    const backBtn = q<HTMLButtonElement>("#fv-back");
+    const rootBtn = q<HTMLButtonElement>("#fv-root");
     const upBtn = q<HTMLButtonElement>("#fv-up");
+    const trashBtn = q<HTMLButtonElement>("#fv-trash-open");
     const selectToggle = q<HTMLButtonElement>("#fv-select-toggle");
     const searchInput = q<HTMLInputElement>("#fv-search");
     const countEl = q<HTMLSpanElement>("#fv-count");
@@ -468,11 +452,8 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
             ? `<span class="fv2-crumb is-current" aria-current="page">${esc(c.label)}</span>`
             : `<button type="button" class="fv2-crumb" data-fv-crumb="${esc(c.path)}">${esc(c.label)}</button>`)
             .join(`<span class="fv2-crumb-sep" aria-hidden="true">/</span>`);
-        backBtn.disabled = nav.history.length === 0;
+        rootBtn.disabled = nav.path === "";
         upBtn.disabled = nav.path === "";
-        sideEl.querySelectorAll<HTMLElement>("[data-fv-dir]").forEach((el) => {
-            el.classList.toggle("is-active", (el.dataset.fvDir || "") === nav.path);
-        });
         shell.classList.toggle("is-selecting", selecting);
         selectToggle.classList.toggle("is-on", selecting);
         selectToggle.setAttribute("aria-pressed", selecting ? "true" : "false");
@@ -578,10 +559,10 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
         await load({fallbackOnError: true});
     };
 
-    const goBack = async (): Promise<void> => {
-        if (nav.history.length === 0) return;
+    const goRoot = async (): Promise<void> => {
+        if (nav.path === "") return;
         resetForNav();
-        nav = fvNavBack(nav);
+        nav = fvNewNav("");
         await load({fallbackOnError: true});
     };
 
@@ -771,7 +752,7 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
         const isBlocked = (path: string): boolean => movingFolders.some((it) => path === it.path || path.startsWith(`${it.path}/`));
         const m = showModal(`<div class="fv2-modal-head"><div class="fv2-modal-title">移动到…</div><button type="button" class="fv2-modal-close" data-fv-close aria-label="关闭">×</button></div>
             <div class="fv2-move-nav">
-                <button type="button" class="fv2-iconbtn" data-fv-move-back>← 返回</button>
+                <button type="button" class="fv2-iconbtn" data-fv-move-root>⌂ 根目录</button>
                 <button type="button" class="fv2-iconbtn" data-fv-move-up>↑ 上一级</button>
                 <nav class="fv2-breadcrumb" id="fv-move-crumb" aria-label="目标位置"></nav>
             </div>
@@ -787,7 +768,7 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
         const listBox = m.root.querySelector<HTMLElement>("#fv-move-list")!;
         const crumbBox = m.root.querySelector<HTMLElement>("#fv-move-crumb")!;
         const targetEl = m.root.querySelector<HTMLElement>("#fv-move-target")!;
-        const backEl = m.root.querySelector<HTMLButtonElement>("[data-fv-move-back]")!;
+        const rootEl = m.root.querySelector<HTMLButtonElement>("[data-fv-move-root]")!;
         const upEl = m.root.querySelector<HTMLButtonElement>("[data-fv-move-up]")!;
         const okEl = m.root.querySelector<HTMLButtonElement>("#fv-move-ok")!;
         const paintMove = (): void => {
@@ -795,7 +776,7 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
                 ? `<span class="fv2-crumb is-current" aria-current="page">${esc(c.label)}</span>`
                 : `<button type="button" class="fv2-crumb" data-fv-move-crumb="${esc(c.path)}">${esc(c.label)}</button>`)
                 .join(`<span class="fv2-crumb-sep" aria-hidden="true">/</span>`);
-            backEl.disabled = mnav.history.length === 0;
+            rootEl.disabled = mnav.path === "";
             upEl.disabled = mnav.path === "";
             targetEl.textContent = `目标：${mnav.path || "全部文件（根目录）"}`;
             listBox.innerHTML = mloading
@@ -840,9 +821,9 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
                 void loadMoveDir();
             }
         });
-        backEl.addEventListener("click", () => {
-            if (mnav.history.length === 0) return;
-            mnav = fvNavBack(mnav);
+        rootEl.addEventListener("click", () => {
+            if (mnav.path === "") return;
+            mnav = fvNewNav("");
             void loadMoveDir();
         });
         upEl.addEventListener("click", () => {
@@ -1033,8 +1014,9 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
     // ---- 事件 ----
     pageActions.querySelector<HTMLButtonElement>("#fv-upload")?.addEventListener("click", () => void onUpload());
     pageActions.querySelector<HTMLButtonElement>("#fv-new-folder")?.addEventListener("click", () => openNewFolder());
-    backBtn.addEventListener("click", () => void goBack());
+    rootBtn.addEventListener("click", () => void goRoot());
     upBtn.addEventListener("click", () => void goUp());
+    trashBtn.addEventListener("click", () => openTrash());
     selectToggle.addEventListener("click", () => {
         selecting = !selecting;
         if (!selecting) selected = new Set();
@@ -1044,16 +1026,6 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
         const t = ev.target as HTMLElement | null;
         const crumb = t?.closest<HTMLElement>("[data-fv-crumb]");
         if (crumb) void navigateTo(crumb.dataset.fvCrumb || "");
-    });
-    sideEl.addEventListener("click", (ev) => {
-        const t = ev.target as HTMLElement | null;
-        if (!t) return;
-        if (t.closest("#fv-trash-open")) {
-            openTrash();
-            return;
-        }
-        const dir = t.closest<HTMLElement>("[data-fv-dir]");
-        if (dir) void navigateTo(dir.dataset.fvDir || "");
     });
     searchInput.addEventListener("input", () => {
         query = searchInput.value;

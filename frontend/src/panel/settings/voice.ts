@@ -1,12 +1,12 @@
 // #控制面板 · #设置
-// 设置 · 语音区：字段布局 + 读取/保存。edge 字段见 voice-edge.ts，试听/离线包/PTT 见 voice-tools.ts。
+// 设置 · 语音区：字段布局 + 读取/保存。edge 字段见 voice-edge.ts，试听/离线包见 voice-tools.ts。
 import {AppService} from "../../../bindings/betteraibridge";
 import {fmtBytes, toast} from "../shell/core";
-import {bindPttCapture, bindVoicePack, bindVoiceTest} from "./voice-tools";
+import {bindVoicePack, bindVoiceTest} from "./voice-tools";
 import {renderTTSFields} from "./voice-edge";
 
 export type VoiceCfgView = {
-    enabled: boolean; readAloud: boolean; pttKey?: string;
+    enabled: boolean; readAloud: boolean;
     tts: {engine: string; voice?: string; rate?: string; openai?: {base?: string; model?: string; voice?: string}};
     asr: {enabled: boolean; engine: string; language?: string; openai?: {base?: string; model?: string}};
     level: {enabled: boolean};
@@ -43,9 +43,6 @@ export const voiceSection = (): string => `
             </label>
             <label>识别语言
                 <input id="voice-asr-lang" class="field-input" placeholder="zh"/>
-            </label>
-            <label>按住说话的键
-                <input id="voice-ptt" class="field-input" readonly placeholder="点一下，再按组合键"/>
             </label>
         </div>
         <details class="voice-openai">
@@ -92,12 +89,11 @@ const loadVoice = async (): Promise<void> => {
         (voiceInput("voice-enabled")!).checked = !!v.enabled;
         (voiceInput("voice-read")!).checked = !!v.readAloud;
         (voiceInput("voice-level")!).checked = !!(v.level && v.level.enabled);
-        const ttsEngine = v.tts?.engine || "system";
+        const ttsEngine = v.tts?.engine || "edge";
         if (voiceSelect("voice-tts-engine")) voiceSelect("voice-tts-engine")!.value = ttsEngine;
         if (voiceSelect("voice-asr-engine")) voiceSelect("voice-asr-engine")!.value = v.asr?.engine || "system";
         renderTTSFields(ttsEngine, v.tts?.voice || "", v.tts?.rate || "+0%");
         (voiceInput("voice-asr-lang")!).value = v.asr?.language || "zh";
-        (voiceInput("voice-ptt")!).value = v.pttKey || "Alt";
         (voiceInput("voice-tts-base")!).value = v.tts?.openai?.base || "";
         (voiceInput("voice-tts-model")!).value = v.tts?.openai?.model || "";
         (voiceInput("voice-tts-o-voice")!).value = v.tts?.openai?.voice || "";
@@ -133,10 +129,9 @@ export const bindVoice = (): void => {
         const payload = {
             enabled: (voiceInput("voice-enabled")!).checked,
             readAloud: (voiceInput("voice-read")!).checked,
-            pttKey: value("voice-ptt") || "Alt",
             level: {enabled: (voiceInput("voice-level")!).checked},
             tts: {
-                engine: voiceSelect("voice-tts-engine")?.value || "system",
+                engine: voiceSelect("voice-tts-engine")?.value || "edge",
                 voice: value("voice-tts-voice"),
                 rate: value("voice-tts-rate") || "+0%",
                 openai: {
@@ -168,7 +163,6 @@ export const bindVoice = (): void => {
             toast(String(err));
         }
     });
-    bindPttCapture();
     bindVoiceTest();
     bindVoicePack(loadVoice);
     void loadVoice();

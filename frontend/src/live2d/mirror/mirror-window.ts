@@ -19,6 +19,7 @@ import {parseMirrorFrame, type MirrorFrame} from "./mirror-protocol";
 import {readViewSettings} from "../view/view-settings";
 import {stageBackdropStyle} from "../view/stage-background";
 import {dragWindowPosition, isAltDragStart, type WorkAreaRect, type WindowPoint} from "./window-drag";
+import {LatestTaskQueue} from "./latest-queue";
 import {
     isAltWheelResize,
     normalizeWheelDelta,
@@ -243,6 +244,10 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
     let drag: DragState | null = null;
     let pending: {pointerX: number; pointerY: number} | null = null;
     let lastPos: WindowPoint | null = null;
+    const dragQueue = new LatestTaskQueue<WindowPoint>(
+        (p) => WailsWindow.SetPosition(p.x, p.y),
+        (err) => console.debug("[live2d][mirror-drag]", err),
+    );
     const endDrag = async () => {
         pending = null;
         if (!drag) return;
@@ -252,6 +257,7 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
         lastPos = null;
         if (pos) {
             try {
+                await dragQueue.flush();
                 await AppService.SaveLive2DWindowRect(Math.round(pos.x), Math.round(pos.y));
             } catch {
                 // 存不下只影响下次位置，不挡当前拖动
@@ -306,7 +312,7 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
         );
         if (lastPos && next.x === lastPos.x && next.y === lastPos.y) return;
         lastPos = next;
-        void WailsWindow.SetPosition(next.x, next.y).catch(() => undefined);
+        dragQueue.push(next);
     });
     window.addEventListener("pointerup", () => void endDrag());
     window.addEventListener("pointercancel", () => void endDrag());
@@ -330,13 +336,20 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
     let wheelAnchor: {x: number; y: number} | null = null;
     let wheelEndTimer = 0;
     let wheelGeneration = 0;
-    let wheelQueue: Promise<void> = Promise.resolve();
+    let wheelPendingDelta = 0;
+    let wheelBusy = false;
+    const waitWheelIdle = async (): Promise<void> => {
+        while (wheelBusy || wheelPendingDelta !== 0) {
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
+        }
+    };
     const finishWheelResize = () => {
         const generation = wheelGeneration;
         wheelEndTimer = window.setTimeout(() => {
             if (generation !== wheelGeneration) return;
             wheelEndTimer = 0;
-            wheelQueue = wheelQueue.then(async () => {
+            void (async () => {
+                await waitWheelIdle();
                 // 定时器期间又来了新的滚轮：批次尚未结束，不保存/清状态，让新批次续算。
                 if (generation !== wheelGeneration) return;
                 const final = wheelRect;
@@ -350,7 +363,7 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
                     wheelRect = null;
                     wheelAnchor = null;
                 }
-            }).catch(() => undefined);
+            })();
         }, 320);
     };
     const applyWheelResize = async (deltaPixels: number) => {
@@ -367,31 +380,35 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
             }
             const next = resizeRectByWheel(wheelRect, deltaPixels, wheelLimits);
             if (next.width === wheelRect.width && next.height === wheelRect.height) return;
-            // 先改尺寸再居中落位；串行队列保证连续滚轮/多刻度按顺序应用、不竞态读旧尺寸。
+            // 先改尺寸再居中落位；合并后的 delta 已包含同批滚轮，不再逐刻度排队读尺寸。
             await WailsWindow.SetSize(next.width, next.height);
-            // 以系统实际应用后的尺寸为准：高 DPI/系统最大跟踪尺寸可能把请求值取整或夹住，
-            // 此时按旧中心 + 实际宽高重算位置，保证边界/异常 DPI 下中心锚点也不漂。
-            let aw = next.width;
-            let ah = next.height;
-            try {
-                const actual = await WailsWindow.Size();
-                aw = Math.max(1, Math.round(Number(actual?.width) || next.width));
-                ah = Math.max(1, Math.round(Number(actual?.height) || next.height));
-            } catch {
-                // 读不到实际尺寸就按请求值居中，不影响主流程
-            }
             const anchor = wheelAnchor ?? {x: wheelRect.x + wheelRect.width / 2, y: wheelRect.y + wheelRect.height / 2};
             const placed = {
-                width: aw,
-                height: ah,
-                x: Math.round(anchor.x - aw / 2),
-                y: Math.round(anchor.y - ah / 2),
+                width: next.width,
+                height: next.height,
+                x: Math.round(anchor.x - next.width / 2),
+                y: Math.round(anchor.y - next.height / 2),
             };
             await WailsWindow.SetPosition(placed.x, placed.y);
             wheelRect = placed;
         } catch {
             // Wails 窗口已关/不可用时停止本刻度；不打断页面其余功能
         }
+    };
+    const scheduleWheel = (): void => {
+        if (wheelBusy) return;
+        wheelBusy = true;
+        void (async () => {
+            try {
+                while (wheelPendingDelta !== 0) {
+                    const delta = wheelPendingDelta;
+                    wheelPendingDelta = 0;
+                    await applyWheelResize(delta);
+                }
+            } finally {
+                wheelBusy = false;
+            }
+        })();
     };
     const onWheel = (ev: WheelEvent) => {
         if (!isAltWheelResize(ev)) return; // 普通滚轮绝不缩放窗口
@@ -400,7 +417,8 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
         if (!deltaPixels) return;
         window.clearTimeout(wheelEndTimer);
         wheelGeneration += 1;
-        wheelQueue = wheelQueue.then(() => applyWheelResize(deltaPixels)).catch(() => undefined);
+        wheelPendingDelta += deltaPixels;
+        scheduleWheel();
         finishWheelResize();
     };
     window.addEventListener("wheel", onWheel, {passive: false});

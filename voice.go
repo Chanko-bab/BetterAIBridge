@@ -5,7 +5,6 @@ package main
 // 一个智能体一份 <agent>/entity/config/voice.json：
 //   - tts.engine：system（Windows 自带）/ edge（在线，免费）/ openai（兼容 /audio/speech）/ local（离线包）
 //   - asr.engine：system（Windows 自带）/ openai（兼容 /audio/transcriptions）/ local（离线包，未做）
-//   - ptt_key：按住说话的键，空 = Alt；只在控制面板聚焦时生效
 //
 // 这里只做「配置 + 判定」，真正的合成/转写在 tts.go、stt.go。
 
@@ -28,8 +27,6 @@ const (
 	asrEngineSystem = "system"
 	asrEngineOpenAI = "openai"
 	asrEngineLocal  = "local"
-
-	defaultPTTKey = "Alt"
 )
 
 type OpenAIVoice struct {
@@ -69,7 +66,6 @@ type LevelSettings struct {
 type VoiceConfig struct {
 	Enabled   bool          `json:"enabled"`
 	ReadAloud bool          `json:"read_aloud"`
-	PTTKey    string        `json:"ptt_key,omitempty"`
 	TTS       TTSSettings   `json:"tts"`
 	ASR       ASRSettings   `json:"asr"`
 	Level     LevelSettings `json:"level"`
@@ -81,15 +77,11 @@ func voiceConfigPath(agentDir string) string {
 }
 
 func normalizeVoiceConfig(cfg *VoiceConfig) {
-	cfg.PTTKey = strings.TrimSpace(cfg.PTTKey)
-	if cfg.PTTKey == "" {
-		cfg.PTTKey = defaultPTTKey
-	}
 	cfg.TTS.Engine = strings.ToLower(strings.TrimSpace(cfg.TTS.Engine))
 	switch cfg.TTS.Engine {
 	case ttsEngineSystem, ttsEngineEdge, ttsEngineOpenAI, ttsEngineLocal:
 	default:
-		cfg.TTS.Engine = ttsEngineSystem
+		cfg.TTS.Engine = ttsEngineEdge
 	}
 	if cfg.TTS.Rate == "" {
 		cfg.TTS.Rate = "+0%"
@@ -110,12 +102,26 @@ func normalizeVoiceConfig(cfg *VoiceConfig) {
 	cfg.ASR.OpenAI.Base = strings.TrimRight(strings.TrimSpace(cfg.ASR.OpenAI.Base), "/")
 }
 
-// loadVoiceConfig 容忍坏文件：读不出来就当默认（全关、系统引擎）。
+// defaultVoiceConfig 是新智能体/没有配置时的默认：启用语音、Edge 朗读引擎、
+// 不默认朗读。用户保存过设置后以 voice.json 为准。
+func defaultVoiceConfig() VoiceConfig {
+	return VoiceConfig{
+		Enabled:   true,
+		ReadAloud: false,
+		TTS:       TTSSettings{Engine: ttsEngineEdge, Rate: "+0%", Volume: "+0%"},
+		ASR:       ASRSettings{Engine: asrEngineSystem, Language: "zh"},
+	}
+}
+
+// loadVoiceConfig 容忍坏文件：读不出来就用默认（启用、Edge 引擎、不朗读）。
 func loadVoiceConfig(agentDir string) VoiceConfig {
-	var cfg VoiceConfig
+	cfg := defaultVoiceConfig()
 	b, err := os.ReadFile(voiceConfigPath(agentDir))
 	if err == nil {
-		_ = json.Unmarshal(b, &cfg)
+		var saved VoiceConfig
+		if json.Unmarshal(b, &saved) == nil {
+			cfg = saved
+		}
 	}
 	normalizeVoiceConfig(&cfg)
 	return cfg
@@ -190,7 +196,6 @@ func voiceView(cfg VoiceConfig, agentVoice string) map[string]any {
 	return map[string]any{
 		"enabled":    cfg.Enabled,
 		"readAloud":  cfg.ReadAloud,
-		"pttKey":     cfg.PTTKey,
 		"tts":        cfg.TTS,
 		"asr":        cfg.ASR,
 		"level":      cfg.Level,
@@ -226,9 +231,6 @@ func (s *AppService) SaveVoiceConfig(payload map[string]any) (map[string]any, er
 	}
 	if v, ok := payload["readAloud"].(bool); ok {
 		cfg.ReadAloud = v
-	}
-	if v, ok := payload["pttKey"].(string); ok {
-		cfg.PTTKey = v
 	}
 	if m, ok := payload["tts"].(map[string]any); ok {
 		if v, ok := m["engine"].(string); ok {

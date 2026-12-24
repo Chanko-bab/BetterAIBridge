@@ -22,6 +22,30 @@ export const WINDOW_PRESETS: readonly WindowPreset[] = [
     {id: "fullscreen", label: "全屏", width: 1920, height: 1080},
 ];
 
+/** 窗口化恢复：默认标准；无有效上次大小也回标准。 */
+export const STANDARD_WINDOW_SIZE: WindowSize = {width: 1180, height: 780};
+export const LAST_WINDOWED_KEY = "bab.window.last-windowed";
+
+/** 只接受合理、非全屏尺寸的“上次窗口化大小”；旧缓存/坏值一律丢弃。 */
+export function normalizeWindowedSize(raw: unknown): WindowSize | null {
+    if (!raw || typeof raw !== "object") return null;
+    const o = raw as {width?: unknown; height?: unknown};
+    const width = Number(o.width);
+    const height = Number(o.height);
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
+    const w = Math.round(width);
+    const h = Math.round(height);
+    if (w < MIN_WINDOW_SIZE.width || h < MIN_WINDOW_SIZE.height) return null;
+    // 历史行为可能把最大化后的尺寸存进来；它不是窗口化大小。
+    if (w >= 1850 && h >= 1000) return null;
+    return {width: w, height: h};
+}
+
+export function windowedTargetSize(last: WindowSize | null): WindowSize {
+    const normalized = normalizeWindowedSize(last);
+    return normalized ?? {...STANDARD_WINDOW_SIZE};
+}
+
 export function formatWindowSize(width: number, height: number): string {
     return `${Math.round(width)} × ${Math.round(height)}`;
 }

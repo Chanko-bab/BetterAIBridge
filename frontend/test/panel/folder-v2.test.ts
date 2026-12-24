@@ -19,7 +19,6 @@ import {
     fvList,
     fvMove,
     fvMoveRowsHtml,
-    fvNavBack,
     fvNavEnter,
     fvNavUp,
     fvNewNav,
@@ -76,34 +75,25 @@ describe("文件夹 v2 · 路径与面包屑", () => {
 });
 
 describe("文件夹 v2 · 点击进入下一级（不做展开）", () => {
-    it("进入=push，返回=pop，上一级=到父目录并记录返回历史", () => {
+    it("进入目标目录，上一级=到父目录；根目录由单独的根目录按钮回到空路径", () => {
         let nav = fvNewNav("");
         nav = fvNavEnter(nav, "文件夹1");
         expect(nav.path).toBe("文件夹1");
-        expect(nav.history).toEqual([""]);
         nav = fvNavEnter(nav, "文件夹1"); // 同一目录不重复压栈
-        expect(nav.history).toEqual([""]);
+        expect(nav.path).toBe("文件夹1");
         nav = fvNavEnter(nav, "文件夹1/子级");
-        expect(nav.history).toEqual(["", "文件夹1"]);
-
-        const backed = fvNavBack(nav);
-        expect(backed.path).toBe("文件夹1");
-        expect(backed.history).toEqual([""]);
-        expect(fvNavBack(backed).path).toBe("");
-        expect(fvNavBack(fvNewNav("")).path).toBe(""); // 没有历史就原地不动
+        expect(nav.path).toBe("文件夹1/子级");
 
         const up = fvNavUp(fvNewNav("文档/2026"));
         expect(up.path).toBe("文档");
-        expect(up.history).toEqual(["文档/2026"]);
         const rootUp = fvNavUp(fvNewNav(""));
         expect(rootUp.path).toBe("");
-        expect(rootUp.history).toEqual([]);
     });
 
-    it("导航状态只有 path/history，没有可展开子树的状态", () => {
+    it("导航状态只有 path，没有返回历史或可展开子树状态", () => {
         const nav = fvNewNav("");
-        expect(Object.keys(nav).sort()).toEqual(["history", "path"]);
-        expect(Object.keys(fvNavEnter(nav, "文件夹1")).sort()).toEqual(["history", "path"]);
+        expect(Object.keys(nav)).toEqual(["path"]);
+        expect(Object.keys(fvNavEnter(nav, "文件夹1"))).toEqual(["path"]);
     });
 
     it("行的点击语义：文件夹=进入，文件=预览", () => {

@@ -8,6 +8,7 @@ import type {Live2DStageHandle} from "../../live2d-stage";
 import {avatarMarkup, bindWindowButtons, paintBrand as paintBrandText, titlebarMarkup} from "./chrome";
 import {esc} from "./core";
 import {installWindowScale} from "./window-scale";
+import {installWindowedSizeMemory} from "./window-controls";
 import type {AgentView, ChatMessage, NavTarget, PageKey, RuntimeInfo} from "./types";
 
 // 控制面板外壳：标题栏、侧栏、主区域骨架 + 主题/字号/背景。
@@ -146,7 +147,7 @@ export function buildShell(input: ShellInput): PanelCtx {
 
     app.innerHTML = `
         <div class="panel-shell">
-            ${titlebarMarkup("", "", '<span class="winbar-brand">BetterAIBridge</span>')}
+            ${titlebarMarkup("", "", '<span class="winbar-brand">BetterAIBridge</span>', {windowControls: true})}
             <div class="panel-body">
                 <aside class="panel-side menu-bar">
                     <div class="menu-upper">
@@ -180,6 +181,7 @@ export function buildShell(input: ShellInput): PanelCtx {
         </div>
     `;
     bindWindowButtons();
+    installWindowedSizeMemory();
 
     // 品牌串读场景：BAB 显示产品名，自定义场景显示场景名（窗口标题由 Go 侧同步）。
     const brand = document.querySelector<HTMLElement>(".winbar-brand");

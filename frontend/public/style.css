@@ -1326,7 +1326,6 @@ body[data-theme="dark"] .ax-row { border-color: rgba(255, 255, 255, .08); }
 .voice-openai { margin: 6px 0 10px; }
 .voice-openai summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 4px 0; }
 .voice-openai .voice-grid { margin-top: 8px; }
-#voice-ptt.capturing { border-color: #6f8fd6; box-shadow: 0 0 0 3px rgba(111,143,214,.18); }
 .voice-wave { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; margin-left: 6px; }
 .voice-wave[hidden] { display: none; }
 .voice-wave i { display: block; width: 2px; height: 2px; border-radius: 1px; background: #6f8fd6; transition: height .08s linear; }
@@ -3305,10 +3304,10 @@ html.panel-window .chat-stage.nanny-collapsed {
     grid-template-columns: minmax(0, 1fr) 31px;
 }
 
-/* ---- 顶栏：保持目标图的薄顶栏，不随页面内容放大 ---- */
+/* ---- 顶栏：比旧目标图抬高约 1.15 倍，容纳窗口化/最大化按钮 ---- */
 html.panel-window .winbar {
-    height: 25px;
-    flex: 0 0 25px;
+    height: 29px;
+    flex: 0 0 29px;
     padding: 0 8px 0 12px;
     gap: 8px;
 }
@@ -3321,7 +3320,8 @@ html.panel-window .panel-shell > .winbar .winbar-left {
     overflow: visible;
 }
 html.panel-window .winbar-brand { font-size: 10px; }
-html.panel-window .winbtn { width: 22px; height: 18px; font-size: 10px; border-radius: 5px; }
+html.panel-window .winbtn { width: 22px; height: 20px; font-size: 10px; border-radius: 5px; }
+html.panel-window .winbtn.wide { width: auto; min-width: 38px; padding: 0 6px; font-size: 9px; white-space: nowrap; }
 html.panel-window .winlink { font-size: 8px; }
 
 /* ---- 菜单栏：物理宽 196；头像约 106、菜单约 14~15px，对齐目标图 ---- */

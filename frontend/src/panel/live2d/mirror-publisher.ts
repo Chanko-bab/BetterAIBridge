@@ -7,6 +7,7 @@
  * 不再用 BroadcastChannel：真实 Wails 两个 WebView2 之间收不到。
  * 一次只允许一帧在途；忙时不再把新帧直接丢掉，而是只保留最新一帧，前一帧一回来立刻续发。
  * 这样既不会无限排队/堆积，也不会在主进程 RPC 稍慢时漏掉动作最后一拍或定格在旧姿态。
+ * maxFps 给独立窗限帧（主窗仍按自己的节奏渲染）；30fps 只影响镜像帧发送频率。
  * 独立窗不在时完全不挂 sink（零额外开销）。
  */
 import type {MirrorFrame} from "../../live2d/mirror/mirror-protocol";
@@ -34,6 +35,8 @@ export type MirrorPublisherOptions = {
     publishFrame: (payload: string) => Promise<unknown> | unknown;
     /** 发送失败（只记录/上报，不打断主页面）。 */
     onError?: (message: string) => void;
+    /** 独立窗镜像帧上限；不传/<=0 表示不限（旧测试与调试用）。 */
+    maxFps?: number;
 };
 
 export function createMirrorPublisher(opts: MirrorPublisherOptions): MirrorPublisher {
@@ -42,9 +45,21 @@ export function createMirrorPublisher(opts: MirrorPublisherOptions): MirrorPubli
     let dropped = 0;
     let inFlight = false;
     let pending: MirrorFrame | null = null;
+    let lastSentAt = -Infinity;
+    let throttleTimer: ReturnType<typeof setTimeout> | null = null;
+    const maxFps = Number(opts.maxFps || 0);
+    const minIntervalMs = maxFps > 0 ? 1000 / maxFps : 0;
+
+    const clearThrottle = () => {
+        if (throttleTimer !== null) {
+            clearTimeout(throttleTimer);
+            throttleTimer = null;
+        }
+    };
 
     const send = (frame: MirrorFrame) => {
         inFlight = true;
+        lastSentAt = Date.now();
         let sent: Promise<unknown>;
         try {
             sent = Promise.resolve(opts.publishFrame(JSON.stringify(frame)));
@@ -55,10 +70,25 @@ export function createMirrorPublisher(opts: MirrorPublisherOptions): MirrorPubli
             opts.onError?.(`镜像帧发送失败：${String(err)}`);
         }).finally(() => {
             inFlight = false;
-            const next = pending;
-            pending = null;
-            if (next) send(next);
+            deliver();
         });
+    };
+
+    const deliver = () => {
+        if (inFlight || !pending) return;
+        const wait = minIntervalMs > 0 ? minIntervalMs - (Date.now() - lastSentAt) : 0;
+        if (wait > 0) {
+            if (throttleTimer === null) {
+                throttleTimer = setTimeout(() => {
+                    throttleTimer = null;
+                    deliver();
+                }, Math.ceil(wait));
+            }
+            return;
+        }
+        const next = pending;
+        pending = null;
+        send(next);
     };
 
     const publish = (params: number[]) => {
@@ -77,13 +107,15 @@ export function createMirrorPublisher(opts: MirrorPublisherOptions): MirrorPubli
             view: {scale: view.scale, offsetX: view.offsetX, offsetY: view.offsetY},
             capture,
         };
-        if (inFlight) {
+        if (inFlight || pending) {
             // 仅保留最新完整快照；上一份尚未发出的中间帧被覆盖计数。
             if (pending) dropped += 1;
             pending = frame;
+            deliver();
             return;
         }
-        send(frame);
+        pending = frame;
+        deliver();
     };
 
     return {
@@ -91,17 +123,20 @@ export function createMirrorPublisher(opts: MirrorPublisherOptions): MirrorPubli
             if (source === next) return;
             if (source) source.setDisplayFrameSink(null);
             pending = null;
+            clearThrottle();
             source = next;
             next.setDisplayFrameSink(publish);
         },
         detach() {
             if (source) source.setDisplayFrameSink(null);
             pending = null;
+            clearThrottle();
             source = null;
         },
         dispose() {
             if (source) source.setDisplayFrameSink(null);
             pending = null;
+            clearThrottle();
             source = null;
         },
         get active() {

@@ -1,14 +1,13 @@
 // #控制面板 · #聊天
-// 聊天页的语音：朗读开关、合成取音、录音 → 转写、按住说话键。
+// 聊天页的语音：朗读开关、合成取音、录音 → 转写、按住说话按钮。
 // 只负责"声音进出"，不碰消息流；消息流在 conversation.ts。
 
 import {AppService} from "../../../bindings/betteraibridge";
 import {toast} from "../shell/core";
-import {comboMatches} from "../shell/keys";
 import {VOICE_BARS, clearSpeechFailed, isSpeechFailed, markSpeechFailed, paintVoiceWave, playVoiceBase64, setSpeechExpected, showVoiceWave, stopVoicePlayback} from "../shared/voice";
 
 export type VoiceCfg = {
-    enabled: boolean; readAloud: boolean; pttKey?: string;
+    enabled: boolean; readAloud: boolean;
     level: {enabled: boolean};
     tts: {engine: string; voice?: string; rate?: string};
     asr: {engine: string; engineNote?: string; language?: string};
@@ -34,7 +33,6 @@ export type ChatVoice = {
     stopRecorder: (transcribe: boolean) => Promise<void>;
     stopRecording: () => void;
     bindMicButton: (el: HTMLButtonElement) => void;
-    bindPtt: (signal?: AbortSignal) => void;
     stopPlayback: () => void;
 };
 
@@ -42,7 +40,6 @@ export type ChatVoice = {
 export const createChatVoice = (getInput: () => HTMLTextAreaElement | null): ChatVoice => {
     let voiceCfg: VoiceCfg | null = null;
     let recorder: Recorder | null = null;
-    let pttDown = false;
 
     const showWave = (on: boolean) => showVoiceWave(on && (voiceCfg?.level?.enabled ?? true));
 
@@ -200,7 +197,7 @@ export const createChatVoice = (getInput: () => HTMLTextAreaElement | null): Cha
         });
     };
 
-    // 按住说话：按住麦克风按钮，或按住配置的键（默认 Alt）。
+    // 按住说话：按住麦克风按钮。
     const bindMicButton = (el: HTMLButtonElement): void => {
         el.addEventListener("pointerdown", (ev) => {
             ev.preventDefault();
@@ -216,25 +213,6 @@ export const createChatVoice = (getInput: () => HTMLTextAreaElement | null): Cha
         el.addEventListener("pointerleave", () => { if (recorder) stopMic(); });
     };
 
-    const pttKey = () => (voiceCfg?.pttKey || "Alt");
-    const bindPtt = (signal?: AbortSignal): void => {
-        window.addEventListener("keydown", (ev) => {
-            const target = ev.target as HTMLElement | null;
-            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-            if (pttDown || ev.repeat) return;
-            if (!comboMatches(ev, pttKey())) return;
-            ev.preventDefault();
-            pttDown = true;
-            void startRecorder();
-        }, {signal});
-        window.addEventListener("keyup", (ev) => {
-            if (!pttDown) return;
-            if (!comboMatches(ev, pttKey())) return;
-            pttDown = false;
-            void stopRecorder(true);
-        }, {signal});
-    };
-
     return {
         cfg: () => voiceCfg,
         load,
@@ -244,7 +222,6 @@ export const createChatVoice = (getInput: () => HTMLTextAreaElement | null): Cha
         stopRecorder,
         stopRecording: () => { void stopRecorder(false); },
         bindMicButton,
-        bindPtt,
         stopPlayback: stopVoicePlayback,
     };
 };
