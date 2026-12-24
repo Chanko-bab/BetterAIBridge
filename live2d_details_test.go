@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func writeDetailFixture(t *testing.T, root, name, body string) {
@@ -206,5 +208,125 @@ func TestLive2DDetailsStateIgnoresOtherModelHash(t *testing.T) {
 	d := svc.Live2DDetails("t")
 	if d.State["key1"] != "off" {
 		t.Fatalf("换模型后旧状态仍生效: %v", d.State)
+	}
+}
+
+func TestResolveLive2DDetailSelectionByLabels(t *testing.T) {
+	root := newDetailFixture(t)
+	d := (&AppService{store: &Store{Root: root}}).Live2DDetails("t")
+	cases := []struct {
+		detail, state, sw, opt string
+	}{
+		{"黑脸", "开", "key1", "on"},
+		{"黑脸", "关", "key1", "off"},
+		{"黑脸", "黑脸", "key1", "on"},
+		{"大小变", "体型1", "choice_cloth2", "opt1"},
+		{"大小变", "关", "choice_cloth2", "default"},
+		{"细节选择", "圈圈眼", "choice_key3", "opt1"},
+	}
+	for _, c := range cases {
+		sw, opt, err := resolveLive2DDetailSelection(d.Switches, c.detail, c.state)
+		if err != nil {
+			t.Fatalf("%s/%s: %v", c.detail, c.state, err)
+		}
+		if sw.ID != c.sw || opt.ID != c.opt {
+			t.Fatalf("%s/%s = %s/%s, want %s/%s", c.detail, c.state, sw.ID, opt.ID, c.sw, c.opt)
+		}
+	}
+	for _, bad := range [][2]string{{"key1", "开"}, {"黑脸", "圈圈眼"}, {"细节选择", "开"}, {"不存在", "开"}} {
+		if _, _, err := resolveLive2DDetailSelection(d.Switches, bad[0], bad[1]); err == nil {
+			t.Fatalf("%v 应拒绝", bad)
+		}
+	}
+	// 工具定义不能泄露原始参数 id / 内部选项 id。
+	raw, _ := json.Marshal(bodyDetailToolDefinition(d.Switches))
+	tool := string(raw)
+	for _, banned := range []string{"key1", "Clothes1", "choice_key3", `"on"`, `"off"`} {
+		if strings.Contains(tool, banned) {
+			t.Fatalf("工具定义泄露内部 id %q: %s", banned, tool)
+		}
+	}
+	for _, want := range []string{"黑脸", "开", "关", "细节选择", "圈圈眼", "体型1"} {
+		if !strings.Contains(tool, want) {
+			t.Fatalf("工具定义缺 %q: %s", want, tool)
+		}
+	}
+}
+
+func copyDetailFixtureForKernel(t *testing.T, srcRoot, dstRoot, slug string) {
+	t.Helper()
+	src := filepath.Join(srcRoot, "live2d", "t")
+	dst := filepath.Join(dstRoot, "live2d", slug)
+	err := filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestActiveBodyDetailToolAndPrompt(t *testing.T) {
+	k := directorTestKernel(t)
+	writeDetailFixture(t, k.store.Root, "agents.json", "["+`{"slug":"`+k.slug+`","name":"测试"}`+"]")
+	copyDetailFixtureForKernel(t, newDetailFixture(t), k.store.Root, k.slug)
+	if err := k.SetBodyMode(BodyModeActive); err != nil {
+		t.Fatal(err)
+	}
+	prompt := k.BodyConditionPrompt()
+	for _, want := range []string{"## 细节开关", "当前细节全部为默认", "body_detail"} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("主动机条件提示缺 %q:\n%s", want, prompt)
+		}
+	}
+	for _, banned := range []string{"key1", "Clothes1", "大钢盆", "黑脸（"} {
+		if strings.Contains(prompt, banned) {
+			t.Fatalf("主动机条件提示不应出现 %q（详情表在工具描述里）:\n%s", banned, prompt)
+		}
+	}
+	tools := k.agentToolDefsForTurn(time.Now(), agentTurnContext{})
+	foundTool := false
+	for _, tool := range tools {
+		fn, _ := tool["function"].(map[string]any)
+		if fn["name"] != toolNameBodyDetail {
+			continue
+		}
+		foundTool = true
+		raw, _ := json.Marshal(tool)
+		if strings.Contains(string(raw), "key1") || strings.Contains(string(raw), "Clothes1") {
+			t.Fatalf("body_detail 泄露原始参数: %s", raw)
+		}
+		if !strings.Contains(string(raw), "黑脸") || !strings.Contains(string(raw), "圈圈眼") {
+			t.Fatalf("body_detail 缺作者标签: %s", raw)
+		}
+	}
+	if !foundTool {
+		t.Fatalf("主动机缺 body_detail 工具")
+	}
+	var emitted []BodyCommand
+	k.SetBodyEmitter(func(cmd BodyCommand) { emitted = append(emitted, cmd) })
+	call := chatFunctionCall{Name: toolNameBodyDetail, Arguments: `{"detail":"黑脸","state":"开"}`}
+	if err := k.runBodyDetailTool(call, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if len(emitted) != 1 || emitted[0].Kind != "detail" || emitted[0].ID != "key1" || emitted[0].Value != "on" {
+		t.Fatalf("detail command=%+v", emitted)
+	}
+	if err := k.runBodyDetailTool(chatFunctionCall{Name: toolNameBodyDetail, Arguments: `{"detail":"key1","state":"开"}`}, time.Now()); err == nil {
+		t.Fatal("原始参数名不应被工具接受")
 	}
 }

@@ -18,6 +18,8 @@ import type { BodyRequestOptions, BodyRequestSource } from "../shared/types";
 export interface BodyCommand {
     kind: string;
     id: string;
+    /** kind="detail" 时的内部选项 id（由 Go 按作者标签校验后下发，模型不可见）。 */
+    value?: string;
     priority?: number;
     source?: string;
     allowPreempt?: boolean;

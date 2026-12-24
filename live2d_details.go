@@ -544,6 +544,86 @@ func detailOption(sw Live2DSwitch, optionID string) (Live2DSwitchOption, bool) {
 	return Live2DSwitchOption{}, false
 }
 
+// detailOptionLabel 给模型/提示词看的选项名；找不到时回落 id（不把原始参数名暴露给模型）。
+func detailOptionLabel(sw Live2DSwitch, optionID string) string {
+	if opt, ok := detailOption(sw, optionID); ok && strings.TrimSpace(opt.Label) != "" {
+		return strings.TrimSpace(opt.Label)
+	}
+	return optionID
+}
+
+// detailStateLabels 是 body_detail 的 state 可选项：toggle 用 开/关，choice 用各选项名。
+func detailStateLabels(sw Live2DSwitch) []string {
+	if sw.Kind != "choice" {
+		return []string{"开", "关"}
+	}
+	out := make([]string, 0, len(sw.Options))
+	for _, opt := range sw.Options {
+		label := strings.TrimSpace(opt.Label)
+		if label == "" {
+			label = opt.ID
+		}
+		out = append(out, label)
+	}
+	return out
+}
+
+// resolveLive2DDetailSelection 把模型看到的“细节名 + 状态名”解析成内部开关/选项 id。
+// 原始参数名（key1/Clothes1…）不进入模型可见内容。
+func resolveLive2DDetailSelection(switches []Live2DSwitch, detail, state string) (Live2DSwitch, Live2DSwitchOption, error) {
+	detail = strings.TrimSpace(detail)
+	state = strings.TrimSpace(state)
+	if detail == "" {
+		return Live2DSwitch{}, Live2DSwitchOption{}, fmt.Errorf("缺少 detail")
+	}
+	var found *Live2DSwitch
+	for i := range switches {
+		if strings.EqualFold(strings.TrimSpace(switches[i].Label), detail) {
+			found = &switches[i]
+			break
+		}
+	}
+	if found == nil {
+		return Live2DSwitch{}, Live2DSwitchOption{}, fmt.Errorf("未知细节：%s", detail)
+	}
+	sw := *found
+	ws := strings.ToLower(state)
+	if state == "" || state == "关" || ws == "off" || state == "默认" || ws == "default" {
+		opt, ok := detailOption(sw, sw.DefaultState)
+		if !ok {
+			return Live2DSwitch{}, Live2DSwitchOption{}, fmt.Errorf("细节没有默认状态：%s", detail)
+		}
+		return sw, opt, nil
+	}
+	if state == "开" || ws == "on" || state == "打开" {
+		if sw.Kind == "choice" {
+			return Live2DSwitch{}, Live2DSwitchOption{}, fmt.Errorf("「%s」是多选一，请指定选项名", detail)
+		}
+		for _, opt := range sw.Options {
+			if opt.ID != sw.DefaultState {
+				return sw, opt, nil
+			}
+		}
+		return Live2DSwitch{}, Live2DSwitchOption{}, fmt.Errorf("细节没有可开的选项：%s", detail)
+	}
+	for _, opt := range sw.Options {
+		if strings.EqualFold(strings.TrimSpace(opt.Label), state) || strings.EqualFold(opt.ID, state) {
+			return sw, opt, nil
+		}
+	}
+	return Live2DSwitch{}, Live2DSwitchOption{}, fmt.Errorf("未知细节状态：%s=%s", detail, state)
+}
+
+// activeLive2DDetails 供主智能体工具/主动机条件提示读取当前模型的目录与状态；
+// 只读，不产生 UI 事件，不写文件。
+func (k *Kernel) activeLive2DDetails() Live2DModelDetails {
+	if k == nil || k.store == nil || strings.TrimSpace(k.slug) == "" {
+		return Live2DModelDetails{}
+	}
+	svc := &AppService{store: k.store}
+	return svc.Live2DDetails(k.slug)
+}
+
 func (s *AppService) readLive2DDetailStored(slug, modelHash string) map[string]string {
 	out := map[string]string{}
 	raw, err := os.ReadFile(filepath.Join(s.store.live2DRoot(slug), live2DDetailStateFileName))

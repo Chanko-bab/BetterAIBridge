@@ -67,8 +67,10 @@ type BodyReport struct {
 // BodyCommand is sent from the kernel to the renderer. Priority 0 is the
 // active machine (a reply's <<body:...>>), 1..3 are automatic sources.
 type BodyCommand struct {
-	Kind     string `json:"kind"`
-	ID       string `json:"id"`
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	// Value 用于 kind="detail"：目标选项的内部 id（仅由 Go 校验后下发，模型只见标签）。
+	Value    string `json:"value,omitempty"`
 	Priority int    `json:"priority"`
 	Source   string `json:"source"`
 	// At 可选：回复正文中读到哪个字/词时做这个动作（仅 kind=action 的字位触发用）。
@@ -578,6 +580,11 @@ func (k *Kernel) DispatchBodyCommand(cmd BodyCommand) (bool, string) {
 		}
 		if cmd.ID != "realistic" && cmd.ID != "anime" && cmd.ID != "streamer" {
 			return false, "未知档位：" + cmd.ID
+		}
+	} else if cmd.Kind == "detail" {
+		// 细节开关不走旧身体词表；由 Go 侧工具先按当前模型目录校验，再交页面写状态。
+		if cmd.ID == "" || cmd.Value == "" {
+			return false, "细节指令缺少开关或选项"
 		}
 	} else {
 		k.bodyMu.Lock()

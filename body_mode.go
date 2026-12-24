@@ -381,17 +381,39 @@ func (k *Kernel) BodyConditionPrompt() string {
 	b.WriteString("这是你在荧幕上的化身。\n")
 	if len(actions) == 0 {
 		b.WriteString("当前没有可用的动作，先不要提交动作。\n")
-		return strings.TrimSpace(b.String())
-	}
-	b.WriteString("可用动作（动作名：说明）：\n")
-	for _, a := range actions {
-		if desc := strings.TrimSpace(a.Description); desc != "" {
-			b.WriteString("- " + a.Action + "：" + desc + "\n")
-		} else {
-			b.WriteString("- " + a.Action + "\n")
+	} else {
+		b.WriteString("可用动作（动作名：说明）：\n")
+		for _, a := range actions {
+			if desc := strings.TrimSpace(a.Description); desc != "" {
+				b.WriteString("- " + a.Action + "：" + desc + "\n")
+			} else {
+				b.WriteString("- " + a.Action + "\n")
+			}
 		}
+		b.WriteString("需要做动作时，在 [身体] 窗口提交一个目标动作；动作名只能从上面的列表里选。没有合适的动作就不做，不要勉强。一次只提交一个动作。\n")
 	}
-	b.WriteString("需要做动作时，在 [身体] 窗口提交一个目标动作；动作名只能从上面的列表里选。没有合适的动作就不做，不要勉强。一次只提交一个动作。\n")
+	details := k.activeLive2DDetails()
+	if len(details.Switches) > 0 {
+		current := make([]string, 0, len(details.Switches))
+		for _, sw := range details.Switches {
+			optID := details.State[sw.ID]
+			if optID == "" || optID == sw.DefaultState {
+				continue
+			}
+			label := strings.TrimSpace(sw.Label)
+			if sw.Kind == "choice" {
+				label += "=" + detailOptionLabel(sw, optID)
+			}
+			current = append(current, label)
+		}
+		b.WriteString("## 细节开关\n")
+		if len(current) > 0 {
+			b.WriteString("当前非默认的细节：" + strings.Join(current, "、") + "。\n")
+		} else {
+			b.WriteString("当前细节全部为默认。\n")
+		}
+		b.WriteString("用户明确要求改变外观细节时，用 body_detail 设置；可用细节和状态见工具说明，一次只设一个，不要主动试探或反复改。\n")
+	}
 	return strings.TrimSpace(b.String())
 }
 

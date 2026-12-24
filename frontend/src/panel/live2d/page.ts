@@ -45,14 +45,27 @@ let activeBodyBridge: BodyBridge | null = null;
 let activeActionGate: ActionCueGate | null = null;
 let activeConsciousGate: ConsciousSpeechGate | null = null;
 let activeConsciousExecutor: ReturnType<typeof createConsciousExecutor> | null = null;
+let activeDetailTarget = "";
 let bodyCommandBound = false;
 const ensureBodyCommandListener = () => {
     if (bodyCommandBound) return;
     bodyCommandBound = true;
     Events.On("body:command", (ev: {data?: unknown}) => {
         const cmd = ev?.data as BodyCommand | undefined;
-        if (!cmd || !activeBodyBridge) return;
+        if (!cmd) return;
         const kind = String(cmd.kind || "").toLowerCase().trim();
+        if (kind === "detail") {
+            const switchID = String(cmd.id || "").trim();
+            const optionID = String(cmd.value || "").trim();
+            const target = activeDetailTarget;
+            if (target && switchID && optionID) {
+                void AppService.SetLive2DSwitch(target, switchID, optionID).catch((err) => toast(String(err)));
+            } else {
+                toast("细节开关指令缺少目标");
+            }
+            return;
+        }
+        if (!activeBodyBridge) return;
         const id = String(cmd.id || "").toLowerCase().trim();
         if (kind === "conscious" || cmd.source === "conscious" || cmd.source === "natural") {
             if (activeConsciousExecutor) void activeConsciousExecutor.handle(cmd);
@@ -447,6 +460,7 @@ export function createLive2DPage(ctx: PanelCtx) {
     });
 
     const attachLive2D = async (stage: HTMLElement, target: string, info: Live2DModelInfo, token: number) => {
+        activeDetailTarget = target;
         const caption = stage.querySelector<HTMLElement>(".l2d-stage-cap");
         const side = stage.closest<HTMLElement>(".live2d-page")?.querySelector<HTMLElement>(".l2d-side") ?? null;
         const key = `${target}|${info.model3}|${info.installedAt}`;

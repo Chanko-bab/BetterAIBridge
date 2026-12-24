@@ -12,10 +12,11 @@ import (
 // a function window through tools; no [查询]/[身体] text label is parsed from
 // the prose.
 const (
-	toolNameQuery  = "query"
-	toolNameBody   = "body"
-	toolNameRecall = "recall"
-	toolNameChat   = "chat"
+	toolNameQuery      = "query"
+	toolNameBody       = "body"
+	toolNameBodyDetail = "body_detail"
+	toolNameRecall     = "recall"
+	toolNameChat       = "chat"
 )
 
 // agentToolOutcome counts which function windows a model turn used. It decides
@@ -23,6 +24,7 @@ const (
 type agentToolOutcome struct {
 	QueryCalls  int
 	BodyCalls   int
+	DetailCalls int
 	RecallCalls int
 	WindowCalls int
 	ChatCalls   int
@@ -35,7 +37,7 @@ type agentToolOutcome struct {
 }
 
 func (o agentToolOutcome) executed() int {
-	return o.QueryCalls + o.BodyCalls + o.RecallCalls + o.WindowCalls + o.ChatCalls + o.ReplyCalls
+	return o.QueryCalls + o.BodyCalls + o.DetailCalls + o.RecallCalls + o.WindowCalls + o.ChatCalls + o.ReplyCalls
 }
 
 func (o agentToolOutcome) replyMode() string {
@@ -48,6 +50,8 @@ func (o agentToolOutcome) replyMode() string {
 		return "tool/query"
 	case o.BodyCalls > 0:
 		return "tool/body"
+	case o.DetailCalls > 0:
+		return "tool/detail"
 	case o.RecallCalls > 0:
 		return "tool/recall"
 	case o.ReplyCalls > 0:
@@ -126,6 +130,60 @@ func bodyToolDefinition(actions []BodyActionInfo) map[string]any {
 	}
 }
 
+// bodyDetailToolDefinition 是主动机专属的细节开关工具。description 才携带可用细节与状态；
+// detail/state 都是作者标签，内部参数 id（key1/Clothes1…）绝不进模型可见内容。
+func bodyDetailToolDefinition(switches []Live2DSwitch) map[string]any {
+	labels := make([]string, 0, len(switches))
+	states := []string{"开", "关"}
+	stateSeen := map[string]bool{"开": true, "关": true}
+	lines := make([]string, 0, len(switches))
+	labelSeen := map[string]bool{}
+	for _, sw := range switches {
+		label := strings.TrimSpace(sw.Label)
+		if label == "" || labelSeen[label] {
+			continue
+		}
+		labelSeen[label] = true
+		labels = append(labels, label)
+		opts := detailStateLabels(sw)
+		for _, st := range opts {
+			if !stateSeen[st] {
+				stateSeen[st] = true
+				states = append(states, st)
+			}
+		}
+		lines = append(lines, label+"（"+strings.Join(opts, "/")+"）")
+	}
+	description := "设置屏幕化身的一个外观细节开关。只在用户明确要求换装、换表情细节、加/去配饰时使用；" +
+		"一次只设一个，不要主动试探或反复改。可用细节（括号内是 state 可选项）：" + strings.Join(lines, "；") + "。"
+	detailProp := map[string]any{
+		"type":        "string",
+		"description": "要改的外观细节名，只能从工具说明的可用细节里选。",
+	}
+	stateProp := map[string]any{
+		"type":        "string",
+		"description": "目标状态：toggle 用 开/关；多选一用括号里的选项名。",
+	}
+	if len(labels) > 0 {
+		detailProp["enum"] = labels
+	}
+	if len(states) > 0 {
+		stateProp["enum"] = states
+	}
+	return map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        toolNameBodyDetail,
+			"description": description,
+			"parameters": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"detail": detailProp, "state": stateProp},
+				"required":   []string{"detail", "state"},
+			},
+		},
+	}
+}
+
 func recallToolDefinition() map[string]any {
 	return map[string]any{
 		"type": "function",
@@ -181,6 +239,9 @@ func (k *Kernel) agentToolDefsForTurn(now time.Time, turn agentTurnContext) []ma
 	tools := []map[string]any{replyToolDefinition(targets), queryToolDefinition(), recallToolDefinition(), chatToolDefinition()}
 	if k.BodyMode() == BodyModeActive {
 		tools = append(tools, bodyToolDefinition(k.ActiveBodyActions()))
+		if details := k.activeLive2DDetails(); len(details.Switches) > 0 {
+			tools = append(tools, bodyDetailToolDefinition(details.Switches))
+		}
 	}
 	for _, target := range k.moduleWindowTargets() {
 		tools = append(tools, moduleWindowToolDefinition(target))
@@ -265,6 +326,40 @@ func (k *Kernel) runBodyTool(call chatFunctionCall, now time.Time) error {
 	return k.deliverBodyReply(args.Action, "body-tool", now, args.At)
 }
 
+// runBodyDetailTool 执行主动机的 body_detail：按作者标签解析成内部开关/选项，
+// 再沿现有 body:command 事件交给立绘页写状态（页面调用 SetLive2DSwitch 落盘并广播）。
+// 不写记忆、不占动作槽；只做显式 set，不做 toggle/read-then-write。
+func (k *Kernel) runBodyDetailTool(call chatFunctionCall, now time.Time) error {
+	_ = now
+	var args struct {
+		Detail string `json:"detail"`
+		State  string `json:"state"`
+	}
+	if err := decodeToolCallArgs(call.Arguments, &args); err != nil {
+		return fmt.Errorf("细节工具参数无效：%w", err)
+	}
+	if k.BodyMode() != BodyModeActive {
+		return errors.New("当前不是主动机，不能改外观细节")
+	}
+	details := k.activeLive2DDetails()
+	if !details.Available || len(details.Switches) == 0 {
+		return errors.New("当前模型没有可用的细节开关")
+	}
+	sw, opt, err := resolveLive2DDetailSelection(details.Switches, args.Detail, args.State)
+	if err != nil {
+		return err
+	}
+	if ok, reason := k.DispatchBodyCommand(BodyCommand{
+		Kind: "detail", ID: sw.ID, Value: opt.ID, Source: "detail-tool",
+	}); !ok {
+		if reason == "" {
+			reason = "渲染器未连接"
+		}
+		return errors.New("细节开关执行失败：" + reason)
+	}
+	return nil
+}
+
 // deliverBodyReply is the shared [身体] reply handler (old body tool and the
 // generic reply tool both route here). Only active mode accepts target actions.
 func (k *Kernel) deliverBodyReply(action, source string, now time.Time, at ...string) error {
@@ -325,6 +420,14 @@ func (k *Kernel) runAgentToolCallsForTurn(turn agentTurnContext, calls []chatFun
 				continue
 			}
 			out.BodyCalls++
+		case toolNameBodyDetail:
+			if err := k.runBodyDetailTool(call, now); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			out.DetailCalls++
 		case toolNameRecall:
 			if err := k.runRecallTool(call, now); err != nil {
 				if firstErr == nil {

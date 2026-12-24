@@ -38,5 +38,14 @@
 
 - 手工校准编辑器（小幽灵等无 `开关` 组或无 VTS 证据的模型）：P1 调试区只读展示候选/原始参数，后续再支持人工提升为开关。
 - PartOpacity 开关：P1 只读展示 cdi Parts，不持久化；若要做需扩展镜像帧（部件不透明度不进参数帧）。
-- 主智能体工具 `body_detail`（P2）与自动机/意识模型瞬时细节（P3）：本轮未改 prompt/tool；Go 目录与状态 API 已可供后续复用。
+- 自动机/意识模型瞬时细节（P3）：未接入；`ActiveBodyActions`、自动动作模型 `{"action":...}` schema 与意识模型均未改，自动/意识看不到 `body_detail`。
 - 本实现按需解析 cdi3/exp3（不新增 `details.json` 缓存），保证换模型或手改 cdi 立即生效。
+
+## P2：主智能体 `body_detail`（仅主动机）
+
+- 工具 `body_detail({detail, state})`，只在 `BodyModeActive` 且当前模型有开关时提供；自动/意识模型不提供。
+- `detail`/`state` 只使用作者标签：toggle 用 `开/关`，choice 用选项名（如 `细节选择=圈圈眼`、`大小变=体型1`）；**原始参数 id/数值不进工具、prompt、聊天或记忆**。
+- `runBodyDetailTool` 在 Go 侧解析标签 → 内部开关/选项 id，再经 `BodyCommand{kind:"detail", id, value, source:"detail-tool"}` 交立绘页；页面的 `body:command` 监听调用 `AppService.SetLive2DSwitch` 落盘并广播，细节层/信息卡/调试区随 `live2d:details` 更新。
+- 不占动作槽、不走 ActionCueGate、不写 Hub/记忆/聊天记录；只做显式 set，不做 toggle 或 read-then-write（工具结果不回灌模型）。
+- 主动机条件提示在原有 `## [身体]` 后追加短 `## 细节开关` 段：只写当前非默认项 + 调用约束；可用细节/状态表只放在 `body_detail` 的 description 里，避免 prompt 膨胀。
+- 测试：`live2d_details_test.go` 增标签解析、工具定义不泄露内部 id、主动机 prompt/工具与 detail 命令、原始参数名拒绝。
