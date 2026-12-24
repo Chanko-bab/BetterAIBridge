@@ -1035,6 +1035,9 @@ func runAgent(st *Store, slug string) error {
 	// hideToTray is wired after the tray exists; the closing hook only needs
 	// the indirection so it can also refresh the tray tooltip.
 	var hideToTray func()
+	// 面板关到托盘走 Hide()。WebView2 在隐藏窗上会停止合成，重新 Show 只回来一个空框
+	// （只剩页面背景）；因此记录“曾隐藏”，下次显示时 Reload 一次重建页面。
+	var panelHidden atomic.Bool
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if quitting.Load() {
 			return
@@ -1048,6 +1051,7 @@ func runAgent(st *Store, slug string) error {
 		if hideToTray != nil {
 			hideToTray()
 		} else {
+			panelHidden.Store(true)
 			win.Hide()
 		}
 	})
@@ -1096,7 +1100,12 @@ func runAgent(st *Store, slug string) error {
 	setPresence := func(state, source string, show bool) {
 		_ = svc.setPresence(state, source)
 		if show {
+			wasHidden := panelHidden.Swap(false)
 			win.Show().Focus()
+			if wasHidden {
+				debugLog(st, "panel: hidden->visible reload")
+				win.Reload()
+			}
 		}
 	}
 	rememberPrev := func() {
@@ -1125,6 +1134,7 @@ func runAgent(st *Store, slug string) error {
 	hideToTray = func() {
 		rememberPrev()
 		setPresence(PresenceBusy, "hide", false)
+		panelHidden.Store(true)
 		win.Hide()
 	}
 	// 最小化 = 忙碌；从最小化还原 = 回到最小化前的状态。
