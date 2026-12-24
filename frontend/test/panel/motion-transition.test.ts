@@ -7,15 +7,15 @@ const srcRoot = fileURLToPath(new URL("../../src/", import.meta.url));
 const readSrc = (rel: string): string => readFileSync(srcRoot + rel, "utf8");
 const readPublic = (name: string): string => readFileSync(fileURLToPath(new URL(`../../public/${name}`, import.meta.url)), "utf8");
 
-describe("统一页面/窗口淡入淡出：300ms 纯透明度（对齐保姆栏收起 --t-fold）", () => {
+describe("统一页面/窗口淡入淡出：150ms 纯透明度（保姆栏收起 300ms 的一半）", () => {
     afterEach(() => vi.useRealTimers());
 
-    it("唯一时长 300ms；等待器按 300ms 结束", async () => {
+    it("唯一时长 150ms；等待器按 150ms 结束", async () => {
         vi.useFakeTimers();
-        expect(MOTION_MS).toBe(300);
+        expect(MOTION_MS).toBe(150);
         let done = false;
         const p = waitMotion().then(() => { done = true; });
-        await vi.advanceTimersByTimeAsync(299);
+        await vi.advanceTimersByTimeAsync(149);
         expect(done).toBe(false);
         await vi.advanceTimersByTimeAsync(1);
         await p;
@@ -25,7 +25,7 @@ describe("统一页面/窗口淡入淡出：300ms 纯透明度（对齐保姆栏
     it("CSS：页面/窗口/模态统一用 --t-motion，去掉平移缩放与旧时长", () => {
         const css = readPublic("style.css");
         const folderCss = readPublic("folder-v2.css");
-        expect(css).toContain("--t-motion: 300ms;");
+        expect(css).toContain("--t-motion: 150ms;");
         expect(css).toContain("@keyframes motionFadeIn");
         expect(css).toContain("@keyframes motionFadeOut");
         expect(css).toContain("animation: motionFadeIn var(--t-motion) var(--ease) both;");
@@ -37,12 +37,12 @@ describe("统一页面/窗口淡入淡出：300ms 纯透明度（对齐保姆栏
         expect(css).not.toContain("pageIn");
         expect(css).not.toContain("translateY(8px) scale(.99)");
         expect(css).not.toContain("translateY(-103%)");
-        expect(folderCss).toContain("animation: motionFadeIn var(--t-motion, 300ms) var(--ease, ease) both;");
+        expect(folderCss).toContain("animation: motionFadeIn var(--t-motion, 150ms) var(--ease, ease) both;");
         expect(folderCss).toContain(".fv2-overlay.is-leaving");
         expect(folderCss).toContain(".fv2-main.is-nav-leaving");
     });
 
-    it("面板换页：先 page-leaving 300ms，再换 DOM 淡入；只保留最新目标", () => {
+    it("面板换页：先 page-leaving 150ms，再换 DOM 淡入；只保留最新目标", () => {
         const router = readSrc("panel/shell/router.ts");
         expect(router).toContain('panelMain.classList.add("page-leaving")');
         expect(router).toContain("await waitMotion(MOTION_MS)");
@@ -63,7 +63,7 @@ describe("统一页面/窗口淡入淡出：300ms 纯透明度（对齐保姆栏
         expect(folder).toContain("await waitMotion(MOTION_MS)");
     });
 
-    it("模态：统一 300ms 关闭后移除，不再出现 180ms 硬编码", () => {
+    it("模态：统一 150ms 关闭后移除，不再出现 180ms 硬编码", () => {
         const files = [
             "panel/mods/sheet.ts",
             "selector/archive/archive.ts",

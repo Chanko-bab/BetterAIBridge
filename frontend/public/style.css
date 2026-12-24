@@ -909,7 +909,7 @@ html, body, #app { height: 100%; overflow: hidden; }
 /* 只动 opacity / transform，避免触□layout；窗口本身不能做 alpha 动画□*/
 :root {
     --ease: cubic-bezier(.2, .7, .25, 1);
-    --t-motion: 300ms;
+    --t-motion: 150ms;
     --t-page: var(--t-motion);
     --t-fade: 420ms;
     --t-fold: 300ms;
@@ -938,7 +938,7 @@ body::after { transition: opacity var(--t-fade) var(--ease); }
     from { opacity: 1; }
     to { opacity: 0; }
 }
-/* 所有顶层窗口：打开/切换内容为淡入 300ms（与保姆栏收起 --t-fold 一致）；程序关闭先加 .is-window-leaving 淡出。 */
+/* 所有顶层窗口：打开/切换内容为淡入 150ms（保姆栏收起 --t-fold 300ms 的一半）；程序关闭先加 .is-window-leaving 淡出。 */
 #app > .panel-shell, #app > .selector-shell, #app > .create-shell,
 #app > .dlg-shell, #app > .l2d-mirror {
     animation: motionFadeIn var(--t-motion) var(--ease) both;

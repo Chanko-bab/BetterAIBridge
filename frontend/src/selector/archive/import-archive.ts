@@ -384,7 +384,7 @@ export async function renderImportArchive(): Promise<void> {
 
     let stepPaintTimer = 0;
     let stepPaintSeq = 0;
-    // 步骤切换：旧页淡出 300ms → 重建新步骤（新 .create-shell 自动淡入 300ms）。
+    // 步骤切换：旧页淡出 150ms → 重建新步骤（新 .create-shell 自动淡入 150ms）。
     const paint = (): void => {
         const root = app.querySelector<HTMLElement>(".create-shell");
         const stepping = lastPaintStep !== -1 && lastPaintStep !== step;

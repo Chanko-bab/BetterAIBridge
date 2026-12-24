@@ -1,9 +1,9 @@
 // #控制面板 · #外壳
 /**
- * 页面/窗口统一转场：淡入、淡出各 300ms（对齐保姆栏收起 `--t-fold`），只动 opacity。
+ * 页面/窗口统一转场：淡入、淡出各 150ms（保姆栏收起 `--t-fold` 300ms 的一半），只动 opacity。
  * CSS 负责动画，JS 只负责等待同样时长再换内容/真正关闭；禁止在别处再写局部时长。
  */
-export const MOTION_MS = 300;
+export const MOTION_MS = 150;
 
 export const waitMotion = (ms = MOTION_MS): Promise<void> =>
     new Promise((resolve) => globalThis.setTimeout(resolve, ms));
