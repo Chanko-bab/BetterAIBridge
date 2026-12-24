@@ -21,8 +21,8 @@ describe("模型细节开关：信息卡 + 调试区 + /live2d debug（源码契
         expect(mount).toContain("原始参数");
         expect(mount).toContain("目录（cdi3）");
         expect(mount).toContain("部件");
-        expect(mount).toContain("setDetailSwitches(specs, state)");
-        expect(mount).toContain("setDetailState(state)");
+        expect(mount).toContain("setDetailSwitches(specs, effectiveState())");
+        expect(mount).toContain("setDetailState(effectiveState())");
         expect(page).toContain("mountDetailSwitches");
         expect(page).toContain("disposeDetailUi");
         expect(page).toContain("detailUi?.syncStage(handle)");
@@ -40,5 +40,20 @@ describe("模型细节开关：信息卡 + 调试区 + /live2d debug（源码契
         const branch = conv.indexOf('value === "/live2d debug"');
         expect(conv.indexOf("await interrupt()", branch)).toBeGreaterThan(branch);
         expect(conv.slice(branch, conv.indexOf("await interrupt()", branch))).toContain("return;");
+    });
+
+    it("自动动作模型细节走瞬时叠加：page 按 autoRevertMs 调 applyTransient，不落 Go 状态", () => {
+        const bridge = read("../../src/emotion-visual/body/runtime/bridge.ts");
+        expect(bridge).toContain("autoRevertMs?: number");
+        expect(page).toContain("const revert = Number(cmd.autoRevertMs ?? 0)");
+        expect(page).toContain("activeDetailUi?.applyTransient(switchID, optionID, revert)");
+        expect(page).toContain("AppService.SetLive2DSwitch(target, switchID, optionID)");
+        expect(mount).toContain("applyTransient:");
+        expect(mount).toContain("effectiveState()");
+        expect(mount).toContain("clearTransient");
+        // 自动瞬时路径在 page 里与持久 Set 分支互斥：revert>0 不得调 SetLive2DSwitch。
+        const branch = page.slice(page.indexOf('if (kind === "detail")'), page.indexOf("if (!activeBodyBridge)"));
+        expect(branch.indexOf("if (revert > 0)")).toBeGreaterThan(0);
+        expect(branch.indexOf("AppService.SetLive2DSwitch")).toBeGreaterThan(branch.indexOf("else {"));
     });
 });

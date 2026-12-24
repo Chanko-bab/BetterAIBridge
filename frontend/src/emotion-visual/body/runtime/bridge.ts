@@ -20,6 +20,8 @@ export interface BodyCommand {
     id: string;
     /** kind="detail" 时的内部选项 id（由 Go 按作者标签校验后下发，模型不可见）。 */
     value?: string;
+    /** >0：自动动作模型的瞬时细节，由立绘页细节层到点恢复，不落盘。 */
+    autoRevertMs?: number;
     priority?: number;
     source?: string;
     allowPreempt?: boolean;

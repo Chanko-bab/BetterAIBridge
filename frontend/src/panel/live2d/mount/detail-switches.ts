@@ -16,6 +16,8 @@ type UiState = Record<string, string>;
 export interface DetailUiHandle {
     syncStage(stage: Live2DStageHandle): void;
     openDebug(): void;
+    /** 自动动作模型的白名单细节：只做瞬时叠加，ms 到点恢复用户/主动机状态；不落盘。 */
+    applyTransient(id: string, optionID: string, ms: number): void;
     dispose(): void;
 }
 
@@ -60,6 +62,19 @@ export function mountDetailSwitches(deps: {
     let details: Live2DModelDetails | null = null;
     let specs: DetailSwitchSpec[] = [];
     let state: UiState = {};
+    const transient = new Map<string, {option: string; timer: number}>();
+    const effectiveState = (): UiState => {
+        const out: UiState = {...state};
+        for (const [id, item] of transient) out[id] = item.option;
+        return out;
+    };
+    const clearTransient = (id?: string): void => {
+        for (const [key, item] of [...transient.entries()]) {
+            if (id && key !== id) continue;
+            window.clearTimeout(item.timer);
+            transient.delete(key);
+        }
+    };
     let boundStage: Live2DStageHandle | null = null;
     let boundSpecs = false;
     let disposed = false;
@@ -125,6 +140,7 @@ export function mountDetailSwitches(deps: {
 
     const isCurrent = () => !disposed && side.isConnected;
     const setStateLocal = (next: Record<string, unknown> | null | undefined): void => {
+        clearTransient();
         state = normalizeState(specs, next);
         applyStageState();
         renderInfo();
@@ -139,18 +155,18 @@ export function mountDetailSwitches(deps: {
         const stage = getStage();
         if (!stage) return;
         if (boundStage !== stage || !boundSpecs) {
-            stage.setDetailSwitches(specs, state);
+            stage.setDetailSwitches(specs, effectiveState());
             boundStage = stage;
             boundSpecs = specs.length > 0;
         } else {
-            stage.setDetailState(state);
+            stage.setDetailState(effectiveState());
         }
     };
 
     const syncStage = (stage: Live2DStageHandle): void => {
         if (disposed) return;
         if (specs.length) {
-            stage.setDetailSwitches(specs, state);
+            stage.setDetailSwitches(specs, effectiveState());
             boundStage = stage;
             boundSpecs = true;
         } else if (boundStage !== stage) {
@@ -163,7 +179,9 @@ export function mountDetailSwitches(deps: {
     const saveOption = async (sw: DetailSwitchSpec, optionID: string): Promise<void> => {
         if (disposed) return;
         const prev = state[sw.id] ?? sw.defaultState;
-        if (prev === optionID) return;
+        const hadTransient = transient.has(sw.id);
+        if (prev === optionID && !hadTransient) return;
+        clearTransient(sw.id);
         state = {...state, [sw.id]: optionID};
         applyStageState();
         renderInfo();
@@ -194,6 +212,7 @@ export function mountDetailSwitches(deps: {
     };
 
     const resetAll = async (): Promise<void> => {
+        clearTransient();
         try {
             const res = await AppService.ResetLive2DSwitches(target);
             if (!isCurrent()) return;
@@ -205,7 +224,7 @@ export function mountDetailSwitches(deps: {
 
     const makeToggle = (sw: DetailSwitchSpec, compact = false): HTMLButtonElement => {
         const onOpt = sw.options.find((o) => o.id !== sw.defaultState);
-        const current = state[sw.id] ?? sw.defaultState;
+        const current = effectiveState()[sw.id] ?? sw.defaultState;
         const on = current !== sw.defaultState;
         const btn = document.createElement("button");
         btn.type = "button";
@@ -230,7 +249,7 @@ export function mountDetailSwitches(deps: {
             const o = document.createElement("option");
             o.value = opt.id;
             o.textContent = opt.label;
-            if (opt.id === (state[sw.id] ?? sw.defaultState)) o.selected = true;
+            if (opt.id === (effectiveState()[sw.id] ?? sw.defaultState)) o.selected = true;
             sel.appendChild(o);
         }
         sel.addEventListener("change", () => void saveOption(sw, sel.value));
@@ -257,7 +276,10 @@ export function mountDetailSwitches(deps: {
         return row;
     };
 
-    const openCount = (): number => specs.filter((sw) => (state[sw.id] ?? sw.defaultState) !== sw.defaultState).length;
+    const openCount = (): number => {
+        const eff = effectiveState();
+        return specs.filter((sw) => (eff[sw.id] ?? sw.defaultState) !== sw.defaultState).length;
+    };
 
     const renderInfo = (): void => {
         if (!specs.length) {
@@ -337,7 +359,7 @@ export function mountDetailSwitches(deps: {
                 for (const opt of sw.options) {
                     const b = document.createElement("button");
                     b.type = "button";
-                    b.className = `l2d-detail-choice-btn${(state[sw.id] ?? sw.defaultState) === opt.id ? " is-active" : ""}`;
+                    b.className = `l2d-detail-choice-btn${(effectiveState()[sw.id] ?? sw.defaultState) === opt.id ? " is-active" : ""}`;
                     b.textContent = opt.label;
                     b.title = JSON.stringify(opt.params);
                     b.addEventListener("click", () => void saveOption(sw, opt.id));
@@ -533,6 +555,7 @@ export function mountDetailSwitches(deps: {
             }
             if (disposed || !isCurrent()) return;
             loading = false;
+            clearTransient();
             specs = toSpecs(details);
             state = normalizeState(specs, (details?.state ?? {}) as Record<string, unknown>);
             renderInfo();
@@ -555,8 +578,35 @@ export function mountDetailSwitches(deps: {
             if (!details && !loading) void load();
             openDebug();
         },
+        applyTransient: (id, optionID, ms) => {
+            if (disposed) return;
+            const sw = specs.find((s) => s.id === id);
+            if (!sw || !sw.options.some((o) => o.id === optionID)) return;
+            clearTransient(id);
+            const timer = window.setTimeout(() => {
+                if (disposed) return;
+                const cur = transient.get(id);
+                if (cur && cur.timer === timer) transient.delete(id);
+                applyStageState();
+                renderInfo();
+                if (open) {
+                    renderDebugSwitches();
+                    renderRawParams();
+                    renderRuntime();
+                }
+            }, Math.max(50, Math.round(ms)));
+            transient.set(id, {option: optionID, timer});
+            applyStageState();
+            renderInfo();
+            if (open) {
+                renderDebugSwitches();
+                renderRawParams();
+                renderRuntime();
+            }
+        },
         dispose: () => {
             disposed = true;
+            clearTransient();
             offDetails?.();
             infoBox.remove();
             debugEntry.remove();

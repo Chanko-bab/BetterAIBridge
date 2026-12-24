@@ -39,7 +39,7 @@
 
 - 手工校准编辑器（没有 VTS/exp3 证据的模型）：调试区仍只读展示候选/原始参数，后续再支持人工提升为开关；有作者 VTS 的模型已通过上面的回退规则自动校准。
 - PartOpacity 开关：P1 只读展示 cdi Parts，不持久化；若要做需扩展镜像帧（部件不透明度不进参数帧）。
-- 自动机/意识模型瞬时细节（P3）：未接入；`ActiveBodyActions`、自动动作模型 `{"action":...}` schema 与意识模型均未改，自动/意识看不到 `body_detail`。
+- 自动机 P3（见下）：自动动作模型可在动作之外选一个**瞬时**表现型细节；只白名单、不持久化、6 秒自动恢复。意识模型仍未接入；`ActiveBodyActions` 不变，自动动作模型动作表不变。
 - 本实现按需解析 cdi3/exp3（不新增 `details.json` 缓存），保证换模型或手改 cdi 立即生效。
 
 ## P2：主智能体 `body_detail`（仅主动机）
@@ -50,3 +50,13 @@
 - 不占动作槽、不走 ActionCueGate、不写 Hub/记忆/聊天记录；只做显式 set，不做 toggle 或 read-then-write（工具结果不回灌模型）。
 - 主动机条件提示在原有 `## [身体]` 后追加短 `## 细节开关` 段：只写当前非默认项 + 调用约束；可用细节/状态表只放在 `body_detail` 的 description 里，避免 prompt 膨胀。
 - 测试：`live2d_details_test.go` 增标签解析、工具定义不泄露内部 id、主动机 prompt/工具与 detail 命令、原始参数名拒绝。
+
+## P3：自动动作模型的瞬时细节（默认白名单、自动恢复）
+
+- `BodyActionRequest.Details` 只带 `AutoWritable` 的少量表现型细节标签（不含服装/体型/配饰等长期外观，不含原始参数 id/数值）；无白名单细节时 prompt 与旧版完全一致。
+- 自动动作模型输出可带可选字段 `detail`/`state`（也允许 `action:"none"` + 一个细节；不要求细节时只需 `action`）；严格 JSON，非法 detail/state 整条拒绝。
+- 当前白名单（按作者标签）：大肥鱼 `脸红/落泪/大牙/流冷汗/细节选择`（眼睛样式）；小幽灵 `脸红/泪光/叉叉眼/星星眼/爱心眼/生气/犯困/疑问/白眼/黑眼圈`。`黑脸/长短裙/大小变/头套/袜子/配饰` 等不自动开放。
+- 下发 `BodyCommand{kind:"detail", source:"body-auto", autoRevertMs:6000}`；立绘页 detail 模块用 `transient` 叠加层显示/写参，到点恢复用户或主动机原有状态，**不调用 SetLive2DSwitch、不写 detail-state.json、不写 Hub/记忆**；用户在瞬时时手动点开关会抢先清除该瞬时值并正常持久化。
+- 最终 dispatch 重新校验 mode/epoch/seq、当前模型白名单与标签，失效则忽略细节但仍可执行同回合动作；自动动作模型单次最多一个 detail。
+- 测试：Go 新增 auto prompt/严格解析、白名单排除长期外观、BodyDirector 下发瞬时 detail 且不落盘；前端契约测试覆盖 autoRevertMs 分支与瞬时时状态；全量 vitest 106 文件/799 项、Go 全量通过。
+- 意识模型（conscious/natural）仍不接入细节；后续若接入需先补 BodyMode 门禁与瞬时白名单。

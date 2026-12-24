@@ -70,9 +70,11 @@ type BodyCommand struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
 	// Value 用于 kind="detail"：目标选项的内部 id（仅由 Go 校验后下发，模型只见标签）。
-	Value    string `json:"value,omitempty"`
-	Priority int    `json:"priority"`
-	Source   string `json:"source"`
+	Value string `json:"value,omitempty"`
+	// AutoRevertMs >0 时，该细节只是自动动作模型的瞬时叠加，到点由渲染层恢复原状态。
+	AutoRevertMs int    `json:"autoRevertMs,omitempty"`
+	Priority     int    `json:"priority"`
+	Source       string `json:"source"`
 	// At 可选：回复正文中读到哪个字/词时做这个动作（仅 kind=action 的字位触发用）。
 	At string `json:"at,omitempty"`
 	// 意识机/无意识自然行为：kind="conscious" 的组合指令。

@@ -46,6 +46,7 @@ let activeActionGate: ActionCueGate | null = null;
 let activeConsciousGate: ConsciousSpeechGate | null = null;
 let activeConsciousExecutor: ReturnType<typeof createConsciousExecutor> | null = null;
 let activeDetailTarget = "";
+let activeDetailUi: DetailUiHandle | null = null;
 let bodyCommandBound = false;
 const ensureBodyCommandListener = () => {
     if (bodyCommandBound) return;
@@ -59,7 +60,13 @@ const ensureBodyCommandListener = () => {
             const optionID = String(cmd.value || "").trim();
             const target = activeDetailTarget;
             if (target && switchID && optionID) {
-                void AppService.SetLive2DSwitch(target, switchID, optionID).catch((err) => toast(String(err)));
+                const revert = Number(cmd.autoRevertMs ?? 0);
+                if (revert > 0) {
+                    // 自动动作模型的细节只在渲染层短暂叠加；不写 Go 状态、不跨页持久化。
+                    activeDetailUi?.applyTransient(switchID, optionID, revert);
+                } else {
+                    void AppService.SetLive2DSwitch(target, switchID, optionID).catch((err) => toast(String(err)));
+                }
             } else {
                 toast("细节开关指令缺少目标");
             }
@@ -282,6 +289,7 @@ export function createLive2DPage(ctx: PanelCtx) {
     const disposeDetailUi = () => {
         detailUi?.dispose();
         detailUi = null;
+        activeDetailUi = null;
         detailUiSide = null;
         detailUiTarget = "";
     };
@@ -289,6 +297,7 @@ export function createLive2DPage(ctx: PanelCtx) {
         if (detailUi && detailUiSide === side && detailUiTarget === target) return detailUi;
         disposeDetailUi();
         detailUi = mountDetailSwitches({side, target, getStage: () => live2dStage});
+        activeDetailUi = detailUi;
         detailUiSide = side;
         detailUiTarget = target;
         return detailUi;

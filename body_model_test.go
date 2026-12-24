@@ -61,7 +61,7 @@ func TestParseBodyActionChoiceValidates(t *testing.T) {
 		{`{"action":"轻点头"}{"action":"歪头向左"}`, false, "", "第二个对象"},
 	}
 	for _, c := range cases {
-		got, ok := parseBodyActionChoice(c.raw, allowed)
+		got, ok := parseBodyActionChoice(c.raw, allowed, nil)
 		if ok != c.ok {
 			t.Fatalf("%s: ok=%v want %v", c.meaning, ok, c.ok)
 		}
@@ -121,7 +121,7 @@ func TestChooseBodyActionUsesModelAndRejectsUnknown(t *testing.T) {
 	}
 	// 旧协议返回值不是合法的新协议输出。
 	oldRaw := `{"shape":"small_nod","behavior":"点头"}`
-	if _, ok := parseBodyActionChoice(oldRaw, map[string]bool{"轻点头": true}); ok {
+	if _, ok := parseBodyActionChoice(oldRaw, map[string]bool{"轻点头": true}, nil); ok {
 		t.Fatal("旧 shape/behavior 输出应被拒绝")
 	}
 }

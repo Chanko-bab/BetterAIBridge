@@ -52,6 +52,9 @@ type Live2DSwitch struct {
 	Source       string               `json:"source"`
 	Options      []Live2DSwitchOption `json:"options"`
 	DefaultState string               `json:"defaultState"`
+	// AutoWritable 是自动动作模型可用的少量瞬时表现细节白名单（不持久化、自动恢复）。
+	// 服装/体型/配饰等长期外观不在这里。
+	AutoWritable bool `json:"autoWritable,omitempty"`
 }
 
 type Live2DModelDetails struct {
@@ -118,6 +121,15 @@ var (
 	cdiLabelPrefixPattern         = regexp.MustCompile(`^\s*\d+\s*[\.、．)]\s*`)
 	cdiGenericLabelPattern        = regexp.MustCompile(`^\s*\d+\s*$`)
 )
+
+// autoDetailAllowlist 是自动动作模型可短暂叠加的“表现型”细节；只按作者标签静态允许，
+// 不含衣服/体型/鞋子/配饰等长期外观。未知标签一律不自动开放。
+var autoDetailAllowlist = map[string]bool{
+	"脸红": true, "落泪": true, "圈圈眼": true, "屑屑眼": true, "爱心眼": true, "> <眼": true,
+	"大牙": true, "流冷汗": true, "细节选择": true,
+	"泪光": true, "叉叉眼": true, "星星眼": true, "生气": true, "犯困": true,
+	"疑问": true, "白眼": true, "黑眼圈": true,
+}
 
 func cdiParamPseudo(id, name string) bool {
 	if cdiDividerIDPattern.MatchString(strings.TrimSpace(id)) {
@@ -497,6 +509,7 @@ func buildLive2DDetailSwitchesFromHotkeys(
 				Kind:         "toggle",
 				Source:       "vtube+exp3",
 				DefaultState: "off",
+				AutoWritable: autoDetailAllowlist[label],
 				Options: []Live2DSwitchOption{
 					{ID: "off", Label: "默认", Params: zero},
 					{ID: "on", Label: label, Params: on},
@@ -556,6 +569,7 @@ func buildLive2DDetailSwitchesFromHotkeys(
 			Kind:         "choice",
 			Source:       "vtube+exp3",
 			DefaultState: "default",
+			AutoWritable: autoDetailAllowlist[groupLabel],
 			Options:      opts,
 		})
 	}

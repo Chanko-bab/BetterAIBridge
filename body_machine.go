@@ -15,6 +15,8 @@ const (
 	bodyActionWindowMaxLines = 10
 	bodyActionWindowMaxRunes = 1600
 	bodyActionLineMaxRunes   = 400
+	// 自动动作模型叠加的表现型细节只短暂停留，随后由渲染层恢复用户/主动机设置。
+	autoDetailRevertMs = 6000
 )
 
 // BodyDirector owns the body machine coordination: emotion spirit cues and the
@@ -218,6 +220,7 @@ func (d *BodyDirector) buildAutoRequest(trigger HubEvent) BodyActionRequest {
 	return BodyActionRequest{
 		Window:  d.sessionWindow(trigger),
 		Actions: d.k.ActiveBodyActions(),
+		Details: autoBodyDetailInfos(d.k.activeLive2DDetails()),
 	}
 }
 
@@ -247,7 +250,7 @@ func (d *BodyDirector) HandleHubEvent(e HubEvent) {
 		return
 	}
 	req := d.buildAutoRequest(e)
-	if len(req.Actions) == 0 || len(req.Window) == 0 {
+	if (len(req.Actions) == 0 && len(req.Details) == 0) || len(req.Window) == 0 {
 		return
 	}
 
@@ -265,7 +268,7 @@ func (d *BodyDirector) HandleHubEvent(e HubEvent) {
 
 	choice, ok := d.chooseAction(ctx, req)
 	cancel()
-	if !ok || strings.TrimSpace(choice.Action) == bodyActionNone {
+	if !ok || (strings.TrimSpace(choice.Action) == bodyActionNone && strings.TrimSpace(choice.Detail) == "") {
 		d.mu.Lock()
 		if d.autoSeq == seq && d.autoInFlight {
 			d.cancelAutoLocked()
@@ -288,8 +291,19 @@ func (d *BodyDirector) HandleHubEvent(e HubEvent) {
 		d.cancelAutoLocked()
 		return
 	}
+	// 细节是可选的瞬时表现：只在当前模型/白名单仍允许时下发，AutoRevertMs 让渲染层到点恢复；
+	// 不写 Go 状态文件、不写 Hub/记忆；不在白名单或失活的细节直接忽略，但不挡同回合的动作。
+	if choice.Detail != "" {
+		details := d.k.activeLive2DDetails()
+		if sw, opt, err := resolveLive2DDetailSelection(details.Switches, choice.Detail, choice.State); err == nil && sw.AutoWritable {
+			_, _ = d.k.DispatchBodyCommand(BodyCommand{
+				Kind: "detail", ID: sw.ID, Value: opt.ID, Priority: 2, Source: "body-auto",
+				AutoRevertMs: autoDetailRevertMs,
+			})
+		}
+	}
 	binding, found := bodyActionBindingFor(d.k.bodyActionBindings(), choice.Action)
-	if found {
+	if strings.TrimSpace(choice.Action) != bodyActionNone && found {
 		_, _ = d.k.DispatchBodyCommand(BodyCommand{Kind: "action", ID: binding.ShapeID, Priority: 2, Source: "body-auto"})
 	}
 	d.cancelAutoLocked()
