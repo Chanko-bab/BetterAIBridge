@@ -1,7 +1,8 @@
 // #控制面板 · #外壳
 import {AppService} from "../../../bindings/betteraibridge";
-import {toast, pageErrorCard} from "./core";
+import {pageErrorCard} from "./core";
 import {buildShell} from "./shell";
+import {closeWindowWithFade, MOTION_MS, waitMotion} from "./motion";
 import {renderChatPage, disposeChatPage} from "../chat/page";
 import {renderModsPage} from "../mods/page";
 import {renderModulePage} from "../module/page";
@@ -78,6 +79,10 @@ export function mountAgentPanel(input: AgentMountInput): void {
 
     let currentKey: PageKey | null = null;
     let currentModule: string | null = null;
+    let hasRendered = false;
+    let transitioning = false;
+    let desiredTarget: NavTarget | null = null;
+    let renderSeq = 0;
 
     const markActive = (target: NavTarget): void => {
         document.querySelectorAll<HTMLButtonElement>(".nav-item").forEach((btn) => {
@@ -95,11 +100,10 @@ export function mountAgentPanel(input: AgentMountInput): void {
         else if (currentKey) markActive(currentKey);
     };
 
-    const renderPage = (target: NavTarget): void => {
+    const performPage = (target: NavTarget): void => {
         const fixed = fixedPageOf(target);
         const label = fixed ? (PAGES.find(([k]) => k === fixed)?.[1] || "聊天") : "模组";
         if (fixed) title.textContent = label;
-        if (currentKey) PAGE_LEAVE[currentKey]?.();
         currentKey = fixed;
         currentModule = isModuleTarget(target) ? target.module : null;
         panelMain.scrollTop = 0;
@@ -108,7 +112,9 @@ export function mountAgentPanel(input: AgentMountInput): void {
         panelMain.classList.toggle("chat-mode", fixed === "chat");
         markActive(target);
         // 单页异常不升级成白屏：同步抛出和异步 reject 都落到兜底卡片。
+        const seq = ++renderSeq;
         const fail = (err: unknown) => {
+            if (seq !== renderSeq) return;
             body.innerHTML = pageErrorCard(label, err);
             body.querySelector<HTMLButtonElement>("[data-page-retry]")
                 ?.addEventListener("click", () => renderPage(target));
@@ -157,9 +163,55 @@ export function mountAgentPanel(input: AgentMountInput): void {
             desc.textContent = "";
             run(renderMods);
         }
-        body.classList.remove("page-in");
-        void body.offsetWidth;
-        body.classList.add("page-in");
+    };
+
+    // 统一转场：旧页先完整显示着淡出（同时先 flush/清理旧页状态），再替换 DOM，新页淡入。
+    // 淡出/淡入各 300ms（与保姆栏收起一致）；中途点别的页只保留最新目标，绝不叠页或留下旧定时器。
+    const transitionTo = async (target: NavTarget): Promise<void> => {
+        if (!hasRendered) {
+            performPage(target);
+            hasRendered = true;
+            panelMain.classList.remove("page-leaving");
+            panelMain.classList.add("page-in");
+            await waitMotion(MOTION_MS);
+            panelMain.classList.remove("page-in");
+            return;
+        }
+        panelMain.classList.remove("page-in");
+        panelMain.classList.add("page-leaving");
+        try {
+            if (currentKey) PAGE_LEAVE[currentKey]?.();
+        } catch {
+            // 旧页清理失败不把整窗锁死在淡出状态。
+        }
+        await waitMotion(MOTION_MS);
+        panelMain.classList.remove("page-leaving");
+        let next = target;
+        if (desiredTarget) {
+            next = desiredTarget;
+            desiredTarget = null;
+        }
+        performPage(next);
+        panelMain.classList.add("page-in");
+        await waitMotion(MOTION_MS);
+        panelMain.classList.remove("page-in");
+    };
+
+    const renderPage = (target: NavTarget): void => {
+        desiredTarget = target;
+        if (transitioning) return;
+        transitioning = true;
+        void (async () => {
+            try {
+                while (desiredTarget) {
+                    const target = desiredTarget;
+                    desiredTarget = null;
+                    await transitionTo(target);
+                }
+            } finally {
+                transitioning = false;
+            }
+        })();
     };
 
     // 页面代码（PBAB 列表、模组页、菜单栏）通过 ctx.navigate 跳转。
@@ -167,11 +219,7 @@ export function mountAgentPanel(input: AgentMountInput): void {
 
     document.getElementById("side-quit")!.addEventListener("click", async () => {
         if (!window.confirm(`退出「${ctx.name}」的控制面板？\n数据会保留，下次还能从 BAB主页打开。`)) return;
-        try {
-            await AppService.QuitControl();
-        } catch (err) {
-            toast(String(err));
-        }
+        closeWindowWithFade(() => AppService.QuitControl());
     });
     document.querySelectorAll<HTMLButtonElement>(".nav-item[data-page]").forEach((btn) => {
         btn.addEventListener("click", () => renderPage((btn.dataset.page || "chat") as PageKey));

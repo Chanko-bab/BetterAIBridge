@@ -3,6 +3,7 @@
 import {AppService} from "../../../bindings/betteraibridge";
 import {esc, errText, toast} from "../../panel/shell/core";
 import {bindWindowButtons, titlebarMarkup} from "../../panel/shell/chrome";
+import {fadeOutWindow, MOTION_MS} from "../../panel/shell/motion";
 import {initialImportPath, RACES} from "../context";
 import {parsePersonaSections} from "../create/create-paper";
 import {archiveSize, showArchiveProgress} from "./archive";
@@ -181,7 +182,8 @@ export async function renderImportArchive(): Promise<void> {
         return `<div class="paper-foot">${left}${right}</div>`;
     };
 
-    const paint = () => {
+    const paintNow = () => {
+        const repaintSameStep = lastPaintStep === step;
         const currentScroll = lastPaintStep === step
             ? (document.querySelector<HTMLElement>(".paper-scroll")?.scrollTop ?? 0)
             : 0;
@@ -372,6 +374,7 @@ export async function renderImportArchive(): Promise<void> {
                     </div>
                 </div>
             </div>`;
+        if (repaintSameStep) app.querySelector<HTMLElement>(".create-shell")?.classList.add("no-window-anim");
         bindWindowButtons();
         bindStep();
         const sc = document.querySelector<HTMLElement>(".paper-scroll");
@@ -379,7 +382,27 @@ export async function renderImportArchive(): Promise<void> {
         lastPaintStep = step;
     };
 
+    let stepPaintTimer = 0;
+    let stepPaintSeq = 0;
+    // 步骤切换：旧页淡出 300ms → 重建新步骤（新 .create-shell 自动淡入 300ms）。
+    const paint = (): void => {
+        const root = app.querySelector<HTMLElement>(".create-shell");
+        const stepping = lastPaintStep !== -1 && lastPaintStep !== step;
+        if (!root || !stepping) {
+            paintNow();
+            return;
+        }
+        const seq = ++stepPaintSeq;
+        window.clearTimeout(stepPaintTimer);
+        root.classList.add("is-window-leaving");
+        stepPaintTimer = window.setTimeout(() => {
+            if (seq !== stepPaintSeq) return;
+            paintNow();
+        }, MOTION_MS);
+    };
+
     const close = async (): Promise<void> => {
+        await fadeOutWindow();
         try { await AppService.CloseImportWindow(); } catch { /* window may already be closing */ }
     };
 
@@ -441,7 +464,7 @@ export async function renderImportArchive(): Promise<void> {
             if (settled) return;
             settled = true;
             overlay.classList.remove("show");
-            window.setTimeout(() => overlay.remove(), 180);
+            window.setTimeout(() => overlay.remove(), MOTION_MS);
             resolve(v);
         };
         overlay.innerHTML = `
@@ -461,7 +484,9 @@ export async function renderImportArchive(): Promise<void> {
                     </span>
                 </div>
             </div>`;
-        requestAnimationFrame(() => overlay.classList.add("show"));
+        requestAnimationFrame(() => {
+            if (!settled) overlay.classList.add("show");
+        });
         overlay.addEventListener("click", (ev) => { if (ev.target === overlay) finish("cancel"); });
         overlay.querySelector("#ic-cancel")!.addEventListener("click", () => finish("cancel"));
         overlay.querySelector("#ic-discard")!.addEventListener("click", () => finish("discard"));
@@ -607,6 +632,7 @@ function renderLoadError(message: string): void {
         </div>`;
     bindWindowButtons();
     document.getElementById("i-load-close")?.addEventListener("click", async () => {
+        await fadeOutWindow();
         try { await AppService.CloseImportWindow(); } catch { /* ignore */ }
     });
 }

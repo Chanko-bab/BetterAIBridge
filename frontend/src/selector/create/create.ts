@@ -5,6 +5,7 @@ import type {AgentView, CustomStyleProfile} from "../../panel/shell/types";
 import {esc, errText, toast, EMOTION_LABELS} from "../../panel/shell/core";
 import {formatSeedValue} from "../../emotion-visual/ui/emotion-display";
 import {bindWindowButtons, titlebarMarkup} from "../../panel/shell/chrome";
+import {fadeOutWindow, MOTION_MS} from "../../panel/shell/motion";
 import {RACES} from "../context";
 import {parsePersonaSections, personaGenerationKey, splitPersonaFailure} from "./create-paper";
 
@@ -133,7 +134,8 @@ export function renderCreate() {
         return `<div class="paper-foot">${left}${right}</div>`;
     };
 
-    const paint = () => {
+    const paintNow = () => {
+        const repaintSameStep = lastPaintStep === step;
         const oldScroll = lastPaintStep === step
             ? (document.querySelector<HTMLElement>(".paper-scroll")?.scrollTop ?? 0) : 0;
         let body = "";
@@ -318,6 +320,7 @@ export function renderCreate() {
                     </div>
                 </div>
             </div>`;
+        if (repaintSameStep) app.querySelector<HTMLElement>(".create-shell")?.classList.add("no-window-anim");
         bindWindowButtons();
         // 先挂通用收集，再挂各控件自己的显隐/清状态处理，保证事件顺序是
         // “先把当前屏幕的值收进草稿，再切换界面”。
@@ -328,7 +331,28 @@ export function renderCreate() {
         lastPaintStep = step;
     };
 
+    let stepPaintTimer = 0;
+    let stepPaintSeq = 0;
+    // 步骤切换：旧页淡出 300ms → 重建新步骤（新 .create-shell 自动淡入 300ms）。
+    // 同一步内的 busy/错误重绘仍即时刷新，不制造整页闪烁。
+    const paint = (): void => {
+        const root = app.querySelector<HTMLElement>(".create-shell");
+        const stepping = lastPaintStep !== -1 && lastPaintStep !== step;
+        if (!root || !stepping) {
+            paintNow();
+            return;
+        }
+        const seq = ++stepPaintSeq;
+        window.clearTimeout(stepPaintTimer);
+        root.classList.add("is-window-leaving");
+        stepPaintTimer = window.setTimeout(() => {
+            if (seq !== stepPaintSeq) return;
+            paintNow();
+        }, MOTION_MS);
+    };
+
     const close = async () => {
+        await fadeOutWindow();
         try { await AppService.CloseCreateWindow(); } catch { /* selector may be gone */ }
     };
 

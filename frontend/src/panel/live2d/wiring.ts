@@ -6,6 +6,7 @@ import {runPreExtract} from "../../emotion-visual/tether/probe/runner";
 import type {Live2DModelInfo} from "../../../bindings/betteraibridge/models";
 import type {Live2DStageHandle} from "../../live2d-stage";
 import {esc, toast} from "../shell/core";
+import {MOTION_MS} from "../shell/motion";
 import {calibKey, closeCalibModals, live2dModelName, loadSavedTable} from "./storage";
 
 export type WiringModalDeps = {
@@ -70,8 +71,9 @@ export function openWiringModal(info: Live2DModelInfo, deps: WiringModalDeps): v
     const close = () => {
         if (closed) return;
         closed = true;
-        backdrop.remove();
+        backdrop.classList.add("is-leaving");
         deps.onClose?.();
+        window.setTimeout(() => backdrop.remove(), MOTION_MS);
     };
     const when = savedTable?.generatedAt ? new Date(savedTable.generatedAt).toLocaleString() : "";
     const seedNote = savedTable ? `上次应用：${esc(when)}` : "尚无标定，下面是预提取建议（未实测）";

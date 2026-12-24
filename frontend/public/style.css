@@ -329,6 +329,11 @@ button { cursor: pointer; }
 .modal-backdrop {
     position: fixed; inset: 0; background: rgba(26, 36, 55, .28);
     display: grid; place-items: center; padding: 20px; z-index: 10;
+    animation: motionFadeIn var(--t-motion) var(--ease) both;
+}
+.modal-backdrop.is-leaving {
+    animation: motionFadeOut var(--t-motion) var(--ease) both;
+    pointer-events: none;
 }
 .modal {
     width: min(410px, 100%); background: white; border-radius: 18px; padding: 22px;
@@ -904,7 +909,8 @@ html, body, #app { height: 100%; overflow: hidden; }
 /* 只动 opacity / transform，避免触□layout；窗口本身不能做 alpha 动画□*/
 :root {
     --ease: cubic-bezier(.2, .7, .25, 1);
-    --t-page: 240ms;
+    --t-motion: 300ms;
+    --t-page: var(--t-motion);
     --t-fade: 420ms;
     --t-fold: 300ms;
 }
@@ -924,25 +930,36 @@ body::after { transition: opacity var(--t-fade) var(--ease); }
     transition: opacity var(--t-fade) var(--ease);
 }
 
-@keyframes shellIn {
+@keyframes motionFadeIn {
     from { opacity: 0; }
     to { opacity: 1; }
 }
-.panel-shell, .selector-shell { animation: shellIn 260ms var(--ease) both; }
-
-@keyframes pageIn {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: none; }
+@keyframes motionFadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
 }
-.page-in { animation: pageIn var(--t-page) var(--ease) both; }
+/* 所有顶层窗口：打开/切换内容为淡入 300ms（与保姆栏收起 --t-fold 一致）；程序关闭先加 .is-window-leaving 淡出。 */
+#app > .panel-shell, #app > .selector-shell, #app > .create-shell,
+#app > .dlg-shell, #app > .l2d-mirror {
+    animation: motionFadeIn var(--t-motion) var(--ease) both;
+}
+#app > .panel-shell.is-window-leaving, #app > .selector-shell.is-window-leaving,
+#app > .create-shell.is-window-leaving, #app > .dlg-shell.is-window-leaving,
+#app > .l2d-mirror.is-window-leaving {
+    animation: motionFadeOut var(--t-motion) var(--ease) both;
+    pointer-events: none;
+}
+#app > .create-shell.no-window-anim:not(.is-window-leaving) { animation: none; }
+
+.page-in { animation: motionFadeIn var(--t-motion) var(--ease) both; }
+.page-leaving { animation: motionFadeOut var(--t-motion) var(--ease) both; pointer-events: none; }
 
 .chat-stage { transition: grid-template-columns var(--t-fold) var(--ease); }
 .nanny-card, .nanny-log, .nanny-title, .nanny-head-actions { transition: opacity 200ms var(--ease); }
 
-.detail-overlay { opacity: 0; transition: opacity 200ms var(--ease); }
+.detail-overlay { opacity: 0; transition: opacity var(--t-motion) var(--ease); }
+.detail-overlay:not(.show) { pointer-events: none; }
 .detail-overlay.show { opacity: 1; }
-.detail-sheet { transform: translateY(8px) scale(.99); transition: transform 200ms var(--ease); }
-.detail-overlay.show .detail-sheet { transform: none; }
 
 .toast { transform: translateY(6px); transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
 .toast.show { transform: none; }
@@ -3053,7 +3070,7 @@ body[data-theme="dark"] .l2d-body-mode-error { color: #f2a7a7; }
 
 /* ==== 2026-12-23 BAB 主页：白色内容页（说明帷幕 / 设置）/ 卡片与托盘同款右键 ==== */
 .selector-shell > .winbar { z-index: 30; }
-.selector-shell .selector-main { z-index: 1; transition: opacity .5s ease; }
+.selector-shell .selector-main { z-index: 1; transition: opacity var(--t-motion) var(--ease); }
 .selector-shell.is-settings .selector-main { opacity: 0; pointer-events: none; }
 .selector-shell .selector-footer { z-index: 6; }
 .selector-shell .selector-settings-view,
@@ -3065,11 +3082,11 @@ body[data-theme="dark"] .l2d-body-mode-error { color: #f2a7a7; }
 .selector-shell .selector-settings-view {
     z-index: 3; display: flex; align-items: stretch; justify-content: stretch;
     opacity: 0; visibility: hidden; pointer-events: none;
-    transition: opacity .5s ease, visibility 0s linear .5s;
+    transition: opacity var(--t-motion) var(--ease), visibility 0s linear var(--t-motion);
 }
 .selector-shell.is-settings .selector-settings-view {
     opacity: 1; visibility: visible; pointer-events: auto;
-    transition: opacity .5s ease, visibility 0s;
+    transition: opacity var(--t-motion) var(--ease), visibility 0s;
 }
 .selector-settings-host { width: 100%; height: 100%; overflow-y: auto; }
 .selector-settings-pane { min-height: 100%; box-sizing: border-box; padding: 26px 34px 28px; background: #fff; }
@@ -3102,12 +3119,12 @@ body[data-theme="dark"] .l2d-body-mode-error { color: #f2a7a7; }
 .selector-curtain {
     z-index: 20;
     visibility: hidden; pointer-events: none;
-    transform: translateY(-103%);
-    transition: transform .5s cubic-bezier(.2, .82, .24, 1), visibility 0s linear .5s;
+    opacity: 0;
+    transition: opacity var(--t-motion) var(--ease), visibility 0s linear var(--t-motion);
 }
 .selector-shell.is-help-open .selector-curtain {
-    visibility: visible; pointer-events: auto; transform: translateY(0);
-    transition: transform .5s cubic-bezier(.2, .82, .24, 1), visibility 0s;
+    visibility: visible; pointer-events: auto; opacity: 1;
+    transition: opacity var(--t-motion) var(--ease), visibility 0s;
 }
 .selector-curtain-scroll {
     height: 100%; overflow-y: auto; overflow-x: hidden;

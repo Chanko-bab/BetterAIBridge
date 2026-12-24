@@ -2,6 +2,7 @@
 import {Call} from "@wailsio/runtime";
 import {AppService} from "../../../bindings/betteraibridge";
 import {errText, esc, fmtBytes, toast} from "../shell/core";
+import {MOTION_MS, waitMotion} from "../shell/motion";
 import type {PanelCtx} from "../shell/shell";
 
 // 文件夹页（Phase 1）：程序内本地文件管理。
@@ -413,6 +414,7 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
         return el;
     };
     const shell = q<HTMLDivElement>("#fv-shell");
+    const mainArea = q<HTMLElement>(".fv2-main");
     const listEl = q<HTMLDivElement>("#fv-list");
     const emptyEl = q<HTMLDivElement>("#fv-empty");
     const errorEl = q<HTMLDivElement>("#fv-error");
@@ -540,6 +542,16 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
     };
 
     // ---- 导航 ----
+    let navBusy = false;
+    const fadeNavOut = async (): Promise<void> => {
+        mainArea.classList.add("is-nav-leaving");
+        await waitMotion(MOTION_MS);
+    };
+    const fadeNavIn = (): void => {
+        mainArea.classList.remove("is-nav-leaving");
+        navBusy = false;
+    };
+
     const resetForNav = (): void => {
         clearSearchState();
         selected = new Set();
@@ -549,28 +561,54 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
     const navigateTo = async (target: string): Promise<void> => {
         if (target === nav.path) {
             if (searching || query) {
-                clearSearchState();
-                await load();
+                if (navBusy) return;
+                navBusy = true;
+                await fadeNavOut();
+                try {
+                    resetForNav();
+                    await load();
+                } finally {
+                    fadeNavIn();
+                }
             }
             return;
         }
-        resetForNav();
-        nav = fvNavEnter(nav, target);
-        await load({fallbackOnError: true});
+        if (navBusy) return;
+        navBusy = true;
+        await fadeNavOut();
+        try {
+            resetForNav();
+            nav = fvNavEnter(nav, target);
+            await load({fallbackOnError: true});
+        } finally {
+            fadeNavIn();
+        }
     };
 
     const goRoot = async (): Promise<void> => {
-        if (nav.path === "") return;
-        resetForNav();
-        nav = fvNewNav("");
-        await load({fallbackOnError: true});
+        if (nav.path === "" || navBusy) return;
+        navBusy = true;
+        await fadeNavOut();
+        try {
+            resetForNav();
+            nav = fvNewNav("");
+            await load({fallbackOnError: true});
+        } finally {
+            fadeNavIn();
+        }
     };
 
     const goUp = async (): Promise<void> => {
-        if (nav.path === "") return;
-        resetForNav();
-        nav = fvNavUp(nav);
-        await load({fallbackOnError: true});
+        if (nav.path === "" || navBusy) return;
+        navBusy = true;
+        await fadeNavOut();
+        try {
+            resetForNav();
+            nav = fvNavUp(nav);
+            await load({fallbackOnError: true});
+        } finally {
+            fadeNavIn();
+        }
     };
 
     // ---- 选择 ----
@@ -600,10 +638,16 @@ export const renderFolderPage = (ctx: PanelCtx): void => {
         modalRoot.innerHTML = `<div class="fv2-overlay" data-fv-overlay><div class="fv2-modal" role="dialog" aria-modal="true">${inner}</div></div>`;
         const overlay = modalRoot.querySelector<HTMLElement>(".fv2-overlay")!;
         const root = modalRoot.querySelector<HTMLElement>(".fv2-modal")!;
+        let closing = false;
         const close = (): void => {
-            if (overlay.isConnected) overlay.remove();
-            if (closeModalFn === close) closeModalFn = null;
-            onClose?.();
+            if (closing) return;
+            closing = true;
+            overlay.classList.add("is-leaving");
+            window.setTimeout(() => {
+                if (overlay.isConnected) overlay.remove();
+                if (closeModalFn === close) closeModalFn = null;
+                onClose?.();
+            }, MOTION_MS);
         };
         overlay.addEventListener("mousedown", (ev) => {
             if (ev.target === overlay) close();

@@ -6,6 +6,7 @@ import type {ProbeTable} from "../../emotion-visual/tether/probe/index";
 import {runDeepExtract, runPreExtract} from "../../emotion-visual/tether/probe/runner";
 import type {Live2DModelInfo} from "../../../bindings/betteraibridge/models";
 import {esc, toast} from "../shell/core";
+import {MOTION_MS} from "../shell/motion";
 import {calibKey, closeCalibModals, live2dModelName, loadSavedTable} from "./storage";
 import {renderSavedCalib} from "./calib-saved";
 import {renderResultView} from "./calib-result";
@@ -65,8 +66,9 @@ export function openCalibModal(
     const close = () => {
         if (closed) return;
         closed = true;
-        backdrop.remove();
+        backdrop.classList.add("is-leaving");
         deps.onClose?.();
+        window.setTimeout(() => backdrop.remove(), MOTION_MS);
     };
     const prog = backdrop.querySelector<HTMLElement>(".calib-progress")!;
     const startBtn = backdrop.querySelector<HTMLButtonElement>("[data-calib-start]")!;

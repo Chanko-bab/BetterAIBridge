@@ -4,6 +4,7 @@ import {AppService} from "../../../bindings/betteraibridge";
 import type {AgentView} from "../../panel/shell/types";
 import {esc, toast} from "../../panel/shell/core";
 import {bindWindowButtons, titlebarMarkup} from "../../panel/shell/chrome";
+import {fadeOutWindow} from "../../panel/shell/motion";
 import {initialSlug} from "../context";
 import {parsePersonaSections} from "../create/create-paper";
 
@@ -77,6 +78,7 @@ export async function renderDetail() {
     `;
     bindWindowButtons();
     document.getElementById("detail-close")!.addEventListener("click", async () => {
+        await fadeOutWindow();
         try {
             await AppService.CloseDetailWindow();
         } catch (err) {

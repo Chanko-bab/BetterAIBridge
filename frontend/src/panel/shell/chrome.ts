@@ -3,6 +3,7 @@ import {Window as WailsWindow} from "@wailsio/runtime";
 import {esc} from "./core";
 import type {AgentView} from "./types";
 import {syncWindowToggleButtons, toggleMaximizedWindow} from "./window-controls";
+import {closeWindowWithFade} from "./motion";
 
 // 三个窗口骨架共用的小块：头像、标题栏、窗口按钮绑定。
 // 从 main.ts 原样搬出，行为不变。
@@ -62,12 +63,17 @@ export function bindWindowButtons(): void {
                         .then(() => syncWindowToggleButtons())
                         .catch(() => undefined);
                 }
-                if (action === "close") void WailsWindow.Close();
+                if (action === "close") closeWindowWithFade(() => WailsWindow.Close());
             } catch {
                 // Browser preview without the Wails bridge: keep the layout usable.
             }
         });
     });
     void syncWindowToggleButtons();
-    window.addEventListener("resize", () => void syncWindowToggleButtons());
+    if (!toggleResizeBound) {
+        toggleResizeBound = true;
+        window.addEventListener("resize", () => void syncWindowToggleButtons());
+    }
 }
+
+let toggleResizeBound = false;

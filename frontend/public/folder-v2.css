@@ -423,6 +423,21 @@ button.fv2-crumb:hover { background: var(--fv2-soft); color: var(--ink); }
     padding: 24px;
     background: rgba(10, 18, 30, .48);
     backdrop-filter: blur(3px);
+    animation: motionFadeIn var(--t-motion, 300ms) var(--ease, ease) both;
+}
+.fv2-overlay.is-leaving {
+    animation: motionFadeOut var(--t-motion, 300ms) var(--ease, ease) both;
+    pointer-events: none;
+}
+
+/* 切目录时只淡入淡出主区，工具栏/弹层不参与；避免和弹窗动画叠加。 */
+.fv2-shell > .fv2-main {
+    opacity: 1;
+    transition: opacity var(--t-motion, 300ms) var(--ease, ease);
+}
+.fv2-shell > .fv2-main.is-nav-leaving {
+    opacity: 0;
+    pointer-events: none;
 }
 
 .fv2-modal {

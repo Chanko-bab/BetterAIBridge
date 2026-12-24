@@ -3,6 +3,7 @@
 import {AppService} from "../../../bindings/betteraibridge";
 import type {AgentView, ArchiveProgress, ImportReport} from "../../panel/shell/types";
 import {esc, toast} from "../../panel/shell/core";
+import {MOTION_MS} from "../../panel/shell/motion";
 
 
 export function archiveSize(n: number): string {
@@ -32,7 +33,7 @@ export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice
             if (settled) return;
             settled = true;
             overlay.classList.remove("show");
-            window.setTimeout(() => overlay.remove(), 180);
+            window.setTimeout(() => overlay.remove(), MOTION_MS);
             resolve(value);
         };
         overlay.innerHTML = `
@@ -60,7 +61,9 @@ export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice
             if (target && p) target.textContent = String(p);
             if (p) dir = String(p);
         }).catch(() => undefined);
-        requestAnimationFrame(() => overlay.classList.add("show"));
+        requestAnimationFrame(() => {
+            if (!settled) overlay.classList.add("show");
+        });
         const keyBox = overlay.querySelector("#ax-key") as HTMLInputElement;
         overlay.addEventListener("click", (event) => {
             if (event.target === overlay) finish(null);
@@ -75,7 +78,7 @@ export function showArchiveExport(agent: AgentView): Promise<ArchiveExportChoice
 // 打包/解包可能很久，这里显示一行进度，轮询 Go 侧的状态。
 export function showArchiveProgress(title: string): {done: (ok: boolean) => void} {
     const overlay = document.createElement("div");
-    overlay.className = "detail-overlay show";
+    overlay.className = "detail-overlay";
     document.body.appendChild(overlay);
     overlay.innerHTML = `
         <div class="detail-sheet ax-sheet">
@@ -83,6 +86,10 @@ export function showArchiveProgress(title: string): {done: (ok: boolean) => void
             <p class="detail-sub" id="ap-text">准备中</p>
             <div class="ax-bar"><i id="ap-fill"></i></div>
         </div>`;
+    let progressClosed = false;
+    requestAnimationFrame(() => {
+        if (!progressClosed) overlay.classList.add("show");
+    });
     const text = overlay.querySelector("#ap-text") as HTMLElement;
     const fill = overlay.querySelector("#ap-fill") as HTMLElement;
     const timer = window.setInterval(async () => {
@@ -106,9 +113,10 @@ export function showArchiveProgress(title: string): {done: (ok: boolean) => void
     }, 250);
     return {
         done: (ok: boolean) => {
+            progressClosed = true;
             window.clearInterval(timer);
             overlay.classList.remove("show");
-            window.setTimeout(() => overlay.remove(), 180);
+            window.setTimeout(() => overlay.remove(), MOTION_MS);
             if (ok) toast(`${title}完成`);
         },
     };
@@ -131,7 +139,7 @@ export function showArchiveSetup(agent: AgentView, report: ImportReport): Promis
             if (settled) return;
             settled = true;
             overlay.classList.remove("show");
-            window.setTimeout(() => overlay.remove(), 180);
+            window.setTimeout(() => overlay.remove(), MOTION_MS);
             resolve(value);
         };
         overlay.innerHTML = `
@@ -167,7 +175,9 @@ export function showArchiveSetup(agent: AgentView, report: ImportReport): Promis
                     </span>
                 </div>
             </div>`;
-        requestAnimationFrame(() => overlay.classList.add("show"));
+        requestAnimationFrame(() => {
+            if (!settled) overlay.classList.add("show");
+        });
         const input = (id: string) => (overlay.querySelector(id) as HTMLInputElement | null)?.value.trim() || "";
         overlay.querySelector("#as-later")!.addEventListener("click", () => finish(false));
         const save = overlay.querySelector("#as-save") as HTMLButtonElement;

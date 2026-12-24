@@ -14,6 +14,7 @@
 import {Events, Screens, Window as WailsWindow} from "@wailsio/runtime";
 import {AppService} from "../../../bindings/betteraibridge";
 import {errText} from "../../panel/shell/core";
+import {fadeOutWindow} from "../../panel/shell/motion";
 import {mountMirrorModel, type MirrorModelHandle} from "./mirror-render";
 import {parseMirrorFrame, type MirrorFrame} from "./mirror-protocol";
 import {readViewSettings} from "../view/view-settings";
@@ -218,12 +219,18 @@ export async function renderLive2DMirrorWindow(): Promise<void> {
     }
 
     // ---- 关闭：× / Esc 只关小窗 ----
+    let closing = false;
     const closeWindow = () => {
-        try {
-            void WailsWindow.Close();
-        } catch {
-            window.close();
-        }
+        if (closing) return;
+        closing = true;
+        void (async () => {
+            await fadeOutWindow();
+            try {
+                await WailsWindow.Close();
+            } catch {
+                window.close();
+            }
+        })();
     };
     root.querySelector("[data-mirror-close]")?.addEventListener("click", closeWindow);
     const onKey = (ev: KeyboardEvent) => {
