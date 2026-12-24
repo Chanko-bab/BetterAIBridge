@@ -3090,6 +3090,52 @@ export class Live2DConfig {
     }
 }
 
+export interface Live2DDetailGroup {
+    "id": string;
+    "name": string;
+    "params": Live2DDetailParam[] | null;
+}
+
+export interface Live2DDetailParam {
+    "id": string;
+    "name": string;
+    "groupId": string;
+    "pseudo"?: boolean;
+}
+
+export interface Live2DModelDetails {
+    "available": boolean;
+    "reason"?: string;
+    "model3"?: string;
+    "displayInfo"?: string;
+    "groups": Live2DDetailGroup[] | null;
+    "switches": Live2DSwitch[] | null;
+    "parts": Live2DPart[] | null;
+    "state": { [_ in string]?: string } | null;
+    "warnings"?: string[] | null;
+}
+
+export interface Live2DPart {
+    "id": string;
+    "name": string;
+}
+
+export interface Live2DSwitch {
+    "id": string;
+    "label": string;
+    "group": string;
+    "kind": string;
+    "source": string;
+    "options": Live2DSwitchOption[] | null;
+    "defaultState": string;
+}
+
+export interface Live2DSwitchOption {
+    "id": string;
+    "label": string;
+    "params": { [_ in string]?: number } | null;
+}
+
 /**
  * Live2DModelInfo 是给前端看的只读快照。字段少而稳定，前端不解析模型文件。
  */

@@ -665,6 +665,9 @@ func runAgent(st *Store, slug string) error {
 	svc.emitNanny = func(facts []NannyFact) {
 		app.Event.Emit("nanny:facts", facts)
 	}
+	svc.emitLive2DState = func(state map[string]string) {
+		app.Event.Emit("live2d:details", state)
+	}
 	svc.pickZip = func() (string, error) {
 		return app.Dialog.OpenFile().
 			AddFilter("Live2D 模型包", "*.zip").

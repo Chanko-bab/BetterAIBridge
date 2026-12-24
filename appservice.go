@@ -59,8 +59,10 @@ type AppService struct {
 	openSystemSettings func() error
 	// emitNanny pushes warn/bad facts to the open panel; nil in windows that
 	// have no panel (the selector) or before the app is wired.
-	emitNanny  func([]NannyFact)
-	pickModule func() (string, error)
+	emitNanny func([]NannyFact)
+	// emitLive2DState 把细节开关的有效状态推给已打开的立绘页；nil 时只落盘。
+	emitLive2DState func(map[string]string)
+	pickModule      func() (string, error)
 	// pickFolderFiles 给「文件夹」页挑要导入的文件（可多选）。
 	pickFolderFiles func() ([]string, error)
 	pickArchive     func() (string, error)

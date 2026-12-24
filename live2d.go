@@ -83,6 +83,7 @@ type live2DModel3 struct {
 		Textures    []string                     `json:"Textures"`
 		Physics     string                       `json:"Physics"`
 		Pose        string                       `json:"Pose"`
+		DisplayInfo string                       `json:"DisplayInfo"`
 		Motions     map[string][]json.RawMessage `json:"Motions"`
 		Expressions []struct {
 			Name string `json:"Name"`

@@ -16,6 +16,7 @@ import { createMotion, motionCapabilities } from "./live2d/stage/motion";
 import { createBodyAssetPort } from "./emotion-visual/body/runtime/assets";
 import { createFrame } from "./live2d/stage/frame";
 import { createProbe } from "./live2d/stage/probe";
+import { createDetailLayer } from "./live2d/stage/details";
 import { createShell } from "./live2d/stage/shell";
 import { createSpace } from "./live2d/stage/space";
 import { createTether } from "./live2d/stage/tether";
@@ -24,6 +25,8 @@ import { resolveMouthWrite } from "./emotion-visual/body/runtime/speech-layer";
 import { readCoreParams, type CoreParamsLike } from "./live2d/stage/params-snapshot";
 import type { MouthCue } from "./live2d/mouth/mouth-timeline";
 import type {
+    DetailState,
+    DetailSwitchSpec,
     Live2DStageHandle,
     Live2DStageOptions,
     StageAction,
@@ -35,6 +38,8 @@ export type {
     ExpressionBlend,
     ExpressionParam,
     ExpressionSpec,
+    DetailState,
+    DetailSwitchSpec,
     Live2DStageHandle,
     Live2DStageOptions,
     Live2DStageStatus,
@@ -155,6 +160,12 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
             if (!shell.paused()) app.ticker.start();
         },
     });
+    const detail = createDetailLayer({
+        paramIndex: (id) => exprParamIndex(id),
+        paramInfo: (id) => probe.info(id),
+        mask: paramMask,
+        write: (idx, value) => writeIdx(idx, value),
+    });
 
     // ---- 帧管线：单一整帧回调，探测期整帧让出（顺序见 frame.ts）----
     // 两层写入，覆盖两种相反的 physics3 拓扑：
@@ -211,6 +222,8 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
                     }
                 }
             }
+            // 细节开关放在最后：非默认项每帧绝对写；回默认只补写一帧就释放。
+            detail.apply();
             space.placeModel();
             frameWrites = [];
             for (const idx of paramMask) {
@@ -406,6 +419,17 @@ export async function mountLive2DStage(options: Live2DStageOptions): Promise<Liv
         },
         debugMouthRaw() {
             return voice.raw();
+        },
+        setDetailSwitches(switches: DetailSwitchSpec[], state?: DetailState) {
+            if (shell.isDisposed()) return;
+            detail.setSpecs(switches, state);
+        },
+        setDetailState(state: DetailState) {
+            if (shell.isDisposed()) return;
+            detail.setState(state);
+        },
+        debugDetails() {
+            return detail.debugState();
         },
         debugParam(id: string) {
             return exprReadParam(exprParamIndex(id));

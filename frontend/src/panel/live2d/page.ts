@@ -28,6 +28,7 @@ import {mountBodyModeSwitch} from "./mount/body-mode";
 import {mountViewControls} from "./mount/view";
 import {mountStageBackground} from "./mount/stage-background";
 import {mountLive2DWindowControls} from "./mount/mirror-window";
+import {mountDetailSwitches, type DetailUiHandle} from "./mount/detail-switches";
 import {createWiringOverlay, WIRING_TEXT} from "./wiring-overlay";
 import {applyEmotionFeed} from "./emotion-feed";
 import {syncStoredProfile} from "./profile";
@@ -89,6 +90,9 @@ export function createLive2DPage(ctx: PanelCtx) {
     let mirrorPublisher: MirrorPublisher | null = null;
     let mirrorControlsDispose: (() => void) | null = null;
     let stageBgDispose: (() => void) | null = null;
+    let detailUi: DetailUiHandle | null = null;
+    let detailUiSide: HTMLElement | null = null;
+    let detailUiTarget = "";
     let mirrorPump: number | null = null;
     const live2dSlug = () => new URLSearchParams(location.search).get("slug") || "";
 
@@ -262,7 +266,23 @@ export function createLive2DPage(ctx: PanelCtx) {
         }
     };
 
+    const disposeDetailUi = () => {
+        detailUi?.dispose();
+        detailUi = null;
+        detailUiSide = null;
+        detailUiTarget = "";
+    };
+    const ensureDetailUi = (side: HTMLElement, target: string): DetailUiHandle => {
+        if (detailUi && detailUiSide === side && detailUiTarget === target) return detailUi;
+        disposeDetailUi();
+        detailUi = mountDetailSwitches({side, target, getStage: () => live2dStage});
+        detailUiSide = side;
+        detailUiTarget = target;
+        return detailUi;
+    };
+
     const discardLive2D = () => {
+        disposeDetailUi();
         wiringOverlay.dispose();
         mirrorPublisher?.detach();
         stopActionPoll();
@@ -295,6 +315,7 @@ export function createLive2DPage(ctx: PanelCtx) {
 
     const parkLive2D = () => {
         // 离开页面：立即撤遮罩、清未到期定时，并收掉可能还挂在 body 上的接线/标定模态。
+        disposeDetailUi();
         wiringOverlay.dispose();
         closeCalibModals();
         live2dParked = true;
@@ -427,6 +448,7 @@ export function createLive2DPage(ctx: PanelCtx) {
 
     const attachLive2D = async (stage: HTMLElement, target: string, info: Live2DModelInfo, token: number) => {
         const caption = stage.querySelector<HTMLElement>(".l2d-stage-cap");
+        const side = stage.closest<HTMLElement>(".live2d-page")?.querySelector<HTMLElement>(".l2d-side") ?? null;
         const key = `${target}|${info.model3}|${info.installedAt}`;
         try {
             if (live2dStage && live2dStageKey === key && live2dStage.isReady) {
@@ -437,9 +459,13 @@ export function createLive2DPage(ctx: PanelCtx) {
                 if (!live2dBodyBridge) startBodyBridge(live2dStage);
                 syncEmotionFeed();
                 syncMirrorPublishing();
+                if (side) {
+                    ensureDetailUi(side, target).syncStage(live2dStage);
+                }
                 return;
             }
             discardLive2D();
+            if (side) ensureDetailUi(side, target);
             // 初次进入/退出智能体后再回来：模型加载期间也和后端标定接线一样
             // 隐藏立绘并覆盖「接入中...」，避免只看到半透明预览或空舞台。
             wiringOverlay.begin();
@@ -473,6 +499,7 @@ export function createLive2DPage(ctx: PanelCtx) {
                 return;
             }
             live2dStage = handle;
+            detailUi?.syncStage(handle);
             (window as unknown as { __babLive2DStage?: Live2DStageHandle }).__babLive2DStage = handle;
             live2dStageKey = key;
             // 正式三档：把存档档位（没有则默认档）同步到身体/动态拟真运行时，再让桥上报初始快照。

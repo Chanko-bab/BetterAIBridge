@@ -890,6 +890,13 @@ export function Live2DExpressions(slug: string): $CancellablePromise<$models.Exp
 }
 
 /**
+ * Live2DDetails 返回当前模型的 cdi 目录、作者校准出的细节开关和有效状态。
+ */
+export function Live2DDetails(slug: string): $CancellablePromise<$models.Live2DModelDetails> {
+    return $Call.ByID(981640028, slug);
+}
+
+/**
  * Live2DModelHash 返回 moc3 文件内容 sha256 的前 16 hex；找不到 moc3 返回空串。
  */
 export function Live2DModelHash(slug: string): $CancellablePromise<string> {
@@ -1405,6 +1412,13 @@ export function ResetBackground(): $CancellablePromise<void> {
 }
 
 /**
+ * ResetLive2DSwitches 清除当前智能体的细节状态，回到所有开关的默认项。
+ */
+export function ResetLive2DSwitches(slug: string): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(316892977, slug);
+}
+
+/**
  * ResetLive2DWindowPosition 把独立小窗放回主屏右下角默认位置。
  */
 export function ResetLive2DWindowPosition(): $CancellablePromise<void> {
@@ -1489,6 +1503,13 @@ export function SaveLive2DConfig(slug: string, cfg: $models.Live2DConfig): $Canc
  */
 export function SaveLive2DView(slug: string, view: $models.Live2DView): $CancellablePromise<void> {
     return $Call.ByID(1625168142, slug, view);
+}
+
+/**
+ * SetLive2DSwitch 设置一个细节开关的选项；持久化只保存非默认项，返回全部开关的有效状态。
+ */
+export function SetLive2DSwitch(slug: string, switchID: string, optionID: string): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(97647630, slug, switchID, optionID);
 }
 
 /**

@@ -36,6 +36,7 @@
 ## 5. 立绘与语音
 
 - 动作形延迟（说话/动作冲突）：`live2d-action-delay.md`
+- 模型细节开关（信息卡/调试区，cdi3 + VTube/exp3 校准）：`live2d-detail-switches.md`
 - 立绘：`eye-line-design.md`
 - 提线完整框架：`提线完整框架.md`（27 DOF、动态拟真、表情/口型/资产与冲突约束）
 - 神态与形态：`神态-形态表.md`（神/形/脸/语义表情与 27 DOF 的对照表，含后续扩充约定）

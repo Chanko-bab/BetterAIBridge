@@ -43,6 +43,8 @@ export const createConversation = (
         attachments?: ChatAttachmentStore;
         /** 程序改写了输入框（发送清空/失败放回）时同步聊天草稿。 */
         onDraftChanged?: (value: string) => void;
+        /** 整行 /live2d debug：切到立绘页并打开模型细节调试；不是聊天。 */
+        onLive2DDebug?: () => void;
     },
     voice: ChatVoice,
 ): Conversation => {
@@ -259,6 +261,12 @@ export const createConversation = (
             } catch (err) {
                 toast(String(err));
             }
+            return;
+        }
+        // 整行 /live2d debug 也不是聊天：不进记录/记忆/模型，只切到立绘页并打开细节调试。
+        if (value === "/live2d debug" && pendingDrafts.length === 0) {
+            setDraftInput("");
+            opts.onLive2DDebug?.();
             return;
         }
         await interrupt();

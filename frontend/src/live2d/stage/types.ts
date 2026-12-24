@@ -63,6 +63,24 @@ export interface ExpressionSpec {
     source?: string;
 }
 
+export interface DetailSwitchOption {
+    id: string;
+    label: string;
+    params: Record<string, number>;
+}
+
+export interface DetailSwitchSpec {
+    id: string;
+    label: string;
+    group: string;
+    kind: "toggle" | "choice" | string;
+    source?: string;
+    options: DetailSwitchOption[];
+    defaultState: string;
+}
+
+export type DetailState = Record<string, string>;
+
 export interface Live2DStageOptions {
     host: HTMLElement;
     modelURL: string;
@@ -114,6 +132,15 @@ export interface Live2DStageHandle {
     debugExpr(): { id: string; target: number; current: number; ops: number; loading: boolean }[];
     /** 当前嘴型参数值，0 表示闭合，给验收脚本用 */
     debugMouth(): number;
+    /** 细节开关：换模型/重进页时传入目录与状态；状态变化只换值，不重建层。 */
+    setDetailSwitches(switches: DetailSwitchSpec[], state?: DetailState): void;
+    setDetailState(state: DetailState): void;
+    /** 调试/验收：当前细节层有效状态、每项最终写入参数与冲突。 */
+    debugDetails(): {
+        state: DetailState;
+        active: Array<{id: string; option: string; label: string; params: Record<string, number>; conflicts: string[]}>;
+        conflicts: Record<string, string[]>;
+    };
     /** 切动态档位（realistic / anime / streamer） */
     setDynamicsProfile(profile: ProfileName): void;
     /** 锁/放自主残差权威（DOF 键 → 0..1），用于验收和上层锁定 */

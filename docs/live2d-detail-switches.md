@@ -1,0 +1,42 @@
+# Live2D 模型细节开关（P1）
+
+目标：模型导入后能拿到皮套作者定义的细节开关，在立绘信息卡和调试区手动控制，并为以后主智能体/动作模型使用留同一套 Go 侧目录与状态 API。
+
+## 数据来源
+
+- `model3.json → FileReferences.DisplayInfo` 指向 `*.cdi3.json`；解析 `ParameterGroups / Parameters / Parts`。
+- 分隔/水印伪参数（`Divider*`、`---`、`===…===`、`下面是按键` 等）标记为 `pseudo`，只在调试目录出现，不进开关。
+- cdi3 只给名字，不给开关语义；开关定义由作者自带的 VTube `ToggleExpression` + `Exp3/*.exp3.json` 写入值推导：
+  - 单热键、单参数 → `toggle`（off 默认 / on 作者写入值）；
+  - 多热键共享参数 → `choice`（如 `key3..6` 眼睛样式、`Clothes2` 体型）；
+  - `TriggerAnimation`（如 Movement 狗尾草/抚胸/竖食指）不是参数开关，不进信息卡；调试目录仍可看到原始参数。
+- 大肥鱼得到 15 个可控开关：13 个 key 相关的 toggle/choice + Clothes1/3/4/5 toggle + Clothes2 choice；小幽灵无 `开关` 组 → 0 个开关，信息卡不显示开关块，调试区仍可看目录/原始参数/部件。
+
+## 状态与写入
+
+- 状态按 **智能体 slug + moc3 内容 hash** 存 `live2d/<slug>/detail-state.json`（只存非默认项）；换模型自动忽略旧状态，同模型重装 hash 相同保留；`ResetLive2DSwitches` 删除状态文件。
+- Go API：`Live2DDetails(slug)`、`SetLive2DSwitch(slug, id, option)`、`ResetLive2DSwitches(slug)`；状态变更通过 `live2d:details` 事件广播。
+- 前端细节层 `frontend/src/live2d/stage/details.ts`：
+  - `advance()` 末尾写入（在 tether/expression/voice 之后、`frameWrites` 采样之前），随后 `beforeModelUpdate` 的 `reapply()` 再写一次；
+  - 非默认项受管期间每帧绝对写；**回默认写引擎真实默认值**（由 `probe.info().def` 提供；如 Clothes1/Clothes5 默认是 1，不是 0），只补写一帧后释放；
+  - 参数已被提线/表情/嘴型/标定占用时跳过并记录冲突；
+  - 独立窗通过最终参数帧自动同步。
+- 目录与括号/范围：运行时用 `probe.info` 读 min/max/default；`debugParam` 读当前值。P1 仅操作参数型开关。
+
+## 界面
+
+- **立绘信息卡**：`.l2d-info` 之后、档位之前新增“细节开关”折叠区（2 列、已开数、重置）；`toggle` 显示为开关，`choice` 显示下拉；仅展示已校准开关。
+- **调试区**：立绘信息标题旁“调试”入口；或聊天栏整行输入 `/live2d debug`（切立绘页并打开；不进聊天/记忆/模型）。右侧抽屉显示：
+  - 细节开关（同源 controller，可切换）；
+  - 原始参数（搜索、ID/中文名/组/min~max/默认/当前值，只读）；
+  - 目录（cdi3 全部分组与参数，含伪参数）；
+  - 部件（Parts，只读）；
+  - 运行时状态（细节层状态/冲突、form、headBudget/heldHead/headBand、tether 快照）。
+- 新 UI 类名使用 `l2d-detail-*`，不恢复已删除的旧调试 UI；旧清理契约测试保持通过。
+
+## 未做 / 后续
+
+- 手工校准编辑器（小幽灵等无 `开关` 组或无 VTS 证据的模型）：P1 调试区只读展示候选/原始参数，后续再支持人工提升为开关。
+- PartOpacity 开关：P1 只读展示 cdi Parts，不持久化；若要做需扩展镜像帧（部件不透明度不进参数帧）。
+- 主智能体工具 `body_detail`（P2）与自动机/意识模型瞬时细节（P3）：本轮未改 prompt/tool；Go 目录与状态 API 已可供后续复用。
+- 本实现按需解析 cdi3/exp3（不新增 `details.json` 缓存），保证换模型或手改 cdi 立即生效。
