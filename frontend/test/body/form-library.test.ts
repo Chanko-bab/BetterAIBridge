@@ -3,7 +3,8 @@ import { CoordRuntime, type RuntimeHost } from "../../src/emotion-visual/tether/
 import { DynamicsLayer } from "../../src/emotion-visual/tether/dynamics";
 import { cs } from "../../src/emotion-visual/tether/core/coordinateSystem";
 import { BodyRuntime } from "../../src/emotion-visual/body";
-import { createDebugEmotionValues } from "../../src/emotion-visual/body/shared/debug-emotion";
+import { createDebugEmotionValues, DEBUG_EMOTION_KEYS } from "../../src/emotion-visual/body/shared/debug-emotion";
+import { sampleCurve } from "../../src/emotion-visual/body/shared/curve";
 import rawLibrary from "../../../tether/form-library.json";
 import {
     compileLibraryDynamic,
@@ -170,11 +171,192 @@ describe("三层形库编译", () => {
     });
 
     it("编译说话形时永不写入嘴型线", () => {
-        const speech = compileLibraryForm("speech", "speech", "realistic", "calm");
-        expect(speech).not.toBeNull();
-        expect(speech?.form.kind).toBe("speech");
-        expect(speech?.form.enter.path?.["HeadLine.y"]?.length).toBeGreaterThan(0);
-        expect(pathKeys(speech!.form).some((key) => key === "MouthLine" || key.startsWith("MouthLine."))).toBe(false);
+        for (const profile of ["realistic", "anime", "streamer"] as const) {
+            const speech = compileLibraryForm("speech", "speech", profile, "calm");
+            expect(speech, profile).not.toBeNull();
+            expect(speech?.form.kind).toBe("speech");
+            expect(speech?.valueModes).toBeUndefined();
+            expect(speech?.form.stay?.path?.["HeadLine.y"]?.length).toBeGreaterThan(0);
+            expect(pathKeys(speech!.form).length).toBeGreaterThan(0);
+            expect(pathKeys(speech!.form).some((key) => key === "MouthLine" || key.startsWith("MouthLine."))).toBe(false);
+        }
+        // 旧兜底（无神）仍走全局 templates.speech：enter 路径来自 anime/calm.speaking。
+        const legacy = compileLibraryForm("speech", "speech", "realistic", null);
+        expect(legacy).not.toBeNull();
+        expect(legacy?.form.enter.path?.["HeadLine.y"]?.length).toBeGreaterThan(0);
+        expect(legacy?.speechLoop).toBeUndefined();
+    });
+
+    it("三档说话形取 profile 专属 speaking 曲线：时长/关键帧来自源，旧 gains/timeScales/captureLayers 不生效", () => {
+        const raw = rawLibrary as any;
+        for (const profile of ["realistic", "anime", "streamer"] as const) {
+            for (const spirit of ["joy", "calm", "anger"] as const) {
+                const curve = raw.spiritRequirements[spirit].speech.profileCurves[profile];
+                const compiled = compileLibraryForm("speech", "speech", profile, spirit);
+                expect(compiled, `${profile}/${spirit}`).not.toBeNull();
+                expect(compiled!.templateId).toBe("speech");
+                expect(compiled!.speechLoop).toEqual(
+                    profile === "realistic"
+                        ? { mode: "gesture", cycleMs: curve.loop.cycleMs, holdMs: curve.loop.holdMs, sourceMs: curve.durationMs }
+                        : { mode: "stay", cycleMs: curve.phases.stay.durationMs, holdMs: 0, sourceMs: curve.durationMs },
+                );
+                const stay = compiled!.form.stay!;
+                expect(stay.loop).toBe(true);
+                expect(pathDurationMs(stay.path)).toBe(stay.durationMs);
+                if (profile === "realistic") {
+                    // one-shot -> 完整手势循环：enter/exit 折进 stay，不拉伸源时长，只补 hold。
+                    expect([compiled!.form.enter.how.durationMs, stay.durationMs, compiled!.form.exit.how.durationMs])
+                        .toEqual([0, curve.loop.cycleMs, 0]);
+                    expect(compiled!.form.enter.path).toBeUndefined();
+                    expect(compiled!.form.exit.path).toBeUndefined();
+                    expect(compiled!.speechLoop!.holdMs).toBe(curve.loop.cycleMs - curve.durationMs);
+                } else {
+                    // stay 循环：三段时长全部等于源（没有旧 max(base, base*scale) 托底，也没有旧 gain 倍率）。
+                    expect([compiled!.form.enter.how.durationMs, stay.durationMs, compiled!.form.exit.how.durationMs])
+                        .toEqual([curve.phases.enter.durationMs, curve.phases.stay.durationMs, curve.phases.exit.durationMs]);
+                    // 线与捕线关键帧逐点等于源 stay（不是旧模板 × gain 的结果）。
+                    for (const [key, frames] of Object.entries(stay.path!)) {
+                        const src = key.startsWith("CaptureLine.")
+                            ? curve.capture[key.slice("CaptureLine.".length)].phases.stay.keyframes
+                            : curve.lines[key].phases.stay.keyframes;
+                        expect(frames.map((k) => [k.atMs, k.value]), `${profile}/${spirit}/${key}`)
+                            .toEqual(src.map((k: any) => [k.atMs, k.value]));
+                    }
+                }
+                // 线集 = 源 speaking 的线集（realistic 只有 7/9 条，不补回旧模板多余线）；capture 四通道；无嘴型。
+                const expectedKeys = [
+                    ...Object.keys(curve.lines),
+                    ...Object.keys(curve.capture).map((ch) => `CaptureLine.${ch}`),
+                ].sort();
+                expect([...new Set(pathKeys(compiled!.form))].sort()).toEqual([...new Set(expectedKeys)].sort());
+                expect(expectedKeys.some((key) => key.startsWith("MouthLine"))).toBe(false);
+            }
+        }
+        // 旧 gains 仍留在数据里供旧兜底，但被命中 profileCurves 的编译忽略。
+        expect(raw.profileModifiers.realistic.bySpirit.joy.speech.lineGains["HeadLine.y"]).not.toBe(1);
+        expect(raw.profileModifiers.streamer.bySpirit.joy.speech.lineGains["HeadLine.y"]).not.toBe(1);
+        // 旧 phaseTimeScales<1（anime/joy stay 0.8049）不再被 max(base, base*scale) 托底：新时长就是源 6600。
+        expect(raw.spiritRequirements.joy.speech.phaseTimeScales.stay).toBeLessThan(1);
+        expect(compileLibraryForm("speech", "speech", "anime", "joy")!.form.stay!.durationMs).toBe(6600);
+    });
+
+    it("三档 × 13 神说话形 39 份互不相同，时长/峰值与源曲线一致且落在预算内", () => {
+        const raw = rawLibrary as any;
+        const profiles = ["realistic", "anime", "streamer"] as const;
+        const spirits = [...DEBUG_EMOTION_KEYS, "calm"];
+        const signatures = new Set<string>();
+        const peaks: Record<string, number[]> = { realistic: [], anime: [], streamer: [] };
+        for (const profile of profiles) {
+            for (const spirit of spirits) {
+                const curve = raw.spiritRequirements[spirit].speech.profileCurves[profile];
+                const compiled = compileLibraryForm("speech", "speech", profile, spirit);
+                expect(compiled, `${profile}/${spirit}`).not.toBeNull();
+                const path = compiled!.form.stay!.path!;
+                // 时长与源一致：stay=源 stay；gesture=源全长+hold；总源时长始终等于源记录。
+                expect(compiled!.speechLoop!.sourceMs, `${profile}/${spirit} sourceMs`).toBe(curve.durationMs);
+                if (curve.loop.mode === "stay") {
+                    expect(compiled!.form.stay!.durationMs, `${profile}/${spirit} stay`).toBe(curve.phases.stay.durationMs);
+                } else {
+                    expect(curve.loop.mode, `${profile}/${spirit} mode`).toBe("gesture");
+                    expect(compiled!.form.stay!.durationMs, `${profile}/${spirit} cycle`).toBe(curve.loop.cycleMs);
+                    expect(compiled!.speechLoop!.holdMs, `${profile}/${spirit} hold`).toBe(curve.loop.holdMs);
+                    expect(curve.loop.cycleMs).toBe(Math.max(2000, curve.durationMs));
+                }
+                // 形状签名（键 + atMs/value）唯一。
+                const sig = JSON.stringify(Object.keys(path).sort().map((key) => [key, path[key].map((f) => [f.atMs, f.value])]));
+                expect(signatures.has(sig), `${profile}/${spirit} duplicates another speaking shape`).toBe(false);
+                signatures.add(sig);
+                // 峰值：非零可见、且不超过 0.65（源最大 0.5183 = streamer/surprise CaptureLine.y）。
+                const peak = Math.max(...Object.values(path).flatMap((frames) => frames.map((f) => Math.abs(f.value))));
+                peaks[profile].push(peak);
+                expect(peak, `${profile}/${spirit} peak`).toBeGreaterThan(0.02);
+                expect(peak, `${profile}/${spirit} peak`).toBeLessThanOrEqual(0.65);
+                // 首尾：每键 0 起、到循环周期结束，且循环闭合（首尾等值）；嘴型永不出现。
+                for (const [key, frames] of Object.entries(path)) {
+                    expect(key === "MouthLine" || key.startsWith("MouthLine."), key).toBe(false);
+                    expect(frames[0].atMs, `${profile}/${spirit}/${key} start`).toBe(0);
+                    expect(frames[frames.length - 1].atMs, `${profile}/${spirit}/${key} end`).toBe(compiled!.form.stay!.durationMs);
+                    expect(frames[0].value, `${profile}/${spirit}/${key} loop`).toBeCloseTo(frames[frames.length - 1].value, 9);
+                }
+            }
+        }
+        expect(signatures.size).toBe(39);
+        expect(peaks.anime.length).toBe(13);
+        expect(peaks.realistic.length).toBe(13);
+        expect(peaks.streamer.length).toBe(13);
+        // 三档节奏逐神有序：realistic 循环 < streamer stay < anime stay（不是同一形状换倍率）。
+        const cycle = (profile: "realistic" | "anime" | "streamer", spirit: string) =>
+            compileLibraryForm("speech", "speech", profile, spirit)!.form.stay!.durationMs!;
+        for (const spirit of spirits) {
+            expect(cycle("realistic", spirit), spirit).toBeLessThan(cycle("streamer", spirit));
+            expect(cycle("streamer", spirit), spirit).toBeLessThan(cycle("anime", spirit));
+        }
+    });
+
+    it("realistic 短说话形不直接循环 stay：完整手势 + 基线 hold，源时长不拉伸", () => {
+        const raw = rawLibrary as any;
+        const curve = raw.spiritRequirements.calm.speech.profileCurves.realistic;
+        const compiled = compileLibraryForm("speech", "speech", "realistic", "calm")!;
+        const stay = compiled.form.stay!;
+        expect(compiled.speechLoop).toEqual({
+            mode: "gesture",
+            cycleMs: 2000,
+            holdMs: curve.loop.cycleMs - curve.durationMs,
+            sourceMs: curve.durationMs,
+        });
+        expect(stay.durationMs).toBe(2000);
+        expect(stay.loop).toBe(true);
+        // 源 stay 不闭合：直接 282ms 循环会重复过快（约 3.5Hz）；完整手势周期 2000ms（0.5Hz）。
+        const srcStay = curve.lines["HeadLine.y"].phases.stay.keyframes;
+        expect(Math.abs(srcStay[0].value - srcStay[srcStay.length - 1].value)).toBeGreaterThan(0.01);
+        expect(compiled.speechLoop!.holdMs).toBeGreaterThan(0);
+        const hy = stay.path!["HeadLine.y"];
+        expect(hy[0].value).toBeCloseTo(0, 9);
+        expect(hy[hy.length - 1].value).toBeCloseTo(0, 9);
+        // 手势按源时长原样排布（不拉伸）：enter 末=源 stay 首（即源 enter 末），stay 末=源 exit 首，exit 末=0。
+        const tEnter = curve.phases.enter.durationMs;
+        const tStay = curve.phases.stay.durationMs;
+        const tExit = curve.phases.exit.durationMs;
+        expect(tEnter + tStay + tExit).toBe(curve.durationMs);
+        expect(sampleCurve(hy, tEnter)).toBeCloseTo(srcStay[0].value, 9);
+        expect(sampleCurve(hy, tEnter + tStay)).toBeCloseTo(curve.lines["HeadLine.y"].phases.exit.keyframes[0].value, 9);
+        expect(sampleCurve(hy, tEnter + tStay + tExit)).toBeCloseTo(0, 9);
+        // 源手势结束后的 hold 段全部停在基线 0；循环接缝（2000→0）也都在 0。
+        for (const key of Object.keys(stay.path!)) {
+            expect(sampleCurve(stay.path![key], curve.durationMs + curve.loop.holdMs / 2), `${key} hold`).toBeCloseTo(0, 6);
+            expect(sampleCurve(stay.path![key], stay.durationMs - 1), `${key} cycle end`).toBeCloseTo(0, 6);
+            expect(sampleCurve(stay.path![key], 0), `${key} cycle start`).toBeCloseTo(0, 6);
+        }
+        // 逐神：cycle=max(2000, 源全长)；短源补 hold，长源不补。
+        for (const spirit of [...DEBUG_EMOTION_KEYS, "calm"]) {
+            const c = raw.spiritRequirements[spirit].speech.profileCurves.realistic;
+            const got = compileLibraryForm("speech", "speech", "realistic", spirit)!;
+            expect(got.speechLoop!.cycleMs, spirit).toBe(Math.max(2000, c.durationMs));
+            expect(got.speechLoop!.holdMs, spirit).toBe(Math.max(2000, c.durationMs) - c.durationMs);
+            expect(got.form.stay!.durationMs, spirit).toBe(got.speechLoop!.cycleMs);
+            const headCurve = got.form.stay!.path!["HeadLine.y"];
+            expect(headCurve.length, spirit).toBeGreaterThan(0);
+            expect(sampleCurve(headCurve, got.speechLoop!.cycleMs - 1), spirit).toBeCloseTo(0, 6);
+        }
+    });
+
+    it("无神/低态仍走旧全局 templates.speech 兜底（保留旧 gains 路径兼容）", () => {
+        const raw = rawLibrary as any;
+        const template = raw.templates.speech;
+        for (const profile of ["realistic", "anime", "streamer"] as const) {
+            const legacy = compileLibraryForm("speech", "speech", profile, null);
+            expect(legacy, profile).not.toBeNull();
+            expect(legacy!.speechLoop).toBeUndefined();
+            // 旧全局模板：anime/calm.speaking 的 500/8200/560，仍按旧 max(base, base*scale) 语义（无档位压缩）。
+            expect([legacy!.form.enter.how.durationMs, legacy!.form.stay!.durationMs, legacy!.form.exit.how.durationMs])
+                .toEqual([template.phases.enter.durationMs, template.phases.stay.durationMs, template.phases.exit.durationMs]);
+            expect(legacy!.form.stay!.loop).toBeUndefined();
+            const expectedKeys = [
+                ...Object.keys(template.lines),
+                ...Object.keys(template.capture ?? {}).map((ch) => `CaptureLine.${ch}`),
+            ].sort();
+            expect([...new Set(pathKeys(legacy!.form))].sort()).toEqual([...new Set(expectedKeys)].sort());
+        }
     });
 
     it("头部主导动作仍保留档位差异，但头线加强已直接落到三档编译结果", () => {
@@ -209,27 +391,39 @@ describe("三层形库编译", () => {
         expect(anger.form.enter.how.durationMs).toBe(380);
         expect(anger.form.stay?.durationMs).toBe(1200);
         expect(anger.form.exit.how.durationMs).toBe(360);
+        // 动态形已重写为纯 ambient 动态层（2026-12-25）：全神同档同时长，
+        // 不再有逐神的表演事件时长（旧稿 anger/anime 700/9000/700 已失效）。
         const dynamic = compileLibraryDynamic("anger", "anime", "anger")!;
-        expect(dynamic.form.enter.how.durationMs).toBe(700);
-        expect(dynamic.form.stay?.durationMs).toBe(9000);
-        expect(dynamic.form.exit.how.durationMs).toBe(700);
-        expect(pathDurationMs(dynamic.form.enter.path)).toBe(700);
+        expect(dynamic.form.enter.how.durationMs).toBe(600);
+        expect(dynamic.form.stay?.durationMs).toBe(20000);
+        expect(dynamic.form.exit.how.durationMs).toBe(650);
+        expect(pathDurationMs(dynamic.form.enter.path)).toBe(600);
     });
 
-    it("主播档说话形按 captureLayers 叠合多通道捕线", () => {
+    it("主播档说话形直接取源多通道复合曲线（不再按 captureLayers 二次叠合）", () => {
+        const raw = rawLibrary as any;
+        const curve = raw.spiritRequirements.joy.speech.profileCurves.streamer;
         const streamer = compileLibraryForm("speech", "speech", "streamer", "joy")!;
         const realistic = compileLibraryForm("speech", "speech", "realistic", "joy")!;
         const stayY = streamer.form.stay?.path?.["CaptureLine.y"] ?? [];
         const stayYReal = realistic.form.stay?.path?.["CaptureLine.y"] ?? [];
+        // 源 streamer/joy CaptureLine.y stay = 33 个复合关键帧（x/depth/tilt = 25）；不再扩成 90+ 采样点。
+        expect(stayY.length).toBe(33);
         expect(stayY.length).toBeGreaterThan(stayYReal.length);
-        expect(stayY.length).toBeGreaterThanOrEqual(90);
+        expect(curve.capture.y.phases.stay.keyframes.length).toBe(33);
+        expect(stayY.map((k) => [k.atMs, k.value]))
+            .toEqual(curve.capture.y.phases.stay.keyframes.map((k: any) => [k.atMs, k.value]));
         expect(stayY[0]?.value).toBeCloseTo(0.16, 5);
         expect(Math.max(...stayY.map((k) => k.value))).toBeGreaterThan(0.4);
         const depth = streamer.form.stay?.path?.["CaptureLine.depth"] ?? [];
-        expect(depth.length).toBeGreaterThanOrEqual(90);
+        expect(depth.length).toBe(25);
         expect(depth[0]?.value).toBeCloseTo(0.17, 5);
-        expect(streamer.form.enter.path?.["CaptureLine.y"]?.length).toBeGreaterThan(20);
-        expect(streamer.form.exit.path?.["CaptureLine.y"]?.length).toBeGreaterThan(20);
+        expect(streamer.form.enter.path?.["CaptureLine.y"]?.length).toBe(10);
+        expect(streamer.form.exit.path?.["CaptureLine.y"]?.length).toBe(10);
+        expect(streamer.form.stay?.path?.["CaptureLine.x"]?.length).toBe(25);
+        // 旧的 captureLayers 仍在数据里（旧兜底），但编译结果不再使用（源复合曲线已含多层）。
+        const legacyLayers = raw.profileModifiers.streamer.bySpirit.joy.speech.captureLayers;
+        expect(Object.keys(legacyLayers).sort()).toEqual(["depth", "tilt", "x", "y"]);
         for (const key of ["CaptureLine.x", "CaptureLine.y", "CaptureLine.depth", "CaptureLine.tilt"]) {
             for (const k of streamer.form.stay?.path?.[key] ?? []) {
                 expect(Math.abs(k.value)).toBeLessThanOrEqual(1);

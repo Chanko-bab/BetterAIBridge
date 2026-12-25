@@ -69,59 +69,20 @@ describe("BodyRuntime 动态形自然随机", () => {
         expect(b.snapshot().dynamicSample).toBeTruthy();
     });
 
-    it("每循环回到 0 后重新抽目标点：第一个循环不逐帧抽，跨循环 index 递增且目标点变化", () => {
+    it("当前 39 份动态形不带 cycleTargets：跨循环不再抽目标点，dynamicCycle 保持 null", () => {
         const {body: make} = makeRuntime();
         let draws = 0;
         const seeded = mulberry32(91);
         const b = make({profile: "streamer", dynamicRng: () => { draws += 1; return seeded(); }});
-        const initial = b.snapshot().dynamicCycle!;
-        expect(initial).toBeTruthy();
-        expect(initial.index).toBe(0);
-        expect(initial.channels["HeadLine.x"]).toBeGreaterThan(0);
-        const drawsAtMount = draws;
-        for (let i = 0; i < 200; i += 1) b.tick(16); // 3.2s: still inside first stay
-        expect(draws).toBe(drawsAtMount);
-        expect(b.snapshot().dynamicCycle).toEqual(initial);
-        const stay = b.snapshot().formElapsedMs ?? 0;
-        expect(stay).toBeGreaterThan(0);
-        // joy/streamer enter≈600 + stay≈11100; cross one return to zero (plus quiet tail).
-        for (let i = 0; i < 800; i += 1) b.tick(16);
-        const second = b.snapshot().dynamicCycle!;
-        expect(second.index).toBeGreaterThan(0);
-        expect(second).not.toEqual(initial);
-        expect(draws).toBeGreaterThan(drawsAtMount);
-        expect(b.debugState().dynamicCycle).toEqual(second);
-    });
-
-    it("同 seed 跨循环序列一致；不同 seed 的循环目标不同", () => {
-        const {body: make} = makeRuntime();
-        const a = make({profile: "streamer", dynamicRng: mulberry32(7)});
-        const b = make({profile: "streamer", dynamicRng: mulberry32(7)});
-        const c = make({profile: "streamer", dynamicRng: mulberry32(8)});
-        for (let i = 0; i < 1000; i += 1) {
-            a.tick(16);
-            b.tick(16);
-            c.tick(16);
-        }
-        expect(a.snapshot().dynamicCycle).toEqual(b.snapshot().dynamicCycle);
-        expect(a.snapshot().dynamicCycle).not.toEqual(c.snapshot().dynamicCycle);
-        expect(a.snapshot().dynamicCycle!.index).toBeGreaterThan(0);
-    });
-
-    it("切档恢复旧 elapsed 时直接按当前循环 index 采样，不先浪费 index=0", () => {
-        const {body: make} = makeRuntime();
-        const b = make({profile: "streamer", dynamicRng: mulberry32(17)});
-        for (let i = 0; i < 800; i += 1) b.tick(16); // 12.8s: streamer joy already in loop 2
-        const before = b.snapshot().dynamicCycle!;
-        expect(before.index).toBeGreaterThan(0);
-        expect(b.setProfile("anime")).toBe(true);
-        const after = b.snapshot().dynamicCycle!;
-        expect(after.index).toBeGreaterThan(0);
-        expect(after.channels).not.toEqual(undefined);
-        // 下一次 tick 不应再因为刚切入而重复抽样同一 index。
-        const drawsBefore = JSON.stringify(after);
-        for (let i = 0; i < 10; i += 1) b.tick(16);
-        expect(JSON.stringify(b.snapshot().dynamicCycle)).toBe(drawsBefore);
+        // ambient 数据没有 cycleTargets：挂载时只抽一次 take，不抽循环目标点。
+        expect(b.snapshot().dynamicCycle).toBeNull();
+        const atMount = draws;
+        // joy/streamer enter 600 + stay 23200：28.8s 已跨过一个完整 stay 循环并回到 0。
+        for (let i = 0; i < 1800; i += 1) b.tick(16);
+        expect(b.snapshot().dynamicCycle).toBeNull();
+        expect(b.debugState().dynamicCycle).toBeNull();
+        expect(draws).toBe(atMount);
+        expect(b.snapshot().dynamicSample).toBeTruthy();
     });
 
     it("拟真/动漫的随机区间比主播窄，且 hold 下界不小于 1", () => {

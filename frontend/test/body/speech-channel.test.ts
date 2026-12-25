@@ -104,6 +104,63 @@ function lowValues() {
     return low;
 }
 
+/** 中性神：cases 均为零目标，跨“有无动态形”对照时 targetState 可逐键直接比较。 */
+function neutralBody(dynamicForms: boolean, initialSpirit?: string) {
+    const rt = fakeRuntime();
+    const body = new BodyRuntime(rt, {
+        profile: "anime",
+        formlessMs: 50,
+        dynamicForms,
+        rng: () => 0.5,
+        ...(initialSpirit ? { initialSpirit } : {}),
+    });
+    body.setAutoSpirit(false);
+    return { body, rt };
+}
+
+/** 动态形会写到的提线（均非 case 受控，便于逐键比较）。 */
+const DYNAMIC_LAYER_KEYS: readonly string[] = [
+    "BodyLine.x", "BodyLine.y",
+    "HeadLine.x", "HeadLine.y",
+    "CaptureLine.x", "CaptureLine.y", "CaptureLine.depth", "CaptureLine.tilt",
+];
+
+/** 当前语义目标（几何值）的扁平快照：line.dof → 目标值。 */
+function targetValues(rt: CoordRuntime): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [line, dofs] of Object.entries(rt.targetState())) {
+        for (const [dof, value] of Object.entries(dofs)) out[`${line}.${dof}`] = value;
+    }
+    return out;
+}
+
+function expectTargetsMatch(a: Record<string, number>, b: Record<string, number>, keys: readonly string[]): void {
+    for (const key of keys) expect(a[key] ?? 0, key).toBeCloseTo(b[key] ?? 0, 6);
+}
+
+function maxTargetDelta(a: Record<string, number>, b: Record<string, number>, keys: readonly string[]): number {
+    let max = 0;
+    for (const key of keys) max = Math.max(max, Math.abs((a[key] ?? 0) - (b[key] ?? 0)));
+    return max;
+}
+
+/** 四路同步推进：dynSpeech / flatSpeech / dynSilent / flatSilent。 */
+function advanceAll(
+    pairs: Array<{ body: BodyRuntime; rt: CoordRuntime }>,
+    ms: number,
+    frameMs = 16,
+): void {
+    let left = ms;
+    while (left > 0) {
+        const dt = Math.min(frameMs, left);
+        for (const { body, rt } of pairs) {
+            body.tick(dt);
+            rt.tick(dt / 1000);
+        }
+        left -= dt;
+    }
+}
+
 describe("说话 × 前景动作（speechBodyGain）", () => {
     it("无前景形时完整叠加；动作开始 120ms 内淡出到 0，期间头线不被说话带偏", () => {
         const { body: a, rt: rtA } = speakingBody();
@@ -453,10 +510,49 @@ describe("说话重编译（profile / 视觉神切换）", () => {
             rtB.tick(0.016);
         }
         expect(a.snapshot().speechSource).toBe("preview");
-        // anime 的 speech 增益为默认 1，realistic/joy 的 HeadLine.y 增益 0.8566：未重编译时两者必有可见差异。
+        // 两档说话形现在是各自独立的 profileCurves（realistic=完整手势循环，anime=源 stay 循环）：
+        // 若切档后不重编译，a 会继续用 anime 形状，与 b 的 realistic 形状必有可见差异。
         expect(geometry(rtA, "HeadLine", "y")).toBeCloseTo(geometry(rtB, "HeadLine", "y"), 8);
         expect(geometry(rtA, "HeadLine", "x")).toBeCloseTo(geometry(rtB, "HeadLine", "x"), 8);
         expect(geometry(rtA, "BodyLine", "x")).toBeCloseTo(geometry(rtB, "BodyLine", "x"), 8);
+    });
+
+    it("运行时按档取不同说话形：同一神同一时刻 anime / realistic / streamer 目标不同", () => {
+        const make = (profile: "anime" | "realistic" | "streamer") => {
+            const rt = fakeRuntime();
+            const body = new BodyRuntime(rt, { profile, formlessMs: 50, dynamicForms: false, rng: () => 0.5 });
+            const values = createDebugEmotionValues();
+            values.joy = 8000;
+            body.setEmotions(values);
+            body.setAutoSpirit(false);
+            expect(body.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
+            return { body, rt };
+        };
+        const a = make("anime");
+        const r = make("realistic");
+        const s = make("streamer");
+        const aOff = make("anime");
+        const rOff = make("realistic");
+        const sOff = make("streamer");
+        for (const { body } of [a, r, s]) expect(body.setSpeechActive(true)).toBe(true);
+        for (const pair of [a, r, s, aOff, rOff, sOff]) advance(pair.body, pair.rt, 200);
+        expect(a.body.debugState().speechCompileKey).toBe("speech|anime|joy");
+        expect(r.body.debugState().speechCompileKey).toBe("speech|realistic|joy");
+        expect(s.body.debugState().speechCompileKey).toBe("speech|streamer|joy");
+        const keys = [["HeadLine", "y"], ["HeadLine", "x"], ["LeftEyeLine", "y"], ["BodyLine", "x"]] as const;
+        const delta = (x: { rt: CoordRuntime }, y: { rt: CoordRuntime }) => {
+            let max = 0;
+            for (const [line, dof] of keys) max = Math.max(max, Math.abs(geometry(x.rt, line, dof) - geometry(y.rt, line, dof)));
+            return max;
+        };
+        // 三档的说话叠加都确实在推线（与各自关掉说话的对照不同）。
+        expect(delta(a, aOff)).toBeGreaterThan(0.003);
+        expect(delta(r, rOff)).toBeGreaterThan(0.003);
+        expect(delta(s, sOff)).toBeGreaterThan(0.003);
+        // 同一时刻三档目标互不相同：不是旧全局 anime 形状 × 档位增益。
+        expect(delta(a, r)).toBeGreaterThan(0.003);
+        expect(delta(a, s)).toBeGreaterThan(0.003);
+        expect(delta(r, s)).toBeGreaterThan(0.003);
     });
 
     it("重编译失败：保留旧 overlay 不崩溃、记录一次 speech_compile、不每帧重试；重新开启才重试", () => {
@@ -557,5 +653,255 @@ describe("说话重编译（profile / 视觉神切换）", () => {
         expect(body.debugState().speechCompileKey).toBe("speech|realistic|calm");
         expect(body.snapshot()).toMatchObject({ speechActive: true, speechSource: "preview", speechOverlay: { templateId: "speech" } });
         expect(body.previewMouthLevel()).not.toBeNull();
+    });
+});
+
+describe("形态层级：动作形 > 说话形 > 动态形", () => {
+    it("说话形激活时动态形按 speechBodyGain 让位；gain 稳定后与无动态形同 speech 的语义输出逐键一致", () => {
+        const dynSpeech = neutralBody(true);
+        const flatSpeech = neutralBody(false);
+        const dynSilent = neutralBody(true);
+        const flatSilent = neutralBody(false);
+        const all = [dynSpeech, flatSpeech, dynSilent, flatSilent];
+
+        // 先走到动态形确实在贡献的时刻（沉默时两者输出不同），否则等价比较没有意义。
+        advanceAll(all, 400);
+        let guard = 0;
+        while (maxTargetDelta(targetValues(dynSilent.rt), targetValues(flatSilent.rt), DYNAMIC_LAYER_KEYS) <= 0.001
+            && guard < 80) {
+            advanceAll(all, 16);
+            guard += 1;
+        }
+        expect(maxTargetDelta(targetValues(dynSilent.rt), targetValues(flatSilent.rt), DYNAMIC_LAYER_KEYS)).toBeGreaterThan(0.001);
+
+        expect(dynSpeech.body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        expect(flatSpeech.body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+
+        // 借旧回复动作（外部前景）把 speechBodyGain 先压到 0，再在说话中让前景结束：
+        // 这样 gain 才会经过 0..1 的中途值，用来验证“动态贡献按 (1 - gain) 残留、speech 按 gain 叠加”。
+        for (const { body } of all) body.beginExternalForeground();
+        advanceAll(all, 140);
+        expect(gainOf(dynSpeech.body)).toBe(0);
+        for (const { body } of all) body.endExternalForeground();
+        advanceAll(all, 112);
+        const midGain = gainOf(dynSpeech.body);
+        expect(midGain).toBeGreaterThan(0.2);
+        expect(midGain).toBeLessThan(0.8);
+        const midDynSpeech = targetValues(dynSpeech.rt);
+        const midFlatSpeech = targetValues(flatSpeech.rt);
+        const midDynSilent = targetValues(dynSilent.rt);
+        const midFlatSilent = targetValues(flatSilent.rt);
+        for (const key of DYNAMIC_LAYER_KEYS) {
+            const expected = (midFlatSpeech[key] ?? 0)
+                + (1 - midGain) * ((midDynSilent[key] ?? 0) - (midFlatSilent[key] ?? 0));
+            expect(midDynSpeech[key] ?? 0, key).toBeCloseTo(expected, 5);
+        }
+
+        // gain 稳定到 1：动态贡献清零，说话时输出 == 姿态基线 + speech 自带形（无动态形同 speech）。
+        advanceAll(all, 240);
+        expect(gainOf(dynSpeech.body)).toBe(1);
+        expect(gainOf(flatSpeech.body)).toBe(1);
+        const dynSpeaking = targetValues(dynSpeech.rt);
+        const flatSpeaking = targetValues(flatSpeech.rt);
+        const keys = [...new Set([...Object.keys(dynSpeaking), ...Object.keys(flatSpeaking)])];
+        expectTargetsMatch(dynSpeaking, flatSpeaking, keys);
+        // 说话确实体现在输出里；沉默对照此时仍是动态形主导。
+        expect(maxTargetDelta(dynSpeaking, targetValues(flatSilent.rt), keys)).toBeGreaterThan(0.001);
+        expect(maxTargetDelta(dynSpeaking, targetValues(dynSilent.rt), DYNAMIC_LAYER_KEYS)).toBeGreaterThan(0.001);
+        // 动态形只是让位，没有停止或丢状态。
+        const before = dynSpeech.body.snapshot();
+        expect(before).toMatchObject({ formKind: "dynamic", speechActive: true, speechSource: "tts" });
+        advanceAll([dynSpeech], 32);
+        expect(dynSpeech.body.snapshot().formElapsedMs ?? 0).toBeGreaterThan(before.formElapsedMs ?? 0);
+    });
+
+    it("说话结束（overlay 为空）动态形立即回归，不产生退出曲线", () => {
+        const speaking = neutralBody(true);
+        const silent = neutralBody(true);
+        const flat = neutralBody(false);
+        const all = [speaking, silent, flat];
+        expect(speaking.body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        expect(flat.body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        advanceAll(all, 480);
+        expect(gainOf(speaking.body)).toBe(1);
+
+        const speakingNow = targetValues(speaking.rt);
+        const silentNow = targetValues(silent.rt);
+        const keys = [...new Set([...Object.keys(speakingNow), ...Object.keys(silentNow)])];
+        // 说话时动态形让位：已不是沉默时那条“动态形为主”的输出；与无动态形 + speech 一致。
+        expect(maxTargetDelta(speakingNow, silentNow, keys)).toBeGreaterThan(0.001);
+        expectTargetsMatch(speakingNow, targetValues(flat.rt), keys);
+
+        // 停音频（overlay 为空）当帧目标就回到 base + 动态形，不经过任何退出曲线。
+        expect(speaking.body.setSpeechAudio(null, false)).toBe(true);
+        expect(speaking.body.snapshot().speechActive).toBe(false);
+        const stopped = targetValues(speaking.rt);
+        expectTargetsMatch(stopped, targetValues(silent.rt), keys);
+        expect(maxTargetDelta(stopped, speakingNow, DYNAMIC_LAYER_KEYS)).toBeGreaterThan(0.001);
+        // 动态形本体仍停在原相位，状态未被丢弃。
+        expect(speaking.body.snapshot()).toMatchObject({
+            form: silent.body.snapshot().form,
+            formKind: "dynamic",
+            formPhase: silent.body.snapshot().formPhase,
+        });
+        expect(speaking.body.snapshot().formElapsedMs).toBeCloseTo(silent.body.snapshot().formElapsedMs ?? 0, 6);
+
+        advanceAll(all, 16);
+        expectTargetsMatch(targetValues(speaking.rt), targetValues(silent.rt), keys);
+        // 对照：仍开着的无动态形 + speech 与回归后的动态线不同，说明回归的确实是动态形。
+        expect(maxTargetDelta(targetValues(speaking.rt), targetValues(flat.rt), keys)).toBeGreaterThan(0.001);
+    });
+
+    it("动作播放时说话自带形让位、动作形完整接管并持续推线；动作结束后说话自带形自动回归", () => {
+        const a = neutralBody(true);
+        const b = neutralBody(true);
+        const c = neutralBody(false);
+        const all = [a, b, c];
+        expect(a.body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        expect(c.body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        advanceAll(all, 480);
+        expect(gainOf(a.body)).toBe(1);
+        const speakKeys = [...new Set([...Object.keys(targetValues(a.rt)), ...Object.keys(targetValues(c.rt))])];
+        expectTargetsMatch(targetValues(a.rt), targetValues(c.rt), speakKeys);
+        const beforeAction = targetValues(a.rt);
+
+        for (const { body } of all) {
+            expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
+        }
+        advanceAll(all, 160);
+        expect(gainOf(a.body)).toBe(0);
+        expect(a.body.mouthOwner()).toBe("tts");
+        expect(a.body.snapshot().speechActive).toBe(true);
+        expect(a.body.snapshot().libraryForm).toMatchObject({ kind: "action", templateId: "small_nod" });
+        expect(a.body.snapshot().formElapsedMs ?? 0).toBeGreaterThan(0);
+
+        // 等 enter 结束：动作 enter 的起点锚定释放后，说话中的 a 与沉默的 b 应逐键落在同一条动作路径上。
+        let guard = 0;
+        while (a.body.snapshot().formPhase === "enter" && guard < 80) {
+            advanceAll(all, 16);
+            guard += 1;
+        }
+        expect(a.body.snapshot().formPhase).not.toBe("enter");
+        expect(b.body.snapshot().formPhase).not.toBe("enter");
+        expect(gainOf(a.body)).toBe(0);
+        const actionKeys = [...new Set([...Object.keys(targetValues(a.rt)), ...Object.keys(targetValues(b.rt))])];
+        expectTargetsMatch(targetValues(a.rt), targetValues(b.rt), actionKeys);
+        // 动作仍在推线：既偏离动作前的说话输出，也在后续帧继续变化。
+        const mid = targetValues(a.rt);
+        expect(maxTargetDelta(mid, beforeAction, actionKeys)).toBeGreaterThan(0.002);
+        advanceAll(all, 48);
+        const later = targetValues(a.rt);
+        expect(maxTargetDelta(later, mid, actionKeys)).toBeGreaterThan(0.002);
+
+        // 动作自然结束：说话增益淡入回 1，说话自带形回归、动态形再次让位（与无动态形同 speech 等价）。
+        guard = 0;
+        while ((a.body.snapshot().libraryForm !== null || b.body.snapshot().libraryForm !== null) && guard < 400) {
+            advanceAll(all, 16);
+            guard += 1;
+        }
+        expect(a.body.snapshot().libraryForm).toBeNull();
+        expect(a.body.snapshot().formKind).toBe("dynamic");
+        advanceAll(all, 320);
+        expect(gainOf(a.body)).toBe(1);
+        expect(a.body.mouthOwner()).toBe("tts");
+        expect(a.body.snapshot()).toMatchObject({ speechActive: true, formKind: "dynamic" });
+        const after = targetValues(a.rt);
+        const afterFlat = targetValues(c.rt);
+        const afterKeys = [...new Set([...Object.keys(after), ...Object.keys(afterFlat)])];
+        expectTargetsMatch(after, afterFlat, afterKeys);
+        // 动态形仍在，只是让位：沉默对照 b 在同一时刻仍由动态形主导。
+        expect(maxTargetDelta(after, targetValues(b.rt), DYNAMIC_LAYER_KEYS)).toBeGreaterThan(0.001);
+    });
+
+    it("神切无形/换神过渡/独显期间说话身体硬暂停不退化；结束后说话自带形回归", () => {
+        // a/b 从 calm（动态形）出发；两个 flat 是无动态形 + speech 的终态对照（neutral / calm 各一）。
+        const a = neutralBody(true, "calm");
+        const b = neutralBody(true, "calm");
+        const flatNeutral = neutralBody(false);
+        const flatCalm = neutralBody(false, "calm");
+        const all = [a, b, flatNeutral, flatCalm];
+        expect(a.body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        expect(flatNeutral.body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        expect(flatCalm.body.setSpeechAudio(fakeAnalyser(0.4), true)).toBe(true);
+        advanceAll(all, 480);
+        expect(gainOf(a.body)).toBe(1);
+
+        // 风格神请求走“动态形 exit → 无形 → 目标动态形”的神切路径（calm → neutral）。
+        expect(a.body.requestSpirit("neutral", { priority: 0 })).toBe(true);
+        expect(b.body.requestSpirit("neutral", { priority: 0 })).toBe(true);
+
+        let guard = 0;
+        while (!a.body.snapshot().formless && guard < 600) {
+            advanceAll(all, 16);
+            guard += 1;
+        }
+        expect(a.body.snapshot().formless).toBe(true);
+        expect(b.body.snapshot().formless).toBe(true);
+        expect(gainOf(a.body)).toBe(0);
+        expect(a.body.snapshot().speechActive).toBe(true);
+        expect(a.body.mouthOwner()).toBe("tts");
+        // 无形期间输出回到静止基线：说话中的 a 与沉默的 b 逐键一致（speech 身体被硬暂停）。
+        const targetKeys = [...new Set([
+            ...Object.keys(targetValues(a.rt)),
+            ...Object.keys(targetValues(b.rt)),
+            ...Object.keys(targetValues(flatNeutral.rt)),
+            ...Object.keys(targetValues(flatCalm.rt)),
+        ])];
+        expectTargetsMatch(targetValues(a.rt), targetValues(b.rt), targetKeys);
+
+        guard = 0;
+        while ((a.body.snapshot().formless || a.body.snapshot().spirit !== "neutral") && guard < 800) {
+            advanceAll(all, 16);
+            guard += 1;
+        }
+        expect(a.body.snapshot().formless).toBe(false);
+        expect(a.body.snapshot().spirit).toBe("neutral");
+        expect(a.body.snapshot().formKind).toBe("dynamic");
+        advanceAll(all, 320);
+        expect(gainOf(a.body)).toBe(1);
+        expect(a.body.mouthOwner()).toBe("tts");
+        expect(a.body.snapshot()).toMatchObject({ speechActive: true, formKind: "dynamic" });
+        // 神切结束后仍说话：说话自带形回归并盖住新动态形（等价于无动态形 + 同 speech 的 neutral 终态）。
+        expectTargetsMatch(targetValues(a.rt), targetValues(flatNeutral.rt), targetKeys);
+        expect(maxTargetDelta(targetValues(a.rt), targetValues(b.rt), DYNAMIC_LAYER_KEYS)).toBeGreaterThan(0.001);
+
+        // 独显期间继续硬暂停说话身体与嘴型；退出独显后层级恢复。
+        expect(a.body.setSoloLayer("posture")).toBe(true);
+        advanceAll(all, 16);
+        expect(gainOf(a.body)).toBe(0);
+        expect(a.body.mouthOwner()).toBe("suppressed");
+        expect(a.body.snapshot()).toMatchObject({ soloLayer: "posture", speechActive: true });
+        expect(a.body.setSoloLayer(null)).toBe(true);
+        advanceAll(all, 320);
+        expect(gainOf(a.body)).toBe(1);
+        expect(a.body.mouthOwner()).toBe("tts");
+        expectTargetsMatch(targetValues(a.rt), targetValues(flatNeutral.rt), targetKeys);
+
+        // 换神过渡（neutral → calm）期间硬暂停；结束后说话自带形自动回归，等价于无动态形的 calm + speech 终态。
+        expect(a.body.requestEmotionSpirit("calm", { priority: 0 })).toBe(true);
+        expect(b.body.requestEmotionSpirit("calm", { priority: 0 })).toBe(true);
+        guard = 0;
+        while (a.body.debugState().transition === null && guard < 200) {
+            advanceAll(all, 16);
+            guard += 1;
+        }
+        expect(a.body.debugState().transition).not.toBeNull();
+        expect(gainOf(a.body)).toBe(0);
+        expect(a.body.mouthOwner()).toBe("tts");
+        guard = 0;
+        while (a.body.debugState().transition !== null && guard < 800) {
+            advanceAll(all, 16);
+            guard += 1;
+        }
+        expect(a.body.debugState().transition).toBeNull();
+        advanceAll(all, 320);
+        expect(gainOf(a.body)).toBe(1);
+        expect(a.body.snapshot()).toMatchObject({ speechActive: true, emotionSpirit: "calm", formKind: "dynamic" });
+        const calmKeys = [...new Set([
+            ...Object.keys(targetValues(a.rt)),
+            ...Object.keys(targetValues(flatCalm.rt)),
+        ])];
+        expectTargetsMatch(targetValues(a.rt), targetValues(flatCalm.rt), calmKeys);
+        expect(maxTargetDelta(targetValues(a.rt), targetValues(b.rt), DYNAMIC_LAYER_KEYS)).toBeGreaterThan(0.001);
     });
 });

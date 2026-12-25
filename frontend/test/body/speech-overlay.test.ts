@@ -115,4 +115,85 @@ describe("TTS 说话叠加层", () => {
         expect(body.snapshot().speechOverlay).toBeUndefined();
         expect(body.mouthOwner()).toBe("action");
     });
+
+    it("三档说话形在 SpeechOverlay 中按档取不同形状，且都不写 MouthLine", () => {
+        const make = (profile: "realistic" | "anime" | "streamer", spirit = "joy") =>
+            compileLibraryForm("speech", "speech", profile, spirit)!;
+        const at = (compiled: ReturnType<typeof make>, elapsedMs: number, energy = 0.5) => {
+            const overlay = createSpeechOverlay(compiled, null);
+            overlay.energy = energy;
+            overlay.elapsedMs = elapsedMs;
+            return speechOverlayNorms(overlay);
+        };
+        const diff = (a: Map<string, number>, b: Map<string, number>): number => {
+            let max = 0;
+            for (const [key, value] of a) max = Math.max(max, Math.abs(value - (b.get(key) ?? 0)));
+            return max;
+        };
+        const realistic = make("realistic");
+        const anime = make("anime");
+        const streamer = make("streamer");
+        expect(realistic.speechLoop?.mode).toBe("gesture");
+        expect(anime.speechLoop?.mode).toBe("stay");
+        expect(streamer.speechLoop?.mode).toBe("stay");
+        // 线集保留档位差异：realistic/joy 只有源 speaking 的 7 条线 + 4 捕线；anime/streamer 各 11 + 4。
+        const row = (compiled: ReturnType<typeof make>, elapsedMs = 400) => at(compiled, elapsedMs);
+        expect(row(realistic).size).toBe(11);
+        expect(row(anime).size).toBe(15);
+        expect(row(streamer).size).toBe(15);
+        for (const norms of [row(realistic), row(anime), row(streamer)]) {
+            for (const [key, value] of norms) {
+                expect(key === "MouthLine" || key.startsWith("MouthLine.")).toBe(false);
+                expect(Number.isFinite(value)).toBe(true);
+                expect(Math.abs(value)).toBeLessThanOrEqual(1);
+            }
+        }
+        // 同一时刻三档输出不同（不是同一全局形状 × 档位增益）。
+        expect(diff(row(realistic), row(anime))).toBeGreaterThan(0.01);
+        expect(diff(row(realistic), row(streamer))).toBeGreaterThan(0.01);
+        expect(diff(row(anime), row(streamer))).toBeGreaterThan(0.005);
+        // 同一档内不同神各自编译自己的 speaking 曲线。
+        expect(diff(row(anime), row(make("anime", "calm")))).toBeGreaterThan(0.005);
+        expect(diff(row(realistic), row(make("realistic", "calm")))).toBeGreaterThan(0.005);
+    });
+
+    it("循环语义：stay 档循环源 stay 首尾闭合；realistic 在 hold 段回到基线并按周期回绕", () => {
+        for (const profile of ["realistic", "anime", "streamer"] as const) {
+            for (const spirit of ["joy", "calm", "anger"] as const) {
+                const compiled = compileLibraryForm("speech", "speech", profile, spirit)!;
+                const cycle = compiled.form.stay!.durationMs!;
+                expect(cycle, `${profile}/${spirit}`).toBe(compiled.speechLoop!.cycleMs);
+                const at = (elapsedMs: number) => {
+                    const overlay = createSpeechOverlay(compiled, null);
+                    overlay.energy = 0.5;
+                    overlay.elapsedMs = elapsedMs;
+                    return speechOverlayNorms(overlay);
+                };
+                // 循环接缝：t=0 与周期末的输出连续（stay 闭合；gesture 首尾都在基线 0）。
+                const start = at(0);
+                const end = at(cycle - 0.5);
+                for (const [key, value] of start) {
+                    expect(Math.abs(value - (end.get(key) ?? 0)), `${profile}/${spirit}/${key} loop seam`).toBeLessThan(0.005);
+                }
+                // SpeechOverlay 以 elapsedMs % duration 循环：超过周期后与从头采样一致。
+                const wrapped = at(cycle + 400);
+                const fromZero = at(400);
+                for (const [key, value] of fromZero) {
+                    expect(wrapped.get(key) ?? 0, `${profile}/${spirit}/${key} wrap`).toBeCloseTo(value, 9);
+                }
+            }
+        }
+        // realistic/calm：源完整手势 722ms，之后 hold 到 2000ms；hold 段所有键归零。
+        const calm = compileLibraryForm("speech", "speech", "realistic", "calm")!;
+        const overlay = createSpeechOverlay(calm, null);
+        overlay.energy = 1;
+        for (const t of [1000, 1500, 1999]) {
+            overlay.elapsedMs = t;
+            const norms = speechOverlayNorms(overlay);
+            expect(norms.size).toBeGreaterThan(0);
+            for (const [key, value] of norms) expect(Math.abs(value), `hold ${t} ${key}`).toBeLessThan(1e-9);
+        }
+        overlay.elapsedMs = 100;
+        expect([...speechOverlayNorms(overlay).values()].some((value) => Math.abs(value) > 0.001)).toBe(true);
+    });
 });

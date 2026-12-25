@@ -105,6 +105,20 @@ interface RawCaptureLayer {
 interface RawCaptureLayerSet {
     layers?: RawCaptureLayer[];
 }
+/** 说话形 overlay 的循环策略（2026-12-25 三档说话形，见 docs/plans/2026-12-25-三档说话形设计.md）。 */
+interface RawSpeechLoop {
+    /** stay = 直接循环源 stay（源 stay 首尾闭合）；gesture = 完整 enter→stay→exit + 基线 hold 循环。 */
+    mode?: "stay" | "gesture";
+    cycleMs?: number;
+    holdMs?: number;
+    sourceMs?: number;
+    minCycleMs?: number;
+}
+/** 三档 × 各神完整 speaking 曲线：与 templates.speech 同构，另带 loop 策略。 */
+interface RawSpeechCurve extends RawTemplate {
+    source?: { profile?: string; spirit?: string; record?: string };
+    loop?: RawSpeechLoop;
+}
 interface Requirement {
     allowed?: boolean;
     reason?: string;
@@ -112,7 +126,10 @@ interface Requirement {
     lineGains?: Record<string, number>;
     captureGains?: Record<string, number>;
     phaseTimeScales?: Partial<Record<FormPhase, number>>;
-    speech?: Modifier;
+    speech?: Modifier & {
+        /** 13 神 × 3 档完整 speaking 曲线；命中时不再叠旧的 speech gains/timeScales。 */
+        profileCurves?: Partial<Record<ProfileName, RawSpeechCurve>>;
+    };
     actions?: Record<string, Modifier>;
     dynamic?: Modifier & {
         legacyFormId?: string;
@@ -177,6 +194,17 @@ export interface CompiledLibraryForm {
     visualSpirit: string | null;
     /** 逐提线口径覆盖（动作嘴型 absolute 等）；未声明即沿用 form.mode。 */
     valueModes?: Record<string, "absolute" | "offset">;
+    /** profile 专属说话曲线命中时的 overlay 循环策略；缺省为旧全局 speech 兜底。 */
+    speechLoop?: SpeechLoopInfo;
+}
+export interface SpeechLoopInfo {
+    mode: "stay" | "gesture";
+    /** SpeechOverlay 的循环周期（stay=源 stay 时长；gesture=完整一次说话形 + 基线 hold）。 */
+    cycleMs: number;
+    /** gesture 循环尾部在基线 0 停留的毫秒数；stay 循环为 0。 */
+    holdMs: number;
+    /** 源 speaking 记录 enter+stay+exit 的总时长。 */
+    sourceMs: number;
 }
 export interface CompiledLibraryDynamic {
     form: FormSpec;
@@ -683,6 +711,118 @@ export function libraryFormlessConfig(profile: ProfileName): {
     };
 }
 
+/**
+ * 把一次完整说话形（enter→stay→exit）折成 SpeechOverlay 可循环的手势周期：
+ * 三段按源时长首尾相接（不拉伸），再在基线 0 上补 hold 到 cycleMs。
+ * 仅用于源 stay 不闭合的档位（realistic）：SpeechOverlay 只循环 stay.path，
+ * 若直接循环源 stay（282ms 起）会重复过快，所以整段放进循环体并在尾部留白。
+ */
+function buildSpeechGestureCycle(
+    enterPath: FormPath | undefined,
+    stayPath: FormPath | undefined,
+    exitPath: FormPath | undefined,
+    enterMs: number,
+    stayMs: number,
+    exitMs: number,
+    cycleMs: number,
+): FormPath | undefined {
+    const keys = new Set<string>([
+        ...Object.keys(enterPath ?? {}),
+        ...Object.keys(stayPath ?? {}),
+        ...Object.keys(exitPath ?? {}),
+    ]);
+    if (keys.size === 0) return undefined;
+    const segments: Array<[FormPath | undefined, number, number]> = [
+        [enterPath, 0, enterMs],
+        [stayPath, enterMs, stayMs],
+        [exitPath, enterMs + stayMs, exitMs],
+    ];
+    const sourceMs = enterMs + stayMs + exitMs;
+    const out: FormPath = {};
+    for (const key of keys) {
+        const frames: CurveKeyframe[] = [];
+        const push = (frame: CurveKeyframe): void => {
+            const prev = frames[frames.length - 1];
+            // 相位交界处首尾等值：同 atMs 合并成一帧，避免零跨度重复帧。
+            if (prev && prev.atMs === frame.atMs) frames[frames.length - 1] = frame;
+            else frames.push(frame);
+        };
+        let last = 0;
+        for (const [path, offset, duration] of segments) {
+            const curve = path?.[key];
+            const start = offset;
+            const end = offset + duration;
+            if (curve && curve.length > 0) {
+                if (curve[0].atMs > 0) push({ atMs: start, value: last, ease: "linear" });
+                for (const k of curve) {
+                    push({
+                        atMs: start + k.atMs,
+                        value: k.value,
+                        ...(typeof k.ease === "string" ? { ease: k.ease } : {}),
+                    });
+                }
+                last = curve[curve.length - 1].value;
+                if (curve[curve.length - 1].atMs < duration) push({ atMs: end, value: last, ease: "linear" });
+            } else {
+                push({ atMs: start, value: last, ease: "linear" });
+                push({ atMs: end, value: last, ease: "linear" });
+            }
+        }
+        if (cycleMs > sourceMs) {
+            push({ atMs: sourceMs, value: 0, ease: "linear" });
+            push({ atMs: cycleMs, value: 0, ease: "linear" });
+        } else if (frames.length > 0 && frames[frames.length - 1].atMs < cycleMs) {
+            push({ atMs: cycleMs, value: frames[frames.length - 1].value, ease: "linear" });
+        }
+        out[key] = frames;
+    }
+    return out;
+}
+
+/**
+ * 编译 profile 专属说话曲线的三段路径与 overlay 循环：
+ * - stay：源 stay 首尾闭合，overlay 直接循环源 stay，enter/exit 原样保留；
+ * - gesture：源是一次完整 one-shot，enter→stay→exit 折进 stay 循环并补 hold，
+ *   编译结果没有独立的 enter/exit 段（时长 0、无 path），overlay 只消费 stay。
+ * 旧 lineGains/captureGains/phaseTimeScales/captureLayers 一律不参与。
+ */
+function buildSpeechProfilePaths(curve: RawSpeechCurve, template: RawTemplate): {
+    durations: Record<FormPhase, number>;
+    enterPath: FormPath | undefined;
+    stayPath: FormPath | undefined;
+    exitPath: FormPath | undefined;
+    loop: SpeechLoopInfo;
+} {
+    const phaseMs = (phase: FormPhase, fallback: number): number => {
+        const v = num(curve.phases?.[phase]?.durationMs) ?? num(template.phases?.[phase]?.durationMs) ?? fallback;
+        return Math.max(1, Math.round(v));
+    };
+    const srcEnter = phaseMs("enter", 1);
+    const srcStay = phaseMs("stay", 1);
+    const srcExit = phaseMs("exit", 1);
+    const sourceMs = srcEnter + srcStay + srcExit;
+    const enterRaw = buildPath(curve, "speech", "enter", {}, {}, {});
+    const stayRaw = buildPath(curve, "speech", "stay", {}, {}, {});
+    const exitRaw = buildPath(curve, "speech", "exit", {}, {}, {});
+    if (curve.loop?.mode === "gesture") {
+        const cycleMs = Math.max(sourceMs, Math.round(num(curve.loop.cycleMs) ?? sourceMs));
+        return {
+            durations: { enter: 0, stay: cycleMs, exit: 0 },
+            enterPath: undefined,
+            stayPath: retimePath(buildSpeechGestureCycle(enterRaw, stayRaw, exitRaw, srcEnter, srcStay, srcExit, cycleMs), cycleMs),
+            exitPath: undefined,
+            loop: { mode: "gesture", cycleMs, holdMs: Math.max(0, cycleMs - sourceMs), sourceMs },
+        };
+    }
+    return {
+        durations: { enter: srcEnter, stay: srcStay, exit: srcExit },
+        enterPath: retimePath(enterRaw, srcEnter),
+        stayPath: retimePath(stayRaw, srcStay),
+        exitPath: retimePath(exitRaw, srcExit),
+        loop: { mode: "stay", cycleMs: srcStay, holdMs: 0, sourceMs },
+    };
+}
+
 /** 编译一个动作/语音形；不允许或模板缺失返回 null。 */
 export function compileLibraryForm(
     kind: LibraryFormKind,
@@ -701,33 +841,52 @@ export function compileLibraryForm(
         return null;
     }
     const mods = newForm ? (newPolicy ? [newPolicy] : []) : modifiersFor(kind, templateId, spiritId, profile);
-    let lineGains: Record<string, number> = {};
-    let captureGains: Record<string, number> = {};
-    for (const mod of mods) {
-        lineGains = mergeGains(lineGains, mod.lineGains);
-        captureGains = mergeGains(captureGains, mod.captureGains);
-    }
-    const timeScales = mergeTimes(mods.map((m) => m.phaseTimeScales));
-    const captureLayers = collectCaptureLayers(mods);
-    const baseEnter = num(template.phases?.enter?.durationMs) ?? num(template.durationMs) ?? 0;
-    const baseStay = num(template.phases?.stay?.durationMs) ?? num(template.durationMs) ?? 0;
-    const baseExit = num(template.phases?.exit?.durationMs) ?? num(template.durationMs) ?? 0;
-    const durations: Record<FormPhase, number> = newForm
-        ? {
-            // 新动作的 phaseTimeScales 是真倍率（可 <1）；旧 78 保持原 max(base,…) 兼容语义。
-            enter: Math.max(1, Math.round(baseEnter * timeScales.enter)),
-            stay: Math.max(1, Math.round(baseStay * timeScales.stay)),
-            exit: Math.max(1, Math.round(baseExit * timeScales.exit)),
+    const req = spiritId ? library.spiritRequirements?.[spiritId] : undefined;
+    // 2026-12-25 三档说话形：profile 专属完整 speaking 曲线优先；命中时不再叠旧
+    // lineGains/captureGains/phaseTimeScales/captureLayers，也不走旧
+    // max(base, round(base*scale)) 托底（那会吃掉 phaseTimeScales<1）。
+    const speechCurve = kind === "speech" && !newForm ? req?.speech?.profileCurves?.[profile] : undefined;
+    let durations: Record<FormPhase, number>;
+    let enterPath: FormPath | undefined;
+    let stayPath: FormPath | undefined;
+    let exitPath: FormPath | undefined;
+    let speechLoop: SpeechLoopInfo | undefined;
+    if (speechCurve) {
+        const built = buildSpeechProfilePaths(speechCurve, template);
+        durations = built.durations;
+        enterPath = built.enterPath;
+        stayPath = built.stayPath;
+        exitPath = built.exitPath;
+        speechLoop = built.loop;
+    } else {
+        let lineGains: Record<string, number> = {};
+        let captureGains: Record<string, number> = {};
+        for (const mod of mods) {
+            lineGains = mergeGains(lineGains, mod.lineGains);
+            captureGains = mergeGains(captureGains, mod.captureGains);
         }
-        : {
-            enter: Math.max(1, baseEnter, Math.round(baseEnter * timeScales.enter)),
-            stay: Math.max(1, baseStay, Math.round(baseStay * timeScales.stay)),
-            exit: Math.max(1, baseExit, Math.round(baseExit * timeScales.exit)),
-        };
-    const enterPath = retimePath(buildPath(template, kind, "enter", lineGains, captureGains, captureLayers), durations.enter);
-    const stayPath = retimePath(buildPath(template, kind, "stay", lineGains, captureGains, captureLayers), durations.stay);
-    const exitPath = retimePath(buildPath(template, kind, "exit", lineGains, captureGains, captureLayers), durations.exit);
-    const label = template.label || templateId;
+        const timeScales = mergeTimes(mods.map((m) => m.phaseTimeScales));
+        const captureLayers = collectCaptureLayers(mods);
+        const baseEnter = num(template.phases?.enter?.durationMs) ?? num(template.durationMs) ?? 0;
+        const baseStay = num(template.phases?.stay?.durationMs) ?? num(template.durationMs) ?? 0;
+        const baseExit = num(template.phases?.exit?.durationMs) ?? num(template.durationMs) ?? 0;
+        durations = newForm
+            ? {
+                // 新动作的 phaseTimeScales 是真倍率（可 <1）；旧 78 保持原 max(base,…) 兼容语义。
+                enter: Math.max(1, Math.round(baseEnter * timeScales.enter)),
+                stay: Math.max(1, Math.round(baseStay * timeScales.stay)),
+                exit: Math.max(1, Math.round(baseExit * timeScales.exit)),
+            }
+            : {
+                enter: Math.max(1, baseEnter, Math.round(baseEnter * timeScales.enter)),
+                stay: Math.max(1, baseStay, Math.round(baseStay * timeScales.stay)),
+                exit: Math.max(1, baseExit, Math.round(baseExit * timeScales.exit)),
+            };
+        enterPath = retimePath(buildPath(template, kind, "enter", lineGains, captureGains, captureLayers), durations.enter);
+        stayPath = retimePath(buildPath(template, kind, "stay", lineGains, captureGains, captureLayers), durations.stay);
+        exitPath = retimePath(buildPath(template, kind, "exit", lineGains, captureGains, captureLayers), durations.exit);
+    }
+    const label = speechCurve?.label || template.label || templateId;
     // 动作模板里嘴型开合数据本身就是绝对开合量（-1 闭 … +1 全张），不叠 rest/神脸基线；
     // 仅真正携带 MouthLine.open 曲线的动作声明，语音形与其余动作保持旧 offset 口径。
     const hasMouthCurve = (path: FormPath | undefined): boolean =>
@@ -736,7 +895,6 @@ export function compileLibraryForm(
         && (hasMouthCurve(enterPath) || hasMouthCurve(stayPath) || hasMouthCurve(exitPath))
         ? { "MouthLine.open": "absolute" }
         : undefined;
-    const req = spiritId ? library.spiritRequirements?.[spiritId] : undefined;
     const reqVisualSpirit = kind === "speech"
         ? (typeof req?.visualSpirit === "string" ? req.visualSpirit : (typeof req?.speech?.visualSpirit === "string" ? req.speech.visualSpirit : null))
         : (typeof req?.visualSpirit === "string" ? req.visualSpirit : (typeof req?.actions?.[templateId]?.visualSpirit === "string" ? req.actions[templateId].visualSpirit : null));
@@ -755,7 +913,7 @@ export function compileLibraryForm(
         basis: "delta",
         ...(valueModes ? { valueModes } : {}),
         enter: { from: { kind: "formless" }, how: { type: "curve", durationMs: durations.enter, ease: "easeOut" }, path: enterPath },
-        stay: { durationMs: durations.stay, path: stayPath },
+        stay: { durationMs: durations.stay, ...(speechCurve ? { loop: true } : {}), path: stayPath },
         exit: { to: { kind: "formless" }, how: { type: "curve", durationMs: durations.exit, ease: "easeInOut" }, path: exitPath },
     };
     return {
@@ -766,6 +924,7 @@ export function compileLibraryForm(
         category: template.category || (kind === "speech" ? "说话" : "动作"),
         visualSpirit,
         ...(valueModes ? { valueModes } : {}),
+        ...(speechLoop ? { speechLoop } : {}),
     };
 }
 

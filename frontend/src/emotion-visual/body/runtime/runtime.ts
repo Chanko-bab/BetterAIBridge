@@ -1526,6 +1526,14 @@ export class BodyRuntime {
         } else {
             norms = buildRestNorms(this.managed);
         }
+        // 形态层级：动作形 > 说话形 > 动态形。说话自带形激活且没有前景动作时，以 speechBodyGain
+        // 把动态形相对“姿态基线 + cases”的贡献淡出并贴回基线（动态形保留状态与进度，仅让位）；
+        // 沉默/无 overlay 时绝不淡出，动作形（含 legacy）也不走这条路径。
+        // 必须用 activeSpeechOverlay() 门控：无语音时 speechBodyGain 也可能升到 1。
+        const speechDynamicFade = isDynamicForm(form) && this.activeSpeechOverlay() !== null
+            ? this.speechBodyGain
+            : 0;
+        const dynamicBase = speechDynamicFade > 0 ? new Map(norms) : null;
         const path = phase === "enter" ? form.enter.path : phase === "stay" ? form.stay?.path : form.exit.path;
         const headBase = {
             x: norms.get("HeadLine.x") ?? 0,
@@ -1581,6 +1589,15 @@ export class BodyRuntime {
             for (const [key, delta] of Object.entries(headCouplingOffsets(headDelta, u))) {
                 if (!this.managedByKey.has(key) || explicitKeys.has(key)) continue;
                 norms.set(key, clamp((norms.get(key) ?? 0) + delta, -1, 1));
+            }
+        }
+        if (dynamicBase) {
+            // 只淡出动态形相对基线的贡献：norms = base + (1 - gain) * dynamicDelta。
+            // speech 偏移仍由 writeTargets 按 gain 叠加，gain=1 时精确等于基线 + speech 自带形。
+            for (const [key, baseValue] of dynamicBase) {
+                const current = norms.get(key);
+                if (current === undefined) continue;
+                norms.set(key, clamp(baseValue + (current - baseValue) * (1 - speechDynamicFade), -1, 1));
             }
         }
         this.writeTargets(norms);
