@@ -11,7 +11,7 @@ function makeRuntime(): {rt: CoordRuntime; body: (options: Record<string, unknow
         rt,
         body: (options) => new BodyRuntime(rt, {
             initialSpirit: "joy",
-            profile: "streamer",
+            profile: "anime",
             dynamicForms: true,
             formlessMs: 50,
             ...options,
@@ -76,6 +76,19 @@ describe("BodyRuntime 动态逻辑调度（不复播同一动作）", () => {
         // 切档不换神、不换动态模式语义；只改幅度/时长质感。
         expect(b.setProfile("realistic")).toBe(true);
         expect(b.snapshot().dynamicMode).toMatchObject({ spiritId: "sadness" });
+        expect(b.snapshot().formKind).toBe("dynamic");
+    });
+
+    it("主播档动态逻辑固定为演员逻辑，不随情绪神切换", () => {
+        const {body: make} = makeRuntime();
+        const b = make({ profile: "streamer" });
+        expect(b.setEmotionSpirit("joy", { priority: 0 })).toBe(true);
+        for (let i = 0; i < 70 && b.snapshot().formless; i += 1) b.tick(100);
+        const joy = b.snapshot();
+        expect(joy.dynamicMode).toMatchObject({ spiritId: "calm" });
+        expect(b.setEmotionSpirit("sadness", { priority: 0 })).toBe(true);
+        for (let i = 0; i < 70 && b.snapshot().formless; i += 1) b.tick(100);
+        expect(b.snapshot().dynamicMode).toMatchObject({ spiritId: "calm" });
         expect(b.snapshot().formKind).toBe("dynamic");
     });
 });

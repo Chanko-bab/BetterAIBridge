@@ -247,6 +247,8 @@ function actionHeadPathGain(form: FormSpec, baseX: number, baseY: number, cap: n
  * 下位姿态、表情、动态形与动作仍按各自的神解析，各神基础脸也保留。
  */
 const STREAMER_ACTOR_STYLE = "neutral";
+/** 主播演员的固定动态逻辑：不随情绪神换动态语气/模式；表情、动作、说话仍按情绪神。 */
+const STREAMER_ACTOR_DYNAMIC_SPIRIT = "calm";
 
 export class BodyRuntime {
     catalog: BodyCatalog;
@@ -499,6 +501,9 @@ export class BodyRuntime {
     /** 形库动态模板按逻辑神取参数；没有情绪选择时按基座风格找对应神。 */
     private libraryDynamicSpiritId(): string | null {
         if (this.lowState) return null;
+        // 主播档：演员姿态/动态层固定，不随情绪神切换；
+        // 表情、expression case、动作、说话仍由 emotionId 决定。
+        if (this.profile === "streamer") return STREAMER_ACTOR_DYNAMIC_SPIRIT;
         if (this.emotionId && this.emotions.has(this.emotionId)) return this.emotionId;
         if (this.spiritId === "neutral" && this.emotions.has("calm")) return "calm";
         for (const emotion of this.emotions.values()) {
@@ -537,8 +542,8 @@ export class BodyRuntime {
         }
         this.visualEmotionId = emotion.id;
         this.spiritId = selection.styleId;
-        this.activeCases = selection.cases;
-        if (selection.cases.length === 0) this.caseRuntime.clear();
+        this.activeCases = this.activeCasesForProfile(selection.cases);
+        if (this.activeCases.length === 0) this.caseRuntime.clear();
     }
     /** 清掉视觉覆盖并恢复逻辑神的渲染态（不抽下位、不启动无形）。 */
     private clearVisualSpiritOverride(): void {
@@ -550,8 +555,8 @@ export class BodyRuntime {
             : null;
         if (selection) {
             this.spiritId = selection.styleId;
-            this.activeCases = selection.cases;
-            if (selection.cases.length === 0) this.caseRuntime.clear();
+            this.activeCases = this.activeCasesForProfile(selection.cases);
+            if (this.activeCases.length === 0) this.caseRuntime.clear();
         } else if (this.visualPrevSpiritId !== null) {
             this.spiritId = this.visualPrevSpiritId;
             this.activeCases = this.visualPrevCases;
@@ -605,8 +610,14 @@ export class BodyRuntime {
             : selection.styleId;
         this.lowerIds = { ...selection.lowerIds };
         this.dynamicOverride = selection.dynamicId;
-        this.activeCases = selection.cases;
-        if (selection.cases.length === 0) this.caseRuntime.clear();
+        this.activeCases = this.activeCasesForProfile(selection.cases);
+        if (this.activeCases.length === 0) this.caseRuntime.clear();
+    }
+    /** 主播档只固定演员体态：posture 下位 case 不套用；expression case 仍按情绪神。 */
+    private activeCasesForProfile(cases: ResolvedCase[]): ResolvedCase[] {
+        return this.profile === "streamer"
+            ? cases.filter((c) => c.dimension !== "posture")
+            : cases;
     }
     /** 主播档固定 neutral 演员基座；其他档沿用 emotion.baseStyle。 */
     private selectEmotionForProfile(emotion: EmotionSpiritSpec, lowerIds: LowerSlots): EmotionSelection | null {
