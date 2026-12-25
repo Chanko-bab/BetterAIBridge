@@ -303,7 +303,7 @@ describe("身体运行时接入", () => {
         body.setEmotions(values({ joy: 10000 }));
         body.tick(300);
         const high = (body.debugState().caseState as { values: Record<string, number> }).values[key];
-        expect(high).toBeCloseTo(target * 0.80, 5);
+        expect(high).toBeCloseTo(target * 0.60, 5);
         expect(Math.abs(high)).toBeGreaterThan(Math.abs(low));
     });
 

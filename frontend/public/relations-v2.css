@@ -1,12 +1,11 @@
-/* 关系网 v2（只读，R1）
-   按对象分栏：一个对象一条全宽横向通栏、上下堆叠；
-   栏内是该对象在各 [模组][功能] 位置的位置片卡片，横排（同主页智能体卡片行：
-   从最左墙起排；装得下时居中；超出时从最左墙起向右延伸，不裁左）。 */
+/* 关系网 v2（只读）
+   关系网内容 = 智能体回复对象时的“功能对象提示词”；后端统一生成 content，前端原样展示。
+   每个对象一块全宽通栏、上下堆叠；块间走全站标准栏距 --gap-rail（24px）。 */
 
 .rel2-page {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: var(--gap-rail, 24px);
     width: 100%;
     min-width: 0;
 }
@@ -18,138 +17,30 @@
     line-height: 1.6;
 }
 
-/* 一条对象栏 = 一条全宽横向通栏 */
+/* 一个对象一块，与设置页 .card 相同的通栏样式/标准栏距。 */
 .rel2-bar {
     width: 100%;
     min-width: 0;
     background: var(--card);
     border: 1px solid var(--line);
     border-radius: 16px;
-    padding: 16px 20px 14px;
+    padding: 20px;
     box-shadow: 0 1px 0 rgba(255, 255, 255, .9);
 }
 
 .rel2-bar + .rel2-bar { margin-top: 0; }
 
-.rel2-bar-head {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 8px 10px;
-    margin-bottom: 10px;
-    min-width: 0;
-}
-
-.rel2-name {
-    font-size: 15px;
-    font-weight: 650;
-    color: var(--ink);
+/* 唯一的内容正文：保留换行/缩进；就是提示词里的同一段文本。 */
+.rel2-content {
+    margin: 0;
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
-}
-
-.rel2-kind {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 8px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    font-size: 11px;
-    line-height: 1.6;
-    color: var(--muted);
-    white-space: nowrap;
-}
-
-.rel2-kind--user { color: var(--blue); background: var(--blue-soft); border-color: transparent; }
-.rel2-kind--agent { color: var(--green); background: rgba(27, 155, 99, .10); border-color: transparent; }
-.rel2-kind--third { color: #8a6b2f; background: rgba(224, 166, 60, .14); border-color: transparent; }
-.rel2-kind--group { color: var(--muted); background: rgba(120, 140, 170, .12); border-color: transparent; }
-
-.rel2-count {
-    margin-left: auto;
-    font-size: 11px;
-    color: var(--muted);
-    white-space: nowrap;
-}
-
-/* 栏内位置片卡片横排：放得下居中；放不下从最左墙起、向右溢出（safe center 不裁左）。 */
-.rel2-cards {
-    display: flex;
-    flex-direction: row;
-    align-items: stretch;
-    gap: 14px;
-    width: 100%;
-    min-width: 0;
-    overflow-x: auto;
-    justify-content: safe center;
-    padding: 2px 2px 8px;
-    scrollbar-width: thin;
-}
-
-.rel2-slice {
-    flex: 0 0 auto;
-    width: 252px;
-    max-width: 100%;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    padding: 12px 14px 10px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--bg);
-    text-align: left;
-}
-
-.rel2-pos {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: var(--blue-soft);
-    color: var(--blue);
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1.6;
-    white-space: nowrap;
-}
-
-.rel2-pos--legacy { background: rgba(120, 140, 170, .14); color: var(--muted); }
-
-.rel2-line {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    width: 100%;
-    min-width: 0;
-    font-size: 12px;
-    line-height: 1.55;
+    font-size: 13px;
+    line-height: 1.8;
     color: var(--ink);
-    overflow-wrap: anywhere;
 }
 
-.rel2-key {
-    flex: 0 0 auto;
-    color: var(--muted);
-    font-size: 11px;
-}
-
-.rel2-facts-wrap {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    width: 100%;
-    min-width: 0;
-}
-
-.rel2-facts-col { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.rel2-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.rel2-fact { font-size: 12px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
-.rel2-more-note { font-size: 11px; color: var(--muted); }
-.rel2-seen { margin-top: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
-.rel2-muted { font-size: 12px; color: var(--muted); }
-
-/* 空态：一条全宽空态通栏（无对象时由页面输出，不预摆多条空白假栏） */
+/* 空态：一条全宽空态通栏（无对象时由页面输出，不预摆多条空白假栏）。 */
 .rel2-bar--empty {
     min-height: 92px;
     display: flex;
@@ -161,12 +52,8 @@
 .rel2-empty-title { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
 .rel2-empty-text { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
 
-body[data-theme="dark"] .rel2-slice { background: rgba(255, 255, 255, .04); }
 body[data-theme="dark"] .rel2-bar { box-shadow: none; }
-body[data-theme="dark"] .rel2-kind--agent { color: #7fd3a6; }
-body[data-theme="dark"] .rel2-kind--third { color: #e0c27a; }
 
 @media (max-width: 760px) {
-    .rel2-bar { padding: 14px 14px 12px; }
-    .rel2-slice { width: 220px; }
+    .rel2-bar { padding: 16px 14px 14px; }
 }

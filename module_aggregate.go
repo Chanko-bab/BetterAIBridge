@@ -33,9 +33,11 @@ type aggKey struct {
 }
 
 type aggEvent struct {
-	ID    string `json:"id"`
-	Actor string `json:"actor"`
-	Text  string `json:"text"`
+	ID            string `json:"id"`
+	Actor         string `json:"actor"`
+	Text          string `json:"text"`
+	ObjectID      string `json:"objectId,omitempty"`
+	ObjectDisplay string `json:"objectDisplay,omitempty"`
 }
 
 type aggBatch struct {
@@ -62,6 +64,11 @@ func (s *Store) aggState() map[aggKey]*aggBatch {
 // hubID 为空时不参与回复，只当记录。member 是收件成员，replyTo 是回执去向
 // （host 只留宿主场景、module 回传模组，缺省 module）。
 func (s *Store) enqueueModuleEvent(moduleID, moduleName, function, instance, hubID, actor, text, intent string, importance int, member, replyTo, window, object string) {
+	s.enqueueModuleEventWithObject(moduleID, moduleName, function, instance, hubID, actor, text, intent, importance, member, replyTo, window, object, "", "")
+}
+
+// enqueueModuleEventWithObject 额外保留原始模组对象 ID/昵称，供回复时按位置取关系提示。
+func (s *Store) enqueueModuleEventWithObject(moduleID, moduleName, function, instance, hubID, actor, text, intent string, importance int, member, replyTo, window, object, rawObjectID, rawObjectDisplay string) {
 	if strings.TrimSpace(hubID) == "" || text == "" {
 		return
 	}
@@ -88,7 +95,10 @@ func (s *Store) enqueueModuleEvent(moduleID, moduleName, function, instance, hub
 	if strings.TrimSpace(object) != "" {
 		aggActor = strings.TrimSpace(object)
 	}
-	b.events = append(b.events, aggEvent{ID: hubID, Actor: aggActor, Text: text})
+	b.events = append(b.events, aggEvent{
+		ID: hubID, Actor: aggActor, Text: text,
+		ObjectID: strings.TrimSpace(rawObjectID), ObjectDisplay: strings.TrimSpace(rawObjectDisplay),
+	})
 	if b.timer == nil {
 		batch := b
 		b.timer = time.AfterFunc(time.Duration(aggWindow)*time.Millisecond, func() { s.flushAggregate(batch) })
@@ -247,19 +257,47 @@ func (s *Store) callModuleReply(b *aggBatch, events []aggEvent) (string, string,
 	}
 	desc, prompt := "", ""
 	var capabilities []string
-	for _, f := range m.Functions {
-		if f.Key == b.function {
-			desc, prompt = f.Description, f.AgentPrompt
-			capabilities = append(capabilities, f.Capabilities...)
-			break
+	overview := ""
+	if m.Protocol >= 2 {
+		overview = s.modulePromptContext(m.ID, b.key.Instance, b.key.Member)
+		capabilities = []string{CapReplyable}
+	} else {
+		for _, f := range m.Functions {
+			if f.Key == b.function {
+				desc, prompt = f.Description, f.AgentPrompt
+				capabilities = append(capabilities, f.Capabilities...)
+				break
+			}
 		}
 	}
 	window := strings.TrimSpace(b.window)
 	if window == "" {
 		window = b.key.Instance
 	}
+	objectRelation := ""
+	var replyObjects []moduleReplyObject
+	if m.Protocol >= 2 {
+		list, _ := s.loadFunctionInstances(m.ID)
+		if inst, ok := instanceByID(list, b.key.Instance); ok {
+			// 功能对象提示词与关系网共用同一 content 生成器；旧“印象/知道的/最近一次”
+			// 格式退出。旧的 moduleObjectRelationLayer 仅留兼容/测试，不再进回复。
+			relEvents := make([]moduleReplyEvent, 0, len(events))
+			for _, e := range events {
+				if strings.TrimSpace(e.ObjectID) != "" {
+					relEvents = append(relEvents, moduleReplyEvent{Object: e.ObjectID})
+				}
+			}
+			objectRelation = s.moduleObjectRelationForEvents(m, inst, b.key.Member, relEvents)
+			replyObjects = s.moduleReplyObjectsForBatch(m, b, inst, events)
+		}
+	}
+	project := b.project
+	if m.Protocol >= 2 {
+		// [模组] 槽恒为模组 ID，不随显示名或调用方缓存变化。
+		project = m.ID
+	}
 	body := map[string]any{
-		"project":      b.project,
+		"project":      project,
 		"function":     b.function,
 		"window":       window,
 		"capabilities": capabilities,
@@ -269,11 +307,22 @@ func (s *Store) callModuleReply(b *aggBatch, events []aggEvent) (string, string,
 		"source":       b.key.Module,
 		"events":       events,
 	}
+	if overview != "" {
+		body["overview"] = overview
+	}
+	if objectRelation != "" {
+		body["objectRelation"] = objectRelation
+	}
+	if len(replyObjects) > 0 {
+		body["objects"] = replyObjects
+	}
 	if b.key.Member != "" {
 		body["member"] = b.key.Member
 	}
-	if identity := s.instanceIdentityBlock(b.key.Module, b.key.Instance); identity != "" {
-		body["identity"] = identity
+	if m.Protocol < 2 {
+		if identity := s.instanceIdentityBlock(b.key.Module, b.key.Instance); identity != "" {
+			body["identity"] = identity
+		}
 	}
 	raw, _ := json.Marshal(body)
 	target := strings.TrimSuffix(s.KernelURL(), "/") + "/v1/modules/reply"

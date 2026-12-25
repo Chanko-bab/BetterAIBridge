@@ -41,7 +41,7 @@ func validModuleID(id string) bool {
 }
 
 func (s *Store) moduleLogDir(id string) string {
-	return filepath.Join(s.ModuleDir(id), "logs")
+	return filepath.Join(s.moduleStateBase(id), "logs")
 }
 
 func (s *Store) moduleLogPath(id string) string {

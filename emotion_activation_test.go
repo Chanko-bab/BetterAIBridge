@@ -111,7 +111,7 @@ func TestEventSplitsVisibleLoadAndActivation(t *testing.T) {
 	e.mu.Unlock()
 	e.ApplyEvent("anger", 0.7, "测试", "unit", 1)
 
-	raw := 0.7 * emotionUnit * 0.45 * e.profileStrength("anger")
+	raw := 0.7 * emotionUnit * reasonEffectFactor(90) * e.profileStrength("anger")
 	express := 1 - 0.35*0.9
 	visible := raw * express
 	held := raw * (1 - express)
@@ -190,22 +190,23 @@ func TestLoadAndActivationDecayByHalfLife(t *testing.T) {
 	}
 }
 
-func TestApplyBandsActivatesMultipleEmotions(t *testing.T) {
+func TestApplyMainBandsProjectsFromSinglePrimary(t *testing.T) {
 	e, err := NewEmotionEngine(t.TempDir(), "傲娇")
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.brain = nil
 	e.mu.Lock()
-	e.state.Values["anger"] = 5000
-	e.state.Values["joy"] = 5000
+	for _, k := range emotionKeys {
+		e.state.Values[k] = 5000
+	}
 	e.state.Reason = 0
 	e.state.Load = map[string]float64{}
 	e.state.Activation = map[string]float64{}
 	e.mu.Unlock()
-	effects, _ := e.ApplyBands(map[string]int{"anger": 2, "joy": 2}, 0)
-	if len(effects) != 2 {
-		t.Fatalf("want 2 effects, got %d", len(effects))
+	effects, _ := e.ApplyMainBands("anger", 2, 0)
+	if len(effects) != 4 { // anger + push disgust/envy + suppress anxiety
+		t.Fatalf("want 4 effects, got %d: %+v", len(effects), effects)
 	}
 	// Brain-evaluated band changes now ramp over 1.5s; only the effects'
 	// targets change immediately, the visible values follow the ramp.
@@ -213,13 +214,14 @@ func TestApplyBandsActivatesMultipleEmotions(t *testing.T) {
 	_ = e.StateView()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, k := range []string{"anger", "joy"} {
-		if e.state.Activation[k] <= 0.5 {
-			t.Fatalf("%s 应被同时激活：%v", k, e.state.Activation[k])
-		}
-		if e.state.Values[k] <= 5000 {
-			t.Fatalf("%s 应上升：%v", k, e.state.Values[k])
-		}
+	if e.state.Activation["anger"] <= 0.5 {
+		t.Fatalf("主情绪应被激活：%v", e.state.Activation["anger"])
+	}
+	if !(e.state.Values["anger"] > 5000 && e.state.Values["disgust"] > 5000 && e.state.Values["envy"] > 5000) {
+		t.Fatalf("主情绪和推动目标应上升：anger=%v disgust=%v envy=%v", e.state.Values["anger"], e.state.Values["disgust"], e.state.Values["envy"])
+	}
+	if e.state.Values["anxiety"] >= 5000 {
+		t.Fatalf("被压制的 anxiety 应下降：%v", e.state.Values["anxiety"])
 	}
 }
 

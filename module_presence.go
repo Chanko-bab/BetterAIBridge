@@ -20,7 +20,7 @@ type modulePresenceFile struct {
 }
 
 func (s *Store) presencePath(id string) string {
-	return filepath.Join(s.ModuleDir(id), "data", "room", "presence.json")
+	return filepath.Join(s.moduleStateBase(id), "data", "room", "presence.json")
 }
 
 func cleanSlugs(in []string) []string {
@@ -70,6 +70,10 @@ func (s *Store) SetModuleMembers(id string, members []string) error {
 	bindings := s.loadBindings()
 	b := bindings[id]
 	b.Members = members
+	// 失去最后一名有效使用者 = 停止并回到未启用；重新选人后由用户手动启用。
+	if len(members) == 0 && b.Enabled {
+		b.Enabled = false
+	}
 	bindings[id] = b
 	if err := s.saveBindings(bindings); err != nil {
 		return err
@@ -81,9 +85,10 @@ func (s *Store) SetModuleMembers(id string, members []string) error {
 			return err
 		}
 	}
-	if len(members) == 0 && b.Enabled {
-		_ = s.StopModule(id) // 停止条件：共用/共处成员清零即停
+	if len(members) == 0 {
+		_ = s.StopModule(id) // 幂等；成员清零时一定停进程
 	}
+	s.pruneModuleIdentities(id, members)
 	return nil
 }
 

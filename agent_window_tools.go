@@ -145,7 +145,7 @@ func (k *Kernel) sendModuleWindowMessage(t moduleWindowTarget, text string, now 
 	return nil
 }
 
-func (k *Kernel) runWindowTool(call chatFunctionCall, now time.Time) error {
+func (k *Kernel) runWindowTool(turn agentTurnContext, out *agentToolOutcome, call chatFunctionCall, now time.Time) error {
 	target, ok := k.moduleWindowToolTarget(strings.TrimSpace(call.Name))
 	if !ok {
 		return fmt.Errorf("窗口工具已不可用：%s", call.Name)
@@ -155,6 +155,14 @@ func (k *Kernel) runWindowTool(call chatFunctionCall, now time.Time) error {
 	}
 	if err := decodeToolCallArgs(call.Arguments, &args); err != nil {
 		return fmt.Errorf("窗口工具参数无效：%w", err)
+	}
+	// 旧 window_* 工具指向当前模块窗口时，必须像 reply 一样把正文交回外层
+	// 回合：由 handleModuleReply 统一写 Hub 并返回 room-round。直接
+	// sendModuleWindowMessage 会写成 [模块名][窗口] 并转发给模组，调度器
+	// 会把这句当沉默，导致下一候选补位、房间里出现两人回答。
+	if !turn.LocalChat && turn.CurrentTargetID == moduleReplyTargetID(target.ModuleID, target.InstanceID) {
+		out.ModuleReplies = append(out.ModuleReplies, strings.TrimSpace(args.Text))
+		return nil
 	}
 	return k.sendModuleWindowMessage(target, args.Text, now)
 }

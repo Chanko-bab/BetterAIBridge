@@ -16,9 +16,25 @@ func (a *AppService) RelationCards() ([]RelationCard, error) {
 	if a == nil || a.store == nil || a.slug == "" {
 		return nil, nil
 	}
+	// 旧关系片补历史事件/对齐实际窗口名；只补缺、不重复，不依赖小模型。
+	_ = a.store.reconcileRelationFromHub(a.slug)
 	cards, err := a.store.RelationCards(a.slug)
 	if err != nil {
 		return nil, err
+	}
+	// 关系网只记录模组/功能对象；用户身份与关系在创建时的人格/关系提示词里，
+	// 不属于关系网对象（也不应出现在关系网视图）。
+	filtered := make([]RelationCard, 0, len(cards))
+	for _, card := range cards {
+		if relationUserObject(card) {
+			continue
+		}
+		filtered = append(filtered, card)
+	}
+	cards = filtered
+	for i := range cards {
+		// 关系网页面与回复提示词共用同一生成器：API 直接下发同一段 content。
+		cards[i].Content = relationObjectContent(cards[i])
 	}
 	sort.SliceStable(cards, func(i, j int) bool {
 		return cards[i].LastSeenAt > cards[j].LastSeenAt

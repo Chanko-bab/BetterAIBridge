@@ -4,6 +4,7 @@
 
 - 审计基线：`2924c23`（2026-12-21 16:45:44 +0800），`VERSION` = `0.7.0`。
 - **2026-12-23 补记：** 在基线之外补入 P6「修正人格」分支（`persona_correct.go`；导入存档改了身份字段后由保姆在旧人格原文上做最小修正，不整篇重写；由根代理接入导入流程）。P6 的调用点/行号按 2026-12-23 工作树记录；P1–P5 的源码行号仍按基线 `2924c23`，当前工作树因新增注释等已有偏移。本次仅补文档，未改代码。
+- **2026-12-26 补记（保姆本体可互动）：** `/wake up bab_nanny` 已恢复为可互动保姆本体：人设 `nanny_prompt.go`（`nannyPersonaSystem` / `nannyOpeningLine`）、只读工具 `nanny_read*.go`、工具回路与落盘 `nanny_chat.go`、旧版式兜底 `nanny_fallback.go`、窗口 `frontend/src/nanny/`。它不是这里的创建/接线分支，沿用当前智能体主模型，不设专属配置。详见 [docs/nanny-window.md](../nanny-window.md)。下文第 3 条「只开事实窗、没有模型提示词」为 2026-12-21 基线，不再代表现状。
 - 审计对象：`E:\MyProgram\BetterAIbridge-GO版\BetterAIBridge` 当前源码。
 - 范围：创建向导及设置页里被称为「保姆」的模型调用、2026-12-23 新增的导入存档人格修正分支，以及仓库内名称含 `nanny` /「保姆」的相关调用面。
 - 说明：本文是只读源码审计产物；本次只补 P6 文档、未改源码。P1–P5 行号以本基线为准，P6 行号见上方补记。历史方案 `docs/change-plan.md` 里的旧提示词名（如 `nannyVoiceSystem`、`nannySectionsSystem`、`{{VOICE}}`、旧五节 300–900 字）**不是当前实现**，不应收入当前清单。

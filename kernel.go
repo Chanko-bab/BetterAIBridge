@@ -104,9 +104,16 @@ type Kernel struct {
 	keyHealth   keyHealthState
 	onKeyChange func()
 
-	// 关系网观察器（R3）：小模型回写对象卡与日记；relationDegraded 记录最近一次失败。
-	relationObserver *relationObserver
-	relationDegraded string
+	// 关系网观察器（R3）：智能体脑模型的关系摘要分支回写对象摘要/日记；relationDegraded 记录最近一次失败。
+	relationObserver       *relationObserver
+	relationObserverModule *relationObserver
+	relationDegraded       string
+
+	// 模组房间消息入信息统筹的持久去重表：key = 模组|实例|房间消息ID → 本内核 Hub 行 ID。
+	moduleIngestMu     sync.Mutex
+	moduleIngestSeen   map[string]string
+	moduleIngestOrder  []string
+	moduleIngestLoaded bool
 
 	agent Agent
 	scene string
@@ -366,6 +373,7 @@ func (k *Kernel) Start() error {
 	mux.HandleFunc("/body/state", k.handleBodyState)
 	// P3：模组事件（由 BAB回调网关校验后转发；内核只负责写 hub）。
 	mux.HandleFunc("/v1/modules/event", k.handleModuleEvent)
+	mux.HandleFunc("/v1/modules/ingest", k.handleModuleIngest)
 	mux.HandleFunc("/v1/modules/reply", k.handleModuleReply)
 	k.server = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
@@ -654,8 +662,9 @@ func (k *Kernel) chatInWindow(ctx context.Context, target chatWindowTarget, text
 	// 身体事件现在和别的功能一样进入信息统筹活动集合（默认最多 2 条）。
 	// BodyContext 只保留给状态快照/调试，不再单独注入第二份身体层。
 	bodyContext := ""
-	// 关系网只注入当前回复对象这一层；没有卡就是空串，整层丢弃。
-	objectLayer := k.residentUserRelationLayer(agent)
+	// 用户不是关系网对象，不再从关系卡注入 user:owner 对象层；用户关系由
+	// 创建时人格/关系提示词（relationBlock）承担。
+	objectLayer := ""
 	prompt := BuildPromptWithObjectAndBody(agent, persona, "", mood, "", "", "", hints, live, summary, "", metAt, timeExtra, "", objectLayer, bodyContext, now)
 	// The drive hint is consumed at most once every ten minutes and only when
 	// the urge is strong; when it fires it also lands in the event stream.
@@ -1553,23 +1562,14 @@ func (k *Kernel) PromptPreview() Prompt {
 	if k.memTimeline != nil {
 		summary = k.memTimeline.PromptBlock(now)
 	}
-	// 本地用户关系常驻：预览也带 user:owner 的位置片（[BAB][对话]），与真实回合一致。
-	objectLayer := k.residentUserRelationLayer(agent)
+	// 用户不是关系网对象；预览与真实回合一致，不从关系卡拉 user:owner。
+	objectLayer := ""
 	p := BuildPromptWithObjectAndBody(agent, persona, "", mood, "", "", "", nil, live, summary, "", k.metAtTime(), nil, "", objectLayer, "", now)
 	// 预览 pending 的 [场景] 条件但不消费；Chat 成功送达模型后才消费。
 	sceneCondition, _ := k.peekSceneCondition()
 	k.applySceneConditionToPrompt(&p, sceneCondition)
 	k.applyBodyConditionToPrompt(&p)
 	return p
-}
-
-// residentUserRelationLayer 是「本地用户关系常驻」的唯一取法：user:owner 的 [BAB][对话]
-// 位置片（旧卡无片时退回卡片旧字段），没有卡返回空串。
-// 已接：本地聊天 / 模块用户窗口（chatInWindow）、模块回复（handleModuleReply）、PromptPreview。
-// runTriggeredTurn（triggers.go）与主动发言（proactive.go）若也要“始终在”，
-// 调用本函数 + objectBlock 即可（本轮不在写作用域）。
-func (k *Kernel) residentUserRelationLayer(agent Agent) string {
-	return (&Store{Root: k.dataRoot}).RelationLayer(k.slug, "user:owner", agent.UserNickname)
 }
 
 // liveContext chooses the information-hub view for this turn. Once any
@@ -1759,23 +1759,42 @@ type moduleReplyEvent struct {
 	ID    string `json:"id"`
 	Actor string `json:"actor"`
 	Text  string `json:"text"`
+	// Kind/Slug/Name 让宿主把模组房间消息按“用户 / 其他成员”写进自己的
+	// 信息统筹；旧模组不传时按 Actor 兜底推断（用户或成员名）。
+	Kind string `json:"kind,omitempty"` // user | member
+	Slug string `json:"slug,omitempty"`
+	Name string `json:"name,omitempty"`
+	At   string `json:"at,omitempty"`
+	// Object 是模组声明的对象 ID（可选）；缺省时用 kind/slug 把发言者映射成
+	// user:owner / agent:<slug>。ObjectDisplay/HostRef 仅用于未在实例 objects
+	// 里声明、但由模组直接带来的对象。
+	Object        string `json:"object,omitempty"`
+	ObjectDisplay string `json:"objectDisplay,omitempty"`
+	HostRef       string `json:"hostRef,omitempty"`
 }
 
 // moduleReplyBody 是 /v1/modules/reply 的请求：一批事件 + 功能说明/提示词。
 type moduleReplyBody struct {
-	Project      string   `json:"project"`
-	Function     string   `json:"function"`
-	Window       string   `json:"window,omitempty"`
-	Capabilities []string `json:"capabilities,omitempty"`
-	Instance     string   `json:"instance"`
-	Member       string   `json:"member,omitempty"` // P4-2：这一批的收件成员（共用/共处）
-	Description  string   `json:"description,omitempty"`
-	Prompt       string   `json:"prompt,omitempty"`
+	Project        string              `json:"project"`
+	Function       string              `json:"function"`
+	Window         string              `json:"window,omitempty"`
+	Capabilities   []string            `json:"capabilities,omitempty"`
+	Instance       string              `json:"instance"`
+	Member         string              `json:"member,omitempty"`         // P4-2：这一批的收件成员（共用/共处）
+	Overview       string              `json:"overview,omitempty"`       // 桥模型唯一模组概览句（模组ID/功能/名字）
+	ObjectRelation string              `json:"objectRelation,omitempty"` // 本批遇到的模组对象的关系网位置片（仅在已有历史时注入）
+	Objects        []moduleReplyObject `json:"objects,omitempty"`        // 宿主映射后的对象身份；回复成功后异步交给关系观察器
+	ModulePrompt   string              `json:"modulePrompt,omitempty"`   // 只在回复本模组功能时注入的模组级说明
+	Description    string              `json:"description,omitempty"`
+	Prompt         string              `json:"prompt,omitempty"`
 	// Identity 是模组注册对象生成的身份/角色层（自己、管理号、当前对象等）；
 	// 只进模组回复的 system，不属于宿主关系卡。
 	Identity string             `json:"identity,omitempty"`
 	Source   string             `json:"source,omitempty"`
 	Events   []moduleReplyEvent `json:"events"`
+	// IngestEvents 由宿主在 agent-reply 转发时设置：先把这一批事件写进本内核
+	// 的 Hub/InfoStore，再生成回复；房间 room-round 路径则预先用 /v1/modules/ingest 入账。
+	IngestEvents bool `json:"ingestEvents,omitempty"`
 }
 
 // moduleReplySystem 把「你正在哪个窗口、这里刚收到什么」拼进系统提示。
@@ -1790,9 +1809,21 @@ func moduleReplySystem(base, project, window, description, prompt string, events
 	if prompt != "" {
 		b.WriteString("功能给你定的说法：" + prompt + "\n")
 	}
-	b.WriteString("\n这里刚收到的记录（按时间顺序）：\n")
-	for i, e := range events {
-		fmt.Fprintf(&b, "%d. [%s]：%s\n", i+1, e.Actor, e.Text)
+	b.WriteString("\n优先用 reply 工具回复本轮的可回复功能窗口；本窗口的回话要把这件事答完，也可以选择不回。不要复述编号或时间；不要解释你在做什么；不要写角色名或方括号。\n")
+	return b.String()
+}
+
+// moduleReplySystemForBridge 是 protocol 2 的回复规则/概览句；本批房间记录
+// 已写入信息统筹，由 InfoStore.ContextText 提供，这里不再拼第二份 events 正文。
+func moduleReplySystemForBridge(base, overview, window, objectRelation string, events []moduleReplyEvent) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(base))
+	b.WriteString("\n\n" + strings.TrimSpace(overview) + "\n")
+	if window != "" {
+		fmt.Fprintf(&b, "\n当前回复的[功能]是「%s」。\n", window)
+	}
+	if relation := strings.TrimSpace(objectRelation); relation != "" {
+		b.WriteString("\n" + objectBlock(relation) + "\n")
 	}
 	b.WriteString("\n优先用 reply 工具回复本轮的可回复功能窗口；本窗口的回话要把这件事答完，也可以选择不回。不要复述编号或时间；不要解释你在做什么；不要写角色名或方括号。\n")
 	return b.String()
@@ -1828,6 +1859,24 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 	}
 	if window == "" {
 		window = function
+	}
+	// agent-reply 兼容路径：先把模组房间事件写入本内核信息统筹，再只从
+	// 信息统筹读上下文。入库后把事件 id 换成 Hub 行 id，供回复引用。
+	if body.IngestEvents {
+		ingestProject := strings.TrimSpace(body.Project)
+		if ingestProject == "" || ingestProject == "PBAB" {
+			ingestProject = strings.TrimPrefix(strings.TrimSpace(body.Source), "pbab:")
+		}
+		mapping, ingestErr := k.ingestModuleEvents(ingestProject, window, body.Instance, body.Source, body.Member, body.Events)
+		if ingestErr != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "写入信息统筹失败：" + ingestErr.Error()})
+			return
+		}
+		for i := range body.Events {
+			if hubID := mapping[strings.TrimSpace(body.Events[i].ID)]; hubID != "" {
+				body.Events[i].ID = hubID
+			}
+		}
 	}
 	if len(body.Capabilities) > 0 {
 		allowed := false
@@ -1884,20 +1933,31 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	turn := agentTurnContext{CurrentTargetID: currentTargetID, Causes: []turnTrigger{cause}}
-	system := agentSystemBase(persona)
-	system = moduleReplySystem(system, project, window, body.Description, body.Prompt, body.Events)
-	if identity := strings.TrimSpace(body.Identity); identity != "" {
-		system += "\n\n# 你在模组里的身份\n" + identity
+	baseSystem := agentSystemBase(persona)
+	// 关系提示词：创建智能体时就有的用户关系（名字/用户昵称/关系/称呼）。
+	// 用户不是关系网功能对象；模块回复不再从关系网拉 user:owner。
+	if rb := strings.TrimSpace(relationBlock(agent)); rb != "" {
+		baseSystem += "\n\n" + rb
+	}
+	system := ""
+	if overview := strings.TrimSpace(body.Overview); overview != "" {
+		system = moduleReplySystemForBridge(baseSystem, overview, window, body.ObjectRelation, body.Events)
+	} else {
+		system = moduleReplySystem(baseSystem, project, window, body.Description, body.Prompt, body.Events)
+		if modulePrompt := strings.TrimSpace(body.ModulePrompt); modulePrompt != "" {
+			system += "\n\n# 关于这个模组\n" + modulePrompt
+		}
+		if identity := strings.TrimSpace(body.Identity); identity != "" {
+			system += "\n\n# 你在模组里的身份\n" + identity
+		}
 	}
 	if k.info != nil {
 		if contextText, n := k.info.ContextText(agent); n > 0 && strings.TrimSpace(contextText) != "" {
 			system += "\n\n# 你的感知\n" + contextText
 		}
 	}
-	// 本地用户关系常驻：模块回复回合也带 user:owner 的位置片（不替代模块位置的对象层）。
-	if objectLayer := k.residentUserRelationLayer(agent); objectLayer != "" {
-		system += "\n\n" + objectBlock(objectLayer)
-	}
+	// 模块回复不拉取 user:owner 关系网对象：用户已在系统/人格/模组概览与
+	// 关系提示词里；功能对象提示词只由非用户对象生成（body.ObjectRelation）。
 	system += k.replyRosterBlock(now, turn)
 
 	// 模块回复只看 system（人格 + 本批事件与功能说明）和一个极简触发 user；
@@ -1960,7 +2020,43 @@ func (k *Kernel) handleModuleReply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "写信息统筹失败"})
 		return
 	}
+	// protocol 2：回复成功写 hub 之后才异步整理模组对象的位置片；不阻塞、不影响回复结果。
+	if strings.TrimSpace(body.Overview) != "" && len(body.Objects) > 0 {
+		moduleID := strings.TrimSpace(body.Project)
+		if moduleID == "" {
+			moduleID = strings.TrimPrefix(strings.TrimSpace(body.Source), "pbab:")
+		}
+		incoming := moduleReplyObservationText(body.Events)
+		seenObjects := map[string]bool{}
+		for _, o := range body.Objects {
+			id := strings.TrimSpace(o.ID)
+			if id == "" || seenObjects[id] || !validObjectKind(id) {
+				continue
+			}
+			seenObjects[id] = true
+			display := strings.TrimSpace(o.Display)
+			go func(objectID, display string) {
+				obsCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				k.observeModuleRelationTurn(obsCtx, cfg, moduleID, body.Instance, window, objectID, display, incoming, reply, time.Now())
+			}(id, display)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "reply": reply, "id": id, "refs": len(refs)})
+}
+
+func moduleReplyObservationText(events []moduleReplyEvent) string {
+	start := 0
+	if len(events) > 4 {
+		start = len(events) - 4
+	}
+	var b strings.Builder
+	for _, e := range events[start:] {
+		if t := strings.TrimSpace(e.Text); t != "" {
+			fmt.Fprintf(&b, "[%s] %s\n", strings.TrimSpace(e.Actor), t)
+		}
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func firstModuleReplyText(events []moduleReplyEvent) string {

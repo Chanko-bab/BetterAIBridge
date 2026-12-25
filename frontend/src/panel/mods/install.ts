@@ -39,6 +39,7 @@ export const showModuleInstall = async (
     reload: () => Promise<void>,
 ): Promise<void> => {
     const cls = check.class || "bound";
+    const upgrade = !!check.installed;
     const reqs = check.requirements || [];
     const deps = check.deps || [];
     const depRows = deps.map((d) => {
@@ -67,8 +68,8 @@ export const showModuleInstall = async (
         <div class="detail-sheet">
             <div class="detail-sheet-head">
                 <div>
-                    <h2>安装 ${esc(check.name || check.id || "模组")}</h2>
-                    <p class="detail-sub">${esc(check.version || "无版本号")} · ${esc(classLabel(cls))} · 先检查，后安装；检查过程不会写入 modules/。</p>
+                    <h2>${upgrade ? "升级" : "安装"} ${esc(check.name || check.id || "模组")}</h2>
+                    <p class="detail-sub">${esc(check.version || "无版本号")} · ${esc(classLabel(cls))}${upgrade ? ` · 已安装 v${esc(check.installedVersion || "?")}` : ""} · 先检查，后${upgrade ? "升级" : "安装"}；检查过程不会写入 modules/。</p>
                 </div>
                 <button class="btn ghost" id="mi-close">关闭</button>
             </div>
@@ -79,13 +80,13 @@ export const showModuleInstall = async (
                 ${warns}
                 ${gateWarns}
                 ${!reqs.length && !issues && !warns && !gateWarns && !deps.length ? `<div class="empty-state">没有发现需要检查的依赖。</div>` : ""}
-                <p class="mod-note">装完是“已安装、未启用”。绑定类回 PBAB 页点「绑定」，共用/共处类点「选中」勾选使用者，门模组点「换选」；随后到该模组的模组页点「启用」才会拉起进程。${deps.length ? "下载依赖时安装按钮会暂停，失败会给出缓存目录，可手动放文件后重试。" : ""}</p>
+                <p class="mod-note">${upgrade ? "升级会保留配置、数据、绑定、权限与功能状态；旧版本正在运行时，新版本 health 不通过会自动回滚并恢复旧版本。" : "装完是“已安装、未启用”。绑定类回 PBAB 页点「绑定」，共用/共处类点「选中」勾选使用者，门模组点「换选」；随后到该模组的模组页点「启用」才会拉起进程。"}${deps.length ? "下载依赖时按钮会暂停，失败会给出缓存目录，可手动放文件后重试。" : ""}</p>
             </div>
             <div class="ms-foot">
                 <span class="ms-note">${check.ok ? "检查通过，可以安装。" : "有阻塞项，先解决再安装。"}</span>
                 <span class="mlog-actions">
                     <button class="btn ghost" id="mi-cancel">取消</button>
-                    <button class="btn" id="mi-install"${check.ok ? "" : " disabled"}>安装</button>
+                    <button class="btn" id="mi-install"${check.ok ? "" : " disabled"}>${upgrade ? "升级" : "安装"}</button>
                 </span>
             </div>
         </div>`);
@@ -98,8 +99,8 @@ export const showModuleInstall = async (
         const old = installBtn.textContent;
         installBtn.textContent = deps.length ? "下载依赖中…" : "安装中…";
         try {
-            const m = await (AppService.InstallModuleFile(path) as unknown as Promise<ModuleView>);
-            toast(`已安装 ${m.name || m.id}（未启用）`);
+            const m = await (AppService.InstallModulePackage(path) as unknown as Promise<ModuleView>);
+            toast(upgrade ? `已升级 ${m.name || m.id}` : `已安装 ${m.name || m.id}（未启用）`);
             close();
             await reload();
         } catch (err) {

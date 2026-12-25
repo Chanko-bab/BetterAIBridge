@@ -61,15 +61,19 @@ func TestDropHalfRound(t *testing.T) {
 // 日志只写档位，不写前后绝对值。
 func TestBandLineFormat(t *testing.T) {
 	res := braEvalResult{
-		Changes: map[string]int{"anger": 2, "joy": 1},
-		Reason:  -1,
+		MainEmotion: "anger",
+		MainBand:    2,
+		Reason:      -1,
 	}
 	line := braEvalBandLine(res, "被直接否定")
 	if !strings.HasPrefix(line, "小脑：") {
 		t.Fatalf("应以「小脑：」开头：%q", line)
 	}
-	if !strings.Contains(line, "愤怒 +2") || !strings.Contains(line, "快乐 +1") || !strings.Contains(line, "理智 -1") {
+	if !strings.Contains(line, "愤怒 +2") || !strings.Contains(line, "理智 -1") {
 		t.Fatalf("档位格式不对：%q", line)
+	}
+	if strings.Contains(line, "快乐") {
+		t.Fatalf("derived emotions must not be printed as model-selected bands: %q", line)
 	}
 	if strings.Contains(line, "→") || strings.Contains(line, "0.") {
 		t.Fatalf("日志里不该出现数值：%q", line)

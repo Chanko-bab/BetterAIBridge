@@ -123,6 +123,10 @@ func (s *Store) gatewayMux() *http.ServeMux {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": req.ID})
 		}
 	})
+	// 桥模型：来源快照、模组侧身份绑定、宿主身份资料。
+	mux.HandleFunc("/v1/sources/sync", s.handleSourceSync)
+	mux.HandleFunc("/v1/identities/sync", s.handleIdentitySync)
+	mux.HandleFunc("/v1/modules/host-context", s.handleHostContext)
 
 	// P3：事件上行。校验绑定/启用/实例/权限后转给内核写 hub。
 	mux.HandleFunc("/v1/modules/event", s.handleModuleEvent)
@@ -132,6 +136,10 @@ func (s *Store) gatewayMux() *http.ServeMux {
 	mux.HandleFunc("/v1/modules/respond", s.handleMemberRespond)
 	mux.HandleFunc("/v1/modules/deliver", s.handleMemberDeliver)
 	mux.HandleFunc("/v1/modules/inbox", s.handleMemberInbox)
+	// 共处聊天：按“选中成员 ∩ 此时在线”取名单，并把回复转给成员自己的内核。
+	mux.HandleFunc("/v1/modules/roster", s.handleModuleRoster)
+	mux.HandleFunc("/v1/modules/agent-reply", s.handleModuleAgentReply)
+	mux.HandleFunc("/v1/modules/room-round", s.handleModuleRoomRound)
 	// G1：门调用入口。模组不直连门模组，统一走BAB。
 	mux.HandleFunc("/v1/gates/", s.handleGateCall)
 	return mux

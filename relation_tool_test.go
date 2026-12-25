@@ -30,7 +30,7 @@ func TestQueryRelationFindsAndMisses(t *testing.T) {
 	st := &Store{Root: t.TempDir()}
 	slug := "agent-1"
 	if _, err := st.UpsertRelationCard(slug, RelationCard{
-		ID: "user:owner", Display: "库容", Kind: "user",
+		ID: "third:pbab:demo:friend", Display: "库容", Kind: "third",
 		Relation: "主人", Feel: "亲近",
 		Facts: []RelationFact{{Key: "爱喝", Value: "咖啡", Source: "hub"}},
 	}); err != nil {
@@ -46,6 +46,23 @@ func TestQueryRelationFindsAndMisses(t *testing.T) {
 	}
 	if _, ok := st.QueryRelation(slug, "不存在的人"); ok {
 		t.Fatal("missing card should be not found")
+	}
+}
+
+func TestQueryToolsSkipUserObjects(t *testing.T) {
+	st := &Store{Root: t.TempDir()}
+	slug := "agent-no-user-object"
+	if _, err := st.UpsertRelationCard(slug, RelationCard{
+		ID: "user:owner", Display: "库容", Kind: "user", Relation: "主人",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := st.QueryObjects(slug)
+	if !ok || !strings.Contains(got, "还没有记录任何对象") || strings.Contains(got, "库容") {
+		t.Fatalf("QueryObjects should skip user object: %q %v", got, ok)
+	}
+	if got, ok := st.QueryRelation(slug, "库容"); ok || got != "" {
+		t.Fatalf("QueryRelation should skip user object: %q %v", got, ok)
 	}
 }
 

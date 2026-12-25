@@ -1,5 +1,5 @@
 // #BAB主页 · #创建
-/** BAB主页：创建新智能体的纸面流程（身份确认 → 智能体生成 2 页 → 智能体档案 → 场景确认）。 */
+/** BAB主页：创建新智能体的纸面流程（身份确认 → 智能体生成 2 页 → 智能体档案 → 场景与图标）。 */
 import {AppService} from "../../../bindings/betteraibridge";
 import type {AgentView, CustomStyleProfile} from "../../panel/shell/types";
 import {esc, errText, toast, EMOTION_LABELS} from "../../panel/shell/core";
@@ -8,6 +8,7 @@ import {bindWindowButtons, titlebarMarkup} from "../../panel/shell/chrome";
 import {fadeOutWindow, MOTION_MS} from "../../panel/shell/motion";
 import {RACES} from "../context";
 import {parsePersonaSections, personaGenerationKey, splitPersonaFailure} from "./create-paper";
+import {createTrayIconPicker} from "./tray-icon";
 
 function identityLabel(race: string): string {
     if (race === "正常人类") return "职业";
@@ -54,6 +55,7 @@ export function renderCreate() {
     let avatarData = "";
     let titleIdeas: string[] = [];
     let lastPaintStep = -1;
+    const tray = createTrayIconPicker({onChange: () => { if (step === 4) paint(); }});
     const styleGroups: [string, string, string[]][] = [
         ["网红二创", "二创、网文圈流行的标签，味道重、好演。",
             ["傲娇", "雌小鬼", "软萌夹子", "腹黑", "毒舌", "小恶魔"]],
@@ -297,14 +299,15 @@ export function renderCreate() {
                     </section>
                 </div>`;
         } else {
-            // 场景确认：留空 = BAB。创建按钮直接完成并关窗，不弹确认框、不设成功页。
+            // 场景与图标：场景留空 = BAB；托盘图标只在这里选一次。创建按钮直接完成并关窗。
             body = `
-                ${head("新建智能体 · 5 / 5", "场景确认", "TA 现在住在哪儿？留空就是 BAB，您的设备。")}
+                ${head("新建智能体 · 5 / 5", "场景与图标", "TA 现在住在哪儿，以及出现在系统托盘里的样子。")}
                 <section class="form-sec">
                     <label class="paper-field full"><span class="paper-label">场景 <em>可不填</em></span>
                         <input id="w-scene" class="paper-input" maxlength="24" value="${esc(draft.scene === "BAB" ? "" : draft.scene)}" placeholder="家、住所、房间…（留空就是 BAB，您的设备）" autocomplete="off"/></label>
                 </section>
                 <p class="paper-hint">默认 BAB 表示您的设备本身；写成具体场景名后，提示词里会多一行「你所在的场景叫「…」」，窗口标题也会跟着换。场景随时可以再换。</p>
+                ${tray.render()}
                 <div class="paper-scene-skip"><button type="button" class="paper-link small" id="w-scene-skip" ${busy ? "disabled" : ""}>跳过场景，直接用 BAB 创建</button></div>
                 <p class="paper-note">点「创建」会直接完成并关闭本窗口，不弹确认框。创建后人格与身份就固定了，在 BAB 里不能再改；不满意只能删掉这个智能体、重新创建。</p>`;
         }
@@ -416,7 +419,7 @@ export function renderCreate() {
         const root = document.querySelector(".paper");
         if (!root) return;
         root.querySelectorAll<HTMLElement>("input,select,textarea").forEach((el) => {
-            if (el.id === "w-avatar") return; // 文件选择单独走 FileReader
+            if (el.id === "w-avatar" || el.id === "w-tray-file") return; // 文件选择单独走 FileReader / 压缩流程
             const sync = () => {
                 clearError();
                 if (el.id === "w-key" || el.id === "w-base" || el.id === "w-model") {
@@ -586,7 +589,12 @@ export function renderCreate() {
         }
         busy = "create"; paint();
         try {
-            const created = await AppService.CreateAgentFromDraft(draft, persona) as unknown as AgentView;
+            const trayChoice = await tray.payload();
+            const created = await AppService.CreateAgentFromDraft({
+                ...draft,
+                trayIcon: trayChoice.trayIcon,
+                trayIconData: trayChoice.trayIconData,
+            }, persona) as unknown as AgentView;
             // 创建已经成功：头像/场景写失败只提示，不再抛回错误（否则重试会重复创建）。
             if (avatarData) {
                 try { await AppService.SetAvatar(created.slug, avatarData); }
@@ -693,6 +701,7 @@ export function renderCreate() {
                 collectAll();
                 clearError();
                 avatarData = String(reader.result || "");
+                void tray.syncAvatar(avatarData);
                 paint();
             };
             reader.readAsDataURL(file);
@@ -701,9 +710,12 @@ export function renderCreate() {
             collectAll();
             clearError();
             avatarData = "";
+            void tray.syncAvatar("");
             paint();
         });
+        if (step === 4) tray.bind(document.querySelector(".paper")!);
     }
 
+    void tray.loadPresets();
     paint();
 }

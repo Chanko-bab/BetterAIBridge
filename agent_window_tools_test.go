@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -146,7 +147,8 @@ func TestModuleReplyUsesUnifiedInfoContextAndWindowLabel(t *testing.T) {
 		"project": "演示", "function": "msg", "window": "演示群", "instance": "msg:g1",
 		"capabilities": []string{"replyable"},
 		"description":  "往群里发消息", "prompt": "用 msg 的 run 回",
-		"events": []map[string]string{{"id": "e1", "actor": "用户", "text": "新事件内容"}},
+		"ingestEvents": true,
+		"events":       []map[string]string{{"id": "e1", "kind": "user", "actor": "用户", "text": "新事件内容"}},
 	}
 	raw, _ := json.Marshal(payload)
 	req := httptest.NewRequest(http.MethodPost, "/v1/modules/reply", strings.NewReader(string(raw)))
@@ -226,4 +228,73 @@ func TestModuleReplyMayChooseSilence(t *testing.T) {
 			t.Fatalf("silence fabricated a module reply: %+v", e)
 		}
 	}
+}
+
+// 模块回复回合里模型若仍使用旧 window_* 工具点当前模块窗口，必须与 reply 一样
+// 作为当前回复返回给外层（写 [模组ID][房间]、交给 room-round），不能直接写
+// [模块名][功能] 并转发，否则调度器会当成沉默、让下一位补位，出现两人回答。
+func TestLegacyWindowToolInModuleReplyDefersToCurrentRoom(t *testing.T) {
+	var mu sync.Mutex
+	runCount := 0
+	moduleSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/run" {
+			http.NotFound(w, r)
+			return
+		}
+		mu.Lock()
+		runCount++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer moduleSrv.Close()
+	u, err := url.Parse(moduleSrv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolName := moduleWindowToolName("demo", "msg:g1")
+	k, cap := newToolTestKernel(t, chatToolResponse(nil, chatToolCall(toolName, `{"text":"群里好"}`)))
+	bindWindowTestModule(t, k, "demo", port)
+
+	payload := map[string]any{
+		"project": "demo", "function": "msg", "window": "演示群", "instance": "msg:g1",
+		"source": "demo", "member": k.slug, "capabilities": []string{"replyable"},
+		"overview": "演示概览",
+		"events":   []map[string]any{{"id": "e1", "kind": "user", "actor": "用户", "text": "在吗"}},
+	}
+	raw, _ := json.Marshal(payload)
+	req := httptest.NewRequest(http.MethodPost, "/v1/modules/reply", bytes.NewReader(raw))
+	rec := httptest.NewRecorder()
+	k.handleModuleReply(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("module reply status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"reply":"群里好"`) {
+		t.Fatalf("旧 window 工具在当前窗口应作为 room-round 回复返回：%s", rec.Body.String())
+	}
+	mu.Lock()
+	gotRuns := runCount
+	mu.Unlock()
+	if gotRuns != 0 {
+		t.Fatalf("当前窗口的旧 window 工具不应直接转发模组 run，实际 %d 次", gotRuns)
+	}
+	var normal, split int
+	for _, e := range k.info.ActiveEntries() {
+		if e.Actor == ActorAgent && e.Text == "群里好" {
+			if e.Project == "demo" && e.Function == "演示群" {
+				normal++
+			}
+			if e.Project == "演示 PBAB" && e.Function == "演示群" {
+				split++
+			}
+		}
+	}
+	if normal != 1 || split != 0 {
+		t.Fatalf("当前窗口回复应只写 [demo][演示群]：normal=%d split=%d entries=%+v", normal, split, k.info.ActiveEntries())
+	}
+	_ = cap
 }

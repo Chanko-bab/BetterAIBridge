@@ -505,7 +505,7 @@ func TestQueryObjectRequeryEndsPreviousAndSameNamePending(t *testing.T) {
 	k := newTestKernel(t, "阿辰")
 	st := &Store{Root: k.dataRoot}
 	if _, err := st.UpsertRelationCard(k.slug, RelationCard{
-		ID: "user:owner", Display: "库容", Kind: "user", Relation: "主人",
+		ID: "third:pbab:demo:friend", Display: "库容", Kind: "third", Relation: "熟人",
 		Facts: []RelationFact{{Key: "爱喝", Value: "咖啡"}},
 	}); err != nil {
 		t.Fatal(err)
@@ -523,7 +523,7 @@ func TestQueryObjectRequeryEndsPreviousAndSameNamePending(t *testing.T) {
 	if len(res) != 2 {
 		t.Fatalf("object results = %d", len(res))
 	}
-	if res[0].QueryTarget != "user:owner" || res[1].QueryTarget != "user:owner" || res[0].QueryPending || res[1].QueryPending {
+	if res[0].QueryTarget != "third:pbab:demo:friend" || res[1].QueryTarget != "third:pbab:demo:friend" || res[0].QueryPending || res[1].QueryPending {
 		t.Fatalf("object targets = %q/%q pending=%v/%v", res[0].QueryTarget, res[1].QueryTarget, res[0].QueryPending, res[1].QueryPending)
 	}
 	gray := k.info.GrayEntries(k.agent)
@@ -559,7 +559,7 @@ func TestQueryObjectRequeryEndsPreviousAndSameNamePending(t *testing.T) {
 	k2 := newTestKernel(t, "阿辰")
 	st2 := &Store{Root: k2.dataRoot}
 	for _, c := range []RelationCard{
-		{ID: "user:a", Display: "小枫", Kind: "user", Relation: "朋友"},
+		{ID: "third:a", Display: "小枫", Kind: "third", Relation: "朋友"},
 		{ID: "third:b", Display: "小枫", Kind: "third", Relation: "认识"},
 	} {
 		if _, err := st2.UpsertRelationCard(k2.slug, c); err != nil {

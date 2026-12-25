@@ -296,8 +296,9 @@ type EmotionEngine struct {
 	reasonHome     float64
 	brain          *Brain
 	notices        []EngineNotice
-	clock          func() time.Time // 模拟器用；nil = time.Now
-	history        []emotionSample  // 详情页调试用，只在内存
+	clock          func() time.Time     // 模拟器用；nil = time.Now
+	history        []emotionSample      // 详情页调试用，只在内存
+	changeLog      []emotionChangeGroup // 详情页“最近变化”用，只在内存
 	lastSampleAt   time.Time
 	bandRises      []emotionBandRise // 本次 PromptBlock 里向上跨的档，主动说话的冲动源
 	transitions    map[string]emotionTransition
@@ -812,23 +813,11 @@ func (e *EmotionEngine) extraGain(key string) float64 {
 	return e.sensitivity(key) / strength
 }
 
-// reasonGainFactor keeps reason a hidden modulator: high reason damps new
-// emotional movement (and gets close to flat above 60), low reason amplifies
-// it and makes swings abrupt below -60. It never becomes prompt text.
+// reasonGainFactor keeps reason a hidden modulator: its effect rises or falls
+// continuously and steepens toward both ends. There is deliberately no flat
+// plateau after a knee. It never becomes prompt text.
 func (e *EmotionEngine) reasonGainFactor() float64 {
-	r := e.state.Reason
-	switch {
-	case r >= 60:
-		return 0.45
-	case r >= 30:
-		return 0.45 + (60-r)/30*0.55 // 30 → 1.00，60 → 0.45
-	case r > -30:
-		return 1
-	case r > -60:
-		return 1 + (-r-30)/30*0.6 // -30 → 1.00，-60 → 1.60
-	default:
-		return 1.60
-	}
+	return reasonEffectFactor(e.state.Reason)
 }
 
 func (e *EmotionEngine) halfLife(key string) float64 {
@@ -1021,10 +1010,14 @@ func (e *EmotionEngine) applyLocked(emo string, delta float64, why, source strin
 	now := e.now()
 	e.decayLocked(now)
 	var applied emotionSplit
+	reasonBefore := e.state.Reason
+	valueBefore := 0.0
 	if emo == "reason" {
 		applied = e.applyReasonLocked(delta, why, source, scale)
 	} else {
-		if _, ok := e.state.Values[emo]; !ok {
+		var ok bool
+		valueBefore, ok = e.state.Values[emo]
+		if !ok {
 			return
 		}
 		key := emo + ":" + why
@@ -1041,23 +1034,40 @@ func (e *EmotionEngine) applyLocked(emo string, delta float64, why, source strin
 	e.state.Day = now.Format("2006-01-02")
 	e.state.UpdatedAt = float64(now.Unix())
 	_ = e.appendEventLocked(emo, delta, why, source, now, applied)
+	var changes []emotionChangeItem
+	if emo != "reason" && math.Abs(e.state.Values[emo]-valueBefore) > 1e-9 {
+		changes = []emotionChangeItem{newEmotionChangeItem(emo, "direct", valueBefore, e.state.Values[emo])}
+	}
+	if len(changes) > 0 || math.Abs(e.state.Reason-reasonBefore) > 1e-9 {
+		e.recordChangeGroupLocked(now, source, why, "", reasonBefore, e.state.Reason, changes)
+		e.sampleChangeLocked(now, nil)
+	}
 }
 
 func (e *EmotionEngine) applyReasonLocked(delta float64, why, source string, scale float64) emotionSplit {
-	// old calm display delta: 0.06 = 6 display points; soft saturation above 40.
-	// One display point of reason is 5 internal points: a strong event such as
-	// an apology moves reason by about two points, not forty.
+	// One display point of reason is 5 internal points. The outward wall below
+	// is shared with the brain-eval path, so a large model band cannot jump it.
 	raw := delta * 5 * scale * e.profileStrength("reason") * e.extraGain("reason")
 	if e.brain != nil {
 		raw *= e.brain.ReasonFactor(raw > 0)
 	}
-	eff := raw
-	p := e.state.Reason
-	gain := 1.0
-	if (eff > 0 && p > 40) || (eff < 0 && p < -40) {
-		gain = math.Max(0.05, 1-math.Abs(p-40)/60)
+	e.applyReasonProposedLocked(raw)
+	h := e.state.Habit["reason:"+why]
+	h.Count++
+	h.Last = e.now().Unix()
+	e.state.Habit["reason:"+why] = h
+	return emotionSplit{raw: raw}
+}
+
+// applyReasonProposedLocked is the single write gate for reason. Both ordinary
+// events and the brain-eval band go through the same outward slope.
+func (e *EmotionEngine) applyReasonProposedLocked(proposed float64) float64 {
+	if proposed == 0 {
+		return 0
 	}
-	e.state.Reason = clamp(p+eff*gain, reasonMin, reasonMax)
+	p := e.state.Reason
+	applied := attenuateReasonOutward(p, proposed)
+	e.state.Reason = clamp(p+applied, reasonMin, reasonMax)
 	// Crossing the ±70 line is the only reason change worth an event: the
 	// number itself never goes into the prompt.
 	if p < reasonHighLine && e.state.Reason >= reasonHighLine {
@@ -1073,11 +1083,7 @@ func (e *EmotionEngine) applyReasonLocked(delta float64, why, source string, sca
 			Importance: 2, Visibility: VisibilityAgent, Memory: MemoryDigest, Cooldown: "reason:low",
 		})
 	}
-	h := e.state.Habit["reason:"+why]
-	h.Count++
-	h.Last = e.now().Unix()
-	e.state.Habit["reason:"+why] = h
-	return emotionSplit{raw: raw}
+	return e.state.Reason - p
 }
 
 func (e *EmotionEngine) appendEventLocked(emo string, delta float64, why, source string, now time.Time, applied emotionSplit) error {

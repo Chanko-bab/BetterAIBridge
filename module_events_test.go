@@ -115,7 +115,7 @@ func TestGatewayEventToKernel(t *testing.T) {
 	}
 	// [功能] is the accessible conversation instance (演示群), and [对象] is the
 	// person inside it (张三) — not the declared action kind "msg" nor a role.
-	if e.Project != "演示 PBAB" || e.Function != "演示群" || e.Actor != "张三" || e.Source != "pbab:evt" || e.Visibility != VisibilityAgent {
+	if e.Project != "evt" || e.Function != "演示群" || e.Actor != "张三" || e.Source != "pbab:evt" || e.Visibility != VisibilityAgent {
 		t.Fatalf("hub 字段不对：%+v", e)
 	}
 

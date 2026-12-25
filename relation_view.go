@@ -17,6 +17,10 @@ func (s *Store) RelationLayer(slug, objectID, display string) string {
 	if objectID == "" {
 		return ""
 	}
+	// 用户不是关系网对象；用户关系由创建时 relationBlock/人格提示词提供。
+	if strings.HasPrefix(objectID, "user:") {
+		return ""
+	}
 	card, ok, err := s.RelationCard(slug, objectID)
 	if err != nil || !ok {
 		return ""

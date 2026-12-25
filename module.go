@@ -20,11 +20,16 @@ import (
 // ModuleManifest is the small contract between the launcher and a module. The
 // module owns its binding mode; the launcher only reads it and enforces it.
 type ModuleManifest struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// Protocol 是模组协议版本；2 = 桥模型（固定功能 + 来源 + 身份绑定）。
+	// 未声明按旧运行时注册模型处理，避免改动存量开发中的样例包。
+	Protocol    int    `json:"protocol,omitempty"`
 	App         string `json:"app,omitempty"` // 需要的BAB版本；必须与 appVersion 严格相等
 	Description string `json:"description,omitempty"`
+	// AgentPrompt 是面向智能体的模组级简介，只在回复本模组功能时注入。
+	AgentPrompt string `json:"agentPrompt,omitempty"`
 	Kind        string `json:"kind,omitempty"`
 	Entry       string `json:"entry,omitempty"`
 	Port        int    `json:"port,omitempty"`
@@ -47,6 +52,8 @@ type ModuleManifest struct {
 	// Functions 是模组对外声明的“功能表”：一个功能一行，菜单二级项与运行入口都按它生成。
 	// 老包没有这个字段时按“只有概览”处理，不算错。
 	Functions []ModuleFunction `json:"functions,omitempty"`
+	// Sources 是动态功能的出处。出处出现新条目时，宿主自动登记为待批准功能。
+	Sources []ModuleSource `json:"sources,omitempty"`
 	// Framework 是四类判别与派生声明（绑定/共用/共处/非绑定）。
 	// 缺省时按绑定类处理，见 module_framework.go。
 	Framework *ModuleFramework `json:"framework,omitempty"`
@@ -78,6 +85,15 @@ type ModuleFunction struct {
 type AggregatePolicy struct {
 	WindowMs int `json:"windowMs,omitempty"`
 	MaxBatch int `json:"maxBatch,omitempty"`
+}
+
+// ModuleSource 是一处动态功能来源。桥只负责观察并把当前条目同步给宿主；
+// 哪些条目新增、移除、对象如何变化由宿主按稳定 id 对齐。
+type ModuleSource struct {
+	Key         string `json:"key"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	AgentPrompt string `json:"agentPrompt,omitempty"`
 }
 
 // ModuleAuthor 是清单里的作者信息；头像用包内相对路径。
@@ -223,9 +239,10 @@ func validateModulePage(m ModuleManifest) []BridgeIssue {
 
 // ModuleViewSlot 是作者申请的自定义展示栏。
 type ModuleViewSlot struct {
-	Key   string `json:"key"`
-	Title string `json:"title"`
-	Kind  string `json:"kind,omitempty"`
+	Key    string `json:"key"`
+	Title  string `json:"title"`
+	Kind   string `json:"kind,omitempty"`
+	Height string `json:"height,omitempty"` // compact（默认）/ tall / fill
 }
 
 func (m ModuleManifest) Mode() string {
@@ -263,6 +280,8 @@ type ModuleView struct {
 	PID         int        `json:"pid,omitempty"`
 	AppRequired string     `json:"appRequired,omitempty"`
 	AppOK       bool       `json:"appOk"`
+	// AuthorAvatarData 是宿主读出的作者头像 data URL，只用于固定第一栏。
+	AuthorAvatarData string `json:"authorAvatarData,omitempty"`
 	// LastEventAt 是该模组最近一条信息统筹事件的时间（RFC3339），没有就是空。
 	// 菜单栏用它决定状态点亮不亮：运行中且 10 分钟内有事件才算“亮”。
 	LastEventAt string `json:"lastEventAt,omitempty"`
@@ -272,6 +291,8 @@ type moduleRunning struct {
 	PID     int    `json:"pid"`
 	Agent   string `json:"agent"`
 	Started string `json:"started"`
+	// CreatedAt 是 PID 对应的进程创建时刻，防 PID 复用误认/误杀；旧记录可为 0。
+	CreatedAt int64 `json:"createdAt,omitempty"`
 	// Port 是这次运行实际用的端口。进程重启后模组还在跑（独占/服务模组），
 	// 靠它把端口找回来，否则 health/测试调用会报“没声明 port”。
 	Port int `json:"port,omitempty"`
@@ -338,6 +359,31 @@ func readManifest(dir string) (ModuleManifest, error) {
 			return ModuleManifest{}, fmt.Errorf("function %s 的 aggregate 不能为负", f.Key)
 		}
 	}
+	// 来源 key 是宿主内的稳定引用，必须短且唯一；名称供页面展示。
+	seenSources := map[string]bool{}
+	for i := range m.Sources {
+		src := &m.Sources[i]
+		src.Key = strings.TrimSpace(src.Key)
+		src.Name = strings.TrimSpace(src.Name)
+		if !localKeyRe.MatchString(src.Key) {
+			return ModuleManifest{}, fmt.Errorf("sources 里有不合法的 key：%q", src.Key)
+		}
+		if src.Name == "" {
+			return ModuleManifest{}, fmt.Errorf("source %s 缺少 name", src.Key)
+		}
+		if seenSources[src.Key] {
+			return ModuleManifest{}, fmt.Errorf("sources 里 key 重复：%s", src.Key)
+		}
+		seenSources[src.Key] = true
+	}
+	for _, f := range m.Functions {
+		if seenSources[f.Key] {
+			return ModuleManifest{}, fmt.Errorf("source key 不能与固定功能 key 相同：%s", f.Key)
+		}
+	}
+	if m.Protocol != 0 && m.Protocol != 1 && m.Protocol != 2 {
+		return ModuleManifest{}, fmt.Errorf("不支持的 protocol：%d", m.Protocol)
+	}
 	// 注册策略：缺省 approval（最小权限）。
 	m.Registration = strings.ToLower(strings.TrimSpace(m.Registration))
 	switch m.Registration {
@@ -349,15 +395,23 @@ func readManifest(dir string) (ModuleManifest, error) {
 	}
 	// 栏位与视图：只认四种栏型；view 必须能在 views 里找到 key。
 	viewKeys := map[string]bool{}
-	for _, v := range m.Views {
+	for i := range m.Views {
+		v := &m.Views[i]
 		v.Key = strings.TrimSpace(v.Key)
+		v.Kind = strings.ToLower(strings.TrimSpace(v.Kind))
+		v.Height = strings.ToLower(strings.TrimSpace(v.Height))
 		if v.Key == "" {
 			return ModuleManifest{}, errors.New("views 里有条目缺 key")
 		}
-		switch strings.ToLower(strings.TrimSpace(v.Kind)) {
+		switch v.Kind {
 		case "", "text", "list", "table", "link", "html", "iframe":
 		default:
 			return ModuleManifest{}, fmt.Errorf("view %s 的 kind 不认识：%s", v.Key, v.Kind)
+		}
+		switch v.Height {
+		case "", "compact", "tall", "fill":
+		default:
+			return ModuleManifest{}, fmt.Errorf("view %s 的 height 不认识：%s（只认 compact/tall/fill）", v.Key, v.Height)
 		}
 		viewKeys[v.Key] = true
 	}
@@ -404,7 +458,7 @@ func (s *Store) saveBindings(bindings map[string]ModuleBinding) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.bindingsPath(), append(b, '\n'), 0o644)
+	return writeFileAtomic(s.bindingsPath(), append(b, '\n'), 0o644)
 }
 
 // ListModules returns every installed module plus its binding/runtime state.
@@ -437,6 +491,11 @@ func (s *Store) ListModules() ([]ModuleView, error) {
 		if pid, ok := s.moduleRunningPID(m.ID); ok {
 			view.Running = true
 			view.PID = pid
+			// iframe 视图需要实际端口；动态分配的端口只存在运行记录/本次缓存里，
+			// 不补上就会永远显示“还没跑起来”或指向 0 端口。
+			if port := s.ports.get(m.ID); port > 0 {
+				view.Port = port
+			}
 		}
 		out = append(out, view)
 	}
@@ -462,6 +521,11 @@ type VisibleFunctionView struct {
 }
 
 func (s *Store) moduleDataDir(m ModuleManifest, slug string) string {
+	// 协议 2：共享类也是同一模块进程，数据根不能随启动者变化；
+	// pool/room 与 members/<slug>/ 都由 initModuleStateDir 预先建好。
+	if m.Protocol >= 2 {
+		return filepath.Join(s.ModuleStateDir(m.ID), "data")
+	}
 	base := filepath.Join(s.ModuleDir(m.ID), "data")
 	switch m.Class() {
 	case ClassSharedCommon:
@@ -484,7 +548,7 @@ func (s *Store) moduleRunningPID(id string) (int, bool) {
 		return 0, false
 	}
 	var r moduleRunning
-	if json.Unmarshal(trimBOM(b), &r) != nil || r.PID <= 0 || !pidAlive(r.PID) {
+	if json.Unmarshal(trimBOM(b), &r) != nil || r.PID <= 0 || !sameProcess(r.PID, r.CreatedAt) {
 		_ = os.Remove(s.moduleRunningPath(id))
 		return 0, false
 	}
@@ -571,13 +635,20 @@ func (s *Store) UnbindModule(id string) error {
 	if m.Class() != ClassBound {
 		return errors.New("只有绑定类可以解绑；共用/共处类请在 PBAB 页「选中」里改成员")
 	}
+	// 先停稳再解绑：否则旧进程还在跑，接下来绑给另一位智能体时 StartModule
+	// 会把旧归属的进程当成“已经运行”直接接回。
+	_ = s.StopModule(id)
 	bindings := s.loadBindings()
 	b := bindings[id]
 	b.Agent = ""
 	b.Enabled = false
 	b.Permissions = nil
 	bindings[id] = b
-	return s.saveBindings(bindings)
+	if err := s.saveBindings(bindings); err != nil {
+		return err
+	}
+	s.pruneModuleIdentities(id, nil)
+	return nil
 }
 
 func (s *Store) getModule(id string) (ModuleManifest, error) {
@@ -668,6 +739,15 @@ func (s *Store) InstallModuleWith(source string, force bool, agent string, membe
 			return ModuleView{}, err
 		}
 	}
+	if err := s.initModuleStateDir(m); err != nil {
+		_ = os.RemoveAll(target)
+		return ModuleView{}, fmt.Errorf("建模组状态目录: %w", err)
+	}
+	if err := s.seedFixedFunctions(m); err != nil {
+		_ = os.RemoveAll(target)
+		_ = os.RemoveAll(s.ModuleStateDir(m.ID))
+		return ModuleView{}, fmt.Errorf("建立固定功能: %w", err)
+	}
 	if len(deps) > 0 {
 		_ = writeDepsManifest(target, deps, s)
 	}
@@ -683,10 +763,8 @@ func (s *Store) InstallModuleWith(source string, force bool, agent string, membe
 	if err := os.MkdirAll(s.moduleDataDir(m, ""), 0o755); err != nil {
 		return ModuleView{}, err
 	}
-	for _, member := range members {
-		if err := os.MkdirAll(s.moduleDataDir(m, member), 0o755); err != nil {
-			return ModuleView{}, err
-		}
+	if err := s.createModuleMemberDirs(m, members); err != nil {
+		return ModuleView{}, err
 	}
 	return ModuleView{ModuleManifest: m, Mode: m.Mode(), Class: string(class), Dir: target, BoundTo: agent, Enabled: false}, nil
 }
@@ -805,6 +883,16 @@ func unzipSafe(path, dst string) error {
 		return err
 	}
 	defer zr.Close()
+	if len(zr.File) > 5000 {
+		return fmt.Errorf("压缩包条目过多（%d，最多 5000）", len(zr.File))
+	}
+	var total uint64
+	for _, f := range zr.File {
+		total += f.UncompressedSize64
+		if total > 2<<30 {
+			return fmt.Errorf("压缩包解压后超过 2 GiB 上限")
+		}
+	}
 	base, err := filepath.Abs(dst)
 	if err != nil {
 		return err
@@ -920,13 +1008,19 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 	gwURL, _ := s.ensureGateway()
 	env := append(os.Environ(),
 		"BAB_DATA_ROOT="+s.Root,
-		"BAB_AGENT_ROOT="+s.AgentDir(slug),
-		"BAB_ENTITY="+filepath.Join(s.AgentDir(slug), "entity"),
 		"BAB_MODULE_ID="+m.ID,
 		"BAB_MODULE_DATA="+dataDir,
 		"BAB_MODULE_TOKEN="+ModuleToken(),
-		"BAB_MODULE_CONFIG="+filepath.Join(s.ModuleDir(m.ID), "config.json"),
+		"BAB_MODULE_CONFIG="+filepath.Join(s.moduleStateBase(m.ID), "config.json"),
 	)
+	// 旧协议保留原来的成员环境；协议 2 的桥不继承任何成员私有目录，
+	// 身份资料只能经宿主接口获取，防止绕过关系网/记事本红线。
+	if m.Protocol < 2 {
+		env = append(env,
+			"BAB_AGENT_ROOT="+s.AgentDir(slug),
+			"BAB_ENTITY="+filepath.Join(s.AgentDir(slug), "entity"),
+		)
+	}
 	if port > 0 {
 		env = append(env, fmt.Sprintf("BAB_MODULE_PORT=%d", port))
 		s.ports.set(m.ID, port)
@@ -951,7 +1045,8 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		// The child inherited the handle; our copy can go.
 		_ = logFile.Close()
 	}
-	rec := moduleRunning{PID: cmd.Process.Pid, Agent: slug, Started: time.Now().Format(time.RFC3339), Port: port}
+	createdAt, _ := processStartStamp(cmd.Process.Pid)
+	rec := moduleRunning{PID: cmd.Process.Pid, Agent: slug, Started: time.Now().Format(time.RFC3339), Port: port, CreatedAt: createdAt}
 	b, _ := json.Marshal(rec)
 	if err := os.MkdirAll(filepath.Dir(s.moduleRunningPath(m.ID)), 0o755); err != nil {
 		_ = cmd.Process.Kill()
@@ -962,6 +1057,12 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 		return ModuleView{}, err
 	}
 	_ = cmd.Process.Release()
+	if m.Protocol >= 2 {
+		if err := s.waitModuleReady(m.ID, moduleReadyTimeout); err != nil {
+			_ = s.StopModule(id)
+			return ModuleView{}, err
+		}
+	}
 	// 门模组：进程起来后占门；占不到就回滚（停进程），不留半占状态。
 	if err := s.occupyGateClaims(m); err != nil {
 		_ = s.StopModule(id)
@@ -971,15 +1072,32 @@ func (s *Store) StartModule(id, slug string) (ModuleView, error) {
 }
 
 func (s *Store) StopModule(id string) error {
+	// 停止/卸载/停用：取消该模组尚未完成的房间等待，避免停机后仍回调旧结果。
+	s.cancelRoomRoundsForModule(id)
 	pid, ok := s.moduleRunningPID(id)
 	if !ok {
 		s.ports.drop(id)
 		s.releaseGateClaims(id)
 		return nil
 	}
-	cmd := exec.Command("taskkill", "/PID", fmt.Sprint(pid), "/T", "/F")
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	_ = cmd.Run()
+	var createdAt int64
+	if b, err := os.ReadFile(s.moduleRunningPath(id)); err == nil {
+		var r moduleRunning
+		if json.Unmarshal(trimBOM(b), &r) == nil {
+			createdAt = r.CreatedAt
+		}
+	}
+	killErr := stopModuleProcessTree(pid)
+	deadline := time.Now().Add(3 * time.Second)
+	for sameProcess(pid, createdAt) && time.Now().Before(deadline) {
+		time.Sleep(80 * time.Millisecond)
+	}
+	if sameProcess(pid, createdAt) {
+		if killErr != nil {
+			return fmt.Errorf("停止模组失败：进程 %d 仍在运行（%v）", pid, killErr)
+		}
+		return fmt.Errorf("停止模组失败：进程 %d 仍在运行", pid)
+	}
 	_ = os.Remove(s.moduleRunningPath(id))
 	s.ports.drop(id)
 	s.releaseGateClaims(id)

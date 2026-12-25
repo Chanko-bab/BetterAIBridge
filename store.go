@@ -18,9 +18,12 @@ import (
 // Agent is the persistent identity record. Everything that belongs to an agent
 // lives under <data-root>/agents/<slug>/; this file only keeps the index.
 type Agent struct {
-	Slug        string `json:"slug"`
-	Name        string `json:"name"`
-	Avatar      string `json:"avatar,omitempty"`
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	Avatar string `json:"avatar,omitempty"`
+	// TrayIcon 是每个智能体系统托盘图标的选择：空=默认小蓝鱼；预设为
+	// "preset:<id>"；"custom" 时读取 entity/config/tray-icon.png（64×64 PNG）。
+	TrayIcon    string `json:"trayIcon,omitempty"`
 	Personality string `json:"personality,omitempty"`
 	Relation    string `json:"relation,omitempty"`
 	Gender      string `json:"gender,omitempty"`
@@ -108,6 +111,10 @@ type Store struct {
 	gatewayURL string
 	// agg 是 P4 的回复聚合窗口（按 模组+实例 分组）。
 	agg map[aggKey]*aggBatch
+	// roomMu 保护通用房间回复调度（room-round）；与信息统筹/聚合窗口无关。
+	roomMu     sync.Mutex
+	roomRounds map[string]*roomRound
+	roomSeq    uint64
 	// kernelURL 是当前面板内核的地址（如 http://127.0.0.1:52342），P3 事件转发用。
 	kernelURL string
 	// metrics 是 P6 的本次运行指标（重启清零），见 module_metrics.go。
@@ -352,12 +359,29 @@ func slugify(name string) string {
 // CreateWithProfile creates an agent only after the wizard has a confirmed
 // persona. The API key is written here, never during the draft steps.
 func (s *Store) CreateWithProfile(a Agent, persona, apiKey, baseURL, model string) (Agent, error) {
+	return s.createWithProfile(a, persona, apiKey, baseURL, model, nil)
+}
+
+// createWithProfile additionally writes the already-normalized custom tray PNG
+// with the new agent, so a failed write cleans up the whole directory instead
+// of leaving a half-created agent behind.
+func (s *Store) createWithProfile(a Agent, persona, apiKey, baseURL, model string, trayIconPNG []byte) (Agent, error) {
 	name := strings.TrimSpace(a.Name)
 	if name == "" {
 		return Agent{}, fmt.Errorf("名字不能为空")
 	}
 	if strings.TrimSpace(persona) == "" {
 		return Agent{}, fmt.Errorf("人格内容为空")
+	}
+	trayChoice, err := normalizeTrayIconChoice(a.TrayIcon)
+	if err != nil {
+		return Agent{}, err
+	}
+	a.TrayIcon = trayChoice
+	if trayChoice == trayIconCustom {
+		if _, err := decodeTrayIconPNG(trayIconPNG); err != nil {
+			return Agent{}, err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -397,6 +421,12 @@ func (s *Store) CreateWithProfile(a Agent, persona, apiKey, baseURL, model strin
 		}
 	}
 	cleanup := func() { _ = os.RemoveAll(agentDir) }
+	if a.TrayIcon == trayIconCustom {
+		if err := os.WriteFile(trayIconConfigPath(agentDir), trayIconPNG, 0o644); err != nil {
+			cleanup()
+			return Agent{}, err
+		}
+	}
 	if err := writeAgentFile(agentDir, a); err != nil {
 		cleanup()
 		return Agent{}, err
@@ -686,9 +716,18 @@ func (s *Store) rollbackImport(slug string) {
 	_ = s.save(kept)
 }
 
-// DeleteAgent moves the agent out of the live index into .trash. It refuses to
-// touch a running agent; the selector must quit that process first.
+// DeleteAgent 先移出索引，再清理模组引用；清理在释放 store 锁后执行，避免回读
+// 智能体列表时自锁。
 func (s *Store) DeleteAgent(slug string) error {
+	if err := s.deleteAgentFromIndex(slug); err != nil {
+		return err
+	}
+	return s.cleanupDeletedAgent(slug)
+}
+
+// deleteAgentFromIndex moves the agent out of the live index into .trash. It refuses to
+// touch a running agent; the selector must quit that process first.
+func (s *Store) deleteAgentFromIndex(slug string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	agents, err := s.load()

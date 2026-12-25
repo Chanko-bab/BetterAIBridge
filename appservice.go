@@ -1081,6 +1081,9 @@ func (s *AppService) ListModules() ([]ModuleView, error) {
 		return nil, err
 	}
 	for i := range mods {
+		if mods[i].AuthorAvatarData == "" && strings.TrimSpace(mods[i].Author.Avatar) != "" {
+			mods[i].AuthorAvatarData = moduleAuthorAvatarData(mods[i].Dir, mods[i].Author.Avatar)
+		}
 		bound := strings.TrimSpace(mods[i].BoundTo)
 		if bound == "" {
 			continue
@@ -1130,6 +1133,11 @@ func (s *AppService) ListModules() ([]ModuleView, error) {
 }
 
 func (s *AppService) InstallModule(path string) (ModuleView, error) {
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return ModuleView{}, err
+	}
+	defer unlock()
 	return s.store.InstallModule(path, false)
 }
 
@@ -1145,6 +1153,11 @@ func (s *AppService) InstallModuleDialog() (ModuleView, error) {
 	if path == "" {
 		return ModuleView{}, fmt.Errorf("没有选择文件")
 	}
+	unlock, lockErr := s.store.lockLifecycle()
+	if lockErr != nil {
+		return ModuleView{}, lockErr
+	}
+	defer unlock()
 	return s.store.InstallModule(path, false)
 }
 
@@ -1166,15 +1179,30 @@ func (s *AppService) CheckModuleFile(path string) (ModuleCheck, error) {
 
 // InstallModuleFile installs an already checked path.
 func (s *AppService) InstallModuleFile(path string) (ModuleView, error) {
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return ModuleView{}, err
+	}
+	defer unlock()
 	return s.store.InstallModule(path, false)
 }
 
 // InstallModuleFileWith 按四类带绑定输入安装：bound 给 agent，common/coexist 给 members。
 func (s *AppService) InstallModuleFileWith(path, agent string, members []string) (ModuleView, error) {
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return ModuleView{}, err
+	}
+	defer unlock()
 	return s.store.InstallModuleWith(path, false, agent, members)
 }
 
 func (s *AppService) BindModule(id string) error {
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if s.slug == "" {
 		return fmt.Errorf("当前没有智能体")
 	}
@@ -1183,11 +1211,21 @@ func (s *AppService) BindModule(id string) error {
 
 // UnbindModule 解除独占模组的绑定（共享/服务模组本来就没有绑定项）。
 func (s *AppService) UnbindModule(id string) error {
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return s.store.UnbindModule(id)
 }
 
 // SetModuleMembers 给共用/共处类选成员（只认已存在的智能体）。
 func (s *AppService) SetModuleMembers(id string, members []string) error {
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return s.store.SetModuleMembers(id, members)
 }
 
@@ -1212,6 +1250,11 @@ func (s *AppService) LeaveModule(id string) error {
 }
 
 func (s *AppService) StartModule(id string) (ModuleView, error) {
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return ModuleView{}, err
+	}
+	defer unlock()
 	// 门模组是 BAB级能力：BAB选择页（没有当前智能体）也能单独“启动”已启用的门模组。
 	allowNoAgent := false
 	if m, err := s.store.getModule(id); err == nil && m.Class() == ClassUnbound && len(m.Gates) > 0 {
@@ -1251,6 +1294,11 @@ func (s *AppService) startSlugFor(id string) string {
 
 // RestartModule 是设置保存后「重启才生效」的落点：先停（没在跑也当成功）再启。
 func (s *AppService) RestartModule(id string) (ModuleView, error) {
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return ModuleView{}, err
+	}
+	defer unlock()
 	target := s.startSlugFor(id)
 	if target == "" {
 		return ModuleView{}, fmt.Errorf("当前没有智能体")
@@ -1264,7 +1312,12 @@ func (s *AppService) RestartModule(id string) (ModuleView, error) {
 }
 
 func (s *AppService) StopModule(id string) error {
-	err := s.store.StopModule(id)
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	err = s.store.StopModule(id)
 	s.NotifyNanny()
 	return err
 }
@@ -1272,6 +1325,11 @@ func (s *AppService) StopModule(id string) error {
 // UninstallModule removes a module after stopping it; its config is backed up
 // under <data>/module_backups/.
 func (s *AppService) UninstallModule(id string) (ModuleUninstallResult, error) {
+	unlock, err := s.store.lockLifecycle()
+	if err != nil {
+		return ModuleUninstallResult{}, err
+	}
+	defer unlock()
 	return s.store.UninstallModule(id)
 }
 

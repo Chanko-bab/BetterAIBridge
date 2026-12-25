@@ -24,7 +24,7 @@ type metricsFile struct {
 }
 
 func metricsFilePath(root, id string) string {
-	return filepath.Join(root, "modules", id, "metrics.json")
+	return filepath.Join(modulePersistentDir(root, id), "metrics.json")
 }
 
 // W6-T2：每日文件 metrics-YYYY-MM-DD.json 存「那一轮折叠进来的增量」，
@@ -38,7 +38,7 @@ type metricsDayFile struct {
 }
 
 func metricsDayPath(root, id, date string) string {
-	return filepath.Join(root, "modules", id, "metrics-"+date+".json")
+	return filepath.Join(modulePersistentDir(root, id), "metrics-"+date+".json")
 }
 
 func writeMetricsDay(root, id, date string, totals moduleMetric) error {
@@ -57,7 +57,7 @@ func writeMetricsDay(root, id, date string, totals moduleMetric) error {
 
 // pruneMetricsDays 删掉早于保留期的日文件；解析不了的文件名不碰。
 func pruneMetricsDays(root, id string, now time.Time) {
-	dir := filepath.Join(root, "modules", id)
+	dir := modulePersistentDir(root, id)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return

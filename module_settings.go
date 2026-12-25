@@ -163,7 +163,7 @@ func (s *Store) ModuleSettings(id string) (ModuleSettingsView, error) {
 	if id == "" || strings.ContainsAny(id, `/\`) || strings.HasPrefix(id, ".") {
 		return ModuleSettingsView{}, errors.New("module id 不合法")
 	}
-	dir := s.ModuleDir(id)
+	dir := s.moduleStateBase(id)
 	if _, err := os.Stat(dir); err != nil {
 		return ModuleSettingsView{}, fmt.Errorf("模组未安装: %w", err)
 	}
@@ -248,7 +248,7 @@ func (s *Store) SaveModuleSettings(id string, values map[string]any) (ModuleSett
 	if id == "" || strings.ContainsAny(id, `/\`) || strings.HasPrefix(id, ".") {
 		return ModuleSettingsView{}, errors.New("module id 不合法")
 	}
-	dir := s.ModuleDir(id)
+	dir := s.moduleStateBase(id)
 	if _, err := os.Stat(dir); err != nil {
 		return ModuleSettingsView{}, fmt.Errorf("模组未安装: %w", err)
 	}

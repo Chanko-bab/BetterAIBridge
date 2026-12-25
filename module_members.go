@@ -295,8 +295,8 @@ func (s *Store) writeMemberLine(moduleID, instance, agent, text string) (string,
 		return "", err
 	}
 	payload := kernelEventPayload{
-		Project:    m.Name,
-		Function:   inst.Kind,
+		Project:    m.ID,
+		Function:   moduleWindowLabel(inst),
 		Actor:      strings.TrimSpace(agent),
 		Text:       text,
 		Visibility: "group",

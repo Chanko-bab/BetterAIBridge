@@ -20,10 +20,9 @@ import (
 // 它只选方向和档位，数值换算、合计上限与生效由代码完成；默认接线写入情绪。
 // shadow 仍可显式打开，只做预览与记录，不改 state。
 const (
-	braEvalSchema          = 1
-	braEvalMaxBandTotal    = 8 // 一轮里所有情绪档位绝对值之和的上限
+	braEvalSchema          = 2
+	braEvalMaxMainBand     = 5
 	braEvalMaxReasonBand   = 3 // 理智单轮最多三档
-	braEvalMaxRoundPoints  = 80
 	braEvalMaxReasonPoints = 20
 	braEvalTimeout         = 15 * time.Second
 	braEvalRoundGap        = 30 * time.Minute
@@ -31,38 +30,39 @@ const (
 	braEvalHubLines        = 12  // 最近多少条信息统筹
 )
 
-// 档位到内部单位的换算：显示轴是 -50…0…+50（内部值 ÷ 100 − 50）。
-// 情绪档位仍按既有内部增量 100/500/900/1800/2700，档 5 约等于一句很重的话。
+// 主情绪档位到内部单位的换算。模型只选档；关系投射、理智曲线和上限
+// 全部由代码计算。
 var braEvalBandUnits = map[int]float64{1: 100, 2: 500, 3: 900, 4: 1800, 5: 2700}
 
 // 理智档位换成「点」：±2/±4/±6/±8/±10，再乘人格的理智灵敏度。
 var braEvalReasonPoints = map[int]float64{1: 2, 2: 4, 3: 6, 4: 8, 5: 10}
 
-const braEvalSystem = `你是情绪判断器。只判断这一轮对话让角色的情绪和理智往哪走；不扮演角色，不写对话，不计算数值。
+const braEvalSystem = `你是情绪判断器。只判断这一轮对话激起了哪个主情绪、理智往哪走；不扮演角色，不写对话，不计算数值，也不要列其他情绪的变化。
 
-情绪只能从这 12 个英文键里选（放在 changes 里面，键名必须原样用英文）：
+主情绪只能从这 12 个英文键里选一个（键名必须原样用英文）：
 joy 快乐、love 爱意、pride 自豪、anger 愤怒、anxiety 焦虑、fear 恐惧、sadness 悲伤、shame 内疚、disgust 厌恶、envy 嫉妒、surprise 惊讶、confusion 困惑。
-每个键只填一个整数档：正数=升高，负数=降低；1 轻微，2–3 常规，4–5 强烈。按整轮一起判断，不逐句叠加；没有波动就写 "changes":{}。
-同一轮有升有降时，下降项给 4–5 档。
-why 里说某个情绪上升/下降时，changes 里必须写出对应的键和档位；不要 why 说情绪变了、changes 却是空的。
+主情绪只表示本轮被激起、升高的主要情绪，不填下降的情绪。其他情绪会被系统按关系图自动推动或压制，这不是你要计算的事。
+mainBand 是 1…5 的整数：1 轻微，2–3 常规，4–5 强烈。没有明显情绪被激起时 mainEmotion 填空字符串 ""、mainBand 填 0；不要编造一个主情绪。
 
-输出必须严格是这个 JSON 结构（不要加别的字段，不要用中文键，不要把情绪键放到顶层）：
-{"changes":{"anger":2,"joy":-1},"reason":-1,"why":"被直接否定","line":"对方又这样说，我不太想接话。","reflect":false}
+输出必须严格是这个 JSON 结构（不要加 changes 或别的情绪键）：
+{"mainEmotion":"anger","mainBand":3,"reason":-1,"why":"被直接否定","line":"对方又这样说，我不太想接话。","reflect":false}
 
-- changes：唯一放情绪档位的地方；键只能是上面 12 个英文键，值为 -5…5 的整数；没波动就是 {}。
-- reason：理智只填一个整数档，−3…+3，负数=更乱，正数=更稳。
+- mainEmotion：只能填一个上面的英文键，或空字符串 ""。
+- mainBand：1…5 的整数；mainEmotion 为空时填 0。
+- reason：理智只填一个整数档，-3…+3，负数=更乱，正数=更稳；不动填 0。
 - why：不超过 20 字的理由，只给开发者看。
 - line：可选；有明显自我感受时写一句不超过 40 字的第一人称内心话。用「对方」，不要出现你/您/她/他/TA，不要数字。
 - reflect：只有本轮最后一次是智能体说、且已经 2 分钟没人回时才写 true，否则 false。
 
-只输出一个 JSON 对象，不要 Markdown 代码块、标题和解释。没有情绪波动也必须输出完整对象，changes 写 {}。换算与合计上限由系统处理。`
+只输出一个 JSON 对象，不要 Markdown 代码块、标题和解释。没有任何变化时也必须输出完整对象：mainEmotion 为空、mainBand 为 0、reason 为 0。`
 
 type braEvalResult struct {
-	Changes map[string]int `json:"changes"`
-	Reason  int            `json:"reason"`
-	Why     string         `json:"why"`
-	Line    string         `json:"line"`
-	Reflect bool           `json:"reflect"`
+	MainEmotion string `json:"mainEmotion,omitempty"`
+	MainBand    int    `json:"mainBand,omitempty"`
+	Reason      int    `json:"reason"`
+	Why         string `json:"why"`
+	Line        string `json:"line"`
+	Reflect     bool   `json:"reflect"`
 }
 
 type braEvalSummary struct {
@@ -88,6 +88,7 @@ type braEvalState struct {
 type braEvalEffect struct {
 	Key    string  `json:"key"`
 	Band   int     `json:"band"`
+	Kind   string  `json:"kind,omitempty"` // main | push | suppress
 	Before float64 `json:"beforeDisplay"`
 	After  float64 `json:"afterDisplay"`
 }
@@ -248,105 +249,6 @@ func parseIntRaw(raw json.RawMessage) (int, bool) {
 	}
 }
 
-// parseBandRaw 读情绪档位：整数/数字字符串，或模型偶尔自拟的“上升/轻微下降”等方向词。
-// 方向词只是兜底：普通“上升/下降”按 2 档，轻微 1 档，明显/大幅 3 档；正常路径仍要求整数。
-func parseBandRaw(raw json.RawMessage) (int, bool) {
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
-		return 0, false
-	}
-	switch t := v.(type) {
-	case float64:
-		return int(math.Round(t)), true
-	case string:
-		s := strings.TrimSpace(t)
-		if s == "" {
-			return 0, false
-		}
-		if n, err := strconv.Atoi(s); err == nil {
-			return n, true
-		}
-		lower := strings.ToLower(s)
-		neg := strings.Contains(lower, "下降") || strings.Contains(lower, "降低") ||
-			strings.Contains(lower, "减弱") || strings.Contains(lower, "减少") ||
-			strings.Contains(lower, "down") || strings.Contains(lower, "fall")
-		pos := strings.Contains(lower, "上升") || strings.Contains(lower, "升高") ||
-			strings.Contains(lower, "增强") || strings.Contains(lower, "增加") ||
-			strings.Contains(lower, "up") || strings.Contains(lower, "rise")
-		if !pos && !neg {
-			if strings.Contains(lower, "不变") || strings.Contains(lower, "持平") ||
-				strings.Contains(lower, "无变化") || strings.Contains(lower, "稳定") ||
-				lower == "none" || lower == "flat" {
-				return 0, true
-			}
-			// “无上升/不上升”之类否定句不猜方向
-			return 0, false
-		}
-		if neg && pos {
-			return 0, false
-		}
-		mag := 2
-		if strings.Contains(lower, "轻微") || strings.Contains(lower, "略") ||
-			strings.Contains(lower, "小幅") || strings.Contains(lower, "稍微") ||
-			strings.Contains(lower, "slight") {
-			mag = 1
-		} else if strings.Contains(lower, "明显") || strings.Contains(lower, "大幅") ||
-			strings.Contains(lower, "强烈") || strings.Contains(lower, "显著") ||
-			strings.Contains(lower, "strong") || strings.Contains(lower, "large") {
-			mag = 3
-		}
-		if neg {
-			return -mag, true
-		}
-		return mag, true
-	default:
-		return 0, false
-	}
-}
-
-func addEmotionBands(out map[string]int, raw map[string]json.RawMessage) {
-	for rawKey, val := range raw {
-		key := canonicalEmotionKey(rawKey)
-		if key == "" {
-			continue
-		}
-		if band, ok := parseBandRaw(val); ok && band != 0 {
-			out[key] = band
-		}
-	}
-}
-
-// extractBraEvalBands 正常路径只读 changes；若模型没按契约输出（顶层情绪键、
-// 中文键或“情绪倾向”这种自拟结构），做一次保守归一化，避免静默变成空 changes。
-func extractBraEvalBands(root map[string]json.RawMessage) map[string]int {
-	bands := map[string]int{}
-	if raw, ok := root["changes"]; ok {
-		var m map[string]json.RawMessage
-		if json.Unmarshal(raw, &m) == nil {
-			addEmotionBands(bands, m)
-		}
-		if len(bands) > 0 {
-			return bands
-		}
-	}
-	for _, name := range []string{"emotions", "emotion", "情绪倾向", "情绪变化", "情绪", "mood", "moods", "deltas"} {
-		raw, ok := root[name]
-		if !ok {
-			continue
-		}
-		var m map[string]json.RawMessage
-		if json.Unmarshal(raw, &m) == nil {
-			addEmotionBands(bands, m)
-		}
-		if len(bands) > 0 {
-			return bands
-		}
-	}
-	// 顶层直接写 joy/love/… 或“快乐/爱意/…”（探针里模型曾这样自拟结构）。
-	addEmotionBands(bands, root)
-	return bands
-}
-
 func rawStringField(root map[string]json.RawMessage, names ...string) string {
 	for _, name := range names {
 		raw, ok := root[name]
@@ -375,12 +277,19 @@ func rawBoolField(root map[string]json.RawMessage, names ...string) bool {
 	return false
 }
 
-// ParseBraEval 容错地读模型输出：允许 ```json 围栏、前后杂字，只取第一个
-// { 到最后一个 }。未知情绪键、越界档位、超总量的档位都会被裁掉。
-// 正常契约是 {"changes":{...},"reason":..,"why":..,"line":..,"reflect":..}；
-// 旧记录/模型偶尔自拟顶层或中文情绪键时，做保守归一化后仍按同一套上限处理。
+func rawField(root map[string]json.RawMessage, names ...string) (json.RawMessage, bool) {
+	for _, name := range names {
+		if raw, ok := root[name]; ok {
+			return raw, true
+		}
+	}
+	return nil, false
+}
+
+// ParseBraEval 读新契约：一个主情绪 + 一个档位 + 一个理智档。
+// 允许 ```json 围栏和前后杂字；不把旧 changes 多情绪映射偷偷当新结果。
 func ParseBraEval(raw string) (braEvalResult, error) {
-	out := braEvalResult{Changes: map[string]int{}}
+	out := braEvalResult{}
 	s := strings.TrimSpace(raw)
 	if i := strings.Index(s, "{"); i >= 0 {
 		if j := strings.LastIndex(s, "}"); j > i {
@@ -391,59 +300,27 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 	if err := json.Unmarshal([]byte(s), &root); err != nil {
 		return out, fmt.Errorf("判断结果不是 JSON: %w", err)
 	}
-	rawBands := extractBraEvalBands(root)
-	total := 0
-	hasRise, hasFall := false, false
-	for _, key := range emotionKeys {
-		band, ok := rawBands[key]
-		if !ok {
-			continue
-		}
-		if band > 5 {
-			band = 5
-		}
-		if band < -5 {
-			band = -5
-		}
-		if band == 0 {
-			continue
-		}
-		if band > 0 {
-			hasRise = true
-		} else {
-			hasFall = true
-		}
-		if total+absInt(band) > braEvalMaxBandTotal {
-			// 超出总量时只保留前面能放下的部分，不按比例缩放，
-			// 免得把「很强」改写成「中等」。
-			continue
-		}
-		total += absInt(band)
-		out.Changes[key] = band
+	if _, legacy := root["changes"]; legacy {
+		return out, errors.New("旧 changes 多情绪映射已停用，请只填一个 mainEmotion")
 	}
-	// Conflicting feelings: when something rises while another feeling is
-	// pushed down in the same round, a light negative band is often dropped by
-	// the sensitivity/threshold in ApplyBands. Make the falling side explicit:
-	// 4 is the floor, 5 stays 5. This may exceed the normal band-total cap so
-	// the conflict decrease is not silently discarded.
-	if hasRise && hasFall {
-		for _, key := range emotionKeys {
-			band, ok := rawBands[key]
-			if !ok || band >= 0 {
-				continue
-			}
-			if band < -5 {
-				band = -5
-			}
-			mag := -band
-			if mag < 4 {
-				mag = 4
-			}
-			if mag > 5 {
-				mag = 5
-			}
-			out.Changes[key] = -mag
+	mainRaw := strings.TrimSpace(rawStringField(root, "mainEmotion", "main_emotion", "主情绪"))
+	lowerMain := strings.ToLower(mainRaw)
+	noMain := mainRaw == "" || lowerMain == "none" || lowerMain == "null" || mainRaw == "无" || mainRaw == "没有" || mainRaw == "无变化"
+	if !noMain {
+		key := canonicalEmotionKey(mainRaw)
+		if key == "" {
+			return out, fmt.Errorf("主情绪不是有效的 12 情绪键: %q", mainRaw)
 		}
+		out.MainEmotion = key
+		bandRaw, ok := rawField(root, "mainBand", "main_band", "主情绪档位", "band")
+		if !ok {
+			return out, errors.New("有主情绪但缺少 mainBand")
+		}
+		band, ok := parseIntRaw(bandRaw)
+		if !ok || band <= 0 {
+			return out, errors.New("mainBand 必须是 1…5 的正整数")
+		}
+		out.MainBand = clampInt(band, 1, braEvalMaxMainBand)
 	}
 	if n, ok := parseIntRaw(root["reason"]); ok {
 		out.Reason = clampInt(n, -braEvalMaxReasonBand, braEvalMaxReasonBand)
@@ -452,7 +329,7 @@ func ParseBraEval(raw string) (braEvalResult, error) {
 	line := sanitizeReflection(rawStringField(root, "line", "内心话"))
 	out.Line = trimRunes(line, 40)
 	out.Reflect = rawBoolField(root, "reflect", "反思")
-	if len(out.Changes) == 0 && out.Reason == 0 && out.Line == "" && !out.Reflect {
+	if out.MainEmotion == "" && out.Reason == 0 && out.Line == "" && !out.Reflect {
 		return out, errors.New("判断结果没有任何变化")
 	}
 	return out, nil
@@ -528,25 +405,22 @@ func (b *BraEval) Record(seq int64, kind, speaker, text string, res braEvalResul
 	b.state.Calls++
 	b.state.LastSeq = seq
 	b.state.At = now.Format(time.RFC3339)
-	total := 0
+	total := res.MainBand
 	peak := 0.0
 	for _, ef := range effects {
-		if ef.Band < 0 {
-			total += -ef.Band
-		} else {
-			total += ef.Band
-		}
 		if ef.After > peak {
 			peak = ef.After
 		}
 	}
+	primary := primaryChanges(res)
 	b.state.Recent = append(b.state.Recent, braEvalSummary{Total: total, Peak: peak, At: now.Format(time.RFC3339)})
 	if len(b.state.Recent) > 6 {
 		b.state.Recent = b.state.Recent[len(b.state.Recent)-6:]
 	}
 	b.state.Last = map[string]any{
 		"kind": kind, "speaker": speaker, "text": trimRunes(text, 80),
-		"changes": res.Changes, "reason": res.Reason, "why": res.Why,
+		"mainEmotion": res.MainEmotion, "mainBand": res.MainBand,
+		"changes": primary, "reason": res.Reason, "why": res.Why,
 		"line": res.Line, "reasonAfter": reasonAfter, "effects": effects,
 		"shadow": b.settings.Shadow,
 	}
@@ -554,18 +428,16 @@ func (b *BraEval) Record(seq int64, kind, speaker, text string, res braEvalResul
 	// 打开，settings.Enabled 可能仍是 false；以前这里只认配置，导致 appliedSeq 永远 0。
 	if (b.enabled || b.settings.Enabled) && !b.settings.Shadow {
 		b.state.AppliedSeq = seq
-		cp := make(map[string]int, len(res.Changes))
-		for k, v := range res.Changes {
-			cp[k] = v
-		}
-		b.state.AppliedChanges = cp
+		b.state.AppliedChanges = primary
 	}
 	_ = b.saveLocked()
 	b.mu.Unlock()
 
 	rec := map[string]any{
 		"at": now.Format(time.RFC3339), "seq": seq, "kind": kind, "speaker": speaker,
-		"text": trimRunes(text, 120), "changes": res.Changes, "reason": res.Reason,
+		"text":        trimRunes(text, 120),
+		"mainEmotion": res.MainEmotion, "mainBand": res.MainBand,
+		"changes": primary, "reason": res.Reason,
 		"why": res.Why, "line": res.Line, "effects": effects,
 		"reasonAfter": reasonAfter, "shadow": b.Shadow(),
 	}
@@ -627,162 +499,170 @@ func (e *EmotionEngine) DisplaySnapshot() (map[string]float64, float64) {
 	return out, math.Round(e.state.Reason*10) / 10
 }
 
-// PreviewBands 把档位换成「如果接线会变成多少」，返回每个情绪的前后读数。
-// 乘灵敏度与理智增益（人格差异），但不乘习惯衰减；每轮还有三个硬上限：
-// 系数封顶 2.5、同一情绪只取一档、全部情绪合计不超过 80 点。
-func (e *EmotionEngine) PreviewBands(changes map[string]int, reasonBand int) ([]braEvalEffect, float64) {
+type braEvalPlanItem struct {
+	key    string
+	kind   string
+	band   int
+	before float64
+	after  float64
+	sp     emotionSplit
+}
+
+func (e *EmotionEngine) reasonBandPointsLocked(reasonBand int) float64 {
+	if reasonBand == 0 {
+		return 0
+	}
+	band := absInt(reasonBand)
+	if band > 5 {
+		band = 5
+	}
+	points := braEvalReasonPoints[band] * e.sensitivity("reason")
+	if points > braEvalMaxReasonPoints {
+		points = braEvalMaxReasonPoints
+	}
+	if reasonBand < 0 {
+		points = -points
+	}
+	return points
+}
+
+func (e *EmotionEngine) reasonBandAppliedLocked(reasonBand int) float64 {
+	return clamp(e.state.Reason+attenuateReasonOutward(e.state.Reason, e.reasonBandPointsLocked(reasonBand)), reasonMin, reasonMax)
+}
+
+// planMainBandsLocked 是预览与真实写入共用的唯一算账处：先算主情绪直接
+// 变化 D，再按关系图一次性派生其他情绪，不递归传播。
+func (e *EmotionEngine) planMainBandsLocked(main string, band int, reasonBand int) ([]braEvalPlanItem, float64) {
+	plan := make([]braEvalPlanItem, 0, len(emotionKeys))
+	if band > braEvalMaxMainBand {
+		band = braEvalMaxMainBand
+	}
+	before, ok := e.state.Values[main]
+	if main == "" || !ok || band <= 0 {
+		return plan, e.reasonBandAppliedLocked(reasonBand)
+	}
+	unit := braEvalBandUnits[band]
+	if unit <= 0 {
+		return plan, e.reasonBandAppliedLocked(reasonBand)
+	}
+	// 主情绪保留原有直接换算：档位值 × 理智因子 × 性格/既有增益，封顶 2.5。
+	gain := math.Min(2.5, e.sensitivity(main)*e.reasonGainFactor())
+	sp := e.splitEmotionLocked(main, unit*gain)
+	afterMain := clamp(before+sp.visible+sp.release, emotionUnitMin, emotionUnitMax)
+	deltaMain := afterMain - before
+	plan = append(plan, braEvalPlanItem{
+		key: main, kind: "main", band: band, before: before, after: afterMain, sp: sp,
+	})
+	rule, hasRule := emotionProjectionRules[main]
+	if !hasRule || deltaMain <= 0 {
+		return plan, e.reasonBandAppliedLocked(reasonBand)
+	}
+
+	addDerived := func(links []emotionProjectionLink, push bool) {
+		for _, link := range links {
+			if link.Target == main {
+				continue
+			}
+			v, ok := e.state.Values[link.Target]
+			if !ok {
+				continue
+			}
+			// 只用目标已有人格的 delta 一次；六基质/习惯/二次理智不参与投射量。
+			raw := emotionProjectionAmount(link.Weight, e.profileStrength(link.Target), deltaMain)
+			if raw <= 0 {
+				continue
+			}
+			if push {
+				room := math.Max(0, afterMain-v)
+				grant := math.Min(raw, math.Min(deltaMain, room))
+				if grant <= 1e-9 {
+					continue
+				}
+				after := clamp(v+grant, emotionUnitMin, emotionUnitMax)
+				plan = append(plan, braEvalPlanItem{
+					key: link.Target, kind: "push", before: v, after: after,
+					sp: emotionSplit{raw: grant, visible: grant, loadAfter: e.state.Load[link.Target], activation: e.state.Activation[link.Target]},
+				})
+				continue
+			}
+			loss := math.Min(raw, v)
+			if loss <= 1e-9 {
+				continue
+			}
+			after := clamp(v-loss, emotionUnitMin, emotionUnitMax)
+			plan = append(plan, braEvalPlanItem{
+				key: link.Target, kind: "suppress", before: v, after: after,
+				sp: emotionSplit{raw: -loss, visible: -loss, loadAfter: e.state.Load[link.Target], activation: e.state.Activation[link.Target]},
+			})
+		}
+	}
+	addDerived(rule.Push, true)
+	addDerived(rule.Suppress, false)
+	return plan, e.reasonBandAppliedLocked(reasonBand)
+}
+
+func braEvalEffectsFromPlan(plan []braEvalPlanItem) []braEvalEffect {
+	effects := make([]braEvalEffect, 0, len(plan))
+	for _, it := range plan {
+		effects = append(effects, braEvalEffect{
+			Key: it.key, Band: it.band, Kind: it.kind,
+			Before: math.Round(fromEmotionUnit(it.key, it.before)*10) / 10,
+			After:  math.Round(fromEmotionUnit(it.key, it.after)*10) / 10,
+		})
+	}
+	return effects
+}
+
+// PreviewMainBands 返回「若真接线会变成多少」，不改状态、不产生提示。
+func (e *EmotionEngine) PreviewMainBands(main string, band, reasonBand int) ([]braEvalEffect, float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.decayLocked(e.now())
-	effects := make([]braEvalEffect, 0, len(changes))
-	keys := make([]string, 0, len(changes))
-	for k := range changes {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	used := 0.0
-	for _, key := range keys {
-		band := changes[key]
-		if band == 0 {
-			continue
-		}
-		sign := 1
-		if band < 0 {
-			sign = -1
-			band = -band
-		}
-		if band > 5 {
-			band = 5
-		}
-		unit := braEvalBandUnits[band]
-		if unit == 0 {
-			continue
-		}
-		before, ok := e.state.Values[key]
-		if !ok {
-			continue
-		}
-		// 核心口径：档位值 × 理智因子 × 底子强度；基质增益与 2.5 封顶作为
-		// 预留附加项保持现有行为。
-		gain := math.Min(2.5, e.sensitivity(key)*e.reasonGainFactor())
-		points := unit / 50 * gain // 显示点（内部单位 ÷50）
-		if left := braEvalMaxRoundPoints - used; points > left {
-			points = math.Max(0, left)
-		}
-		if points < 0.5 {
-			continue
-		}
-		used += points
-		eff := float64(sign) * points * 50
-		sp := e.splitEmotionLocked(key, eff)
-		after := clamp(before+sp.visible+sp.release, emotionUnitMin, emotionUnitMax)
-		effects = append(effects, braEvalEffect{
-			Key:    key,
-			Band:   sign * band,
-			Before: math.Round(fromEmotionUnit(key, before)*10) / 10,
-			After:  math.Round(fromEmotionUnit(key, after)*10) / 10,
-		})
-	}
-	reasonAfter := e.state.Reason
-	if reasonBand != 0 {
-		band := absInt(reasonBand)
-		if band > 5 {
-			band = 5
-		}
-		points := braEvalReasonPoints[band] * e.sensitivity("reason")
-		if points > braEvalMaxReasonPoints {
-			points = braEvalMaxReasonPoints
-		}
-		if reasonBand < 0 {
-			points = -points
-		}
-		reasonAfter = clamp(e.state.Reason+points, reasonMin, reasonMax)
-	}
-	return effects, math.Round(reasonAfter*10) / 10
+	plan, reasonAfter := e.planMainBandsLocked(main, band, reasonBand)
+	return braEvalEffectsFromPlan(plan), math.Round(reasonAfter*10) / 10
 }
 
-// ApplyBands 与 PreviewBands 用同一套换算与上限，但会把结果真的写进状态：
-// 情绪按内部单位加减，理智按显示点加减，写前写后都做一次衰减。
-func (e *EmotionEngine) ApplyBands(changes map[string]int, reasonBand int) ([]braEvalEffect, float64) {
+// ApplyMainBands 把脑模型选中的唯一主情绪档位与理智档真正写进状态。
+// 先写主情绪，再把同一份派生计划一次性写入；派生目标不二次投射。
+func (e *EmotionEngine) ApplyMainBands(main string, band, reasonBand int) ([]braEvalEffect, float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
 	e.decayLocked(now)
-	effects := make([]braEvalEffect, 0, len(changes))
-	keys := make([]string, 0, len(changes))
-	for k := range changes {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	used := 0.0
-	for _, key := range keys {
-		band := changes[key]
-		if band == 0 {
-			continue
-		}
-		sign := 1
-		if band < 0 {
-			sign = -1
-			band = -band
-		}
-		if band > 5 {
-			band = 5
-		}
-		unit := braEvalBandUnits[band]
-		if unit == 0 {
-			continue
-		}
-		before, ok := e.state.Values[key]
-		if !ok {
-			continue
-		}
-		gain := math.Min(2.5, e.sensitivity(key)*e.reasonGainFactor())
-		points := unit / 50 * gain
-		if left := braEvalMaxRoundPoints - used; points > left {
-			points = math.Max(0, left)
-		}
-		if points < 0.5 {
-			continue
-		}
-		used += points
-		sp := e.splitEmotionLocked(key, float64(sign)*points*50)
-		after := clamp(before+sp.visible+sp.release, emotionUnitMin, emotionUnitMax)
-		e.state.Load[key] = sp.loadAfter
-		if sp.activation > e.state.Activation[key] {
-			e.state.Activation[key] = sp.activation
-		}
+	plan, _ := e.planMainBandsLocked(main, band, reasonBand)
+	reasonBefore := e.state.Reason
+	items := make([]emotionChangeItem, 0, len(plan))
+	overrides := make(map[string]float64, len(plan))
+	for _, it := range plan {
+		items = append(items, newEmotionChangeItem(it.key, it.kind, it.before, it.after))
+		overrides[it.key] = it.after
 		if e.transitions == nil {
 			e.transitions = map[string]emotionTransition{}
 		}
-		e.transitions[key] = emotionTransition{
-			from: before, to: after, start: now, duration: braEvalEmotionTransitionDuration,
+		e.transitions[it.key] = emotionTransition{
+			from: it.before, to: it.after, start: now, duration: braEvalEmotionTransitionDuration,
 		}
-		_ = e.appendEventLocked(key, float64(sign)*points/1000, "小脑判断", "braineval", now, sp)
-		effects = append(effects, braEvalEffect{
-			Key:    key,
-			Band:   sign * band,
-			Before: math.Round(fromEmotionUnit(key, before)*10) / 10,
-			After:  math.Round(fromEmotionUnit(key, after)*10) / 10,
-		})
+		if it.kind == "main" {
+			e.state.Load[it.key] = it.sp.loadAfter
+			if it.sp.activation > e.state.Activation[it.key] {
+				e.state.Activation[it.key] = it.sp.activation
+			}
+			_ = e.appendEventLocked(it.key, (it.after-it.before)/emotionUnit, "小脑判断", "braineval", now, it.sp)
+			continue
+		}
+		_ = e.appendEventLocked(it.key, (it.after-it.before)/emotionUnit, "情绪投射", "projection:"+main, now, it.sp)
 	}
 	if reasonBand != 0 {
-		band := absInt(reasonBand)
-		if band > 5 {
-			band = 5
-		}
-		points := braEvalReasonPoints[band] * e.sensitivity("reason")
-		if points > braEvalMaxReasonPoints {
-			points = braEvalMaxReasonPoints
-		}
-		if reasonBand < 0 {
-			points = -points
-		}
-		e.state.Reason = clamp(e.state.Reason+points, reasonMin, reasonMax)
+		e.applyReasonProposedLocked(e.reasonBandPointsLocked(reasonBand))
+	}
+	if len(items) > 0 || math.Abs(e.state.Reason-reasonBefore) > 1e-9 {
+		e.recordChangeGroupLocked(now, "braineval", "小脑判断", main, reasonBefore, e.state.Reason, items)
+		e.sampleChangeLocked(now, overrides)
 	}
 	if err := e.saveLocked(); err != nil {
 		fmt.Printf("mind: save emotion: %v\n", err)
 	}
-	return effects, math.Round(e.state.Reason*10) / 10
+	return braEvalEffectsFromPlan(plan), math.Round(e.state.Reason*10) / 10
 }
 
 // ---- Kernel 侧：投递、去旧、记账 ----
@@ -906,9 +786,9 @@ func (k *Kernel) evaluateRound(kind string, round []string) {
 		var effects []braEvalEffect
 		var reasonAfter float64
 		if k.brainEval.Writing() {
-			effects, reasonAfter = k.emotion.ApplyBands(res.Changes, res.Reason)
+			effects, reasonAfter = k.emotion.ApplyMainBands(res.MainEmotion, res.MainBand, res.Reason)
 		} else {
-			effects, reasonAfter = k.emotion.PreviewBands(res.Changes, res.Reason)
+			effects, reasonAfter = k.emotion.PreviewMainBands(res.MainEmotion, res.MainBand, res.Reason)
 		}
 		k.brainEval.Record(seq, kind, "", text, res, effects, reasonAfter)
 		now := time.Now()
@@ -975,15 +855,19 @@ func braEvalThought(why string) string {
 	return s
 }
 
-// braEvalSummaryLine 只出档位，人看的那一段；智能体永远看不到它。
+func primaryChanges(res braEvalResult) map[string]int {
+	out := map[string]int{}
+	if res.MainEmotion != "" && res.MainBand > 0 {
+		out[res.MainEmotion] = res.MainBand
+	}
+	return out
+}
+
+// braEvalSummaryLine 只出主情绪档位与理智档，人看的那一段；智能体看不到它。
 func braEvalSummaryLine(res braEvalResult) string {
-	parts := make([]string, 0, len(res.Changes)+1)
-	for _, key := range emotionKeys {
-		band, ok := res.Changes[key]
-		if !ok || band == 0 {
-			continue
-		}
-		parts = append(parts, fmt.Sprintf("%s %+d", emotionNames[key], band))
+	parts := make([]string, 0, 2)
+	if res.MainEmotion != "" && res.MainBand > 0 {
+		parts = append(parts, fmt.Sprintf("%s %+d", emotionNames[res.MainEmotion], res.MainBand))
 	}
 	if res.Reason != 0 {
 		parts = append(parts, fmt.Sprintf("理智 %+d", res.Reason))
@@ -991,16 +875,12 @@ func braEvalSummaryLine(res braEvalResult) string {
 	return strings.Join(parts, "、")
 }
 
-// braEvalBandLine 把判断压成一行档位日志：只列真正动了的方向。
+// braEvalBandLine 把判断压成一行档位日志。
 // 例：小脑：愤怒 +2、理智 -1（被直接否定）
 func braEvalBandLine(res braEvalResult, thought string) string {
-	parts := make([]string, 0, len(res.Changes)+1)
-	for _, key := range emotionKeys {
-		band, ok := res.Changes[key]
-		if !ok || band == 0 {
-			continue
-		}
-		parts = append(parts, fmt.Sprintf("%s %+d", emotionNames[key], band))
+	parts := make([]string, 0, 2)
+	if res.MainEmotion != "" && res.MainBand > 0 {
+		parts = append(parts, fmt.Sprintf("%s %+d", emotionNames[res.MainEmotion], res.MainBand))
 	}
 	if res.Reason != 0 {
 		parts = append(parts, fmt.Sprintf("理智 %+d", res.Reason))

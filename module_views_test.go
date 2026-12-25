@@ -65,3 +65,33 @@ func TestModuleViewHTML(t *testing.T) {
 		t.Fatalf("超大视图应被拒：%v", err)
 	}
 }
+
+func TestViewHeightManifestValidation(t *testing.T) {
+	for _, height := range []string{"", "compact", "tall", "fill", "FILL"} {
+		dir := t.TempDir()
+		body := `{"app":"0.7.0","id":"h","name":"H","version":"1.0.0","views":[{"key":"v","title":"V","kind":"iframe","height":"` + height + `"}]}`
+		if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m, err := readManifest(dir)
+		if err != nil {
+			t.Fatalf("height=%q 应合法：%v", height, err)
+		}
+		if m.Views[0].Height == "" {
+			// 缺省允许为空（前端按 compact 渲染）。
+			if height != "" {
+				t.Fatalf("height=%q 应被规范化保留", height)
+			}
+		} else if strings.ToLower(m.Views[0].Height) != "fill" && m.Views[0].Height != height {
+			t.Fatalf("height 规范化不对：in=%q out=%q", height, m.Views[0].Height)
+		}
+	}
+	dir := t.TempDir()
+	body := `{"app":"0.7.0","id":"h","name":"H","version":"1.0.0","views":[{"key":"v","title":"V","kind":"iframe","height":"giant"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readManifest(dir); err == nil || !strings.Contains(err.Error(), "height 不认识") {
+		t.Fatalf("未知 height 应拒绝：%v", err)
+	}
+}

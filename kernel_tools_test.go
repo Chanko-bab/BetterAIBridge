@@ -569,8 +569,9 @@ func TestModuleReplyExcludesChatHistory(t *testing.T) {
 	payload := map[string]any{
 		"project": "演示", "function": "msg", "instance": "msg:g1",
 		"description": "往群里发消息", "prompt": "用 msg 的 run 回",
+		"ingestEvents": true,
 		"events": []map[string]string{
-			{"id": "e1", "actor": "用户", "text": "新事件内容"},
+			{"id": "e1", "kind": "user", "actor": "用户", "text": "新事件内容"},
 		},
 	}
 	b, _ := json.Marshal(payload)

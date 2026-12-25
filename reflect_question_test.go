@@ -6,7 +6,7 @@ import (
 )
 
 func TestBraEvalParsesReflect(t *testing.T) {
-	res, err := ParseBraEval(`{"changes":{},"reason":0,"reflect":true,"why":"对方没回"}`)
+	res, err := ParseBraEval(`{"mainEmotion":"","mainBand":0,"reason":0,"reflect":true,"why":"对方没回"}`)
 	if err != nil {
 		t.Fatalf("只有 reflect=true 也算有效结果：%v", err)
 	}
@@ -14,7 +14,7 @@ func TestBraEvalParsesReflect(t *testing.T) {
 		t.Fatal("reflect 应为 true")
 	}
 
-	res, err = ParseBraEval(`{"changes":{"anger":1}}`)
+	res, err = ParseBraEval(`{"mainEmotion":"anger","mainBand":1,"reason":0}`)
 	if err != nil {
 		t.Fatalf("常规结果不该报错：%v", err)
 	}

@@ -1146,6 +1146,11 @@ func (s *Store) importArchiveV2(path string, opts ArchiveImportOptions, progress
 	a.Style = meta.Style
 	a.CustomStyle = meta.CustomStyle
 	a.Voice = meta.Voice
+	// 托盘图标与自定义 PNG 随 agent.json + entity/config 进存档；旧包没有该字段
+	// 时保持空值，启动时仍回退到默认小蓝鱼。未知值也在读取时安全回退。
+	if choice, err := normalizeTrayIconChoice(meta.TrayIcon); err == nil {
+		a.TrayIcon = choice
+	}
 	a.Created = meta.Created
 	a.IsNew = true
 	report.Name = a.Name

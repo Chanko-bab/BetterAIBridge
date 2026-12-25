@@ -443,7 +443,9 @@ func (s *InfoStore) ruleLocked(module, function string) ContextRule {
 	// belongs to the one aggregated information hub. Module windows therefore
 	// enter the unified context by default (a configured rule still wins).
 	if module != "" && module != LocalModuleName {
-		return ContextRule{Include: true, Max: 20}
+		// 模组窗口默认留够一轮多人对话的历史；实际行数仍受用户单窗口设置与
+		// overflow 规则约束。房间自己的 max_history 与这里不是同一个上限。
+		return ContextRule{Include: true, Max: 60}
 	}
 	return ContextRule{}
 }

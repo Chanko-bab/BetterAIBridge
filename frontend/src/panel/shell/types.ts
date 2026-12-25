@@ -114,6 +114,9 @@ export type ModuleView = {
     id: string;
     name: string;
     version: string;
+    protocol?: number;
+    agentPrompt?: string;
+    sources?: { key: string; name: string; description?: string; agentPrompt?: string }[];
     description?: string;
     kind?: string;
     entry?: string;
@@ -142,9 +145,10 @@ export type ModuleView = {
     pid?: number;
     // author / registration / page / views 是 P0 起支持的新字段。
     author?: { name?: string; avatar?: string };
+    authorAvatarData?: string;
     registration?: "auto" | "approval";
     page?: { slot: string; key?: string; hidden?: boolean }[];
-    views?: { key: string; title: string; kind?: string }[];
+    views?: { key: string; title: string; kind?: string; height?: "compact" | "tall" | "fill" | string }[];
     // functions 是 PBAB 声明的功能表（新协议）；旧包没有就是“只有概览”。
     functions?: ModuleFunctionDecl[];
     // 最近一条信息统筹事件的时间（RFC3339），菜单栏状态点用。
@@ -199,6 +203,11 @@ export type ModuleFunctionRow = {
     kind: string;
     local: string;
     name: string;
+    origin?: "fixed" | "source" | "runtime" | string;
+    source?: string;
+    description?: string;
+    agentPrompt?: string;
+    decision?: string;
     status: "pending" | "active" | "rejected" | "removed" | string;
     registeredAt?: string;
     updatedAt?: string;
@@ -213,7 +222,21 @@ export type ModuleFunctionRow = {
     objects?: { id: string; display?: string; kind?: string; role?: string; hostRef?: string; attrs?: Record<string, unknown>; manages?: string[] }[];
 };
 
-export type ModuleFunctionsView = { enabled: boolean; instances: ModuleFunctionRow[] | null };
+export type ModuleIdentitiesView = {
+    id: string;
+    nickname: string;
+    hostRef: string;
+    hostName?: string;
+    hostKind?: string;
+    hostDisplay?: string;
+    avatar?: string;
+};
+
+export type ModuleFunctionsView = {
+    enabled: boolean;
+    instances: ModuleFunctionRow[] | null;
+    identities?: ModuleIdentitiesView[] | null;
+};
 
 /** P2「测试调用」的一步结果（health/detail/run）。 */
 export type ModuleCallResult = {
@@ -367,6 +390,8 @@ export type ModuleCheckView = {
     id?: string;
     name?: string;
     version?: string;
+    installed?: boolean;
+    installedVersion?: string;
     mode?: string;
     class?: string;
     ok: boolean;

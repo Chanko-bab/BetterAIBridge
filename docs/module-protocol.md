@@ -1,5 +1,7 @@
 # PBAB 协议（模组对外契约）
 
+> 新模组开发采用“桥模型”（protocol 2）：见 `docs/module-bridge.md` 与 `pbab-python/README.md`。以下长文保留为现有运行时能力的详细参考。
+
 PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key 仍是 `mods`/`modules`。
 这份文档只写**BAB与 PBAB 之间的契约**；页面怎么排版是实现细节。
 
@@ -67,7 +69,7 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 | 主动动作（P7 B2） | 已实现：回复链之外的 `run` 统一走 `Store.runAction`，按「模组\|实例\|动作」每分钟 60 次限流（`actionRates`，与 RPC 额度分开）；两条触发路径——回复正文里的 `<<act:名 {参数}>>`（思考中显式动作，剥掉后执行）与 `RunProactiveAction`（计划任务/面板）；指标 `actionCalls/actionFails` 按原因拆，失败只回一句话给调用方，不写 hub 正文。P3 起：模组页「动作」卡手动触发，`entity/config/action_schedule.json` 计划任务定时触发（30 秒一轮，失败也推进 lastRun） |
 | 设置反馈（W3） | 已实现：`settings.schema.json` 字段校验（必填/类型/数字），错误按字段返回 `FieldErrors`（不写盘、报错不丢输入）；面板字段级红框 + `data-testid="settings-field-<key>"`；运行中且 `hotReload=false` 时显示 `ms-restart` 重启条，`RestartModule` 先停后启并通知管家 |
 | 模组页与栏（W4） | 已实现：清单 `page` 声明栏与顺序（默认八栏、`hidden` 只占位不上页），`views` 支持 `html`（`ModuleViewHTML`，512KB/路径防越界）与 `iframe`（用运行端口）；安装即校验；运行时 `page.json` 加/减栏（≤20、`slot-N` 复用）；前端 `page_layout.ts` 纯函数 + 单栏挂载隔离 |
-| 关系网与记事本（R1–R3） | 已实现：每智能体 `entity/relation/objects.json` 与 `entity/notes/diary-YYYY-MM-DD.jsonl`；聊天回合仅注入当前对象一层（≤300 字）；`[关系网：对象]` 走BAB内置工具（`FuncTool`，一次回灌）；面板「记忆」页只读展示；观察器后台攒批（4 条/10 分钟、每小时 ≤6 次小模型）回写关系卡与日记，失败整批丢弃并记 `relationDegraded`；**模组一律不可读写**（网关无 `/v1/relation`、`/v1/notes`） |
+| 关系网与记事本（R1–R3） | 已实现：每智能体 `entity/relation/objects.json` 与 `entity/notes/diary-YYYY-MM-DD.jsonl`；当前关系网=对象级简要摘要（见 §4.16），页面与功能对象提示词同源；`[关系网：对象]` 走BAB内置工具（`FuncTool`，一次回灌）；面板只读；观察器是**智能体脑模型的关系摘要/日记分支**，后台攒批（4 条/10 分钟、每小时 ≤6 次）回写对象级 `relation/feel/events`（用户关系不写）与日记，模型解析 `small_model→主 model`、共用唯一用户 Key；失败整批丢弃并记 `relationDegraded`；**模组一律不可读写**（网关无 `/v1/relation`、`/v1/notes`） |
 | 会话类功能（P7 B3） | 已实现（BAB侧聚合）：网关 accepted 的事件按 instance 记进 `convBook`，`ConversationList` 列表（按最近活动、标题取首条）、`ConversationOpen` 回最近 N 条并往模组审计补 `read` 行、`ConversationReply` 交回内核 `Chat`（照常写 hub/权限/指标）。内核没有独立会话存储，所以「会话」= 模组实例聚合视图，回复不绕过内核。模组页「会话」卡：列表 → 点开看最近 20 条 → 内联回复；回复成功后一来一回立刻写回会话视图；视图落盘 `modules/<id>/conversations.json`（P2，重启读回），主聊天拉历史往 `debug.log` 记 `audit chat-read` |
 | 事件投递按类（P4-1） | 已实现：`module_dispatch.go` 按框架类算收件人——bound→绑定使用者；common→`member`（缺省唯一成员）；coexist→成员∩在场（风扇出，全空则「房间没有在场成员」）；unbound→403「非绑定类不写 hub，回执走 RPC 返回」。本机收件人走内核，离线成员只写 `agents/<slug>/entity/modules/inbox.jsonl` 引用；事件正文落 `modules/<id>/data/events.jsonl` 一份；回执带 `class/recipients/delivered/queued` |
 | 事件去重（P4-1） | 已实现：请求带 `eventId` 时按 `module\|eventId` 10 分钟内只投一次，重试回 `{duplicate:true}`；缺省自增 id。内核失败按 502、成员非法/缺 member 按 400，并分别记 `rejectByReason` |
@@ -227,6 +229,8 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 ### 4.13 关系网与记事本（R1–R3）
 
+> 2026-12-26 纠偏（见 4.16 与本轮方案）：关系网只记录非用户的功能对象；用户不是关系网对象，普通对话/模块回复不再从关系卡拉 `user:owner`；本地用户关系观察器不再写用户关系卡（日记保留）。本节中“本地用户关系常驻/user:owner 对象层”的旧描述不再生效，`facts` 不再作为事件或功能对象提示词内容。
+
 - **红线**：两者都是智能体的本机记忆，**模组一律不得读写**；模组只能发事件，由 BAB 的观察器吸收。网关不注册 `/v1/relation`、`/v1/notes`。
 - **关系卡**：`agents/<slug>/entity/relation/objects.json`，每智能体一份。字段 `id/display/kind/origin[]/relation/feel/facts[]/lastSeenAt/updatedAt/locked/revision`；`id` 稳定（`agent:`/`user:`/`third:`/`group:`），facts 按 `(k,source)` 去重、≤12 条，`locked` 卡只追加 facts、`relation` 不被覆盖。
 - **日记**：`agents/<slug>/entity/notes/diary-YYYY-MM-DD.jsonl`，一条 `{id,at,title?,text,importance,refs,objects,source,model}`；只收 `importance>=3`、单条 ≤200 字、每天 ≤20 条；**不注入任何提示词**，只给人看；用户只读（可标星/删单条）。
@@ -234,7 +238,7 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 - **导出**：随智能体存档走（`entity/` 整目录），模组卸载不带走。
 - **内置工具**：`vocab.FuncTool`（「工具」）只作提示、不写记忆；模型在回复里写 `[关系网：<对象>]` 时，`relation_tool.go` 提取查询，命中把结果作为一条 user 消息回灌**一次**（不递归），未命中回「似乎没有这个对象的印象。」；事件 `intent=hint`、`event=function:工具`。
 - **面板**：`记忆` 页（`memory.ts`）只读展示关系网列表与记事本按天；数据来自 `AppService.RelationCards/DiaryDays/DiaryEntries`，没有任何模组入口。
-- **观察器（R3）**：回合结束把「对方的话 + 我的回复」攒进 `relation_observer.go`；满 4 条或首条起 10 分钟落一次小模型（每小时 ≤6 次），只输出 `{"cards":[...],"diary":{...}}`，坏 JSON 整批丢弃、原因记 `relationDegraded`；回写对象卡 `facts/relation/feel` 与日记 `importance>=3`，日记 `source=observer`。观察器永远不阻塞回复（后台 goroutine + 30s 超时）。
+- **观察器（R3，智能体脑模型分支）**：回合结束把「对方的话 + 我的回复」攒进 `relation_observer.go`；满 4 条或首条起 10 分钟调用一次（每小时 ≤6 次），发生在**智能体脑模型**下（`small_model` 优先，空则主 `model`，共用用户唯一 Key/Base URL；不是独立第五种模型/Key）；模组对象分支只输出 `cards[relation/feel/events]`，对象级覆盖更新（本地用户关系不写卡，日记保留）；坏 JSON 整批丢弃、原因记 `relationDegraded`。观察器永远不阻塞回复（后台 goroutine + 30s 超时）。
 
 ## 5. 测试
 
@@ -252,7 +256,7 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 
 `relation_store_test.go`（R1）：关系卡 upsert 去重与 facts 上限、`locked` 只追加；日记 importance 门槛与每日上限、按天读取。
 `relation_view_test.go`（R2a）：只注入当前对象、≤300 字、无卡整层丢弃；`relation_tool_test.go`（R2b）:`[关系网：对象]` 提取/命中/未命中回灌一次且事件为 hint；`relation_gateway_test.go`: 模组网关 `/v1/relation`、`/v1/notes` 均不可达（红线）。
-`relation_observer_test.go`（R3）：4 条攒批触发一次小模型并写卡+日记、坏 JSON 整批丢弃且记 `relationDegraded`、每小时 6 次限流、10 分钟老化触发。
+`relation_observer_test.go`（R3）：4 条攒批触发一次、坏 JSON 整批丢弃且记 `relationDegraded`、每小时 6 次限流、10 分钟老化；`TestRelationObserverBrainModelResolutionWithSingleKey` 验证关系摘要分支 `small_model→主 model`、唯一用户 Key、无模型不调用。
 
 `module_hardening_extra_test.go`：`ratio` 除零、`rateWindow` 跨分钟换桶与 `countAt` 归零、审计尾部 ok/REJECT/失败分类（含 200 行截断与缺日志空视图）。
 
@@ -300,4 +304,26 @@ PBAB 是“模组”的正式叫法（program for BAB），目录与代码 key �
 - **模组页上下文**：`ModuleInfoContextSettings(id)` / `SetModuleInfoContext(id,function,include,max)`；行 = 当前模组已注册功能窗口，与日志页内置功能同一 `InfoStore` include/max 规则（键 `模组名|窗口名`）、同一保存/灰化逻辑。日志页 `InfoContextSettings` 仍只列内置功能。功能栏的「进入上下文」权限仍是写入闸门。
 - **门模组**：不再靠 `unbound` 混装，`ModuleView.isGate` 由 gates 声明判定；`gateUse` 表示当前门声明的 adopters 里包含当前智能体（所有门类型统一，不再有全员默认；仅已启用）；中菜单 `fillModuleMenu` 与模组页访问纳入 `gateUse`；`ModuleView.gateViews` 供模组页第一栏展示门详情。门模组有自己的模组页，设置只在模组页；PBAB 只装卸与换选使用者/卸载，不放启停与门设置。
 - **启用 = 开启并运行**：模组页只有一个开关「启用/停用」；点启用会调用 `SetModuleEnabled(true)` 再 `StartModule` 拉起进程；点停用会停进程并 `SetModuleEnabled(false)`。PBAB 不放启用/启动按钮；绑定/选中/换选只决定使用者，不再要求额外启用；后端 `StartModule` 仍要求模组已启用。
-- **四个框架示例**：`Project For BAB/{绑定模组,共用模组,共处模组,门模组}/` 各一个完整 `.pbab`（源码在 `_run-data/framework-src/<id>/`）；内含 `framework.py` 本地接口 helper、`server.py`、`module.json`、`settings.schema.json`、`views/`；注释即说明。`framework_packages_test.go` 真实安装→绑定/选中/采用→启用→启动→health/调用→后补功能/对象或门调用→卸载释放；`framework_protocol_test.go` 覆盖动态对象、身份、模组上下文、gateUse、启用/启动分离。
+- **四个框架示例（protocol 2，2.0.0）**：`Project For BAB/{绑定模组,共用模组,共处模组,门模组}/` 各一个完整 `.pbab`；新源码在 `Project For BAB/开发者框架源码-v2/`，每包自带 `pbab_sdk`、`server.py`、`module.json`、`settings.schema.json`、`views/overview.html`、开发者 README。演示主线改为固定功能 + `sources` 待批准示例 + `host_context → sync_identities → sync_source`；不再用旧 `framework.py`、运行时补注册/对象增删、成员回合投递或旧 `binding` page 栏。旧包原样保存在 `Project For BAB/旧框架备份-20261225/`，旧源码 `_run-data/framework-src/` 不动。`framework_packages_test.go` 真实安装→绑定/选中/采用→启用→health→固定功能与身份/来源同步→批准来源→类专属 run 或三门调用→卸载释放；`framework_protocol_test.go` 继续覆盖动态对象、身份、模组上下文、gateUse、启用/启动分离。
+
+### 4.15 共处多智能体聊天（0.7.0，MiniChat 1.0.0）
+
+- **内核登记**：`runAgent` 在 `kernel.Start` 后写 `<数据根>/running/kernels/<slug>.json`（`slug/url/pid/started`），退出只删自己 PID 的记录。`liveKernelURL` 先看 PID，再用 `/health` 200 确认；残留记录不会算在线。
+- **名单**：`GET /v1/modules/roster?instance=<id>`（头 `X-Bab-Token` + `X-Bab-Module`，需该实例「进入上下文」权限）返回本模组 `members` 中选择中的成员：`slug/name/status/online/running`。`status` 为 `online / busy / away / offline`；只有进程在跑、内核可达且状态 `online` 的成员 `online=true`。不返回内核地址。
+- **按成员回应**：`POST /v1/modules/agent-reply`（同鉴权/实例权限）body 含 `agent` 与模块回复字段（`window/events[]` 等）。宿主校验后把 `source/project/function/instance/member` 覆写成宿主登记值，并把请求转给该成员自己的内核 `POST /v1/modules/reply`。忙碌/离开/未运行返回 409，未选中 403；内核错误原状态透传，内核连不上 502。该代理只接受 `mode=module` 的会话，不绕过各成员自己的模型、人格和 hub 记录。该路径已改为先入站信息统筹再回复；MiniChat 主路径改用 `room-round`。
+- **模组页端口**：`ListModules` 现在把运行记录里「实际端口」写入 `ModuleView.port`（以前运行中仍是 0，除非清单写了固定端口），否则动态端口的 `kind=iframe` 视图打不开。
+- **MiniChat（原共处聊天）PBAB**：`Project For BAB/共处模组/MiniChat.pbab`（源码、测试与打包脚本在同级 `MiniChat-源码/`；旧 0.0.1 `共处聊天` 已归档到 `旧版-共处聊天-20261225/`，不再作为升级目标）。ID `minichat`、`protocol 2`、`framework.type=shared-coexist`；`chat` 是安装即存在的固定功能 `chat:fixed`，不再运行时注册 `chat:main`。模组页第一栏 `view-chat`（iframe，`height: fill`）即聊天窗口。自有 Python 服务把历史持久化到稳定状态根 `BAB_MODULE_DATA/room/room.json`；后台 `host_context → sync_identities` 绑定 MiniChat 里的成员/用户名字；用户新消息交宿主 `room-round` 调度（见 4.16）。模块解析 @名字/直接叫名字/“你们都·你俩·大家”等提及：被点名者回应，点名多人时每人各回一次；未点名时最先到点的一位发言。设置 `room_name`（默认 MiniChat）、`snow_enabled`（画面落雪开关）、`max_history`，热读取；圣诞只做画面，不加停止/重试/清空等操作。`views/chat.html` 为本地 CSS/canvas/SVG 圣诞画面 + 朴素聊天文案，`author.png` 为自绘雪景球图标。
+- **验证**：`kernel_registry_test.go`、`module_roster_test.go`（名单四态、选中限制、上下文权限、字段覆盖、忙/离线/未选中拒绝）；`minichat_package_test.go` 真实安装/启动交付 `.pbab`，用两个假内核走完 protocol 2 固定功能、身份同步、信息统筹入站、iframe 端口、名单、用户 POST、先到点者回应、宿主概览与稳定数据根；PBAB 源码 `tests/test_minichat.py` 11 项（room-round 提交、多人回调、旧结果忽略、自然点名/群体称呼、设置与 HTTP 边界等）。
+
+### 4.16 信息统筹唯一上下文与通用房间回复等待（2026-12-25）
+
+- **唯一上下文**：协议 2 的模组房间对话（用户、其他成员、自己的旧回复）都进目标智能体自己的 Hub → InfoStore；`moduleReplySystemForBridge` 与 legacy `moduleReplySystem` 不再把 `events` 正文拼进 system，`events` 只做触发、引用 id（入站后映射成 Hub id）与补录元数据。功能概览/`agentPrompt` 仍是功能规则与说明，不是对话副本。模组窗口默认信息统筹 `Max` 从 20 提到 60；用户自定义规则与 `max_history` 不被覆盖。
+- **入站**：kernel 新增 `POST /v1/modules/ingest`：按 `(模组,实例,房间消息id)` 持久去重并发 Hub 行；用户 → `ActorUser`，其他成员 → 成员显示名，本成员旧回复跳过（`recordAgentOutbound` 已写）；Hub 事件 id 映射返回给调用方。`/v1/modules/agent-reply` 由宿主标 `ingestEvents:true` 先入站再回复；`room-round` 调度前对每个候选先入站。
+- **通用对象来源登记（用户除外）**：只有模组/功能对象进关系网；`moduleObjectRelationID` 对 `user:*` 不可用；用户观察器不写 user 卡，关系工具/普通对话/PromptPreview/界面均不读写用户对象。每个位置片只记录来源：`Module/Instance/Function`（实际窗口名，InfoStore function 槽，如 `[minichat][MiniChat]`）、`ObjectID/ObjectDisplay`（该位置上的本地对象 ID/昵称）、`FirstSeenAt/LastSeenAt`。**不记录聊天消息、没有 RelationEvent 事件流水、不从 Hub 回填聊天原文。** `kind=member+slug` → `agent:<slug>`/third；显式 `object` 走功能声明 `objects`/hostRef/objectDisplay；自己跳过。
+- **旧数据位置校对**：`reconcileRelationFromHub(slug)` 只用 Hub 历史校对旧关系片的实际窗口名和最早“结识于”日期（按其他成员显示名匹配、不含自己/用户），**不把聊天原文/逐条消息写进关系网**；关系页/回复注入前/新消息入站前触发，幂等，无变化不写盘。
+- **关系网内容 = 功能对象提示词（简要摘要）**：唯一生成器 `relationObjectContent(card)` 输出一个对象一份简要摘要：`对象：…`、`结识于 YYYY-MM-DD，来自 [模组][功能]`、其他位置 `与 [模组n][功能n] 下的「对象n」是同一个`、`与关系是：`、`对其的感觉是：`（一个最新感觉≤20字）、`有关的事件有：`（1–2件主要的事，合计≤100字，覆盖更新）。不按位置重复摘要、不出现聊天记录/facts/旧“印象/知道的/最近一次”。`AppService.RelationCards` 下发同一 `content`，页面原样渲染；模块回复（room-round、agent-reply、/modules/event 聚合）把同一 content 作为 `objectRelation` 注入，不再用旧 `moduleObjectRelationLayer` 格式、不再有 `revision≥2` 门槛。
+- **五段提示词**：模块回复 system 顺序为 系统 → 人格 → `relationBlock(agent)`（创建时用户关系）→ 模组概览/规则 → 功能对象 content；之后才是信息统筹房间记录与回复窗口清单。模块回复补上独立 `relationBlock`；不再注入 `residentUserRelationLayer(user:owner)`；用户关系只来自创建时人格/关系字段。旧 `window_*` 工具指向当前模块窗口时与 `reply` 同路返回 `room-round`。
+- **关系网视图**：每个对象一块，只渲染后端 content（对象名、主来源结识日期/位置、其他位置“下的对象n”、关系、感觉、事件摘要）；无类型徽章、位置计数、位置胶囊、逐位置小卡；对象块竖向间距按设置页标准 `--gap-rail: 24px`，`#rel2-body` 直接为 `.rel2-page` 容器。
+- **通用房间回复 `POST /v1/modules/room-round`**：模块发 `instance/messageId/text/window/at/mentions[]/history[]`；宿主校验后：取消旧轮 → 入站到每个在线成员 → 普通消息（mentions 空）仍为随机 6–8 秒、先到点者唯一发言；有 `mentions` 时只让被点名的在线成员回应（1 秒起答），点到多位时每位各回一次、互不取消；被点名的成员不在线返回 `mention_offline`，不改由别人代答；沉默/失败不堵其他人。结果通过模块 `run` 回调（`action=room_round_result`）传回 `roundId/messageId/outcome/final/replies[]/reply/errors/silent`；普通单回复仍带 `reply`，多人回复用 `replies`。
+- **兼容**：`/v1/modules/agent-reply` 保留并先入站；旧 `/v1/modules/event` 聚合保留原单内核自动回复窗口，不提供跨成员抢占；需要先到点者独占的多成员房间走 `room-round`。`/v1/modules/respond` 原本就经内核写 Hub，不收口改动。开发者框架只用 `host_context/sync_identities/sources`，没有额外上下文入口。
+- **验证**：`module_inbound_test.go`（唯一上下文、去重）；`module_inbound_relation_test.go`（通用对象来源登记、ObjectID/ObjectDisplay、实际窗口名、用户不登记）；`relation_content_test.go`（一份简要摘要、下的对象n、20/100字与1–2条上限、覆盖更新、无聊天原文/facts）；`relation_hub_backfill_test.go`（只对齐窗口名/最早结识日期，不写聊天原文）；`relation_slice_test.go`（模块回复五段层级、同源对象内容、用户不注入）；`relation_view_test.go`/`relation_tool_test.go`（用户退出、非用户查询保留）；`module_room_reply_test.go`（点名/多人/离线/同源摘要提示）；`module_relation_observer_test.go`（小模型只输出关系/感觉/事件摘要并覆盖）；`agent_window_tools_test.go` 旧 window_* 回流；`minichat_package_test.go` 与 `tests/test_minichat.py` 11 项。

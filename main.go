@@ -24,9 +24,6 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
-//go:embed assets/tray.png
-var trayIcon []byte
-
 func main() {
 	var (
 		dataRoot = flag.String("data", "", "data root (default: %LOCALAPPDATA%\\BetterAIBridgeNext)")
@@ -604,6 +601,11 @@ func runAgent(st *Store, slug string) error {
 	st.SetKernelURL(kernel.URL())
 	// P4：同时记下内核属于谁，投递时据此判断"本机收件人"。
 	st.SetKernelAgent(slug)
+	// 共处房间要找到其他在线成员自己的内核；退出时只清自己的记录。
+	if err := st.RegisterKernel(slug, kernel.URL()); err != nil {
+		debugLog(st, "kernel registry: %v", err)
+	}
+	defer st.UnregisterKernel(slug)
 	kernel.StartMemory()
 	kernel.StartInfoExpiry()
 	// 历史大块后台慢慢拆：每次启动最多 200 块，拆过的不再拆。
@@ -1074,7 +1076,7 @@ func runAgent(st *Store, slug string) error {
 	}
 
 	tray := app.SystemTray.New()
-	tray.SetIcon(trayIcon)
+	tray.SetIcon(loadAgentTrayIcon(agentDir, agent.TrayIcon))
 
 	// 托盘是窗口的「总开关」：左键显示、右键菜单、状态两态（离线由退出写入；
 	// 强制在线/离线时以当前生效状态显示，托盘手动切换不会覆盖强制选择）。

@@ -1365,7 +1365,8 @@ export class BodyRuntime {
         const dynamic = active && isDynamicForm(active.form) ? active.form : null;
         const style = dynamic?.motion;
         const explicitForm = !!active && !isDynamicForm(active.form) && this.behavior !== null;
-        // 自动头线幅度只看行为 p，对所有自动来源（动态形/姿态/表情/换神）同源生效。
+        // 自动头线幅度看行为 p 再按档位封顶（拟真 .50 / 动漫 .60 / 主播 .80），
+        // 对所有自动来源（动态形/姿态/表情/换神）同源生效。
         // 前景动作形不套自动 p（不随情绪高于 7500 放宽），但套固定动作头线上限：
         // 7500 对应 p=0.40（HeadLine.x ±12° / y ±8°），只在 HeadLine 上生效；其他线规则不变。
         // 参数直调走 direct 层，不经过这里，因此仍可使用 100% 物理量程。
@@ -1380,7 +1381,7 @@ export class BodyRuntime {
             ? null
             : actionHeadCap
                 ? actionHeadCapBudget()
-                : computeHeadBudget(this.behavior, this.visualEmotionValue());
+                : computeHeadBudget(this.behavior, this.profile, this.visualEmotionValue());
         this.headBudget = budget;
         this.runtime.setDynamicsMotionGain(style?.chainGain ?? 1);
         this.runtime.setDynamicsMotionHeadGain(budget?.factor ?? 1);
@@ -1456,7 +1457,7 @@ export class BodyRuntime {
         const frame: SpiritTransitionFrame = computeSpiritTransitionFrame({
             elapsedMs: trans.elapsedMs,
             totalMs: trans.totalMs,
-            pNow: headAmplitudeFactor(this.visualEmotionValue()),
+            pNow: headAmplitudeFactor(this.visualEmotionValue(), this.profile),
             start: trans.start,
             headStatic: trans.headStatic,
             eyeStatic: trans.eyeStatic,
@@ -1604,7 +1605,7 @@ export class BodyRuntime {
         this.lowReturnPending = false;
         const start = this.captureTransitionSnapshot();
         const startNorms = this.displayedNorms();
-        const pTrigger = headAmplitudeFactor(this.emotionValueOf(emotion.id));
+        const pTrigger = headAmplitudeFactor(this.emotionValueOf(emotion.id), this.profile);
         // 头线分级目标按设计固定为 p_trigger×H_static；过渡中的运动目标再随实时 p(t) 变化。
         const headTargetAtTrigger = {
             x: staticGaze.head.x * pTrigger,

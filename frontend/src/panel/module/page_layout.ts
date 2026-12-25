@@ -1,14 +1,19 @@
 // #控制面板 · #模组页
-// 模组页的「栏」布局：纯函数，输入清单 + 运行时加栏，输出可直接落 DOM 的片段。
-// 与 Go 侧 resolvedPageSlots/validateModulePage 保持同一套顺序与过滤规则。
+// 模组页的「栏」布局：宿主固定信息栏永远第一；作者声明的 page 是精确清单；
+// 没声明时使用轻量默认（固定功能与配置为核心，其余收进按需展开区）。
 import {esc} from "../shell/core";
 import type {ModuleSlotView, ModuleView} from "../shell/types";
 
 export const defaultPageSlots = [
-    "binding", "functions", "context", "config", "log", "conversations", "actions", "audit", "rpc",
+    "functions", "config", "context", "log", "conversations", "actions", "audit",
 ];
 
-const legacyHidden = new Set(["identity"]);
+// 默认紧凑模式下收进「更多 / 开发」的栏；作者显式声明 page 时不受此表影响。
+export const compactAdvancedSlots = new Set([
+    "context", "log", "conversations", "actions", "audit",
+]);
+
+const legacyHidden = new Set(["identity", "binding"]);
 
 const viewKeyOf = (slot: {slot: string; key?: string}): string => {
     if (slot.slot === "view") return (slot.key || "").trim();
@@ -16,24 +21,19 @@ const viewKeyOf = (slot: {slot: string; key?: string}): string => {
     return "";
 };
 
-// 声明顺序去重 + 默认补后 + 去掉 identity/view 的原始写法（view 统一成 view-<key>）。
-// hidden 的栏只占位、不上页，也不让默认顺序补回来。
+// 声明 page = 精确 allowlist（顺序即显示顺序，不再补默认栏）；未声明 = 紧凑默认。
+// hidden 仍兼容：显式 hidden 的项不渲染，也不补回。
 export const resolvedPageSlots = (m: ModuleView): string[] => {
+    if (!Array.isArray(m.page) || m.page.length === 0) return [...defaultPageSlots];
     const out: string[] = [];
     const seen = new Set<string>();
-    for (const p of m.page || []) {
+    for (const p of m.page) {
         if (!p || !p.slot) continue;
         const key = viewKeyOf(p);
         const slot = key ? `view-${key}` : p.slot.trim();
-        if (!slot || legacyHidden.has(slot)) continue;
-        if (seen.has(slot)) continue;
+        if (!slot || legacyHidden.has(slot) || seen.has(slot)) continue;
         seen.add(slot);
         if (p.hidden) continue;
-        out.push(slot);
-    }
-    for (const slot of defaultPageSlots) {
-        if (seen.has(slot)) continue;
-        seen.add(slot);
         out.push(slot);
     }
     return out;
@@ -55,7 +55,7 @@ const clsText = (m: ModuleView): string => {
     }
 };
 
-const modeText = (m: ModuleView): string => {
+export const modeText = (m: ModuleView): string => {
     if (m.isGate) return "门模组（按选中的使用者路由）";
     switch ((m.class || "").toLowerCase()) {
         case "bound": return "绑定使用者";
@@ -69,19 +69,26 @@ const modeText = (m: ModuleView): string => {
     return mode === "exclusive" ? "独占绑定" : mode;
 };
 
-// 「绑定」栏 = 信息卡：一个模组是谁、怎么绑的、装在哪、跑没跑。
-export const identityHtml = (m: ModuleView): string => {
+// 宿主固定的第一栏：作者不能隐藏、替换或移到后面。这里只放可信事实，
+// 不把作者提供的任意 HTML 拼进来。
+export const fixedInfoHtml = (m: ModuleView): string => {
+    const authorName = m.author?.name || "未知作者";
+    const avatar = m.authorAvatarData
+        ? `<img class="mod-info-avatar" src="${esc(m.authorAvatarData)}" alt="">`
+        : `<span class="mod-info-avatar mod-info-avatar-fallback">${esc(authorName.slice(0, 1))}</span>`;
     const rows: Array<[string, string]> = [
-        ["作者", m.author?.name || "未知"],
+        ["模组 ID", m.id],
         ["版本", `v${m.version || "?"}`],
-        ["类", clsText(m)],
-    ["绑定方式", modeText(m)],
-        ["注册策略", m.registration === "auto" ? "自动生效" : "等用户批准"],
+        ["适用 BAB", `${m.app || m.appRequired || "未声明"}${m.appOk === false ? "（不匹配）" : ""}`],
+        ["类型", clsText(m)],
+        ["绑定方式", modeText(m)],
+        ["注册策略", m.registration === "auto" ? "自动生效" : "新功能等你批准"],
         ["安装目录", m.dir || ""],
     ];
-    if (m.appRequired) rows.push(["要求BAB版本", `${m.appRequired}${m.appOk ? "" : "（不匹配）"}`]);
-    if (m.port) rows.push(["端口", String(m.port)]);
-    if (m.running && m.pid) rows.push(["进程", `PID ${m.pid}`]);
+    if (m.running) {
+        const runtime = [m.pid ? `PID ${m.pid}` : "", m.port ? `端口 ${m.port}` : ""].filter(Boolean).join(" · ");
+        if (runtime) rows.push(["运行中", runtime]);
+    }
     for (const g of m.gateViews || []) {
         const kind = g.kind === "multi" ? "多实现（当前单占有人）" : "单人独占";
         const slot = g.slot === "placeholder" ? "占位门" : "系统门";
@@ -90,31 +97,59 @@ export const identityHtml = (m: ModuleView): string => {
         rows.push([`门 ${g.name}`, `${kind} · ${slot} · 占用：${owner} · 使用者：${adopted}`]);
     }
     return `
-        <div class="card mod-section" data-testid="slot-binding">
-            <h3 class="card-title">信息</h3>
-            ${m.description ? `<p class="mod-desc">${esc(m.description)}</p>` : ""}
+        <div class="card mod-section mod-fixed-info" data-testid="module-fixed-info">
+            <div class="mod-info-head">
+                ${avatar}
+                <div>
+                    <h3 class="card-title">${esc(m.name || m.id)}</h3>
+                    <div class="mod-info-author">作者：${esc(authorName)}</div>
+                    ${m.description ? `<p class="mod-desc">${esc(m.description)}</p>` : ""}
+                </div>
+            </div>
             <dl class="mod-info">
                 ${rows.map(([k, v]) => `<div class="mod-info-row"><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}
             </dl>
         </div>`;
 };
 
+// 旧导出保留给调用方；实际仍是宿主固定第一栏。
+export const identityHtml = fixedInfoHtml;
+
 const viewSection = (m: ModuleView, key: string, viewHtml: Record<string, string>): string => {
     const view = (m.views || []).find((v) => v.key === key);
     if (!view) {
         return `<div class="card mod-section" data-testid="slot-view-${esc(key)}"><h3 class="card-title">${esc(key)}</h3><p class="card-desc">清单里没有这个视图。</p></div>`;
     }
+    const validHeights = new Set(["compact", "tall", "fill"]);
+    const height = validHeights.has(view.height || "") ? view.height : "compact";
+    const heightClass = `view-height-${height}`;
+    const title = view.title || key;
+    const head = `<div class="view-head"><h3 class="card-title">${esc(title)}</h3>
+        <button type="button" class="btn ghost view-refresh" data-view-refresh="${esc(key)}">刷新</button></div>`;
     const kind = (view.kind || "html").toLowerCase();
     if (kind === "iframe") {
         if (!m.port) {
             return `<div class="card mod-section" data-testid="slot-view-${esc(key)}"><h3 class="card-title">${esc(view.title || key)}</h3><p class="card-desc">PBAB 还没跑起来，网页视图暂时没有端口。</p></div>`;
         }
-        return `<div class="card mod-section" data-testid="slot-view-${esc(key)}"><h3 class="card-title">${esc(view.title || key)}</h3>
-            <iframe class="view-frame" src="http://127.0.0.1:${m.port}/" title="${esc(view.title || key)}" loading="lazy"></iframe></div>`;
+        const src = `http://127.0.0.1:${m.port}/?view=${encodeURIComponent(key)}`;
+        // 不用 loading="lazy"，也不在这里直接写 src：WebView2 在 panel 异步换 DOM
+        // 时同帧创建的 loopback iframe 可能停在灰色占位。views.ts 等可视后连续两帧再赋值。
+        return `<div class="card mod-section mod-view" data-testid="slot-view-${esc(key)}" data-view-key="${esc(key)}" data-view-kind="iframe">
+            ${head}
+            <div class="view-bed ${heightClass}">
+                <iframe class="view-frame" data-src="${esc(src)}" sandbox="allow-scripts allow-same-origin allow-forms" referrerpolicy="no-referrer" title="${esc(title)}"></iframe>
+                <div class="view-status" data-view-status="${esc(key)}"><span data-view-status-text>正在加载视图…</span><button type="button" class="btn ghost" data-view-retry="${esc(key)}" hidden>重试</button></div>
+            </div>
+        </div>`;
     }
+    // html = 静态片段：放入无脚本权限的 sandboxed srcdoc iframe，CSS/ID 与宿主隔离。
     const body = viewHtml[key] || "";
-    return `<div class="card mod-section" data-testid="slot-view-${esc(key)}"><h3 class="card-title">${esc(view.title || key)}</h3>
-        <div class="view-html" data-view-key="${esc(key)}">${body}</div></div>`;
+    return `<div class="card mod-section mod-view" data-testid="slot-view-${esc(key)}" data-view-key="${esc(key)}" data-view-kind="html">
+        ${head}
+        <div class="view-bed ${heightClass}">
+            <iframe class="view-frame view-frame-html" sandbox="" referrerpolicy="no-referrer" title="${esc(title)}" srcdoc="${esc(body)}"></iframe>
+        </div>
+    </div>`;
 };
 
 const placeholderSection = (title: string, id: string): string => `
@@ -125,11 +160,11 @@ const placeholderSection = (title: string, id: string): string => `
     </div>`;
 
 export interface ModulePageHtml {
+    // 固定第一栏（始终非空，作者不能隐藏）。
     identity: string;
     sections: PageSection[];
 }
 
-// 按 resolved 顺序拼栏；binding 栏承载信息卡，声明了 binding 时 identity 置空避免重复。
 export const buildModulePageHtml = (
     m: ModuleView,
     runtime: ModuleSlotView[],
@@ -139,12 +174,7 @@ export const buildModulePageHtml = (
     for (const r of runtime || []) if (r?.id) runtimeMap.set(r.id, r.title || "新栏");
     const slots = resolvedPageSlots(m);
     const sections: PageSection[] = [];
-    let identity = "";
     for (const slot of slots) {
-        if (slot === "binding") {
-            sections.push({id: "binding", html: identityHtml(m)});
-            continue;
-        }
         if (slot === "functions" || slot === "context" || slot === "config" || slot === "log"
             || slot === "conversations" || slot === "actions" || slot === "audit") {
             if ((slot === "functions" || slot === "context") && m.isGate) continue; // 门模组不注册功能/对象，也没有功能上下文
@@ -166,7 +196,5 @@ export const buildModulePageHtml = (
         if (!r?.id || slots.includes(r.id)) continue;
         sections.push({id: r.id, html: placeholderSection(r.title || "新栏", r.id)});
     }
-    // 极老清单既没声明也没默认时，信息卡不能丢。
-    if (!slots.includes("binding")) identity = identityHtml(m);
-    return {identity, sections};
+    return {identity: fixedInfoHtml(m), sections};
 };

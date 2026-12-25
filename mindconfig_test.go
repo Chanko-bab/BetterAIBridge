@@ -66,19 +66,19 @@ func TestMindConfigLegacyShadowMigratesToWriting(t *testing.T) {
 	}
 }
 
-// ApplyBands 必须真的改状态，并且遵守「系数封顶 + 合计 80 点」。
-func TestApplyBandsWritesStateWithCaps(t *testing.T) {
+// ApplyMainBands 必须真的改状态，并且只由主情绪派生。
+func TestApplyMainBandsWritesStateWithCaps(t *testing.T) {
 	dir := t.TempDir()
 	e := newTestEmotionAt(t, dir)
 	before, _ := e.state.Values["anger"]
 	reasonBefore := e.state.Reason
-	effects, reasonAfter := e.ApplyBands(map[string]int{"anger": 3}, -2)
+	effects, reasonAfter := e.ApplyMainBands("anger", 3, -2)
 	immediate, _ := e.state.Values["anger"]
 	if immediate != before {
 		t.Fatalf("ApplyBands 不应立刻跳值: %v -> %v", before, immediate)
 	}
-	if len(effects) != 1 || effects[0].Key != "anger" {
-		t.Fatalf("effects 不对: %+v", effects)
+	if len(effects) < 1 || effects[0].Key != "anger" || effects[0].Kind != "main" {
+		t.Fatalf("首个 effect 必须是主情绪: %+v", effects)
 	}
 	if effects[0].After <= effects[0].Before {
 		t.Fatalf("effects 目标应上升: %+v", effects[0])
@@ -98,21 +98,29 @@ func TestApplyBandsWritesStateWithCaps(t *testing.T) {
 	}
 }
 
-// 一轮全 12 情绪都给 5 档时，合计不能超过 80 显示点。
-func TestApplyBandsRespectsRoundCap(t *testing.T) {
+// 5 档投影也必须守住值域与主情绪压制关系。
+func TestApplyMainBandsStaysInRangeAndUnderPrimary(t *testing.T) {
 	dir := t.TempDir()
 	e := newTestEmotionAt(t, dir)
-	changes := map[string]int{}
+	e.mu.Lock()
 	for _, k := range emotionKeys {
-		changes[k] = 5
+		e.state.Values[k] = 9000
 	}
-	effects, _ := e.ApplyBands(changes, 0)
-	total := 0.0
+	e.mu.Unlock()
+	effects, _ := e.ApplyMainBands("joy", 5, 0)
+	e.clock = func() time.Time { return time.Now().Add(2 * time.Second) }
+	_ = e.StateView()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	mainAfter := e.state.Values["joy"]
 	for _, ef := range effects {
-		total += ef.After - ef.Before
-	}
-	if total > braEvalMaxRoundPoints+0.5 {
-		t.Fatalf("合计 %v 超过上限 %v", total, braEvalMaxRoundPoints)
+		got := e.state.Values[ef.Key]
+		if got < 0 || got > emotionUnitMax {
+			t.Fatalf("%s out of range: %v", ef.Key, got)
+		}
+		if ef.Kind == "push" && got > mainAfter+0.01 {
+			t.Fatalf("pushed %s=%v exceeded main=%v", ef.Key, got, mainAfter)
+		}
 	}
 }
 

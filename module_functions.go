@@ -39,6 +39,15 @@ type FunctionInstance struct {
 	Kind  string `json:"kind"`
 	Local string `json:"local"`
 	Name  string `json:"name"`
+	// Origin：fixed（清单固定功能）、source（动态来源）、runtime（旧式运行时注册）。
+	Origin string `json:"origin,omitempty"`
+	Source string `json:"source,omitempty"`
+	// Description/AgentPrompt 允许具体来源条目覆盖来源模板。
+	Description string `json:"description,omitempty"`
+	AgentPrompt string `json:"agentPrompt,omitempty"`
+	// Decision 记住用户对动态功能的审批决定：active / rejected。
+	// 来源条目移出后以 removed 保留历史，再出现时沿用决定。
+	Decision string `json:"decision,omitempty"`
 	// Objects 是注册在这个功能实例下的对象；初始可来自清单/注册，之后可增删改。
 	Objects      []ModuleObject `json:"objects,omitempty"`
 	Status       string         `json:"status"`
@@ -87,16 +96,17 @@ func (s *Store) instancePermissions(moduleID, instanceID string) FunctionPermiss
 }
 
 type ModuleFunctionsView struct {
-	Enabled   bool                 `json:"enabled"`
-	Instances []ModuleFunctionView `json:"instances"`
+	Enabled    bool                 `json:"enabled"`
+	Instances  []ModuleFunctionView `json:"instances"`
+	Identities []ModuleIdentityView `json:"identities,omitempty"`
 }
 
 func (s *Store) functionsPath(id string) string {
-	return filepath.Join(s.ModuleDir(id), "functions.json")
+	return filepath.Join(s.moduleStateBase(id), "functions.json")
 }
 
 func (s *Store) runtimeFunctionsPath(id string) string {
-	return filepath.Join(s.ModuleDir(id), "functions_runtime.json")
+	return filepath.Join(s.moduleStateBase(id), "functions_runtime.json")
 }
 
 func (s *Store) loadRuntimeFunctions(id string) []ModuleFunction {
@@ -139,7 +149,7 @@ func (s *Store) saveFunctionInstances(id string, list []FunctionInstance) error 
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.functionsPath(id), append(b, '\n'), 0o644)
+	return writeFileAtomic(s.functionsPath(id), append(b, '\n'), 0o644)
 }
 
 func (s *Store) declaredKind(m ModuleManifest, kind string) (ModuleFunction, bool) {
@@ -450,6 +460,7 @@ func (s *Store) ApproveFunction(id, instanceID string, approve bool, reason stri
 			it.Reason = ""
 			it.RejectCount = 0
 			it.RetryAfter = ""
+			it.Decision = "active"
 		} else {
 			it.Status = FunctionRejected
 			it.RejectCount++
@@ -458,6 +469,7 @@ func (s *Store) ApproveFunction(id, instanceID string, approve bool, reason stri
 			if it.Reason == "" {
 				it.Reason = "用户拒绝"
 			}
+			it.Decision = "rejected"
 		}
 		it.UpdatedAt = now
 		return s.saveFunctionInstances(id, list)
@@ -494,6 +506,7 @@ func (s *Store) ResetFunctionRejection(id, instanceID string) error {
 		it.Status = FunctionPending
 		it.RejectCount = 0
 		it.RetryAfter = ""
+		it.Decision = ""
 		it.Reason = "用户重置了拒绝记录"
 		it.UpdatedAt = now
 		return s.saveFunctionInstances(id, list)
@@ -548,7 +561,7 @@ func (s *Store) ModuleFunctionsViewFor(id, agent string) (ModuleFunctionsView, e
 	b := s.loadBindings()[id]
 	out := ModuleFunctionsView{Enabled: b.Enabled, Instances: make([]ModuleFunctionView, 0, len(list))}
 	for _, it := range list {
-		declared, _ := s.declaredKind(m, it.Kind)
+		declared := s.functionDeclForInstance(m, it)
 		perm := FunctionPermission{}
 		if b.Permissions != nil {
 			if p, ok := b.Permissions[it.ID]; ok {
@@ -557,6 +570,7 @@ func (s *Store) ModuleFunctionsViewFor(id, agent string) (ModuleFunctionsView, e
 		}
 		out.Instances = append(out.Instances, ModuleFunctionView{FunctionInstance: it, Permissions: perm, Declared: declared})
 	}
+	out.Identities = s.moduleIdentitiesView(id)
 	return out, nil
 }
 
@@ -674,6 +688,11 @@ func (s *AppService) ModuleFunctions(id string) (ModuleFunctionsView, error) {
 // 校验绑定/选中/门使用者、占用门；它本身不拉进程，模组页启用后由前端再调 StartModule。
 // 停用会先停进程并释放门占用（由调用方/存储层负责）；「绑定/选中」不等于启用。
 func (s *AppService) SetModuleEnabled(id string, on bool) error {
+	unlock, lockErr := s.store.lockLifecycle()
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
 	if err := s.store.SetModuleEnabled(id, on, s.slug); err != nil {
 		return err
 	}

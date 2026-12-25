@@ -41,6 +41,11 @@ type CreateDraft struct {
 	// CustomProfile 是向导里保姆生成好的情绪底子（JSON 字符串）。为空表示
 	// 不是自定义性格，或者这轮没生成。
 	CustomProfile string `json:"customProfile,omitempty"`
+	// TrayIcon 是创建末页选中的托盘图标：preset:<id> 或 custom。为空继续用
+	// 默认小蓝鱼（旧调用方无需补字段）。TrayIconData 只在 custom 时携带已经
+	// 压缩成 64×64 的 PNG data URL，创建提交后立即写成每智能体配置文件。
+	TrayIcon     string `json:"trayIcon,omitempty"`
+	TrayIconData string `json:"trayIconData,omitempty"`
 }
 
 func nannyConfig(req CreateDraft) (KernelConfig, error) {
@@ -502,6 +507,17 @@ func (s *AppService) CreateAgentFromDraft(req CreateDraft, persona string) (Agen
 			personality = strings.TrimSpace(req.CustomStyle)
 		}
 	}
+	trayChoice, err := normalizeTrayIconChoice(req.TrayIcon)
+	if err != nil {
+		return AgentView{}, err
+	}
+	var trayIconPNG []byte
+	if trayChoice == trayIconCustom {
+		trayIconPNG, err = normalizeTrayIconDataURL(req.TrayIconData)
+		if err != nil {
+			return AgentView{}, fmt.Errorf("托盘图标无效：%w", err)
+		}
+	}
 	a := Agent{
 		Name:          strings.TrimSpace(req.Name),
 		Gender:        strings.TrimSpace(req.Gender),
@@ -521,8 +537,9 @@ func (s *AppService) CreateAgentFromDraft(req CreateDraft, persona string) (Agen
 		Style:         strings.TrimSpace(req.Style),
 		CustomStyle:   strings.TrimSpace(req.CustomStyle),
 		Voice:         strings.TrimSpace(req.Voice),
+		TrayIcon:      trayChoice,
 	}
-	created, err := s.store.CreateWithProfile(a, persona, req.APIKey, req.BaseURL, req.Model)
+	created, err := s.store.createWithProfile(a, persona, req.APIKey, req.BaseURL, req.Model, trayIconPNG)
 	if err != nil {
 		return AgentView{}, err
 	}

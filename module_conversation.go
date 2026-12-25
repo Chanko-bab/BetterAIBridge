@@ -69,7 +69,7 @@ type conversationFile struct {
 }
 
 func conversationFilePath(root, moduleID string) string {
-	return filepath.Join(root, "modules", moduleID, "conversations.json")
+	return filepath.Join(modulePersistentDir(root, moduleID), "conversations.json")
 }
 
 // noteConversation 记一次「这个实例有动静」；只保留最近 conversationKeep 条。
@@ -167,19 +167,21 @@ func (s *Store) loadConversationsLocked(moduleID string) {
 	}
 }
 
-// loadAllConversationsLocked 扫 modules/*/conversations.json，把各模组会话读回来。
+// loadAllConversationsLocked 扫程序目录与 protocol 2 状态目录，把各模组会话读回来。
 func (s *Store) loadAllConversationsLocked() {
 	b := &s.convBook
 	if b.root == "" {
 		return
 	}
-	dir, err := os.ReadDir(filepath.Join(b.root, "modules"))
-	if err != nil {
-		return
-	}
-	for _, d := range dir {
-		if d.IsDir() {
-			s.loadConversationsLocked(d.Name())
+	for _, base := range []string{"modules", "module_state"} {
+		dir, err := os.ReadDir(filepath.Join(b.root, base))
+		if err != nil {
+			continue
+		}
+		for _, d := range dir {
+			if d.IsDir() {
+				s.loadConversationsLocked(d.Name())
+			}
 		}
 	}
 }

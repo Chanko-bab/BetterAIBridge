@@ -454,7 +454,7 @@ func (k *Kernel) runAgentToolCallsForTurn(turn agentTurnContext, calls []chatFun
 			out.ReplyCalls++
 		default:
 			if strings.HasPrefix(strings.TrimSpace(call.Name), "window_") {
-				if err := k.runWindowTool(call, now); err != nil {
+				if err := k.runWindowTool(turn, &out, call, now); err != nil {
 					if firstErr == nil {
 						firstErr = err
 					}

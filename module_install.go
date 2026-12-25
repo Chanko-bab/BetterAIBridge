@@ -40,6 +40,9 @@ type ModuleCheck struct {
 	Deps []ModuleDepStatus `json:"deps,omitempty"`
 	// GateConflicts 是「本包声明的门已被谁占着」；安装不拦（v1 语义），启用才拦。
 	GateConflicts []GateConflict `json:"gateConflicts,omitempty"`
+	// Installed/InstalledVersion 让安装面板把同 id 的包显示为“升级”。
+	Installed        bool   `json:"installed,omitempty"`
+	InstalledVersion string `json:"installedVersion,omitempty"`
 }
 
 // ModuleUninstallResult records what was removed and where the backup went.
@@ -104,6 +107,12 @@ func checkModuleDir(dir string) ModuleCheck {
 		check.Warnings = append(check.Warnings, "没有 entry，只能安装、不能启动")
 	default:
 		target := filepath.Join(dir, filepath.FromSlash(entry))
+		baseAbs, absErr := filepath.Abs(dir)
+		targetAbs, targetErr := filepath.Abs(target)
+		if absErr != nil || targetErr != nil || !strings.HasPrefix(targetAbs, baseAbs+string(os.PathSeparator)) {
+			check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "entry", Message: "入口路径越出模组目录：" + entry})
+			break
+		}
 		st, statErr := os.Stat(target)
 		if statErr != nil || st.IsDir() {
 			check.Issues = append(check.Issues, BridgeIssue{Module: m.ID, Field: "entry", Message: "找不到入口 " + entry})
@@ -194,6 +203,10 @@ func (s *Store) CheckModuleSource(source string) (ModuleCheck, error) {
 	moduleDir := filepath.Dir(manifestPath)
 	check := checkModuleDir(moduleDir)
 	if m, err := readManifest(moduleDir); err == nil {
+		if old, oldErr := s.getModule(m.ID); oldErr == nil {
+			check.Installed = true
+			check.InstalledVersion = old.Version
+		}
 		if len(m.Deps) > 0 {
 			if deps, err := parseDeps(m.Deps); err == nil {
 				check.Deps = s.depStatuses(deps)
@@ -257,9 +270,13 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-// UninstallModule stops the module, backs up its config, removes the directory
-// and clears its binding/running records. It is safe to call for a module that
-// is not running.
+// uninstallSaveBindings 可被测试替换，用来验证最后的绑定保存失败时能完整回滚。
+var uninstallSaveBindings = (*Store).saveBindings
+
+// UninstallModule stops the module, backs up its config/data, moves the program
+// out of modules/ and clears the binding. Program removal is finalized only
+// after the binding save succeeds; a failed save restores program, state and
+// the original bindings file.
 func (s *Store) UninstallModule(id string) (ModuleUninstallResult, error) {
 	id = strings.TrimSpace(id)
 	if id == "" || strings.ContainsAny(id, `/\`) || strings.HasPrefix(id, ".") {
@@ -269,13 +286,12 @@ func (s *Store) UninstallModule(id string) (ModuleUninstallResult, error) {
 	if err != nil {
 		return ModuleUninstallResult{}, err
 	}
+	_, wasRunning := s.moduleRunningPID(id)
+	bindingsRaw, bindingsReadErr := os.ReadFile(s.bindingsPath())
+	bindingsExisted := bindingsReadErr == nil
+	externalState := s.moduleUsesStateDir(id)
 	if err := s.StopModule(id); err != nil {
 		return ModuleUninstallResult{}, fmt.Errorf("停止模组: %w", err)
-	}
-	// 门模组卸载：释放占门，并清掉它的使用者名单（下个占有人从“未选使用者”开始）。
-	for _, name := range gateClaimsOf(m) {
-		s.ReleaseGate(name, id)
-		s.clearGateAdopters(name)
 	}
 	bindings := s.loadBindings()
 	bound := bindings[id]
@@ -291,8 +307,16 @@ func (s *Store) UninstallModule(id string) (ModuleUninstallResult, error) {
 	if backup == "" && dataDir != "" {
 		backup = filepath.Dir(dataDir)
 	}
-	if err := os.RemoveAll(s.ModuleDir(id)); err != nil {
-		return ModuleUninstallResult{}, fmt.Errorf("删除模组目录: %w", err)
+	if backup == "" {
+		backup = filepath.Join(s.Root, "module_backups", id+"-"+time.Now().Format("20060102-150405"))
+		if err := os.MkdirAll(backup, 0o755); err != nil {
+			return ModuleUninstallResult{}, err
+		}
+	}
+	pkgBackup := filepath.Join(backup, "package")
+	if err := os.Rename(s.ModuleDir(id), pkgBackup); err != nil {
+		s.restorePreservedData(id, dataDir, externalState)
+		return ModuleUninstallResult{}, fmt.Errorf("移出模组程序: %w", err)
 	}
 	_ = os.Remove(s.moduleRunningPath(id))
 	if class == ClassSharedCoexist && len(bound.Members) > 0 {
@@ -300,15 +324,84 @@ func (s *Store) UninstallModule(id string) (ModuleUninstallResult, error) {
 		_ = s.writeRemovalMark(backup, id, class, bound.Members)
 	}
 	delete(bindings, id)
-	if err := s.saveBindings(bindings); err != nil {
-		return ModuleUninstallResult{}, fmt.Errorf("清理绑定: %w", err)
+	rollback := func(cause error) (ModuleUninstallResult, error) {
+		_ = os.RemoveAll(s.ModuleDir(id))
+		if _, statErr := os.Stat(pkgBackup); statErr == nil {
+			if err := os.Rename(pkgBackup, s.ModuleDir(id)); err != nil {
+				_ = copyTree(pkgBackup, s.ModuleDir(id))
+			}
+		}
+		s.restorePreservedData(id, dataDir, externalState)
+		if bindingsExisted {
+			_ = writeFileAtomic(s.bindingsPath(), bindingsRaw, 0o644)
+		} else {
+			_ = os.Remove(s.bindingsPath())
+		}
+		_ = os.Remove(filepath.Join(backup, "removed.json"))
+		if bound.Enabled {
+			_ = s.occupyGateClaims(m)
+			if wasRunning {
+				_, _ = s.StartModule(id, upgradeStartSlug(m, bound))
+			}
+		}
+		return ModuleUninstallResult{}, cause
 	}
+	if err := uninstallSaveBindings(s, bindings); err != nil {
+		return rollback(fmt.Errorf("清理绑定: %w", err))
+	}
+	// 提交成功后才清掉门使用者与备份里的程序文件；配置/业务数据/状态继续留在 backup。
+	for _, name := range gateClaimsOf(m) {
+		s.ReleaseGate(name, id)
+		s.clearGateAdopters(name)
+	}
+	_ = os.RemoveAll(pkgBackup)
 	return ModuleUninstallResult{ID: id, Name: m.Name, Backup: backup, Files: files, Class: string(class), DataDir: dataDir}, nil
+}
+
+// restorePreservedData 把 preserveModuleData 移走的目录放回原位（卸载回滚）。
+func (s *Store) restorePreservedData(id, dataDir string, externalState bool) {
+	if strings.TrimSpace(dataDir) == "" {
+		return
+	}
+	if _, err := os.Stat(dataDir); err != nil {
+		return
+	}
+	var target string
+	if externalState {
+		target = s.ModuleStateDir(id)
+	} else {
+		target = filepath.Join(s.ModuleDir(id), "data")
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return
+	}
+	if err := os.Rename(dataDir, target); err != nil {
+		_ = copyTree(dataDir, target)
+	}
 }
 
 // preserveModuleData 把模组的 data/ 移到备份目录，卸载不丢运行数据。
 // 返回保留后的目录（空表示这个模组没有 data/）。
 func (s *Store) preserveModuleData(id, backup string) (string, error) {
+	// 协议 2：整份 module_state 是用户状态（配置、功能、身份、日志、data），
+	// 卸载时一起归档，程序目录直接删除也不会丢。
+	if s.moduleUsesStateDir(id) {
+		src := s.ModuleStateDir(id)
+		if backup == "" {
+			backup = filepath.Join(s.Root, "module_backups", id+"-"+time.Now().Format("20060102-150405"))
+		}
+		if err := os.MkdirAll(backup, 0o755); err != nil {
+			return "", err
+		}
+		dst := filepath.Join(backup, "state")
+		if err := os.Rename(src, dst); err != nil {
+			if err := copyTree(src, dst); err != nil {
+				return "", err
+			}
+			_ = os.RemoveAll(src)
+		}
+		return dst, nil
+	}
 	src := filepath.Join(s.ModuleDir(id), "data")
 	if info, err := os.Stat(src); err != nil || !info.IsDir() {
 		return "", nil

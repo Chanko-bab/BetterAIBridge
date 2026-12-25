@@ -1,7 +1,7 @@
 // #启动 · #分发
 import {AppService} from "../bindings/betteraibridge";
 
-import type {AgentView, NannyFact, PackRow, RuntimeInfo} from "./panel/shell/types";
+import type {AgentView, PackRow, RuntimeInfo} from "./panel/shell/types";
 import {esc, errText, toast} from "./panel/shell/core";
 import {bindWindowButtons, titlebarMarkup} from "./panel/shell/chrome";
 import {mountAgentPanel} from "./panel/shell/router";
@@ -13,6 +13,7 @@ import {renderDetail} from "./selector/home/detail";
 import {archiveSize} from "./selector/archive/archive";
 import {renderSystemSettings} from "./selector/home/system-settings";
 import {renderLive2DMirrorWindow} from "./live2d/mirror/mirror-window";
+import {renderNannyWindow} from "./nanny/window";
 
 const app = document.getElementById("app")!;
 
@@ -28,7 +29,7 @@ async function boot() {
     } else if (mode === "downloads") {
         await renderDownloads();
     } else if (mode === "nanny") {
-        await renderNanny();
+        await renderNannyWindow();
     } else if (mode === "system-settings") {
         await renderSystemSettings();
     } else if (mode === "live2d-mirror") {
@@ -36,40 +37,6 @@ async function boot() {
     } else {
         renderSelector();
     }
-}
-
-// 保姆本体的小窗。这一步只做「开得出来 + 看得到 BAB事实」，
-// 还没有模型回合；聊天里整行 /wake up bab_nanny 才会打开它。
-async function renderNanny() {
-    app.innerHTML = `
-        <div class="dlg-shell nanny-shell">
-            ${titlebarMarkup("保姆")}
-            <div class="dlg-body">
-                <p class="nanny-note">现在只能看BAB 的事实；接上模型后，这里才聊得起来。</p>
-                <div class="nanny-facts" id="nanny-facts"><p class="muted">读取中…</p></div>
-                <p class="muted dlg-foot">保姆不改任何东西：不改代码、不改文件、不改智能体的资料。</p>
-            </div>
-        </div>
-    `;
-    bindWindowButtons();
-    const box = document.getElementById("nanny-facts")!;
-    const paint = async () => {
-        try {
-            const facts = await AppService.NannyFacts() as unknown as NannyFact[];
-            box.innerHTML = (facts || []).map((f) => `
-                <div class="nanny-item level-${esc(f.level)}">
-                    <span class="nanny-dot"></span>
-                    <div class="nanny-text">
-                        <strong>${esc(f.title)}</strong>
-                        ${f.note ? `<span>${esc(f.note)}</span>` : ""}
-                    </div>
-                </div>`).join("");
-        } catch (err) {
-            box.innerHTML = `<p class="muted">${esc(errText(err))}</p>`;
-        }
-    };
-    void paint();
-    window.setInterval(() => void paint(), 5000);
 }
 
 // 下载器是一个独立小窗：只显示「要下的东西」和进度；下载本身由需要包的

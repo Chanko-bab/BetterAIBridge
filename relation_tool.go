@@ -89,6 +89,9 @@ func (s *Store) QueryRelation(slug, q string) (string, bool) {
 	}
 	out := make([]string, 0, 5)
 	for _, card := range cards {
+		if relationUserObject(card) {
+			continue
+		}
 		ensureRelationSlices(&card)
 		hayParts := []string{card.ID, card.Display, card.Kind, card.Relation, card.Feel}
 		for _, fact := range card.Facts {
@@ -328,6 +331,13 @@ func (s *Store) QueryAllFunctions(slug string) (string, bool) {
 // 同名对象各占一行、不合并；第二步用 QueryRelation 取某对象各位置片的详情。
 func (s *Store) QueryObjects(slug string) (string, bool) {
 	cards, err := s.RelationCards(slug)
+	visible := make([]RelationCard, 0, len(cards))
+	for _, c := range cards {
+		if !relationUserObject(c) {
+			visible = append(visible, c)
+		}
+	}
+	cards = visible
 	if err != nil || len(cards) == 0 {
 		return "还没有记录任何对象。", true
 	}
@@ -373,6 +383,9 @@ func (s *Store) RelationTargetMatches(slug, target string) []RelationCard {
 	}
 	out := make([]RelationCard, 0, 2)
 	for _, c := range cards {
+		if relationUserObject(c) {
+			continue
+		}
 		if strings.EqualFold(strings.TrimSpace(c.Display), target) || strings.EqualFold(strings.TrimSpace(c.ID), target) {
 			out = append(out, c)
 		}
@@ -443,6 +456,9 @@ func (s *Store) RelationTargetIdentity(slug, target string) (canonical string, p
 	}
 	matches := make([]RelationCard, 0, 2)
 	for _, c := range cards {
+		if relationUserObject(c) {
+			continue
+		}
 		if strings.EqualFold(strings.TrimSpace(c.Display), target) || strings.EqualFold(strings.TrimSpace(c.ID), target) {
 			matches = append(matches, c)
 		}

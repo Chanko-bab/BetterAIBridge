@@ -19,6 +19,7 @@ export { IdleLayer } from "./forms/idle-layer";
 export { findDefaultDynamicForm, formKind, formLayer, isDynamicForm } from "./forms/form-plan";
 export {
     HEAD_FACTOR_CEILING,
+    HEAD_FACTOR_CEILINGS,
     HEAD_FACTOR_FLOOR,
     HEAD_PHYSICAL_LIMIT,
     computeHeadBudget,

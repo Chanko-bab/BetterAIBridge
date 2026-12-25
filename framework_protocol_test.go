@@ -81,7 +81,7 @@ func TestModuleContextSettingsSameLogicAsLogs(t *testing.T) {
 	}
 	svc := &AppService{store: k.store, kernel: k, slug: k.slug}
 	rows, err := svc.ModuleInfoContextSettings("ctx-demo")
-	if err != nil || len(rows) != 1 || rows[0].Function != "主窗口" || rows[0].DisplayName != "主窗口" || !rows[0].Include || rows[0].Max != 20 {
+	if err != nil || len(rows) != 1 || rows[0].Function != "主窗口" || rows[0].DisplayName != "主窗口" || !rows[0].Include || rows[0].Max != 60 {
 		t.Fatalf("initial module context rows = %+v err=%v", rows, err)
 	}
 	if err := svc.SetModuleInfoContext("ctx-demo", rows[0].Function, false, 2); err != nil {

@@ -140,7 +140,7 @@ const rpcLogMaxBytes = 2 << 20
 
 // rpcLog 把一次调用记到 <模块>/logs/module_rpc.log；日志失败不影响调用。
 func (s *Store) rpcLog(id, line string) {
-	dir := filepath.Join(s.ModuleDir(id), "logs")
+	dir := s.moduleLogDir(id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}

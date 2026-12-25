@@ -119,8 +119,8 @@ export const mountModuleSettings = async (
         return;
     }
     if (!view.hasSchema) {
-        root.innerHTML = `<div class="card mod-section"><h3 class="card-title">配置</h3>
-            <p class="mod-note">${esc(view.note || "这个模组没有声明设置。")}</p></div>`;
+        // 默认轻量：没声明配置就不留一张写着“没有设置”的空卡。
+        root.innerHTML = "";
         return;
     }
     const render = (v: SettingsView): void => {

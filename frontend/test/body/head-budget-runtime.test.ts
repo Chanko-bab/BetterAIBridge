@@ -40,11 +40,11 @@ function step(body: BodyRuntime, rt: CoordRuntime, ms: number, frame = 16): void
 }
 
 describe("BodyRuntime 头线物理幅度", () => {
-    it("情绪主值 5000/5600/7000/7500/8500/10000 对应 0/.024/.30/.40/.60/.80", () => {
+    it("动漫档：情绪主值 5000/5600/7000/7500/8500/10000 对应 0/.024/.30/.40/.60/.60", () => {
         const { body } = newBody();
         const cases: Array<[number, number]> = [
             [5000, 0], [5600, 0.024], [7000, 0.30],
-            [7500, 0.40], [8500, 0.60], [10000, 0.80],
+            [7500, 0.40], [8500, 0.60], [10000, 0.60],
         ];
         for (const [value, factor] of cases) {
             body.setEmotions(joyValues(value));
@@ -57,6 +57,52 @@ describe("BodyRuntime 头线物理幅度", () => {
             expect(budget!.degrees.x).toBeCloseTo(30 * factor, 6);
             expect(budget!.degrees.y).toBeCloseTo(20 * factor, 6);
         }
+    });
+
+    it("情绪神自动头线按档位封顶：拟真 .50（±15°/±10°）、动漫 .60（±18°/±12°）、主播 .80（±24°/±16°）", () => {
+        const expected = {
+            realistic: { factor: 0.50, x: 15, y: 10 },
+            anime: { factor: 0.60, x: 18, y: 12 },
+            streamer: { factor: 0.80, x: 24, y: 16 },
+        } as const;
+        for (const profile of ["realistic", "anime", "streamer"] as const) {
+            const { body, rt } = newBody({ profile, dynamicForms: false });
+            body.setEmotions(joyValues(10000));
+            body.setEmotionSpirit("joy");
+            body.tick(16);
+            rt.tick(0.016);
+            const budget = headBudget(body)!;
+            expect(budget.factor, profile).toBeCloseTo(expected[profile].factor, 6);
+            expect(budget.degrees.x, profile).toBeCloseTo(expected[profile].x, 6);
+            expect(budget.degrees.y, profile).toBeCloseTo(expected[profile].y, 6);
+            expect(rt.debugDynamics()?.motionHeadGain, profile).toBeCloseTo(expected[profile].factor, 6);
+            expect(rt.debugDynamics()?.headBand?.x, profile).toMatchObject({
+                min: -expected[profile].factor, max: expected[profile].factor,
+            });
+        }
+    });
+
+    it("换神过渡的分级 pTrigger 与实时 pNow 同样按档位封顶（拟真高情绪不越过 .50）", () => {
+        const { body, rt } = newBody({ profile: "realistic", dynamicForms: false, initialSpirit: "neutral" });
+        body.setEmotions(joyValues(10000));
+        body.setSpirit("neutral", { priority: 2 });
+        expect(body.requestEmotionSpirit("joy", { priority: 2 })).toBe(true);
+        expect(body.debugState().transition).toMatchObject({ targetEmotionId: "joy", pTrigger: 0.50 });
+        let maxTargetX = 0;
+        let maxTargetY = 0;
+        for (let i = 0; i < 160; i += 1) {
+            body.tick(16);
+            rt.tick(0.016);
+            // desired 是动态层本帧要追的归一化目标（p=.5 即 ±.5），不含弹簧的瞬时过冲。
+            const desired = rt.debugDynamics()?.desired ?? {};
+            maxTargetX = Math.max(maxTargetX, Math.abs(desired["HeadLine.x"] ?? 0));
+            maxTargetY = Math.max(maxTargetY, Math.abs(desired["HeadLine.y"] ?? 0));
+        }
+        expect(maxTargetX).toBeLessThanOrEqual(0.50 + 1e-5);
+        expect(maxTargetY).toBeLessThanOrEqual(0.50 + 1e-5);
+        expect(body.debugState().transition).toBeNull();
+        expect(headBudget(body)?.factor).toBeCloseTo(0.50, 6);
+        expect(rt.debugDynamics()?.motionHeadGain).toBeCloseTo(0.50, 6);
     });
 
     it("无 behavior 时预算为 null", () => {
@@ -111,12 +157,12 @@ describe("BodyRuntime 头线物理幅度", () => {
         expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.15);
     });
 
-    it("高情绪（joy 10000，自动 p=.80）时动作头线也会在入场后收进 0.40；动作结束恢复自动预算", () => {
+    it("高情绪（joy 10000，动漫档自动 p=.60）时动作头线也会在入场后收进 0.40；动作结束恢复自动预算", () => {
         const { body, rt } = newBody({ dynamicForms: false });
         body.setEmotions(joyValues(10000));
         body.setEmotionSpirit("joy");
         step(body, rt, 120);
-        expect(headBudget(body)?.factor).toBeCloseTo(0.80, 6);
+        expect(headBudget(body)?.factor).toBeCloseTo(0.60, 6);
         expect(body.enterLibraryAction("small_nod", { priority: 0, ignorePolicy: true })).toBe(true);
         const during: number[] = [];
         for (let i = 0; i < 160; i += 1) {
@@ -132,7 +178,7 @@ describe("BodyRuntime 头线物理幅度", () => {
         expect(Math.max(...during.slice(30))).toBeLessThanOrEqual(0.40 + 1e-5);
         body.tick(5000);
         expect(body.snapshot().libraryForm).toBeNull();
-        expect(headBudget(body)?.factor).toBeCloseTo(0.80, 6);
+        expect(headBudget(body)?.factor).toBeCloseTo(0.60, 6);
     });
 
     it("joy 7000 动态形 stay 连续采样均在 ±p 内且有实际头线运动", () => {

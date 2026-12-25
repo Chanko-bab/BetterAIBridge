@@ -12,9 +12,9 @@ func TestRelationLayerBuildsAndClamps(t *testing.T) {
 	st := &Store{Root: root}
 	slug := "agent-1"
 	card := RelationCard{
-		ID:       "user:owner",
+		ID:       "third:pbab:demo:friend",
 		Display:  "库容",
-		Kind:     "user",
+		Kind:     "third",
 		Relation: strings.Repeat("主", 40),
 		Feel:     "亲近",
 		Facts: []RelationFact{
@@ -26,7 +26,7 @@ func TestRelationLayerBuildsAndClamps(t *testing.T) {
 	if _, err := st.UpsertRelationCard(slug, card); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
-	layer := st.RelationLayer(slug, "user:owner", "库容")
+	layer := st.RelationLayer(slug, "third:pbab:demo:friend", "库容")
 	if layer == "" {
 		t.Fatal("layer empty")
 	}
@@ -44,6 +44,15 @@ func TestRelationLayerBuildsAndClamps(t *testing.T) {
 	}
 	if got := objectBlock("  "); got != "" {
 		t.Fatalf("empty objectBlock should drop layer: %q", got)
+	}
+	// 用户不是关系网对象：不再通过关系卡生成 user:owner 对象层。
+	if _, err := st.UpsertRelationCard(slug, RelationCard{
+		ID: "user:owner", Display: "库容", Kind: "user", Relation: "主人",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.RelationLayer(slug, "user:owner", "库容"); got != "" {
+		t.Fatalf("user object layer must be retired, got %q", got)
 	}
 }
 

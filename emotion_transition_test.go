@@ -35,9 +35,9 @@ func TestApplyBandsRampsLinearlyOver1500ms(t *testing.T) {
 	e.state.UpdatedAt = float64(base.Unix())
 	e.mu.Unlock()
 
-	effects, _ := e.ApplyBands(map[string]int{"joy": 2}, 0)
-	if len(effects) != 1 {
-		t.Fatalf("want 1 effect, got %d", len(effects))
+	effects, _ := e.ApplyMainBands("joy", 2, 0)
+	if len(effects) < 1 || effects[0].Key != "joy" || effects[0].Kind != "main" {
+		t.Fatalf("want primary joy effect, got %+v", effects)
 	}
 	if got := testValue(t, e, "joy"); math.Abs(got-5000) > 0.2 {
 		t.Fatalf("ApplyBands should not jump immediately, got %v", got)
@@ -73,10 +73,10 @@ func TestApplyBandsRestartsFromCurrentWhenOverlapping(t *testing.T) {
 	e.state.UpdatedAt = float64(base.Unix())
 	e.mu.Unlock()
 
-	_, _ = e.ApplyBands(map[string]int{"joy": 2}, 0)
+	_, _ = e.ApplyMainBands("joy", 2, 0)
 	e.clock = func() time.Time { return base.Add(600 * time.Millisecond) }
 	beforeSecond := testValue(t, e, "joy")
-	effects, _ := e.ApplyBands(map[string]int{"joy": 1}, 0)
+	effects, _ := e.ApplyMainBands("joy", 1, 0)
 	afterSecond := testValue(t, e, "joy")
 	if math.Abs(afterSecond-beforeSecond) > 0.2 {
 		t.Fatalf("overlapping ApplyBands jumped: %v -> %v", beforeSecond, afterSecond)
@@ -105,7 +105,7 @@ func TestDirectEmotionEventCancelsRamp(t *testing.T) {
 	e.state.UpdatedAt = float64(base.Unix())
 	e.mu.Unlock()
 
-	_, _ = e.ApplyBands(map[string]int{"joy": 2}, 0)
+	_, _ = e.ApplyMainBands("joy", 2, 0)
 	e.clock = func() time.Time { return base.Add(500 * time.Millisecond) }
 	before := testValue(t, e, "joy")
 	e.ApplyEvent("joy", 0.1, "直接事件", "test", 1)
@@ -121,7 +121,7 @@ func TestDirectEmotionEventCancelsRamp(t *testing.T) {
 }
 
 func TestBraEvalPromptCalibratesBandDistribution(t *testing.T) {
-	for _, want := range []string{"正数=升高，负数=降低", "1 轻微，2–3 常规，4–5 强烈", "下降项给 4–5 档", "由系统处理"} {
+	for _, want := range []string{"只表示本轮被激起、升高的主要情绪", "不填下降的情绪", "1 轻微，2–3 常规，4–5 强烈", "系统按关系图自动推动或压制"} {
 		if !strings.Contains(braEvalSystem, want) {
 			t.Fatalf("braEvalSystem missing calibration text %q", want)
 		}

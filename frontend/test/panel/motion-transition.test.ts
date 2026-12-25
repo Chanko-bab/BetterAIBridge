@@ -22,7 +22,7 @@ describe("统一页面/窗口淡入淡出：100ms 纯透明度", () => {
         expect(done).toBe(true);
     });
 
-    it("CSS：页面/窗口/模态统一用 --t-motion，去掉平移缩放与旧时长", () => {
+    it("CSS：页面/窗口/模态统一用 --t-motion；说明帷幕的专属下落动画单独声明", () => {
         const css = readPublic("style.css");
         const folderCss = readPublic("folder-v2.css");
         expect(css).toContain("--t-motion: 100ms;");
@@ -36,7 +36,8 @@ describe("统一页面/窗口淡入淡出：100ms 纯透明度", () => {
         expect(css).not.toContain("shellIn");
         expect(css).not.toContain("pageIn");
         expect(css).not.toContain("translateY(8px) scale(.99)");
-        expect(css).not.toContain("translateY(-103%)");
+        // 说明帷幕按用户要求从红线处下拉/收回，是唯一保留的专属位移动画。
+        expect((css.match(/translateY\(-103%\)/g) ?? [])).toHaveLength(1);
         expect(folderCss).toContain("animation: motionFadeIn var(--t-motion, 100ms) var(--ease, ease) both;");
         expect(folderCss).toContain(".fv2-overlay.is-leaving");
         expect(folderCss).toContain(".fv2-main.is-nav-leaving");

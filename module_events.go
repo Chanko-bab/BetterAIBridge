@@ -319,7 +319,7 @@ func (s *Store) handleModuleEvent(w http.ResponseWriter, r *http.Request) {
 				aggObject = o.ID
 			}
 		}
-		s.enqueueModuleEvent(moduleID, m.Name, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance, memberForBatch, replyTo, moduleWindowLabel(inst), aggObject)
+		s.enqueueModuleEventWithObject(moduleID, m.ID, inst.Kind, req.Instance, hubID, actor, strings.TrimSpace(req.Text), strings.TrimSpace(req.Intent), importance, memberForBatch, replyTo, moduleWindowLabel(inst), aggObject, strings.TrimSpace(req.Object), aggObject)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

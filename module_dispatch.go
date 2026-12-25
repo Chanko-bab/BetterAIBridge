@@ -80,6 +80,9 @@ func (s *Store) claimEventID(key string) bool {
 // appendModuleEventRecord 把事件正文落一份到模组自己的位置（共处 fan-out 只存引用时靠它回查）。
 func (s *Store) appendModuleEventRecord(m ModuleManifest, id string, req moduleEventRequest, actor string, recipients []string) {
 	dir := filepath.Join(s.ModuleDir(m.ID), "data")
+	if m.Protocol >= 2 {
+		dir = s.moduleDataDir(m, "")
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
@@ -179,7 +182,10 @@ func (s *Store) deliverModuleEvent(m ModuleManifest, inst FunctionInstance, b Mo
 	s.appendModuleEventRecord(m, id, req, actor, plan.Recipients)
 	objectID := strings.TrimSpace(req.Object)
 	objectDisplay, objectRole := "", ""
+	var resolvedObject ModuleObject
+	objectResolved := false
 	if o, ok := resolveModuleObject(inst, objectID); ok {
+		resolvedObject, objectResolved = o, true
 		objectID = o.ID
 		objectDisplay = o.Display
 		if objectDisplay == "" {
@@ -197,6 +203,12 @@ func (s *Store) deliverModuleEvent(m ModuleManifest, inst FunctionInstance, b Mo
 	queued := make([]string, 0, len(plan.Recipients))
 	local := strings.TrimSpace(s.KernelAgent())
 	for _, rcpt := range plan.Recipients {
+		// 对象在模组位置被遇到 → 宿主登记进该成员自己的关系网。失败只记日志，不阻断事件。
+		if objectResolved {
+			if err := s.observeModuleObjectAt(m, inst, rcpt, resolvedObject, window, ""); err != nil {
+				debugLog(s, "module relation observe %s/%s: %v", m.ID, rcpt, err)
+			}
+		}
 		// 没记内核主人（老调用/单测直连）时按"本机就是唯一收件人"处理；正式启动总会记。
 		toKernel := s.KernelURL() != "" && ((local != "" && rcpt == local) || local == "")
 		if !toKernel {
@@ -208,7 +220,7 @@ func (s *Store) deliverModuleEvent(m ModuleManifest, inst FunctionInstance, b Mo
 			continue
 		}
 		payload := kernelEventPayload{
-			Project:       m.Name,
+			Project:       m.ID,
 			Function:      window,
 			FunctionKind:  function,
 			Actor:         actor,

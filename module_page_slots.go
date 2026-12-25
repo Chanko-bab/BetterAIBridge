@@ -26,7 +26,7 @@ type pageSlotsFile struct {
 }
 
 func (s *Store) pageSlotsPath(id string) string {
-	return filepath.Join(s.ModuleDir(id), "page.json")
+	return filepath.Join(s.moduleStateBase(id), "page.json")
 }
 
 // ModulePageSlots 读运行期加栏；坏文件退回空表（不阻断页面）。
