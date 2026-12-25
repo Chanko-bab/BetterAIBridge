@@ -252,7 +252,7 @@ describe("13 神 × 3 档动态形 = 纯 ambient 动态层", () => {
         expect(JSON.stringify(allCurves)).not.toContain("\"events\"");
     });
 
-    it("calm 不特殊：与其他 12 神同结构、同时长、同幅度区间、同节奏；per-god 只有轻微相位/幅度差", () => {
+    it("calm 不特殊：与其他 12 神同结构、同时长、同幅度区间、同节奏；各神之间只有轻微相位/幅度差", () => {
         for (const profile of PROFILES) {
             const calm = compiled("calm", profile);
             const calmRaw = rawCurve("calm", profile);
@@ -274,7 +274,7 @@ describe("13 神 × 3 档动态形 = 纯 ambient 动态层", () => {
             expect(calmPeak, `${profile}: calm peak range`).toBeLessThanOrEqual(Math.max(...otherPeaks));
             // 13 神同档幅度差 < 1.2×：只是轻微幅度差，不是 13 种情绪表演幅度。
             const allPeaks = SPIRITS.map((s) => pathPeak(compiled(s, profile)));
-            expect(Math.max(...allPeaks) / Math.min(...allPeaks), `${profile}: per-god amplitude jitter`).toBeLessThan(1.2);
+            expect(Math.max(...allPeaks) / Math.min(...allPeaks), `${profile}: 各神幅度抖动`).toBeLessThan(1.2);
         }
     });
 });
