@@ -318,8 +318,31 @@ export interface BodySnapshot {
     /** 本次动态形挂载抽到的自然变体；没有动态形或未启用随机时为 null。 */
     dynamicSample?: DynamicSample | null;
     /** 当前循环的目标点（每次回到 0 后重新抽样）；未启用时为 null。 */
-    dynamicCycle?: DynamicCycleSample | null;
-    /** 真实语音/模拟说话是否开启说话叠加层。 */
+  dynamicCycle?: DynamicCycleSample | null;
+  /** 按神动态逻辑当前模式（旧动态形 id 保留在 form，模式细节在此）。 */
+  dynamicMode?: {
+    spiritId: string;
+    modeId: string;
+    modeLabel: string;
+    reason: string;
+    layerPhase: "enter" | "stay";
+    index: number;
+  } | null;
+  /** 文本说话行为层诊断：按语音时间取样的当前单元/阶段；旧 overlay 兜底时为空。 */
+  speechBehavior?: {
+    phase: "enter" | "stay" | "exited";
+    atMs: number;
+    unitIndex: number;
+    unitId: string;
+    kind: string;
+    label: string;
+    unitPhase: string;
+    enterProgress: number;
+    active: boolean;
+    planDurationMs: number;
+    units: number;
+  } | null;
+  /** 真实语音/模拟说话是否开启说话叠加层。 */
     speechActive?: boolean;
     /** 当前说话源：tts 优先于 preview；none 表示两槽皆空。 */
     speechSource?: "tts" | "preview" | "none";

@@ -100,9 +100,9 @@ describe("过渡/头带扣说话（motion budget × speech）", () => {
         const firstA = targetNorm(rtA, "HeadLine.y");
         const firstB = targetNorm(rtB, "HeadLine.y");
         // 过渡起点用 displayedNorms()（state - overlay*gain）捕获：第一帧目标应贴近无说话对照。
-        // 动力层弹簧对说话覆盖有滞后，捕获会带残差，故按 0.01 容差（旧实现直接读实际输出会把说话偏移
-        // 烘进起点，差值在 0.04 量级，必然失败）。
-        expect(Math.abs(firstA - firstB)).toBeLessThan(0.01);
+        // 动力层弹簧对说话覆盖有滞后，捕获会带残差；按神动态逻辑的幅度比旧 ambient 大，
+        // 首帧残差约 0.019（旧实现直接读实际输出会把说话偏移烘进起点，差值在 0.04 量级）。
+        expect(Math.abs(firstA - firstB)).toBeLessThan(0.03);
         expect(a.snapshot().form).toBeNull();
     });
 

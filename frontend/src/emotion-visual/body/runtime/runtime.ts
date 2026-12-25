@@ -120,6 +120,14 @@ import {
     sampleDynamicCycle,
     sampleDynamicVariation,
 } from "../forms/dynamic-sample";
+import { DynamicScheduler } from "./dynamic-logic";
+import {
+    buildSpeechPlan,
+    speechPlanAt,
+    type SpeechHistory,
+    type SpeechCueInput,
+    type SpeechPlan,
+} from "./speech-plan";
 interface ActiveForm {
     form: FormSpec;
     elapsedMs: number;
@@ -139,6 +147,25 @@ interface ActiveForm {
     dynamicCycle?: DynamicCycleSample;
     /** 每循环重采样的基准 form（已含挂载时的 amplitude/tempo/hold）。 */
     cycleBaseForm?: FormSpec;
+    /** 按神动态逻辑的当前模式（诊断用）。 */
+    dynamicMode?: {
+        spiritId: string;
+        modeId: string;
+        modeLabel: string;
+        reason: string;
+        layerPhase: "enter" | "stay";
+        index: number;
+    };
+}
+/** 文本说话层：按当前语音时间取样 SpeechPlan；动作/无形期间退出，解除后从当前姿态重新 enter。 */
+interface SpeechBehaviorState {
+    plan: SpeechPlan;
+    phase: "enter" | "stay" | "exited";
+    enterStartMs: number;
+    enterDurationMs: number;
+    enterFrom: Map<string, number>;
+    /** 进入后记录的计划时间（供诊断/测试）。 */
+    lastSample?: { atMs: number; kind: string; label: string; unitIndex: number; phase: string };
 }
 interface PendingSwitch {
     targetSpiritId: string;
@@ -321,6 +348,15 @@ export class BodyRuntime {
     private readonly emotionSelector = new EmotionSelector();
     private behaviorClockMs = 0;
     private readonly dynamicFormsEnabled: boolean;
+    /** 按神动态逻辑：每个神的模式序列由其逻辑表 + 转移/历史决定，不再固定循环一份曲线。 */
+    private readonly dynamicScheduler = new DynamicScheduler({ seed: 0x5eed2026 });
+    /** 文本说话行为层（仅当 TTS cue 可用时启用；无 cue/预览保留旧叠加兜底）。 */
+    private speechCue: SpeechCueInput | null = null;
+    private speechClock: (() => number) | null = null;
+    private speechPlan: SpeechPlan | null = null;
+    private speechPlanKey = "";
+    private speechPlanHistory: SpeechHistory | null = null;
+    private speechBehavior: SpeechBehaviorState | null = null;
     /** 取一个下位神做静态提线核对：暂停动态形与自动选神，H/G 满幅显示，不经过 p。 */
     private inspectHold = false;
     constructor(runtime: CoordRuntime, options: BodyRuntimeOptions = {}) {
@@ -407,24 +443,42 @@ export class BodyRuntime {
         const override = this.dynamicOverride ? this.forms.get(this.dynamicOverride) : undefined;
         let form: FormSpec | null | undefined = override && isDynamicForm(override) ? override : undefined;
         let dynamicSample: DynamicSample | undefined;
+        let dynamicMode: ActiveForm["dynamicMode"];
         if (!form) {
             const spiritId = this.libraryDynamicSpiritId();
-            const compiled = spiritId ? compileLibraryDynamic(spiritId, this.profile, this.spiritId) : null;
-            if (compiled) {
-                if (compiled.variation && this.dynamicRng) {
-                    const applied = applyDynamicSample(
-                        compiled.form,
-                        sampleDynamicVariation(compiled.variation, this.dynamicRng),
-                    );
-                    form = applied.form;
-                    dynamicSample = applied.sample;
-                } else {
-                    form = compiled.form;
-                }
-                const legacy = this.forms.get(compiled.form.id);
-                if (legacy?.label) form = { ...form, label: legacy.label };
+            // 新动态逻辑：按当前姿态神的状态逻辑取下一段有限微行为（不复播同一动作、不走固定循环）。
+            const scheduled = spiritId ? this.dynamicScheduler.next(spiritId, this.profile, this.spiritId) : null;
+            if (scheduled) {
+                // 保留旧默认动态形 id 作为运行时形状标识，兼容诊断/旧约定；真正模式看 dynamicMode。
+                const legacyId = findDefaultDynamicForm(this.spirits.get(this.spiritId), this.forms)?.id
+                    ?? scheduled.form.id;
+                form = { ...scheduled.form, id: legacyId, label: scheduled.modeLabel };
+                dynamicMode = {
+                    spiritId: scheduled.spiritId,
+                    modeId: scheduled.modeId,
+                    modeLabel: scheduled.modeLabel,
+                    reason: scheduled.modeReason,
+                    layerPhase: scheduled.layerPhase,
+                    index: scheduled.index,
+                };
             } else {
-                form = findDefaultDynamicForm(this.spirits.get(this.spiritId), this.forms);
+                const compiled = spiritId ? compileLibraryDynamic(spiritId, this.profile, this.spiritId) : null;
+                if (compiled) {
+                    if (compiled.variation && this.dynamicRng) {
+                        const applied = applyDynamicSample(
+                            compiled.form,
+                            sampleDynamicVariation(compiled.variation, this.dynamicRng),
+                        );
+                        form = applied.form;
+                        dynamicSample = applied.sample;
+                    } else {
+                        form = compiled.form;
+                    }
+                    const legacy = this.forms.get(compiled.form.id);
+                    if (legacy?.label) form = { ...form, label: legacy.label };
+                } else {
+                    form = findDefaultDynamicForm(this.spirits.get(this.spiritId), this.forms);
+                }
             }
         }
         if (!form) return;
@@ -438,6 +492,7 @@ export class BodyRuntime {
             priority,
             ...(dynamicSample ? { dynamicSample } : {}),
             ...(cycleBaseForm ? { cycleBaseForm } : {}),
+            ...(dynamicMode ? { dynamicMode } : {}),
         };
         this.activeForm.capture = capture ?? this.displayedNorms();
     }
@@ -863,6 +918,7 @@ export class BodyRuntime {
         // 结构化状态变化（进入/离开过渡、低态、独显、前景形）立即反映到增益目标/硬暂停，
         // 不需要等到下一个 tick；dt=0 不推进淡入淡出。
         this.syncSpeechChannels(0);
+        this.syncSpeechBehavior();
         this.syncMotionBudget();
         if (this.soloLayer) {
             this.applySolo();
@@ -912,6 +968,179 @@ export class BodyRuntime {
     }
     private speechSource(): "tts" | "preview" | "none" {
         return this.ttsOverlay ? "tts" : this.previewOverlay ? "preview" : "none";
+    }
+    /** 当前 TTS 是否走文本行为计划（预览/无 cue 继续走旧叠加兜底）。 */
+    private usesSpeechPlan(): boolean {
+        return this.ttsOverlay !== null && this.speechCue !== null;
+    }
+    private speechCueBaseKey(cue: SpeechCueInput): string {
+        return `${cue.id || "speech-plan"}|${cue.text}|${cue.durationMs}|${cue.segmentIndex ?? 0}|${cue.segmentCount ?? 1}`;
+    }
+    private speechPlanKeyFor(cue: SpeechCueInput): string {
+        return `${this.speechCueBaseKey(cue)}|${this.profile}|${this.speechSpiritId() ?? ""}`;
+    }
+    /**
+     * 文本说话行为计划：同一 cue 复用；换 cue 时把上一份 nextHistory 带入，
+     * 保证跨段不连续重复/变体轮换；档位/神变化时重编译（保留原 history）。
+     */
+    private ensureSpeechPlan(): SpeechPlan | null {
+        const cue = this.speechCue;
+        if (!this.ttsOverlay || !cue) return null;
+        const key = this.speechPlanKeyFor(cue);
+        if (this.speechPlan && this.speechPlanKey === key) return this.speechPlan;
+        const prev = this.speechPlan;
+        const sameCue = !!prev && this.speechCueBaseKey(prev.cue) === this.speechCueBaseKey(cue);
+        const history = prev
+            ? (sameCue ? prev.history : prev.nextHistory)
+            : this.speechPlanHistory;
+        const plan = buildSpeechPlan(cue, {
+            profile: this.profile,
+            spiritId: this.speechSpiritId(),
+            history,
+            seed: 0,
+        });
+        this.speechPlan = plan;
+        this.speechPlanKey = key;
+        this.speechPlanHistory = plan.nextHistory;
+        if (this.speechBehavior && this.speechBehavior.plan !== plan) this.speechBehavior = null;
+        return plan;
+    }
+    /** 当前说话时间：TTS 用真实播放时钟（由 voice-stage-sync 提供）；无时钟退回 overlay.elapsedMs。 */
+    private speechNowMs(overlay: SpeechOverlay): number {
+        let t = overlay.elapsedMs;
+        if (this.ttsOverlay === overlay && this.speechClock) {
+            const raw = this.speechClock();
+            if (Number.isFinite(raw)) t = raw;
+        }
+        const planMs = this.speechPlan?.durationMs ?? 0;
+        return Math.max(0, Math.min(planMs > 0 ? planMs : t, t));
+    }
+    /**
+     * 同步文本说话层状态：
+     * - 可用且无阻挡：从当前展示姿态 enter（动作/无形结束后也从当前姿态重新 enter）；
+     * - 动作/无形/过渡/低态/独显/静态核对：说话形退出（不保留旧进度；仅保留计划与语音位置）；
+     * - 无 cue/预览：不启用，保留旧 overlay 兜底。
+     */
+    private syncSpeechBehavior(): void {
+        const overlay = this.ttsOverlay;
+        const plan = this.usesSpeechPlan() ? this.ensureSpeechPlan() : null;
+        if (!overlay || !plan) {
+            this.speechBehavior = null;
+            return;
+        }
+        if (this.speechBehavior && this.speechBehavior.plan !== plan) this.speechBehavior = null;
+        const blocked = this.speechBodyPaused()
+            || this.hasForegroundForm()
+            || !this.activeForm
+            || !isDynamicForm(this.activeForm.form);
+        if (blocked) {
+            if (!this.speechBehavior) {
+                this.speechBehavior = {
+                    plan,
+                    phase: "exited",
+                    enterStartMs: 0,
+                    enterDurationMs: this.profile === "realistic" ? 260 : this.profile === "streamer" ? 170 : 200,
+                    enterFrom: new Map(),
+                };
+            } else {
+                this.speechBehavior.phase = "exited";
+            }
+            return;
+        }
+        const now = this.speechNowMs(overlay);
+        if (!this.speechBehavior || this.speechBehavior.phase === "exited") {
+            this.speechBehavior = {
+                plan,
+                phase: "enter",
+                enterStartMs: now,
+                enterDurationMs: this.profile === "realistic" ? 260 : this.profile === "streamer" ? 170 : 200,
+                enterFrom: this.displayedNorms(),
+            };
+        }
+        const state = this.speechBehavior;
+        const sample = speechPlanAt(plan, now, 1);
+        if (sample) {
+            state.lastSample = {
+                atMs: now,
+                kind: sample.unit.kind,
+                label: sample.unit.label,
+                unitIndex: sample.unit.index,
+                phase: sample.phase,
+            };
+        }
+        if (state.phase === "enter" && now - state.enterStartMs >= state.enterDurationMs) {
+            state.phase = "stay";
+        }
+    }
+    private speechBehaviorView(): BodySnapshot["speechBehavior"] {
+        const state = this.speechBehavior;
+        const plan = state?.plan;
+        if (!state || !plan) return null;
+        const overlay = this.ttsOverlay;
+        const now = overlay ? this.speechNowMs(overlay) : 0;
+        const sample = speechPlanAt(plan, now, 1);
+        const blocked = this.speechBodyPaused()
+            || this.hasForegroundForm()
+            || !this.activeForm
+            || !isDynamicForm(this.activeForm.form);
+        const active = state.phase !== "exited" && !blocked;
+        return {
+            phase: state.phase,
+            atMs: now,
+            unitIndex: sample?.unit.index ?? -1,
+            unitId: sample?.unit.id ?? "",
+            kind: sample?.unit.kind ?? "",
+            label: sample?.unit.label ?? "",
+            unitPhase: sample?.phase ?? "",
+            enterProgress: state.phase === "enter"
+                ? Math.max(0, Math.min(1, (now - state.enterStartMs) / Math.max(1, state.enterDurationMs)))
+                : state.phase === "stay" ? 1 : 0,
+            active,
+            planDurationMs: plan.durationMs,
+            units: plan.units.length,
+        };
+    }
+    /**
+     * 文本说话层主形：说话时以「姿态基线+cases + 当前说话行为 offset」为主；
+     * enter 段从进入时的当前展示姿态（动态/动作终点/无形终点）连续过渡到说话目标。
+     * 动作/无形/过渡/独显期间 speechBehavior.phase=exited，不参与最终目标。
+     */
+    private applySpeechBehavior(norms: Map<string, number>, base: Map<string, number>): void {
+        const state = this.speechBehavior;
+        const overlay = this.ttsOverlay;
+        const active = this.activeForm;
+        if (!state || state.phase === "exited" || !overlay || !active || !isDynamicForm(active.form)) return;
+        if (state.plan !== this.ensureSpeechPlan()) return;
+        const now = this.speechNowMs(overlay);
+        const energy = Math.max(0, Math.min(1, overlay.energy));
+        const amplitude = 0.78 + 0.22 * energy;
+        const sample = speechPlanAt(state.plan, now, amplitude);
+        if (!sample) return;
+        const entering = state.phase === "enter";
+        const u = entering
+            ? Math.max(0, Math.min(1, (now - state.enterStartMs) / Math.max(1, state.enterDurationMs)))
+            : 1;
+        const eased = u * u * (3 - 2 * u);
+        // 必须遍历全部 managed 键：基线里值为 0 的键可能不在 norms/base 中；
+        // 否则动态形写入的该键会残留，破坏“说话自带形为上层主形”。
+        for (const managed of this.managed) {
+            const key = managed.key;
+            const baseValue = base.get(key) ?? 0;
+            const target = clamp(baseValue + (sample.offsets[key] ?? 0), -1, 1);
+            if (entering) {
+                const from = state.enterFrom.get(key) ?? baseValue;
+                norms.set(key, clamp(from + (target - from) * eased, -1, 1));
+            } else {
+                norms.set(key, target);
+            }
+        }
+        state.lastSample = {
+            atMs: now,
+            kind: sample.unit.kind,
+            label: sample.unit.label,
+            unitIndex: sample.unit.index,
+            phase: sample.phase,
+        };
     }
     /** 嘴型唯一判据：tts/preview 说话通道、action（身体/动作写嘴型）、suppressed（独显/静态核对中说话被压为闭合）。 */
     mouthOwner(): MouthOwner {
@@ -972,6 +1201,8 @@ export class BodyRuntime {
     }
     /** 说话身体叠加增量（已乘 speechBodyGain）；gain 为 0 时为空，Track 层与基础层共用这一份增量。 */
     private overlayOffsets(): Record<string, number> {
+        // 文本说话层启用时由 applySpeechBehavior 以绝对说话目标覆盖，不再叠旧 overlay。
+        if (this.usesSpeechPlan()) return {};
         if (this.speechBodyGain <= 0) return {};
         const raw = this.speechOverlayOffsets();
         const gain = this.speechBodyGain;
@@ -1526,11 +1757,15 @@ export class BodyRuntime {
         } else {
             norms = buildRestNorms(this.managed);
         }
+        // 文本说话层：保存「姿态基线 + cases」；说话行为直接以它 + 当前 unit offset 为目标。
+        const speechBase = this.usesSpeechPlan() && this.speechBehavior && this.speechBehavior.phase !== "exited"
+            ? new Map(norms)
+            : null;
         // 形态层级：动作形 > 说话形 > 动态形。说话自带形激活且没有前景动作时，以 speechBodyGain
         // 把动态形相对“姿态基线 + cases”的贡献淡出并贴回基线（动态形保留状态与进度，仅让位）；
         // 沉默/无 overlay 时绝不淡出，动作形（含 legacy）也不走这条路径。
         // 必须用 activeSpeechOverlay() 门控：无语音时 speechBodyGain 也可能升到 1。
-        const speechDynamicFade = isDynamicForm(form) && this.activeSpeechOverlay() !== null
+        const speechDynamicFade = !this.usesSpeechPlan() && isDynamicForm(form) && this.activeSpeechOverlay() !== null
             ? this.speechBodyGain
             : 0;
         const dynamicBase = speechDynamicFade > 0 ? new Map(norms) : null;
@@ -1600,6 +1835,7 @@ export class BodyRuntime {
                 norms.set(key, clamp(baseValue + (current - baseValue) * (1 - speechDynamicFade), -1, 1));
             }
         }
+        if (speechBase) this.applySpeechBehavior(norms, speechBase);
         this.writeTargets(norms);
         this.caseRuntime.setPlan({});
     }
@@ -2567,13 +2803,30 @@ export class BodyRuntime {
             this.previewOverlay = next;
         }
     }
-    /** 真实 TTS 音频驱动说话叠加层；不占用前景形，动作/换神/独显/无形/低态都可共存。 */
-    setSpeechAudio(analyser: AnalyserNode | null, active: boolean): boolean {
+    /**
+     * 真实 TTS 音频驱动说话层；不占用前景形，动作/换神/独显/无形/低态都可共存。
+     * cue 可用时启用文本行为计划（三段行为单元）；cue 缺失时退回旧叠加兜底。
+     * clock 提供真实音频播放时间，用于按当前语音/文本位置取样与动作打断后的重新进入。
+     */
+    setSpeechAudio(
+        analyser: AnalyserNode | null,
+        active: boolean,
+        cue: SpeechCueInput | null = null,
+        clock?: () => number,
+    ): boolean {
         if (!active) {
+            this.speechPlanHistory = this.speechPlan?.nextHistory ?? this.speechPlanHistory;
             this.ttsOverlay = null;
+            this.speechCue = null;
+            this.speechClock = null;
+            this.speechBehavior = null;
+            this.speechPlan = null;
+            this.speechPlanKey = "";
             this.apply();
             return true;
         }
+        this.speechCue = cue ? { ...cue } : null;
+        this.speechClock = this.speechCue ? (clock ?? null) : null;
         const next = this.compileSpeechOverlay(analyser, "tts");
         if (!next) return false;
         this.ttsOverlay = next;
@@ -2584,9 +2837,13 @@ export class BodyRuntime {
     setSpeechActive(active: boolean): boolean {
         if (!active) {
             this.previewOverlay = null;
+            this.speechBehavior = null;
             this.apply();
             return true;
         }
+        // 预览/调试无文本，保留旧叠加兜底；不接管文本行为层。
+        this.speechCue = null;
+        this.speechClock = null;
         const next = this.compileSpeechOverlay(null, "preview");
         if (!next) return false;
         this.previewOverlay = next;
@@ -3074,6 +3331,8 @@ export class BodyRuntime {
                 : null,
             dynamicSample: this.activeForm?.dynamicSample ?? null,
             dynamicCycle: this.activeForm?.dynamicCycle ?? null,
+            dynamicMode: this.activeForm?.dynamicMode ?? null,
+            speechBehavior: this.speechBehaviorView(),
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
             speechSlots: { tts: this.ttsOverlay !== null, preview: this.previewOverlay !== null },
@@ -3135,6 +3394,8 @@ export class BodyRuntime {
                 : null,
             dynamicSample: this.activeForm?.dynamicSample ?? null,
             dynamicCycle: this.activeForm?.dynamicCycle ?? null,
+            dynamicMode: this.activeForm?.dynamicMode ?? null,
+            speechBehavior: this.speechBehaviorView(),
             speechActive: this.activeSpeechOverlay() !== null,
             speechSource: this.speechSource(),
             speechSlots: { tts: this.ttsOverlay !== null, preview: this.previewOverlay !== null },

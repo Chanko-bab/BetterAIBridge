@@ -78,18 +78,24 @@ describe("神动态形目录", () => {
 });
 
 describe("BodyRuntime 动态形", () => {
-    it("初始神进入默认动态形并保持 stay 循环", () => {
+    it("初始神进入 calm 动态逻辑，按状态逻辑切换模式而不是 stay 无限循环", () => {
         const body = new BodyRuntime(fakeRuntime());
         const start = body.snapshot();
         expect(start.spirit).toBe("neutral");
         expect(start.form).toBe("natural_flow");
         expect(start.formKind).toBe("dynamic");
         expect(start.formPhase).toBe("enter");
-        body.tick(900);
-        expect(body.snapshot().formPhase).toBe("stay");
-        body.tick(600_000);
+        expect(start.dynamicMode).toMatchObject({ spiritId: "calm", modeId: "ground", layerPhase: "enter" });
+        const seen = new Set<string>([start.dynamicMode!.modeId]);
+        for (let i = 0; i < 120; i += 1) {
+            body.tick(1000);
+            const snap = body.snapshot();
+            if (snap.dynamicMode) seen.add(snap.dynamicMode.modeId);
+        }
+        // 有限模式按 calm 状态逻辑连续串接：会切换多个模式，不是一条 stay 无限循环。
+        expect(seen.size).toBeGreaterThan(1);
+        expect(body.snapshot().formKind).toBe("dynamic");
         expect(body.snapshot().form).toBe("natural_flow");
-        expect(body.snapshot().formPhase).toBe("stay");
     });
 
     it("旧动作别名进入形库前景，结束后回到当前神的默认动态形", () => {

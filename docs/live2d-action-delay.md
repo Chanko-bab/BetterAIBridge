@@ -3,6 +3,7 @@
 > 规则（用户口径）：**说话形与动作形不冲突**，即使说话形有自己的身体动作。
 > 说话形期间播放动作形时，以动作形为主；此时说话形只表现为**嘴线**；动作形播完，自动回到说话形。不是谁独占谁。
 > 实现：`frontend/src/emotion-visual/body/runtime/runtime.ts`（speech 通道）、`action-delay.ts`、`bridge.ts`、`panel/live2d/page.ts`、`panel/shared/voice.ts`、`panel/chat/conversation.ts`。
+> **2026-12-25 晚更新**：TTS 带 cue 时现役路径是 `speechBehavior` 三态说话层（见 `2026-12-25-动态逻辑与说话行为设计.md`）：动作打断→说话形退出；动作完成→说话形从动作终点重新 `enter`，按当前语音/文本位置选下一行为；嘴型与表情继续。下文 §1 的 `speechBodyGain` 叠加层是**无 cue/预览/旧测试的回退路径**。
 
 ## 1. 共存与优先级（当前实现）
 
